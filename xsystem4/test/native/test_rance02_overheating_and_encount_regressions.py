@@ -780,6 +780,7 @@ int main(void) {
 #include "savedata.h"
 
 static int g_commit_calls = 0;
+static bool g_fail_commit = false;
 static char g_dir[512];
 
 char *savedir_path(const char *filename) {
@@ -799,6 +800,11 @@ bool atomic_save_commit(FILE *fp, const char *path, char *tmp_path, bool keep_ba
     (void)keep_backup;
     g_commit_calls++;
     fclose(fp);
+    if (g_fail_commit) {
+        remove(tmp_path);
+        free(tmp_path);
+        return false;
+    }
     bool ok = rename(tmp_path, path) == 0;
     free(tmp_path);
     return ok;
@@ -819,6 +825,8 @@ int main(int argc, char **argv) {
     assert(PassRegister_SetFileName(0, fn0));
     assert(PassRegister_SetFileName(1, fn1));
 
+    /* First flush fails -> registers stay dirty so retry persists existing in-memory entries. */
+    g_fail_commit = true;
     passregister_set_batch(true);
     for (int i = 1; i <= 133; i++)
         assert(PassRegister_RegistNumber(0, 10000 + i));
@@ -827,6 +835,19 @@ int main(int argc, char **argv) {
     assert(g_commit_calls == 0);
     passregister_set_batch(false);
     assert(g_commit_calls == 2);
+    assert(registers[0].dirty && registers[1].dirty);
+
+    /* Storage recovers -> retrying batch with same already-registered entries flushes cleanly. */
+    g_fail_commit = false;
+    passregister_set_batch(true);
+    for (int i = 1; i <= 133; i++)
+        assert(PassRegister_RegistNumber(0, 10000 + i));
+    assert(PassRegister_RegistNumber(1, 1));
+    assert(PassRegister_RegistNumber(1, 2));
+    assert(g_commit_calls == 2);
+    passregister_set_batch(false);
+    assert(g_commit_calls == 4);
+    assert(!registers[0].dirty && !registers[1].dirty);
 
     /* Reload from disk and verify all 133 + 2 entries persisted cleanly. */
     PassRegister_fini();

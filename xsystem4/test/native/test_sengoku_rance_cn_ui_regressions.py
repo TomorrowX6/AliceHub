@@ -794,6 +794,15 @@ int main(void) {{
             (g_raw_gm_dsr / "NSPic" / "cg10111.QNT").write_bytes(base_nspic_10111)
             (g_raw_gm_dsr / "NSPic" / "cg4592.qnt").write_bytes(dsr_nspic_4592)
 
+            # Case 4e: Non-Sengoku 1280x720 game with *GM.ald must NOT trigger DSR filtering
+            g_non_sengoku_gm = td / "non_sengoku_gm"
+            g_non_sengoku_gm.mkdir()
+            (g_non_sengoku_gm / "OtherGame.ain").write_bytes(b"VERS")
+            (g_non_sengoku_gm / "OtherGameGA.ald").write_bytes(dsr_ald_bytes)
+            (g_non_sengoku_gm / "OtherGameGM.ald").write_bytes(dsr_ald_bytes)
+            (g_non_sengoku_gm / "NSPic").mkdir()
+            (g_non_sengoku_gm / "NSPic" / "cg10111.qnt").write_bytes(base_nspic_10111)
+
             harness = f"""
 #include <assert.h>
 #include <stdarg.h>
@@ -952,6 +961,16 @@ int main(void) {{
     assert_cg_pixel(10005, 108, 20, 94, 95, 96);   // compat skip button kept
     assert_cg_pixel(10111, 60, 40, 201, 202, 203); // incompatible base UI skipped -> GM.ald
     assert_cg_pixel(4592,  32, 44, 234, 235, 236); // DSR portrait kept
+    asset_manager_fini();
+
+    // 4e. Non-Sengoku 1280x720 game with *GM.ald must NOT activate DSR UI dim guard
+    config.game_dir = "{g_non_sengoku_gm}";
+    config.ain_filename = "OtherGame.ain";
+    config.save_dir = NULL;
+    config.view_width = 1280;
+    config.view_height = 720;
+    asset_manager_init();
+    assert_cg_pixel(10111, 38, 28, 101, 102, 103); // loose NSPic override kept despite differing dims
     asset_manager_fini();
 
     puts("OK_DSR_NSPIC");

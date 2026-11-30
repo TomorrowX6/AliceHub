@@ -713,7 +713,7 @@ static bool is_daisengoku_gm_ald_name(const char *base)
 	return false;
 }
 
-static bool has_daisengoku_cg_ald(char **files, int count)
+static bool has_daisengoku_cg_ald(char **files, int count, bool has_base_sengoku_files)
 {
 	for (int i = 0; i < count; i++) {
 		if (!files[i])
@@ -722,7 +722,7 @@ static bool has_daisengoku_cg_ald(char **files, int count)
 		if (!strncasecmp(base, "DaiSengoku", 10) || is_daisengoku_gm_ald_name(base))
 			return true;
 		size_t len = strlen(base);
-		if (config.view_width == 1280 && config.view_height == 720 &&
+		if (has_base_sengoku_files && config.view_width == 1280 && config.view_height == 720 &&
 				len > 6 && !strcasecmp(base + len - 6, "GM.ald"))
 			return true;
 	}
@@ -2683,7 +2683,7 @@ void asset_manager_init(void)
 	free(fallback_alds);
 
 	bool is_daisengoku_game = is_daisengoku_ain || is_daisengoku_savedir ||
-		has_daisengoku_cg_ald(ald_filenames[ASSET_CG], ald_count[ASSET_CG]);
+		has_daisengoku_cg_ald(ald_filenames[ASSET_CG], ald_count[ASSET_CG], has_base_sengoku_files);
 
 	if (!config.bgi_path && !afa_filenames[ASSET_BGM])
 		config.bgi_path = find_ald_audio_metadata(ald_filenames[ASSET_BGM], ald_count[ASSET_BGM], "bgi");

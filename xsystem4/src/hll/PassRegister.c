@@ -91,7 +91,7 @@ static void free_register_entries(struct passregister *reg)
 	reg->nr_strings = 0;
 }
 
-static void write_register(unsigned handle)
+static bool write_register(unsigned handle)
 {
 	struct passregister *reg = registers + handle;
 
@@ -99,7 +99,7 @@ static void write_register(unsigned handle)
 	FILE *f = atomic_save_open(reg->filename, "wb", &tmp_path);
 	if (!f) {
 		WARNING("Failed to open PassRegister file: %s: %s", display_utf0(reg->filename), strerror(errno));
-		return;
+		return false;
 	}
 
 	struct buffer buf;
@@ -123,7 +123,7 @@ static void write_register(unsigned handle)
 		free(compressed);
 		free(buf.buf);
 		atomic_save_abort(f, tmp_path);
-		return;
+		return false;
 	}
 	uint8_t header[PSR_HEADER_SIZE] = {'P', 'S', 'R', 0, 0, 0, 0, 0};
 	LittleEndian_putDW(header, 8, raw_size);
@@ -135,21 +135,22 @@ static void write_register(unsigned handle)
 	if (!write_ok) {
 		WARNING("Failed to write PassRegister file: %s: %s", display_utf0(reg->filename), strerror(errno));
 		atomic_save_abort(f, tmp_path);
-		return;
+		return false;
 	}
 	if (!atomic_save_commit(f, reg->filename, tmp_path, false)) {
 		WARNING("Error writing to save file: %s: %s", display_utf0(reg->filename), strerror(errno));
+		return false;
 	}
+	return true;
 }
 
 static void maybe_write_register(unsigned handle)
 {
-	if (passregister_batch_depth > 0) {
-		registers[handle].dirty = true;
+	registers[handle].dirty = true;
+	if (passregister_batch_depth > 0)
 		return;
-	}
-	registers[handle].dirty = false;
-	write_register(handle);
+	if (write_register(handle))
+		registers[handle].dirty = false;
 }
 
 void passregister_set_batch(bool enabled)
@@ -164,8 +165,8 @@ void passregister_set_batch(bool enabled)
 		return;
 	for (size_t i = 0; i < nr_registers; i++) {
 		if (registers[i].dirty && registers[i].filename) {
-			registers[i].dirty = false;
-			write_register((unsigned)i);
+			if (write_register((unsigned)i))
+				registers[i].dirty = false;
 		}
 	}
 }
@@ -338,8 +339,11 @@ static bool PassRegister_RegistNumber(int handle, int n)
 {
 	if (handle < 0 || (size_t)handle >= nr_registers || !registers[handle].filename)
 		return false;
-	if (find_number(handle, n) != NULL)
+	if (find_number(handle, n) != NULL) {
+		if (registers[handle].dirty)
+			maybe_write_register(handle);
 		return true;
+	}
 
 	struct passregister *reg = registers + handle;
 	reg->integers = xrealloc_array(reg->integers, reg->nr_integers, reg->nr_integers+1, sizeof(int));
@@ -369,8 +373,11 @@ static bool PassRegister_RegistText(int handle, struct string *text)
 {
 	if (handle < 0 || (size_t)handle >= nr_registers || !registers[handle].filename)
 		return false;
-	if (find_text(handle, text->text) != NULL)
+	if (find_text(handle, text->text) != NULL) {
+		if (registers[handle].dirty)
+			maybe_write_register(handle);
 		return true;
+	}
 
 	struct passregister *reg = registers + handle;
 	reg->strings = xrealloc_array(reg->strings, reg->nr_strings, reg->nr_strings+1, sizeof(char*));
@@ -420,8 +427,11 @@ static bool PassRegister_UnregistAll(int handle)
 		return false;
 
 	struct passregister *reg = registers + handle;
-	if (!reg->nr_integers && !reg->nr_strings)
+	if (!reg->nr_integers && !reg->nr_strings) {
+		if (reg->dirty)
+			maybe_write_register(handle);
 		return true;
+	}
 
 	free_register_entries(reg);
 	maybe_write_register(handle);
