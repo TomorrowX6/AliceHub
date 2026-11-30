@@ -1451,6 +1451,24 @@ static bool sjis_unambiguous_punct_pair(const uint8_t *s)
 		|| (b1 >= 0xa3 && b1 <= 0xab);
 }
 
+static bool sjis_has_matching_close_bracket(const uint8_t *s)
+{
+	if (s[0] != 0x81 || (s[1] != 0x77 && s[1] != 0x79))
+		return false;
+	uint8_t close_b1 = s[1] + 1; // 0x77 『 -> 0x78 』, 0x79 【 -> 0x7a 】
+	const uint8_t *p = s + 2;
+	while (*p) {
+		if (!gbk_display_pair(p)) {
+			p++;
+			continue;
+		}
+		if (p[0] == 0x81 && p[1] == close_b1)
+			return true;
+		p += 2;
+	}
+	return false;
+}
+
 static bool cjk_string_is_pure_sjis(const uint8_t *s)
 {
 	size_t extended = 0, common = 0, total_kana = 0, run_kana = 0, max_run_kana = 0, sjis_punct = 0;
@@ -1541,7 +1559,8 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 				if (sjis_kana_codepoint(u))
 					kana_count++;
 				has_kanji |= u >= 0x4e00 && u <= 0x9fff;
-				has_sjis_punct |= sjis_unambiguous_punct_pair(s);
+				has_sjis_punct |= sjis_unambiguous_punct_pair(s)
+					|| sjis_has_matching_close_bracket(s);
 				has_sjis_digit |= u >= 0xff10 && u <= 0xff19;
 				if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
 					common++;

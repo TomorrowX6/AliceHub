@@ -769,8 +769,6 @@ static void scan_string_array_encoding(struct string **arr, int count,
 		const unsigned char *s = (const unsigned char *)arr[i]->text;
 		if (sys4_bytes_look_utf8(s, (size_t)arr[i]->size))
 			continue;
-		unsigned long str_gbk = 0;
-		unsigned long str_sjis_kana = 0;
 		for (size_t j = 0; s[j]; ) {
 			unsigned char b0 = s[j];
 			if (b0 < 0x80) {
@@ -782,7 +780,6 @@ static void scan_string_array_encoding(struct string **arr, int count,
 				if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
 						|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
 					gbk_score++;
-					str_gbk++;
 				} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
 					gbk_invalid_a1_a9++;
 				} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
@@ -793,9 +790,13 @@ static void scan_string_array_encoding(struct string **arr, int count,
 			}
 			j++;
 		}
+		unsigned long run_sjis_kana = 0;
 		for (size_t j = 0; s[j]; ) {
 			unsigned char b0 = s[j];
 			if (b0 < 0x80 || (b0 >= 0xa1 && b0 <= 0xdf)) {
+				if (run_sjis_kana >= 2)
+					mixed_sjis_kana += run_sjis_kana;
+				run_sjis_kana = 0;
 				j++;
 				continue;
 			}
@@ -805,7 +806,7 @@ static void scan_string_array_encoding(struct string **arr, int count,
 				if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
 						|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)) {
 					sjis_score++;
-					str_sjis_kana++;
+					run_sjis_kana++;
 				} else if ((b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
 						|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
 					sjis_score++;
@@ -813,10 +814,13 @@ static void scan_string_array_encoding(struct string **arr, int count,
 				j += 2;
 				continue;
 			}
+			if (run_sjis_kana >= 2)
+				mixed_sjis_kana += run_sjis_kana;
+			run_sjis_kana = 0;
 			j++;
 		}
-		if (str_gbk == 0 && str_sjis_kana >= 2)
-			mixed_sjis_kana += str_sjis_kana;
+		if (run_sjis_kana >= 2)
+			mixed_sjis_kana += run_sjis_kana;
 	}
 	*gbk_score_out = gbk_score;
 	*sjis_score_out = sjis_score;

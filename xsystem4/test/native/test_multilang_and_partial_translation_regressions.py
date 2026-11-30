@@ -212,6 +212,43 @@ int main(void) {
     free(config.game_name);
     ain_free(gbk_trace_sjis);
 
+    // 7. Bilingual lines mixing CP932 name ("ランス") + space + GBK ("开始游戏。")
+    //    MUST still detect GBK AND enable game_has_mixed_gbk_sjis_text = true!
+    struct ain *bilingual = ain_new(6, 0);
+    const char *bilingual_line = "\x83\x89\x83\x93\x83\x58 \xbf\xaa\xca\xbc\xd3\xce\xcf\xb7\xa1\xa3";
+    add_msgs(bilingual, bilingual_line, 80);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("BilingualCN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(bilingual);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == true);
+    // And mixed display text converts the CP932 name while preserving the GBK text.
+    char *bilingual_disp = cjk_mixed_display_to_gbk(bilingual_line, game_has_mixed_gbk_sjis_text);
+    assert(bilingual_disp != NULL);
+    char *bilingual_utf8 = cjk2utf(bilingual_disp, strlen(bilingual_disp), true);
+    assert(bilingual_utf8 != NULL && !strcmp(bilingual_utf8, "\xe3\x83\xa9\xe3\x83\xb3\xe3\x82\xb9 \xe5\xbc\x80\xe5\xa7\x8b\xe6\xb8\xb8\xe6\x88\x8f\xe3\x80\x82"));
+    free(bilingual_utf8);
+    free(bilingual_disp);
+    free(config.game_name);
+    ain_free(bilingual);
+
+    // 8. Partially translated AIN whose untranslated CP932 lines mix half-width
+    //    katakana with full-width kana (e.g. "ｴﾗｰです": B4 D7 B0 82 C5 82 B7)
+    //    MUST preserve the full-width kana evidence and enable mixed mode!
+    struct ain *hw_sjis = ain_new(6, 0);
+    const char *hw_sjis_line = "\xb4\xd7\xb0\x82\xc5\x82\xb7";
+    add_msgs(hw_sjis, gbk_line, 12);
+    add_msgs(hw_sjis, hw_sjis_line, 20);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("HalfWidthPartialCN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(hw_sjis);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == true);
+    free(config.game_name);
+    ain_free(hw_sjis);
+
     puts("OK");
     return 0;
 }

@@ -656,7 +656,7 @@ int main(void)
     const char *gbk_single_and_short[] = {
         "剣", "鎧", "険", "書", "報", "聖", "係", "時", "鎖",
         "無", "愛", "宮", "欸", "間", "気", "強", "場", "戦", "悪", "変", "楽", "実",
-        "僕", "働", "備", "偽", "両", "乗", "仮", "仏", "丼", "亀", "並", "亜",
+        "僕", "働", "備", "偽", "両", "乗", "仮", "仏", "丼", "亀", "並", "亜", "亂",
         "戦闘", "時間", "標準", "強敵", "剣鎧", "準備", "労働", "準備　労働",
         "戦闘tutorial１", "戦闘３０",
         "%4d年%2d月%2d日(%s) %2d時%2d分%2d秒 [%s][%s] プレイ%d分",
@@ -671,6 +671,29 @@ int main(void)
     check("効果音[%d]ロード失敗", "", "効果音[%d]ロード失敗");
     check("追加セーブファイル 【 %s 】 の保存に失敗しました", "", "追加セーブファイル 【 %s 】 の保存に失敗しました");
     check("【 %s 】", "", "【 %s 】");
+    /* Paired CP932 brackets around a GBK-substituted filename must convert both brackets. */
+    {
+        char *p1 = utf2cjk("追加セーブファイル 【 ", 0, false);
+        char *p2 = utf2cjk("存档.asd", 0, true);
+        char *p3 = utf2cjk(" 】 の保存に失敗しました", 0, false);
+        struct string *src = make_string(p1, strlen(p1));
+        string_append_cstr(&src, p2, strlen(p2));
+        string_append_cstr(&src, p3, strlen(p3));
+        check_display(src, "追加セーブファイル 【 存档.asd 】 の保存に失敗しました");
+        free_string(src);
+        free(p1); free(p2); free(p3);
+    }
+    {
+        char *p1 = utf2cjk("『 ", 0, false);
+        char *p2 = utf2cjk("存档.asd", 0, true);
+        char *p3 = utf2cjk(" 』", 0, false);
+        struct string *src = make_string(p1, strlen(p1));
+        string_append_cstr(&src, p2, strlen(p2));
+        string_append_cstr(&src, p3, strlen(p3));
+        check_display(src, "『 存档.asd 』");
+        free_string(src);
+        free(p1); free(p2); free(p3);
+    }
     const char *config_labels[] = {
         " 显示示例信息", " 跳过文本中，削除各种演出使其高速化", " 不启用", " ２ｘ", " ４ｘ", " ８ｘ"
     };
