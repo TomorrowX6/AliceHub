@@ -652,6 +652,25 @@ int main(void)
     check("", "呣呣呣", "呣呣呣");
     check("", "「呣呣呣……」", "「呣呣呣……」");
     check("", "装備武器：点击继续。", "装備武器：点击继续。");
+    /* Rance 03 / Rance 01 CMessageTextView char-by-char & short GBK/3+GBK/4 runs must stay GBK. */
+    const char *gbk_single_and_short[] = {
+        "剣", "鎧", "険", "書", "報", "聖", "係", "時", "鎖",
+        "無", "愛", "宮", "欸", "間", "気", "強", "場", "戦", "悪", "変", "楽", "実",
+        "僕", "働", "備", "偽", "両", "乗", "仮", "仏", "丼", "亀", "並", "亜",
+        "戦闘", "時間", "標準", "強敵", "剣鎧", "準備", "労働", "準備　労働",
+        "戦闘tutorial１", "戦闘３０",
+        "%4d年%2d月%2d日(%s) %2d時%2d分%2d秒 [%s][%s] プレイ%d分",
+        "Ｐ＿ループＣＧ設定(パーツ番号 = %d, 時間 = %d)\n",
+    };
+    for (size_t i = 0; i < sizeof(gbk_single_and_short) / sizeof(*gbk_single_and_short); i++) {
+        char *gbk = utf2cjk(gbk_single_and_short[i], 0, true);
+        assert(parts_prepare_display_text(gbk) == NULL);
+        free(gbk);
+    }
+    /* Multi-token pure CP932 strings with ASCII separators must still convert all Japanese tokens. */
+    check("効果音[%d]ロード失敗", "", "効果音[%d]ロード失敗");
+    check("追加セーブファイル 【 %s 】 の保存に失敗しました", "", "追加セーブファイル 【 %s 】 の保存に失敗しました");
+    check("【 %s 】", "", "【 %s 】");
     const char *config_labels[] = {
         " 显示示例信息", " 跳过文本中，削除各种演出使其高速化", " 不启用", " ２ｘ", " ４ｘ", " ８ｘ"
     };

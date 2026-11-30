@@ -745,17 +745,21 @@ enum ain_text_encoding {
 
 static void scan_string_array_encoding(struct string **arr, int count,
 		unsigned long *gbk_score_out, unsigned long *sjis_score_out,
-		unsigned long *gbk_low_trail_out, unsigned long *gbk_invalid_a1_a9_out)
+		unsigned long *gbk_low_trail_out, unsigned long *gbk_invalid_a1_a9_out,
+		unsigned long *mixed_sjis_kana_out)
 {
 	unsigned long gbk_score = 0;
 	unsigned long gbk_low_trail = 0;
 	unsigned long gbk_invalid_a1_a9 = 0;
 	unsigned long sjis_score = 0;
+	unsigned long mixed_sjis_kana = 0;
 	if (!arr || count <= 0) {
 		*gbk_score_out = 0;
 		*sjis_score_out = 0;
 		*gbk_low_trail_out = 0;
 		*gbk_invalid_a1_a9_out = 0;
+		if (mixed_sjis_kana_out)
+			*mixed_sjis_kana_out = 0;
 		return;
 	}
 	int step = count > 8192 ? count / 8192 : 1;
@@ -765,6 +769,8 @@ static void scan_string_array_encoding(struct string **arr, int count,
 		const unsigned char *s = (const unsigned char *)arr[i]->text;
 		if (sys4_bytes_look_utf8(s, (size_t)arr[i]->size))
 			continue;
+		unsigned long str_gbk = 0;
+		unsigned long str_sjis_kana = 0;
 		for (size_t j = 0; s[j]; ) {
 			unsigned char b0 = s[j];
 			if (b0 < 0x80) {
@@ -776,6 +782,7 @@ static void scan_string_array_encoding(struct string **arr, int count,
 				if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
 						|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
 					gbk_score++;
+					str_gbk++;
 				} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
 					gbk_invalid_a1_a9++;
 				} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
@@ -796,8 +803,10 @@ static void scan_string_array_encoding(struct string **arr, int count,
 					&& ((s[j + 1] >= 0x40 && s[j + 1] <= 0x7e) || (s[j + 1] >= 0x80 && s[j + 1] <= 0xfc))) {
 				unsigned char b1 = s[j + 1];
 				if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
-						|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)
-						|| (b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
+						|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)) {
+					sjis_score++;
+					str_sjis_kana++;
+				} else if ((b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
 						|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
 					sjis_score++;
 				}
@@ -806,11 +815,15 @@ static void scan_string_array_encoding(struct string **arr, int count,
 			}
 			j++;
 		}
+		if (str_gbk == 0 && str_sjis_kana >= 2)
+			mixed_sjis_kana += str_sjis_kana;
 	}
 	*gbk_score_out = gbk_score;
 	*sjis_score_out = sjis_score;
 	*gbk_low_trail_out = gbk_low_trail;
 	*gbk_invalid_a1_a9_out = gbk_invalid_a1_a9;
+	if (mixed_sjis_kana_out)
+		*mixed_sjis_kana_out = mixed_sjis_kana;
 }
 
 static enum ain_text_encoding ain_detect_text_encoding(struct ain *ain, bool *mixed_gbk_sjis_out)
@@ -820,10 +833,12 @@ static enum ain_text_encoding ain_detect_text_encoding(struct ain *ain, bool *mi
 	if (!ain)
 		return AIN_ENC_UNKNOWN;
 	unsigned long gbk_score = 0, sjis_score = 0, gbk_low_trail = 0, gbk_invalid_a1_a9 = 0;
+	unsigned long mixed_sjis_kana = 0;
 	scan_string_array_encoding(ain->messages, ain->nr_messages, &gbk_score, &sjis_score,
-			&gbk_low_trail, &gbk_invalid_a1_a9);
+			&gbk_low_trail, &gbk_invalid_a1_a9, &mixed_sjis_kana);
 	if (gbk_score >= 64 && gbk_invalid_a1_a9 * 8 < gbk_score && gbk_low_trail <= gbk_score && gbk_score > sjis_score) {
-		if (mixed_gbk_sjis_out && sjis_score >= 32)
+		if (mixed_gbk_sjis_out && mixed_sjis_kana >= 32
+				&& (uint64_t)mixed_sjis_kana * 100 >= (uint64_t)gbk_score)
 			*mixed_gbk_sjis_out = true;
 		return AIN_ENC_GBK;
 	}
@@ -831,9 +846,10 @@ static enum ain_text_encoding ain_detect_text_encoding(struct ain *ain, bool *mi
 		return AIN_ENC_SJIS;
 	if (gbk_score + sjis_score < 32) {
 		scan_string_array_encoding(ain->strings, ain->nr_strings, &gbk_score, &sjis_score,
-				&gbk_low_trail, &gbk_invalid_a1_a9);
+				&gbk_low_trail, &gbk_invalid_a1_a9, &mixed_sjis_kana);
 		if (gbk_score >= 64 && gbk_invalid_a1_a9 * 8 < gbk_score && gbk_low_trail <= gbk_score && gbk_score > sjis_score) {
-			if (mixed_gbk_sjis_out && sjis_score >= 32)
+			if (mixed_gbk_sjis_out && mixed_sjis_kana >= 32
+					&& (uint64_t)mixed_sjis_kana * 100 >= (uint64_t)gbk_score)
 				*mixed_gbk_sjis_out = true;
 			return AIN_ENC_GBK;
 		}

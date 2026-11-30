@@ -182,6 +182,36 @@ int main(void) {
     free(config.game_name);
     ain_free(partial);
 
+    // 5. Pure GBK AIN with many GBK/3 kanji (e.g. 欸/無/剣/書/報 in Rance 02/03)
+    //    MUST detect GBK and MUST NOT falsely set game_has_mixed_gbk_sjis_text!
+    struct ain *gbk_ext = ain_new(6, 0);
+    // GBK: "赶紧把聖剣和聖鎧买回来，欸無書報戦闘"
+    const char *gbk_ext_line = "\xb8\xcf\xbd\xf4\xb0\xd1\xc2\x7d\x84\x87\xba\xcd\xc2\x7d\xe6\x7a"
+                               "\xc2\xf2\xbb\xd8\xc0\xb4\xa3\xac\x9a\x47\x9f\x6f\x95\xf8\x88\xf3\x91\xe9\xea\x4c";
+    add_msgs(gbk_ext, gbk_ext_line, 80);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("Rance03CN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(gbk_ext);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == false);
+    free(config.game_name);
+    ain_free(gbk_ext);
+
+    // 6. Nearly-100% GBK AIN with tiny (<1%) leftover untranslated SJIS bonus lines
+    //    (like Rance 03's 16/56525 staff-room lines) MUST stay pure GBK (mixed = false).
+    struct ain *gbk_trace_sjis = ain_new(6, 0);
+    add_msgs(gbk_trace_sjis, gbk_line, 600);
+    add_msgs(gbk_trace_sjis, sjis_line, 4);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("Rance03CN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(gbk_trace_sjis);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == false);
+    free(config.game_name);
+    ain_free(gbk_trace_sjis);
+
     puts("OK");
     return 0;
 }

@@ -1426,6 +1426,72 @@ static bool display_number_char(int u)
 		|| u == 0xff0b || u == 0xff0d || u == 0xff0e || u == 0xff0f || u == 0xff1a;
 }
 
+static bool sjis_kana_codepoint(int u)
+{
+	return (u >= 0x3041 && u <= 0x3096) || (u >= 0x30a1 && u <= 0x30fa);
+}
+
+static bool sjis_unambiguous_punct_pair(const uint8_t *s)
+{
+	if (s[0] != 0x81)
+		return false;
+	uint8_t b1 = s[1];
+	// Exclude CP932 0x81 pairs whose GBK counterparts are real CJK/kanji characters
+	// (e.g. 丟 0x47, 両 0x49, 並 0x4b, 丼 0x53, 乗 0x5c, 亀 0x77, 亂 0x79,
+	//  亜 0x84, 亞 0x86, 仏 0x96, 仮 0xa2).
+	return (b1 >= 0x40 && b1 <= 0x46)
+		|| b1 == 0x48 || b1 == 0x5b || b1 == 0x5e || b1 == 0x60
+		|| (b1 >= 0x63 && b1 <= 0x6a)
+		|| (b1 >= 0x6d && b1 <= 0x76)
+		|| b1 == 0x78
+		|| (b1 >= 0x7a && b1 <= 0x7c)
+		|| b1 == 0x7e
+		|| (b1 >= 0x80 && b1 <= 0x81)
+		|| (b1 >= 0x99 && b1 <= 0xa1)
+		|| (b1 >= 0xa3 && b1 <= 0xab);
+}
+
+static bool cjk_string_is_pure_sjis(const uint8_t *s)
+{
+	size_t extended = 0, common = 0, total_kana = 0, run_kana = 0, max_run_kana = 0, sjis_punct = 0;
+	bool has_sjis_only = false;
+	while (*s) {
+		if (!gbk_display_pair(s)) {
+			run_kana = 0;
+			s++;
+			continue;
+		}
+		int sjis = sjis_display_pair(s);
+		int gbk = gbk_lookup(s[0], s[1]);
+		if (!sjis && gbk) {
+			if (!(s[0] == 0xa1 && s[1] == 0xa1)
+					&& !(s[0] == 0xa3 && s[1] >= 0xb0 && s[1] <= 0xb9))
+				return false;
+			run_kana = 0;
+		} else if (sjis) {
+			has_sjis_only |= !gbk;
+			if (sjis_kana_codepoint(sjis)) {
+				total_kana++;
+				run_kana++;
+				if (run_kana > max_run_kana)
+					max_run_kana = run_kana;
+			}
+			if (sjis_unambiguous_punct_pair(s))
+				sjis_punct++;
+			if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
+				common++;
+			else
+				extended++;
+		} else {
+			run_kana = 0;
+		}
+		s += 2;
+	}
+	if (common && (total_kana < 2 || extended / 3 < common))
+		return false;
+	return has_sjis_only || max_run_kana >= 2 || sjis_punct >= 1;
+}
+
 char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 {
 	char *out = sjis_display_question_to_gbk(text);
@@ -1433,6 +1499,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 		return out;
 
 	const uint8_t *start = (const uint8_t *)text;
+	bool str_pure_sjis = allow_ambiguous && cjk_string_is_pure_sjis(start);
 	const uint8_t *s = start;
 	while (*s) {
 		if (!gbk_display_pair(s)) {
@@ -1455,19 +1522,27 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			}
 			end += 2;
 		}
+		// Never classify a single 2-byte character (e.g. GBK 係 0x82 0x53 -> CP932 ４)
+		// as a numeric token; single CP932 numeric symbols are handled via sjis_punct.
+		if (end - s < 4)
+			token_is_numeric = false;
 		if (!allow_ambiguous && !(token_is_numeric && has_gbk_digit && has_sjis_separator)) {
 			s = end;
 			continue;
 		}
 		while (s < end) {
 			const uint8_t *run = s;
-			size_t extended = 0, common = 0;
-			bool has_sjis_only = false, has_kana = false, has_kanji = false;
+			size_t extended = 0, common = 0, kana_count = 0;
+			bool has_sjis_only = false, has_kanji = false;
+			bool has_sjis_punct = false, has_sjis_digit = false;
 			int u;
 			while (s < end && (u = sjis_display_pair(s)) > 0) {
 				has_sjis_only |= !gbk_lookup(s[0], s[1]);
-				has_kana |= (u >= 0x3041 && u <= 0x3096) || (u >= 0x30a1 && u <= 0x30fa);
+				if (sjis_kana_codepoint(u))
+					kana_count++;
 				has_kanji |= u >= 0x4e00 && u <= 0x9fff;
+				has_sjis_punct |= sjis_unambiguous_punct_pair(s);
+				has_sjis_digit |= u >= 0xff10 && u <= 0xff19;
 				if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
 					common++;
 				else
@@ -1478,12 +1553,25 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 				s += 2;
 				continue;
 			}
-			// Prefer GBK inside a GB2312 run, and require text evidence next to GBK.
-			if (!token_is_numeric && !has_sjis_only
-					&& ((common && (!has_kana || extended / 3 < common))
+			bool has_kana = kana_count > 0;
+			// Prefer GBK inside a GB2312 run, and require positive Shift-JIS evidence
+			// so dual-valid GBK/3+GBK/4 characters (e.g. char-by-char dialogue 剣/鎧/険/書/報
+			// or short kanji words like 戦闘/時間/標準) are never misread as CP932.
+			if (!token_is_numeric && !has_sjis_only) {
+				if ((common && (!has_kana || extended / 3 < common))
 						|| token_has_gbk_text
-						|| (token_has_gbk && (extended < 2 || (!has_kana && !has_kanji)))))
-				continue;
+						|| (token_has_gbk && (extended < 2 || (!has_kana && !has_kanji))))
+					continue;
+				if (!str_pure_sjis) {
+					if (extended == 1 && !common) {
+						if (!has_sjis_punct)
+							continue;
+					} else if (!(kana_count >= 2 || has_sjis_punct || has_sjis_digit
+							|| (kana_count == 1 && extended >= 3))) {
+						continue;
+					}
+				}
+			}
 			for (const uint8_t *p = run; p < s; p += 2) {
 				int code = sjis_display_pair(p);
 				if (!allow_ambiguous && code != 0xff0f && code != 0xff1a)
