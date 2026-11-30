@@ -1472,31 +1472,41 @@ static const uint8_t *sjis_find_matching_close_bracket(const uint8_t *s)
 	return NULL;
 }
 
+static bool sjis_codepoint_in_list(int u, const uint16_t *list, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		if (list[i] == (uint16_t)u)
+			return true;
+	}
+	return false;
+}
+
+static bool sjis_counter_prefix_codepoint(int u)
+{
+	static const uint16_t prefixes[] = {
+		0x4e0a, 0x4e0b, 0x4e2d, 0x5168, 0x524d, 0x53f3, 0x5404, 0x5927, // 上下中全前右各大
+		0x5c0f, 0x5de6, 0x5f8c, 0x65b0, 0x65e7, 0x6700, 0x6b8b, 0x6bce, // 小左後新旧最残毎
+		0x7b2c, 0x7d04, 0x8a08, 0x8d85,                                 // 第約計超
+	};
+	return u > 0 && u <= 0xffff && sjis_codepoint_in_list(u, prefixes, sizeof(prefixes) / sizeof(prefixes[0]));
+}
+
 static bool sjis_counter_kanji_codepoint(int u)
 {
-	switch (u) {
-	case 0x7ae0: // 章
-	case 0x8a71: // 話
-	case 0x90e8: // 部
-	case 0x5dfb: // 巻
-	case 0x968e: // 階
-	case 0x756a: // 番
-	case 0x56de: // 回
-	case 0x6226: // 戦
-	case 0x5e55: // 幕
-	case 0x7bc0: // 節
-	case 0x6bb5: // 段
-	case 0x4f4d: // 位
-	case 0x65e5: // 日
-	case 0x6708: // 月
-	case 0x5e74: // 年
-	case 0x6642: // 時
-	case 0x5206: // 分
-	case 0x79d2: // 秒
-		return true;
-	default:
-		return false;
-	}
+	static const uint16_t counters[] = {
+		0x4e07, 0x4e21, 0x4eba, 0x4ef6, 0x4f4d, 0x4f53, 0x500b, 0x500d, // 万両人件位体個倍
+		0x5104, 0x5186, 0x518a, 0x5206, 0x5217, 0x5272, 0x52dd, 0x5339, // 億円冊分列割勝匹
+		0x533a, 0x5343, 0x53f0, 0x53f7, 0x540d, 0x54c1, 0x56de, 0x578b, // 区千台号名品回型
+		0x5ba4, 0x5bfe, 0x5c64, 0x5dfb, 0x5e2d, 0x5e55, 0x5e74, 0x5ea6, // 室対層巻席幕年度
+		0x5f0f, 0x5f3e, 0x6226, 0x624b, 0x624d, 0x6483, 0x6557, 0x65e5, // 式弾戦手才撃敗日
+		0x6642, 0x6708, 0x672c, 0x676f, 0x679a, 0x67a0, 0x68df, 0x6a5f, // 時月本杯枚枠棟機
+		0x6b21, 0x6b69, 0x6b73, 0x6bb5, 0x70b9, 0x7389, 0x756a, 0x767a, // 次歩歳段点玉番発
+		0x767e, 0x76ee, 0x7740, 0x79d2, 0x7a2e, 0x7ae0, 0x7b49, 0x7bb1, // 百目着秒種章等箱
+		0x7bc0, 0x7c92, 0x7d1a, 0x7d44, 0x7f36, 0x7fbd, 0x8272, 0x884c, // 節粒級組缶羽色行
+		0x888b, 0x8a71, 0x8db3, 0x8ecd, 0x8ed2, 0x9023, 0x9031, 0x90e8, // 袋話足軍軒連週部
+		0x91cd, 0x9663, 0x968a, 0x968e, 0x96bb, 0x9762, 0x9801, 0x982d, // 重陣隊階隻面頁頭
+	};
+	return u > 0 && u <= 0xffff && sjis_codepoint_in_list(u, counters, sizeof(counters) / sizeof(counters[0]));
 }
 
 static bool cjk_string_is_pure_sjis(const uint8_t *s)
@@ -1619,7 +1629,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 					// so GBK words like 係數 or 關係欄 stay GBK.
 					if (!(s[0] == 0x82 && s[1] == 0x53)) {
 						has_counter_digit = true;
-					} else if (prev_u == 0x7b2c
+					} else if (sjis_counter_prefix_codepoint(prev_u)
 							|| (s + 2 < end && sjis_counter_kanji_codepoint(sjis_display_pair(s + 2)))) {
 						has_counter_digit = true;
 					}

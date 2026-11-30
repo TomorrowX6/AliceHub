@@ -723,11 +723,17 @@ int main(void)
         free_string(src);
         free(p1); free(p2); free(p3); free(p4); free(p5);
     }
-    /* Single-digit CP932 chapter counters beside GBK text must still convert, while GBK 係數/關係欄 stay GBK. */
+    /* Single-digit CP932 chapter/quantity counters beside GBK text must still convert, while GBK 係數/關係欄 stay GBK. */
     check("第１章 ", "存档", "第１章 存档");
     check("第４章 ", "存档", "第４章 存档");
     check("４章 ", "存档", "４章 存档");
     check("１章 ", "存档", "１章 存档");
+    check("全４人 ", "存档", "全４人 存档");
+    check("全４個 ", "存档", "全４個 存档");
+    check("４個 ", "存档", "４個 存档");
+    check("４人 ", "存档", "４人 存档");
+    check("４枚 ", "存档", "４枚 存档");
+    check("４台 ", "存档", "４台 存档");
     const char *config_labels[] = {
         " 显示示例信息", " 跳过文本中，削除各种演出使其高速化", " 不启用", " ２ｘ", " ４ｘ", " ８ｘ"
     };
