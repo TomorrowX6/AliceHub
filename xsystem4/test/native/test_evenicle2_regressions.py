@@ -722,6 +722,10 @@ int main(void)
         free_string(src);
         free(p1); free(p2); free(p3); free(p4); free(p5);
     }
+    /* Single-digit CP932 chapter counters beside GBK text must still convert, while GBK 係數 stays GBK. */
+    check("第１章 ", "存档", "第１章 存档");
+    check("第４章 ", "存档", "第４章 存档");
+    check("１章 ", "存档", "１章 存档");
     const char *config_labels[] = {
         " 显示示例信息", " 跳过文本中，削除各种演出使其高速化", " 不启用", " ２ｘ", " ４ｘ", " ８ｘ"
     };

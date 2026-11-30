@@ -287,6 +287,22 @@ int main(void) {
     free(config.game_name);
     ain_free(sjis_fmt);
 
+    // 11. Odd half-width katakana prefix followed by high-trail kana + low-trail kana
+    //     (e.g. "ﾃｽﾄをオン": C3 BD C4 82 F0 83 49 83 93) MUST NOT split 'オ' (83 49)!
+    struct ain *hw_mixed_trail = ain_new(6, 0);
+    const char *hw_on_line = "\xc3\xbd\xc4\x82\xf0\x83\x49\x83\x93";
+    add_msgs(hw_mixed_trail, gbk_line, 12);
+    add_msgs(hw_mixed_trail, hw_on_line, 16);
+    add_msgs(hw_mixed_trail, "\x83\x89\x83\x93\x83\x58", 1); // "ランス"
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("HwMixedTrailCN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(hw_mixed_trail);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == true);
+    free(config.game_name);
+    ain_free(hw_mixed_trail);
+
     puts("OK");
     return 0;
 }

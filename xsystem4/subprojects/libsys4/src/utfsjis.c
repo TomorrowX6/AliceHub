@@ -1554,6 +1554,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			const uint8_t *run = s;
 			size_t extended = 0, common = 0, kana_count = 0, sjis_digit_count = 0;
 			bool has_sjis_only = false, has_kanji = false, has_sjis_punct = false;
+			bool has_non_ambiguous_sjis_digit = false;
 			const uint8_t *pending_corner_close = NULL;
 			const uint8_t *pending_lenticular_close = NULL;
 			int u;
@@ -1581,8 +1582,13 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 						pending_lenticular_close = close;
 					}
 				}
-				if (u >= 0xff10 && u <= 0xff19)
+				if (u >= 0xff10 && u <= 0xff19) {
 					sjis_digit_count++;
+					// Only 0x82 0x53 (CP932 '４') collides with a common GBK kanji ('係');
+					// the other nine CP932 full-width digits map to archaic GBK glyphs.
+					if (!(s[0] == 0x82 && s[1] == 0x53))
+						has_non_ambiguous_sjis_digit = true;
+				}
 				if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
 					common++;
 				else
@@ -1607,6 +1613,8 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 						if (!has_sjis_punct)
 							continue;
 					} else if (!(kana_count >= 2 || has_sjis_punct || sjis_digit_count >= 2
+							|| has_non_ambiguous_sjis_digit
+							|| (sjis_digit_count == 1 && extended >= 3)
 							|| (kana_count == 1 && extended >= 3))) {
 						continue;
 					}
