@@ -1472,6 +1472,14 @@ static const uint8_t *sjis_find_matching_close_bracket(const uint8_t *s)
 	return NULL;
 }
 
+static bool sjis_jis_l1_kanji_pair(const uint8_t *s)
+{
+	uint8_t b0 = s[0], b1 = s[1];
+	return (b0 == 0x88 && b1 >= 0x9f && b1 <= 0xfc)
+		|| (b0 >= 0x89 && b0 <= 0x97 && b1 >= 0x40 && b1 <= 0xfc && b1 != 0x7f)
+		|| (b0 == 0x98 && b1 >= 0x40 && b1 <= 0x72);
+}
+
 static bool sjis_codepoint_in_list(int u, const uint16_t *list, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
@@ -1483,28 +1491,33 @@ static bool sjis_codepoint_in_list(int u, const uint16_t *list, size_t n)
 
 static bool sjis_counter_prefix_codepoint(int u)
 {
+	// Exclude prefixes whose CP932 bytes collide with real GBK/Traditional Chinese
+	// characters (e.g. 旧 8B 8C = 媽, 下 89 BA = 壓, 小 8F AC = 彫).
 	static const uint16_t prefixes[] = {
-		0x4e0a, 0x4e0b, 0x4e2d, 0x5168, 0x524d, 0x53f3, 0x5404, 0x5927, // 上下中全前右各大
-		0x5c0f, 0x5de6, 0x5f8c, 0x65b0, 0x65e7, 0x6700, 0x6b8b, 0x6bce, // 小左後新旧最残毎
-		0x7b2c, 0x7d04, 0x8a08, 0x8d85,                                 // 第約計超
+		0x4e0a, 0x4e2d, 0x5168, 0x524d, 0x53f3, 0x5404, 0x5927, // 上中全前右各大
+		0x5de6, 0x5f8c, 0x65b0, 0x6700, 0x6b8b, 0x6bce,         // 左後新最残毎
+		0x7b2c, 0x7d04, 0x8a08, 0x8d85,                         // 第約計超
 	};
 	return u > 0 && u <= 0xffff && sjis_codepoint_in_list(u, prefixes, sizeof(prefixes) / sizeof(prefixes[0]));
 }
 
 static bool sjis_counter_kanji_codepoint(int u)
 {
+	// Exclude suffixes whose CP932 bytes collide with real GBK/Traditional Chinese
+	// characters (e.g. 重 8F 64 = 廳, 件 8C 8F = 審, 次 8E 9F = 師, 月 8C 8E = 寧,
+	// 日 93 FA = 擔, 巻 8A AA = 姫, 段 92 69 = 抜, 着 92 85 = 拝, 瓶 95 72 = 時).
 	static const uint16_t counters[] = {
-		0x4e07, 0x4e21, 0x4eba, 0x4ef6, 0x4f4d, 0x4f53, 0x500b, 0x500d, // 万両人件位体個倍
+		0x4e07, 0x4e21, 0x4eba, 0x4f4d, 0x4f53, 0x500b, 0x500d, // 万両人位体個倍
 		0x5104, 0x5186, 0x518a, 0x5206, 0x5217, 0x5272, 0x52dd, 0x5339, // 億円冊分列割勝匹
 		0x533a, 0x5343, 0x53f0, 0x53f7, 0x540d, 0x54c1, 0x56de, 0x578b, // 区千台号名品回型
-		0x5ba4, 0x5bfe, 0x5c64, 0x5dfb, 0x5e2d, 0x5e55, 0x5e74, 0x5ea6, // 室対層巻席幕年度
-		0x5f0f, 0x5f3e, 0x6226, 0x624b, 0x624d, 0x6483, 0x6557, 0x65e5, // 式弾戦手才撃敗日
-		0x6642, 0x6708, 0x672c, 0x676f, 0x679a, 0x67a0, 0x68df, 0x6a5f, // 時月本杯枚枠棟機
-		0x6b21, 0x6b69, 0x6b73, 0x6bb5, 0x70b9, 0x7389, 0x756a, 0x767a, // 次歩歳段点玉番発
-		0x767e, 0x76ee, 0x7740, 0x79d2, 0x7a2e, 0x7ae0, 0x7b49, 0x7bb1, // 百目着秒種章等箱
+		0x5ba4, 0x5bfe, 0x5c64, 0x5e2d, 0x5e55, 0x5e74, 0x5ea6, // 室対層席幕年度
+		0x5f0f, 0x5f3e, 0x6226, 0x624b, 0x624d, 0x6483, 0x6557, // 式弾戦手才撃敗
+		0x6642, 0x672c, 0x676f, 0x679a, 0x67a0, 0x68df, 0x6a5f, // 時本杯枚枠棟機
+		0x6b69, 0x6b73, 0x70b9, 0x7389, 0x756a, 0x767a,         // 歩歳点玉番発
+		0x767e, 0x76ee, 0x79d2, 0x7a2e, 0x7ae0, 0x7b49, 0x7bb1, // 百目秒種章等箱
 		0x7bc0, 0x7c92, 0x7d1a, 0x7d44, 0x7f36, 0x7fbd, 0x8272, 0x884c, // 節粒級組缶羽色行
 		0x888b, 0x8a71, 0x8db3, 0x8ecd, 0x8ed2, 0x9023, 0x9031, 0x90e8, // 袋話足軍軒連週部
-		0x91cd, 0x9663, 0x968a, 0x968e, 0x96bb, 0x9762, 0x9801, 0x982d, // 重陣隊階隻面頁頭
+		0x9663, 0x968a, 0x968e, 0x96bb, 0x9762, 0x9801, 0x982d, // 陣隊階隻面頁頭
 	};
 	return u > 0 && u <= 0xffff && sjis_codepoint_in_list(u, counters, sizeof(counters) / sizeof(counters[0]));
 }
@@ -1593,8 +1606,8 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 		while (s < end) {
 			const uint8_t *run = s;
 			size_t extended = 0, common = 0, kana_count = 0, sjis_digit_count = 0;
-			bool has_sjis_only = false, has_kanji = false, has_sjis_punct = false;
-			bool has_counter_digit = false;
+			bool has_sjis_only = false, has_kanji = false, has_jis_l1_kanji = false;
+			bool has_sjis_punct = false, has_counter_digit = false;
 			const uint8_t *pending_corner_close = NULL;
 			const uint8_t *pending_lenticular_close = NULL;
 			int u, prev_u = 0;
@@ -1603,6 +1616,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 				if (sjis_kana_codepoint(u))
 					kana_count++;
 				has_kanji |= u >= 0x4e00 && u <= 0x9fff;
+				has_jis_l1_kanji |= sjis_jis_l1_kanji_pair(s);
 				if (sjis_unambiguous_punct_pair(s)) {
 					has_sjis_punct = true;
 				} else if (s[0] == 0x81 && s[1] == 0x77
@@ -1660,7 +1674,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 							continue;
 					} else if (!(kana_count >= 2 || has_sjis_punct || sjis_digit_count >= 2
 							|| has_counter_digit
-							|| (kana_count == 1 && extended >= 3))) {
+							|| (kana_count == 1 && (extended >= 3 || has_jis_l1_kanji)))) {
 						continue;
 					}
 				}
