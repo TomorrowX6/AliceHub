@@ -2,6 +2,8 @@ package io.github.kichikuou.xsystem4
 
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -20,6 +22,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MenuItem
@@ -52,6 +55,7 @@ class SettingsActivity : ThemedActivity() {
 
     private companion object {
         const val RECENT_SHARED_REPORT_PROTECT_MS = 3_600_000L
+        const val QQ_GROUP_NUMBER = "383917628"
     }
 
     private data class CacheScanResult(
@@ -567,7 +571,10 @@ class SettingsActivity : ThemedActivity() {
         }
         val qrWidth = (dm.widthPixels - UiKit.dpInt(this, 64))
             .coerceIn(UiKit.dpInt(this, 220), UiKit.dpInt(this, 310))
-        val qrMaxHeight = (dm.heightPixels * 0.68f).toInt()
+        val maxByRatio = (dm.heightPixels * 0.60f).toInt().coerceAtLeast(1)
+        val qrMaxHeight = (dm.heightPixels - UiKit.dpInt(this, 180))
+            .coerceAtMost(maxByRatio)
+            .coerceAtLeast(UiKit.dpInt(this, 120).coerceAtMost(maxByRatio))
 
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -592,6 +599,12 @@ class SettingsActivity : ThemedActivity() {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         )
+        val effectiveQrWidth = if (qrBitmap != null && qrBitmap.height > 0) {
+            val maxWidthForHeight = (qrMaxHeight.toFloat() * qrBitmap.width / qrBitmap.height).toInt()
+            qrWidth.coerceAtMost(maxWidthForHeight.coerceAtLeast(1))
+        } else {
+            qrWidth
+        }
         val qrView = ImageView(this).apply {
             if (qrBitmap != null) {
                 setImageBitmap(qrBitmap)
@@ -608,10 +621,51 @@ class SettingsActivity : ThemedActivity() {
             clipToOutline = true
         }
 
+        val copyBtn = Button(this).apply {
+            text = getString(R.string.qq_group_copy_button, QQ_GROUP_NUMBER)
+            isAllCaps = false
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minHeight = UiKit.dpInt(this@SettingsActivity, 48)
+            minimumHeight = UiKit.dpInt(this@SettingsActivity, 48)
+            elevation = 0f
+            stateListAnimator = null
+            setPadding(
+                UiKit.dpInt(this@SettingsActivity, 16),
+                UiKit.dpInt(this@SettingsActivity, 12),
+                UiKit.dpInt(this@SettingsActivity, 16),
+                UiKit.dpInt(this@SettingsActivity, 12)
+            )
+            background = getDrawable(R.drawable.bg_btn_filled)?.mutate()
+            setTextColor(UiKit.onPrimaryColor(this@SettingsActivity))
+            setOnClickListener {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    if (cm != null) {
+                        cm.setPrimaryClip(
+                            ClipData.newPlainText(
+                                getString(R.string.action_qq_group),
+                                QQ_GROUP_NUMBER
+                            )
+                        )
+                        Toast.makeText(
+                            this@SettingsActivity,
+                            getString(R.string.qq_group_copied, QQ_GROUP_NUMBER),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
         val topRadius = UiKit.dp(this, 24f)
         val basePadH = UiKit.dpInt(this, 24)
         val basePadTop = UiKit.dpInt(this, 12)
-        val basePadBottom = UiKit.dpInt(this, 28)
+        val basePadBottom = UiKit.dpInt(this, 24)
 
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -641,9 +695,18 @@ class SettingsActivity : ThemedActivity() {
             addView(
                 qrView,
                 LinearLayout.LayoutParams(
-                    qrWidth,
+                    effectiveQrWidth,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
+            )
+            addView(
+                copyBtn,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = UiKit.dpInt(this@SettingsActivity, 18)
+                }
             )
         }
 
