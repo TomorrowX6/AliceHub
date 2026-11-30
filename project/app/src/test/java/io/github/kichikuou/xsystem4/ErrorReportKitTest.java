@@ -179,4 +179,60 @@ public class ErrorReportKitTest {
         assertNotNull(pending);
         assertEquals(legacySys35Crash.getCanonicalPath(), pending.getFirst().getCanonicalPath());
     }
+
+    @Test
+    public void findLatestErrorLogFilePicksNewestAcrossCrashAndSynthesizedLastError() throws IOException {
+        Context context = RuntimeEnvironment.getApplication();
+        long now = System.currentTimeMillis();
+        long oldTime = now - 60_000L;
+        setSeenMtime(context, now + 60_000L);
+
+        File oldCrash = new File(context.getFilesDir(), "saves/OldGame/crash.log");
+        writeFile(
+                oldCrash,
+                "============================================================\n"
+                        + "AliceHub Crash Report\n"
+                        + "============================================================\n"
+                        + "Timestamp   : " + formatHuman(oldTime) + "\n"
+                        + "Crash Type  : FATAL SIGNAL\n"
+                        + "Error       : old crash\n",
+                oldTime);
+
+        ErrorReportKit.ReportData built = ErrorReportKit.INSTANCE.buildFromGameMessageBox(
+                context,
+                "Script Error",
+                "Null pointer dereference in battle.jaf",
+                null,
+                null,
+                false);
+        assertTrue(built.getDisplayLogText().contains("Null pointer dereference in battle.jaf"));
+
+        File latest = ErrorReportKit.INSTANCE.findLatestErrorLogFile(context);
+        assertNotNull(latest);
+        assertEquals("last_error.log", latest.getName());
+        assertNull(
+                "Persisted last_error.log must not trigger a duplicate pending crash dialog",
+                ErrorReportKit.INSTANCE.findPendingCrashFile(context));
+
+        ErrorReportKit.ReportData reloaded = ErrorReportKit.INSTANCE.buildFromLogFile(context, latest, null);
+        assertEquals("Null pointer dereference in battle.jaf", reloaded.getSummary());
+
+        File extDir = context.getExternalFilesDir(null);
+        assertNotNull(extDir);
+        long newerTime = now + 5_000L;
+        File extCrash = new File(extDir, "crash.log");
+        writeFile(
+                extCrash,
+                "============================================================\n"
+                        + "AliceHub Crash Report\n"
+                        + "============================================================\n"
+                        + "Timestamp   : " + formatHuman(newerTime) + "\n"
+                        + "Crash Type  : FATAL SIGNAL\n"
+                        + "Signal      : 11 - SIGSEGV\n",
+                newerTime);
+
+        File latestAfterExtCrash = ErrorReportKit.INSTANCE.findLatestErrorLogFile(context);
+        assertNotNull(latestAfterExtCrash);
+        assertEquals(extCrash.getCanonicalPath(), latestAfterExtCrash.getCanonicalPath());
+    }
 }
