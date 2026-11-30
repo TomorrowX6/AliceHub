@@ -156,6 +156,12 @@ static const LiveGameActions supported_actions[] = {
        "Unlocked all CG & BGM (saved).", true},
       {NULL, NULL, NULL, false},
       {NULL, NULL, NULL, false}}},
+    {"rance02",
+     {{"Unlock All CG & Clear Flags", "{\"r02UnlockGallery\":true}",
+       "Unlocked all CG & clear flags (saved).", true},
+      {NULL, NULL, NULL, false},
+      {NULL, NULL, NULL, false},
+      {NULL, NULL, NULL, false}}},
 };
 
 static const LiveGameActions *find_actions(const char *game)

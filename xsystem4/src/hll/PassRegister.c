@@ -63,10 +63,12 @@ struct passregister {
 	int *integers;
 	size_t nr_strings;
 	char **strings;
+	bool dirty;
 };
 
 static size_t nr_registers = 0;
 static struct passregister *registers = NULL;
+static int passregister_batch_depth = 0;
 
 static int compare_int(const void *a, const void *b) {
     return (*(int*)a - *(int*)b);
@@ -137,6 +139,34 @@ static void write_register(unsigned handle)
 	}
 	if (!atomic_save_commit(f, reg->filename, tmp_path, false)) {
 		WARNING("Error writing to save file: %s: %s", display_utf0(reg->filename), strerror(errno));
+	}
+}
+
+static void maybe_write_register(unsigned handle)
+{
+	if (passregister_batch_depth > 0) {
+		registers[handle].dirty = true;
+		return;
+	}
+	registers[handle].dirty = false;
+	write_register(handle);
+}
+
+void passregister_set_batch(bool enabled)
+{
+	if (enabled) {
+		passregister_batch_depth++;
+		return;
+	}
+	if (passregister_batch_depth > 0)
+		passregister_batch_depth--;
+	if (passregister_batch_depth > 0)
+		return;
+	for (size_t i = 0; i < nr_registers; i++) {
+		if (registers[i].dirty && registers[i].filename) {
+			registers[i].dirty = false;
+			write_register((unsigned)i);
+		}
 	}
 }
 
@@ -261,6 +291,7 @@ static void read_register(unsigned handle, const char *filename)
 {
 	struct passregister *reg = registers + handle;
 	free_register_entries(reg);
+	reg->dirty = false;
 	free(reg->filename);
 	reg->filename = savedir_path(filename);
 
@@ -315,7 +346,7 @@ static bool PassRegister_RegistNumber(int handle, int n)
 	// NOTE: this could be improved by using O(n) insertion
 	reg->integers[reg->nr_integers++] = n;
 	qsort(reg->integers, reg->nr_integers, sizeof(int), compare_int);
-	write_register(handle);
+	maybe_write_register(handle);
 	return true;
 }
 
@@ -346,7 +377,7 @@ static bool PassRegister_RegistText(int handle, struct string *text)
 	// NOTE: this could be improved by using O(n) insertion
 	reg->strings[reg->nr_strings++] = strdup(text->text);
 	qsort(reg->strings, reg->nr_strings, sizeof(char*), compare_string);
-	write_register(handle);
+	maybe_write_register(handle);
 	return true;
 }
 
@@ -361,7 +392,7 @@ static bool PassRegister_UnregistNumber(int handle, int n)
 		int i = found - reg->integers;
 		reg->nr_integers--;
 		memmove(found, found + 1, (reg->nr_integers - i) * sizeof(int));
-		write_register(handle);
+		maybe_write_register(handle);
 	}
 	return true;
 }
@@ -378,7 +409,7 @@ static bool PassRegister_UnregistText(int handle, struct string *text)
 		free(*found);
 		reg->nr_strings--;
 		memmove(found, found + 1, (reg->nr_strings - i) * sizeof(char*));
-		write_register(handle);
+		maybe_write_register(handle);
 	}
 	return true;
 }
@@ -393,7 +424,7 @@ static bool PassRegister_UnregistAll(int handle)
 		return true;
 
 	free_register_entries(reg);
-	write_register(handle);
+	maybe_write_register(handle);
 	return true;
 }
 
@@ -413,6 +444,7 @@ static bool PassRegister_ExistText(int handle, struct string *text)
 
 static void PassRegister_fini(void)
 {
+	passregister_batch_depth = 0;
 	for (size_t i = 0; i < nr_registers; i++) {
 		free(registers[i].filename);
 		free_register_entries(&registers[i]);
