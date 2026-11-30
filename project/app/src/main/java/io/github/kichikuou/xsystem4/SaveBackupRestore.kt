@@ -84,6 +84,17 @@ internal object SaveBackupRestore {
             if (saveDir.exists()) {
                 val liveEntries = saveDir.listFiles()
                     ?: throw IOException("Cannot list original saves")
+                fun copyFilePreservingTime(source: File, destination: File) {
+                    val dstParent = destination.parentFile
+                    if (dstParent != null && !dstParent.isDirectory && !dstParent.mkdirs()) {
+                        throw IOException("Cannot create staging directory: $dstParent")
+                    }
+                    source.copyTo(destination, overwrite = true)
+                    val mtime = source.lastModified()
+                    if (mtime > 0L) {
+                        destination.setLastModified(mtime)
+                    }
+                }
                 fun copyStrictly(source: File, destination: File) {
                     if (source.isDirectory) {
                         if (!createDirectory(destination)) {
@@ -95,13 +106,36 @@ internal object SaveBackupRestore {
                             copyStrictly(child, File(destination, child.name))
                         }
                     } else {
-                        destination.parentFile?.mkdirs()
-                        source.copyTo(destination)
+                        copyFilePreservingTime(source, destination)
+                    }
+                }
+                fun hasFileAncestor(dir: File, stopAt: File): Boolean {
+                    var cur: File? = dir
+                    while (cur != null && cur != stopAt) {
+                        if (cur.exists() && !cur.isDirectory) return true
+                        cur = cur.parentFile
+                    }
+                    return false
+                }
+                fun preserveDiagnosticLogs(sourceDir: File, targetDir: File) {
+                    val children = sourceDir.listFiles()
+                        ?: throw IOException("Cannot list original saves: $sourceDir")
+                    for (child in children) {
+                        if (child.name.startsWith(".")) continue
+                        val dst = File(targetDir, child.name)
+                        if (child.isDirectory) {
+                            preserveDiagnosticLogs(child, dst)
+                        } else if (child.isFile && isDiagnosticLogFile(child.name)) {
+                            val dstParent = dst.parentFile
+                            if (dst.isDirectory || (dstParent != null && hasFileAncestor(dstParent, staging))) continue
+                            copyFilePreservingTime(child, dst)
+                        }
                     }
                 }
                 for (entry in liveEntries.filter { it.name.startsWith(".") }) {
                     copyStrictly(entry, File(staging, entry.name))
                 }
+                preserveDiagnosticLogs(saveDir, staging)
             }
             if (saveDir.exists()) {
                 val oldDir = Files.createTempDirectory(parent.toPath(), ".restore_old_").toFile()
@@ -148,5 +182,40 @@ internal object SaveBackupRestore {
             } catch (_: Exception) {
             }
         }
+    }
+
+    /**
+     * Deletes user save files in [saveDir] while preserving hidden metadata (e.g. `.settings`)
+     * and diagnostic log files (including nested ones and their modification times).
+     */
+    fun clearSaveFiles(saveDir: File) {
+        if (!saveDir.isDirectory) return
+        fun clearDir(dir: File, isRoot: Boolean): Boolean {
+            val children = dir.listFiles()
+                ?: throw IOException("Cannot list save directory: $dir")
+            var preservedAny = false
+            for (child in children) {
+                if (child.name.startsWith(".")) {
+                    preservedAny = true
+                    continue
+                }
+                if (child.isDirectory) {
+                    val childPreserved = clearDir(child, isRoot = false)
+                    if (childPreserved) {
+                        preservedAny = true
+                    } else if (!child.delete() && child.exists()) {
+                        throw IOException("Failed to delete save directory: ${child.name}")
+                    }
+                } else if (isDiagnosticLogFile(child.name)) {
+                    preservedAny = true
+                } else {
+                    if (!child.delete() && child.exists()) {
+                        throw IOException("Failed to delete save file: ${child.name}")
+                    }
+                }
+            }
+            return preservedAny || isRoot
+        }
+        clearDir(saveDir, isRoot = true)
     }
 }

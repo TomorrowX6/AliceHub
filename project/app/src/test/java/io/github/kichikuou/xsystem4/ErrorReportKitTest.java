@@ -334,4 +334,57 @@ public class ErrorReportKitTest {
         assertEquals(extCrash.getCanonicalPath(), latest.getCanonicalPath());
         assertNull(ErrorReportKit.INSTANCE.findPendingCrashFile(context));
     }
+
+    @Test
+    public void restoringSavesPreservesLiveTimestamplessCrashWithoutBumpingItsTimestamp() throws IOException {
+        Context context = RuntimeEnvironment.getApplication();
+        long now = System.currentTimeMillis();
+        long oldCrashTime = ((now - 300_000L) / 1000L) * 1000L;
+        long newerCrashTime = ((now - 60_000L) / 1000L) * 1000L;
+        setSeenMtime(context, now - 30_000L);
+
+        File extDir = context.getExternalFilesDir(null);
+        assertNotNull(extDir);
+        File extCrash = new File(extDir, "crash.log");
+        writeFile(
+                extCrash,
+                "============================================================\n"
+                        + "AliceHub Crash Report\n"
+                        + "============================================================\n"
+                        + "Timestamp   : " + formatHuman(newerCrashTime) + "\n"
+                        + "Crash Type  : FATAL SIGNAL\n"
+                        + "Signal      : 11 - SIGSEGV\n",
+                newerCrashTime);
+
+        File saveDir = new File(context.getFilesDir(), "saves/Kichikuou");
+        File liveLegacyCrash = new File(saveDir, "crash.log");
+        writeFile(
+                liveLegacyCrash,
+                "=== XSystem35 Crash Report ===\nReason: old live crash\nPage: 1 Address: 0x10\n",
+                oldCrashTime);
+
+        File backup = tmp.newFile("save_only_backup.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(backup.toPath()))) {
+            byte[] saveBytes = "restored-save".getBytes(StandardCharsets.UTF_8);
+            ZipEntry saveEntry = new ZipEntry("SaveData/slot01.asd");
+            saveEntry.setMethod(ZipEntry.STORED);
+            saveEntry.setSize(saveBytes.length);
+            saveEntry.setCompressedSize(saveBytes.length);
+            CRC32 crc = new CRC32();
+            crc.update(saveBytes);
+            saveEntry.setCrc(crc.getValue());
+            zos.putNextEntry(saveEntry);
+            zos.write(saveBytes);
+            zos.closeEntry();
+        }
+
+        assertEquals(1, SaveBackupRestore.INSTANCE.restore(backup, saveDir));
+        assertTrue(liveLegacyCrash.isFile());
+        assertEquals(oldCrashTime, liveLegacyCrash.lastModified());
+
+        File latest = ErrorReportKit.INSTANCE.findLatestErrorLogFile(context);
+        assertNotNull(latest);
+        assertEquals(extCrash.getCanonicalPath(), latest.getCanonicalPath());
+        assertNull(ErrorReportKit.INSTANCE.findPendingCrashFile(context));
+    }
 }

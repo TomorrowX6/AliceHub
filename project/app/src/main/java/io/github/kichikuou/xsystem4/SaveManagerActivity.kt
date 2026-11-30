@@ -1087,13 +1087,7 @@ class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                         }
                     }
                     ensureProcessStoppedOnIo(appCtx)
-                    targetDir.listFiles()
-                        ?.filter { !it.name.startsWith(".") }
-                        ?.forEach { child ->
-                            if (!child.deleteRecursively() && child.exists()) {
-                                throw IOException("Failed to delete save file: ${child.name}")
-                            }
-                        }
+                    SaveBackupRestore.clearSaveFiles(targetDir)
                 }
                 onHost {
                     it.dismissProgress()
