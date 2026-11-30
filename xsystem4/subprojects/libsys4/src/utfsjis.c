@@ -1451,10 +1451,10 @@ static bool sjis_unambiguous_punct_pair(const uint8_t *s)
 		|| (b1 >= 0xa3 && b1 <= 0xab);
 }
 
-static bool sjis_has_matching_close_bracket(const uint8_t *s)
+static const uint8_t *sjis_find_matching_close_bracket(const uint8_t *s)
 {
 	if (s[0] != 0x81 || (s[1] != 0x77 && s[1] != 0x79))
-		return false;
+		return NULL;
 	uint8_t close_b1 = s[1] + 1; // 0x77 『 -> 0x78 』, 0x79 【 -> 0x7a 】
 	const uint8_t *p = s + 2;
 	while (*p) {
@@ -1463,10 +1463,10 @@ static bool sjis_has_matching_close_bracket(const uint8_t *s)
 			continue;
 		}
 		if (p[0] == 0x81 && p[1] == close_b1)
-			return true;
+			return p;
 		p += 2;
 	}
-	return false;
+	return NULL;
 }
 
 static bool cjk_string_is_pure_sjis(const uint8_t *s)
@@ -1518,6 +1518,8 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 
 	const uint8_t *start = (const uint8_t *)text;
 	bool str_pure_sjis = allow_ambiguous && cjk_string_is_pure_sjis(start);
+	const uint8_t *matched_corner_close = NULL;
+	const uint8_t *matched_lenticular_close = NULL;
 	const uint8_t *s = start;
 	while (*s) {
 		if (!gbk_display_pair(s)) {
@@ -1550,18 +1552,37 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 		}
 		while (s < end) {
 			const uint8_t *run = s;
-			size_t extended = 0, common = 0, kana_count = 0;
-			bool has_sjis_only = false, has_kanji = false;
-			bool has_sjis_punct = false, has_sjis_digit = false;
+			size_t extended = 0, common = 0, kana_count = 0, sjis_digit_count = 0;
+			bool has_sjis_only = false, has_kanji = false, has_sjis_punct = false;
+			const uint8_t *pending_corner_close = NULL;
+			const uint8_t *pending_lenticular_close = NULL;
 			int u;
 			while (s < end && (u = sjis_display_pair(s)) > 0) {
 				has_sjis_only |= !gbk_lookup(s[0], s[1]);
 				if (sjis_kana_codepoint(u))
 					kana_count++;
 				has_kanji |= u >= 0x4e00 && u <= 0x9fff;
-				has_sjis_punct |= sjis_unambiguous_punct_pair(s)
-					|| sjis_has_matching_close_bracket(s);
-				has_sjis_digit |= u >= 0xff10 && u <= 0xff19;
+				if (sjis_unambiguous_punct_pair(s)) {
+					has_sjis_punct = true;
+				} else if (s[0] == 0x81 && s[1] == 0x77
+						&& (!matched_corner_close || s >= matched_corner_close)
+						&& !pending_corner_close) {
+					const uint8_t *close = sjis_find_matching_close_bracket(s);
+					if (close) {
+						has_sjis_punct = true;
+						pending_corner_close = close;
+					}
+				} else if (s[0] == 0x81 && s[1] == 0x79
+						&& (!matched_lenticular_close || s >= matched_lenticular_close)
+						&& !pending_lenticular_close) {
+					const uint8_t *close = sjis_find_matching_close_bracket(s);
+					if (close) {
+						has_sjis_punct = true;
+						pending_lenticular_close = close;
+					}
+				}
+				if (u >= 0xff10 && u <= 0xff19)
+					sjis_digit_count++;
 				if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
 					common++;
 				else
@@ -1575,7 +1596,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			bool has_kana = kana_count > 0;
 			// Prefer GBK inside a GB2312 run, and require positive Shift-JIS evidence
 			// so dual-valid GBK/3+GBK/4 characters (e.g. char-by-char dialogue 剣/鎧/険/書/報
-			// or short kanji words like 戦闘/時間/標準) are never misread as CP932.
+			// or short kanji words like 戦闘/時間/標準/係數) are never misread as CP932.
 			if (!token_is_numeric && !has_sjis_only) {
 				if ((common && (!has_kana || extended / 3 < common))
 						|| token_has_gbk_text
@@ -1585,12 +1606,16 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 					if (extended == 1 && !common) {
 						if (!has_sjis_punct)
 							continue;
-					} else if (!(kana_count >= 2 || has_sjis_punct || has_sjis_digit
+					} else if (!(kana_count >= 2 || has_sjis_punct || sjis_digit_count >= 2
 							|| (kana_count == 1 && extended >= 3))) {
 						continue;
 					}
 				}
 			}
+			if (pending_corner_close)
+				matched_corner_close = pending_corner_close;
+			if (pending_lenticular_close)
+				matched_lenticular_close = pending_lenticular_close;
 			for (const uint8_t *p = run; p < s; p += 2) {
 				int code = sjis_display_pair(p);
 				if (!allow_ambiguous && code != 0xff0f && code != 0xff1a)

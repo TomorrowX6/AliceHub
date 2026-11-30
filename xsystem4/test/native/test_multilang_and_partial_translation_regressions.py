@@ -249,6 +249,44 @@ int main(void) {
     free(config.game_name);
     ain_free(hw_sjis);
 
+    // 9. Wholly GBK sentences containing kana-shaped traditional Chinese pairs
+    //    (e.g. "正在進行準備儀式。" where 備儀 = 82 E4 83 78 looks like CP932 ゆベ)
+    //    MUST NOT falsely enable mixed mode!
+    struct ain *gbk_trad = ain_new(6, 0);
+    // GBK: "正在進行準備儀式。"
+    const char *gbk_trad_line = "\xd5\xfd\xd4\xda\xdf\x49\xd0\xd0\x9c\xca\x82\xe4\x83\x78\xca\xbd\xa1\xa3";
+    add_msgs(gbk_trad, gbk_trad_line, 40);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("TradGBK");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(gbk_trad);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == false);
+    free(config.game_name);
+    ain_free(gbk_trad);
+
+    // 10. Japanese format strings with ASCII-separated single-kana clauses
+    //     (e.g. "残り：%d / 次へ：%d") MUST combine their kana evidence to enable mixed mode!
+    struct ain *sjis_fmt = ain_new(6, 0);
+    // CP932: "残り：%d / 次へ：%d"
+    const char *sjis_fmt_line = "\x8e\x63\x82\xe8\x81\x46%d / \x8e\x9f\x82\xd6\x81\x46%d";
+    add_msgs(sjis_fmt, gbk_line, 12);
+    add_msgs(sjis_fmt, sjis_fmt_line, 16);
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("FmtPartialCN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(sjis_fmt);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == true);
+    char *fmt_disp = cjk_mixed_display_to_gbk(sjis_fmt_line, game_has_mixed_gbk_sjis_text);
+    assert(fmt_disp != NULL);
+    char *fmt_utf8 = cjk2utf(fmt_disp, strlen(fmt_disp), true);
+    assert(fmt_utf8 != NULL && !strcmp(fmt_utf8, "\xe6\xae\x8b\xe3\x82\x8a\xef\xbc\x9a%d / \xe6\xac\xa1\xe3\x81\xb8\xef\xbc\x9a%d"));
+    free(fmt_utf8);
+    free(fmt_disp);
+    free(config.game_name);
+    ain_free(sjis_fmt);
+
     puts("OK");
     return 0;
 }

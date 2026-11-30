@@ -769,58 +769,104 @@ static void scan_string_array_encoding(struct string **arr, int count,
 		const unsigned char *s = (const unsigned char *)arr[i]->text;
 		if (sys4_bytes_look_utf8(s, (size_t)arr[i]->size))
 			continue;
+		bool line_has_gbk_token = false;
+		unsigned long line_strong_sjis_kana = 0;
+		unsigned long line_single_sjis_kana = 0;
 		for (size_t j = 0; s[j]; ) {
-			unsigned char b0 = s[j];
-			if (b0 < 0x80) {
+			if (s[j] < 0x80) {
 				j++;
 				continue;
 			}
-			if (b0 >= 0x81 && b0 <= 0xfe && s[j + 1] >= 0x40 && s[j + 1] <= 0xfe && s[j + 1] != 0x7f) {
-				unsigned char b1 = s[j + 1];
-				if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
-						|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
-					gbk_score++;
-				} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
-					gbk_invalid_a1_a9++;
-				} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
-					gbk_low_trail++;
+			size_t tok_start = j;
+			while (s[j] >= 0x80) {
+				unsigned char b0 = s[j];
+				if (b0 >= 0x81 && b0 <= 0xfe
+						&& s[j + 1] >= 0x40 && s[j + 1] <= 0xfe && s[j + 1] != 0x7f) {
+					// If an odd half-width katakana run ends right before a CP932 2-byte
+					// lead with an ASCII-range trail (e.g. ｴﾗｰｽ: B4 D7 B0 83 58), consume
+					// the half-width byte alone so the CP932 pair stays intact.
+					if (b0 >= 0xa1 && b0 <= 0xdf && s[j + 1] >= 0x81 && s[j + 1] <= 0x9f
+							&& s[j + 2] >= 0x40 && s[j + 2] <= 0x7e) {
+						j++;
+					} else {
+						j += 2;
+					}
+				} else {
+					j++;
 				}
-				j += 2;
-				continue;
 			}
-			j++;
-		}
-		unsigned long run_sjis_kana = 0;
-		for (size_t j = 0; s[j]; ) {
-			unsigned char b0 = s[j];
-			if (b0 < 0x80 || (b0 >= 0xa1 && b0 <= 0xdf)) {
-				if (run_sjis_kana >= 2)
-					mixed_sjis_kana += run_sjis_kana;
-				run_sjis_kana = 0;
-				j++;
-				continue;
-			}
-			if (((b0 >= 0x81 && b0 <= 0x9f) || (b0 >= 0xe0 && b0 <= 0xfc))
-					&& ((s[j + 1] >= 0x40 && s[j + 1] <= 0x7e) || (s[j + 1] >= 0x80 && s[j + 1] <= 0xfc))) {
-				unsigned char b1 = s[j + 1];
-				if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
-						|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)) {
-					sjis_score++;
-					run_sjis_kana++;
-				} else if ((b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
-						|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
-					sjis_score++;
+			size_t tok_end = j;
+
+			// Scan this non-ASCII token as GBK and as Shift-JIS.
+			unsigned long tok_gbk_pairs = 0;
+			bool tok_has_non_hw_gbk = false;
+			bool tok_gbk_valid = true;
+			for (size_t k = tok_start; k < tok_end; ) {
+				unsigned char b0 = s[k];
+				if (b0 >= 0x81 && b0 <= 0xfe && k + 1 < tok_end
+						&& s[k + 1] >= 0x40 && s[k + 1] <= 0xfe && s[k + 1] != 0x7f) {
+					unsigned char b1 = s[k + 1];
+					if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
+							|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
+						gbk_score++;
+						tok_gbk_pairs++;
+						if (b0 > 0xdf || b1 > 0xdf)
+							tok_has_non_hw_gbk = true;
+					} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
+						gbk_invalid_a1_a9++;
+					} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
+						gbk_low_trail++;
+					}
+					k += 2;
+				} else {
+					tok_gbk_valid = false;
+					k++;
 				}
-				j += 2;
-				continue;
 			}
-			if (run_sjis_kana >= 2)
-				mixed_sjis_kana += run_sjis_kana;
-			run_sjis_kana = 0;
-			j++;
+			unsigned long tok_sjis_kana = 0;
+			for (size_t k = tok_start; k < tok_end; ) {
+				unsigned char b0 = s[k];
+				if (b0 >= 0xa1 && b0 <= 0xdf) {
+					k++;
+					continue;
+				}
+				if (((b0 >= 0x81 && b0 <= 0x9f) || (b0 >= 0xe0 && b0 <= 0xfc))
+						&& k + 1 < tok_end
+						&& ((s[k + 1] >= 0x40 && s[k + 1] <= 0x7e) || (s[k + 1] >= 0x80 && s[k + 1] <= 0xfc))) {
+					unsigned char b1 = s[k + 1];
+					if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
+							|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)) {
+						sjis_score++;
+						tok_sjis_kana++;
+					} else if ((b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
+							|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
+						sjis_score++;
+					}
+					k += 2;
+					continue;
+				}
+				k++;
+			}
+			// A valid GBK token with GB2312 pairs (not just half-width kana prefix
+			// 0xA1..0xDF paired with full-width CP932 kana) is Chinese text, so
+			// embedded GBK/3 kanji (e.g. 備儀 inside 正在進行準備儀式。) must not vote SJIS.
+			bool tok_is_gbk = tok_gbk_valid && tok_gbk_pairs > 0
+				&& (tok_has_non_hw_gbk || tok_gbk_pairs > tok_sjis_kana || tok_sjis_kana < 2);
+			if (tok_is_gbk) {
+				line_has_gbk_token = true;
+			} else if (tok_sjis_kana >= 2) {
+				line_strong_sjis_kana += tok_sjis_kana;
+			} else if (tok_sjis_kana == 1) {
+				line_single_sjis_kana++;
+			}
 		}
-		if (run_sjis_kana >= 2)
-			mixed_sjis_kana += run_sjis_kana;
+		if (!line_has_gbk_token) {
+			unsigned long total = line_strong_sjis_kana + line_single_sjis_kana;
+			if (total >= 2)
+				mixed_sjis_kana += total;
+		} else {
+			mixed_sjis_kana += line_strong_sjis_kana;
+		}
 	}
 	*gbk_score_out = gbk_score;
 	*sjis_score_out = sjis_score;
