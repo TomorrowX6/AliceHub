@@ -1404,6 +1404,27 @@ internal object ErrorReportKit {
         return out.joinToString("\n")
     }
 
+    private val reportHeaderKeys = setOf(
+        "timestamp",
+        "engine",
+        "platform",
+        "app",
+        "process",
+        "thread",
+        "device",
+        "game",
+        "game root",
+        "pid",
+        "crash type"
+    )
+
+    private fun isReportHeaderLine(line: String): Boolean {
+        val colon = line.indexOf(':')
+        if (colon <= 0) return false
+        val key = line.substring(0, colon).trim().lowercase(Locale.ROOT)
+        return key in reportHeaderKeys
+    }
+
     private fun extractSummary(
         directMessage: String?,
         fullLog: String,
@@ -1429,17 +1450,7 @@ internal object ErrorReportKit {
                     !line.startsWith("[") &&
                     !line.equals("AliceHub Crash Report", ignoreCase = true) &&
                     !line.equals("AliceHub Error Report", ignoreCase = true) &&
-                    !line.startsWith("Timestamp", ignoreCase = true) &&
-                    !line.startsWith("Engine", ignoreCase = true) &&
-                    !line.startsWith("Platform", ignoreCase = true) &&
-                    !line.startsWith("App ", ignoreCase = true) &&
-                    !line.startsWith("Process ", ignoreCase = true) &&
-                    !line.startsWith("Thread ", ignoreCase = true) &&
-                    !line.startsWith("Device", ignoreCase = true) &&
-                    !line.startsWith("Game ", ignoreCase = true) &&
-                    !line.startsWith("Game Root", ignoreCase = true) &&
-                    !line.startsWith("PID", ignoreCase = true) &&
-                    !line.startsWith("Crash Type", ignoreCase = true)
+                    !isReportHeaderLine(line)
             }
         return sanitizeChromeText(candidate ?: fallbackLabel)
     }

@@ -3,10 +3,16 @@ package io.github.kichikuou.xsystem4
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 internal object SaveBackupRestore {
+    private val diagnosticLogFileNames = setOf("crash.log", "crash_history.log", "last_error.log")
+
+    internal fun isDiagnosticLogFile(name: String): Boolean =
+        name.lowercase(Locale.ROOT) in diagnosticLogFileNames
+
     @JvmOverloads
     fun restore(
         backup: File,
@@ -36,7 +42,8 @@ internal object SaveBackupRestore {
                     val entry = entries.nextElement()
                     if (entry.isDirectory) continue
                     val rel = entry.name.replace('\\', '/').removePrefix("SaveData/").trimStart('/')
-                    val dst = if (rel.isEmpty() || rel.startsWith(".")) null else File(root, rel).canonicalFile
+                    val leafName = rel.substringAfterLast('/')
+                    val dst = if (rel.isEmpty() || rel.startsWith(".") || isDiagnosticLogFile(leafName)) null else File(root, rel).canonicalFile
                     if (dst != null && !dst.path.startsWith(root.path + File.separator)) {
                         throw IOException("Unsafe path in backup archive: ${entry.name}")
                     }
@@ -65,7 +72,12 @@ internal object SaveBackupRestore {
                     if (written != entry.size || crc.value != entry.crc) {
                         throw IOException("Corrupt entry in backup archive: ${entry.name}")
                     }
-                    if (dst != null) count++
+                    if (dst != null) {
+                        if (entry.time > 0L) {
+                            dst.setLastModified(entry.time)
+                        }
+                        count++
+                    }
                 }
             }
             beforeSwap()
