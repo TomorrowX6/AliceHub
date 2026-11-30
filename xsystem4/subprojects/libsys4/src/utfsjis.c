@@ -1457,6 +1457,9 @@ static const uint8_t *sjis_find_matching_close_bracket(const uint8_t *s)
 		return NULL;
 	uint8_t close_b1 = s[1] + 1; // 0x77 『 -> 0x78 』, 0x79 【 -> 0x7a 】
 	const uint8_t *p = s + 2;
+	// Deliberately walk on 2-byte GBK pair boundaries so we stay synchronized with
+	// cjk_mixed_display_to_gbk / parts_text_append_bytes and never mistake a GBK
+	// trail byte 0x81 + ASCII 'z'/'x' (e.g. 亂眮z = 81 79 B1 81 7A) for a CP932 close.
 	while (*p) {
 		if (!gbk_display_pair(p)) {
 			p++;
@@ -1467,6 +1470,33 @@ static const uint8_t *sjis_find_matching_close_bracket(const uint8_t *s)
 		p += 2;
 	}
 	return NULL;
+}
+
+static bool sjis_counter_kanji_codepoint(int u)
+{
+	switch (u) {
+	case 0x7ae0: // 章
+	case 0x8a71: // 話
+	case 0x90e8: // 部
+	case 0x5dfb: // 巻
+	case 0x968e: // 階
+	case 0x756a: // 番
+	case 0x56de: // 回
+	case 0x6226: // 戦
+	case 0x5e55: // 幕
+	case 0x7bc0: // 節
+	case 0x6bb5: // 段
+	case 0x4f4d: // 位
+	case 0x65e5: // 日
+	case 0x6708: // 月
+	case 0x5e74: // 年
+	case 0x6642: // 時
+	case 0x5206: // 分
+	case 0x79d2: // 秒
+		return true;
+	default:
+		return false;
+	}
 }
 
 static bool cjk_string_is_pure_sjis(const uint8_t *s)
@@ -1554,10 +1584,10 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			const uint8_t *run = s;
 			size_t extended = 0, common = 0, kana_count = 0, sjis_digit_count = 0;
 			bool has_sjis_only = false, has_kanji = false, has_sjis_punct = false;
-			bool has_non_ambiguous_sjis_digit = false;
+			bool has_counter_digit = false;
 			const uint8_t *pending_corner_close = NULL;
 			const uint8_t *pending_lenticular_close = NULL;
-			int u;
+			int u, prev_u = 0;
 			while (s < end && (u = sjis_display_pair(s)) > 0) {
 				has_sjis_only |= !gbk_lookup(s[0], s[1]);
 				if (sjis_kana_codepoint(u))
@@ -1585,14 +1615,20 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 				if (u >= 0xff10 && u <= 0xff19) {
 					sjis_digit_count++;
 					// Only 0x82 0x53 (CP932 '４') collides with a common GBK kanji ('係');
-					// the other nine CP932 full-width digits map to archaic GBK glyphs.
-					if (!(s[0] == 0x82 && s[1] == 0x53))
-						has_non_ambiguous_sjis_digit = true;
+					// require an adjacent Japanese counter kanji (e.g. 第４章 / ４章) for it
+					// so GBK words like 係數 or 關係欄 stay GBK.
+					if (!(s[0] == 0x82 && s[1] == 0x53)) {
+						has_counter_digit = true;
+					} else if (prev_u == 0x7b2c
+							|| (s + 2 < end && sjis_counter_kanji_codepoint(sjis_display_pair(s + 2)))) {
+						has_counter_digit = true;
+					}
 				}
 				if (s[0] >= 0xa1 && s[0] <= 0xf7 && s[1] >= 0xa1)
 					common++;
 				else
 					extended++;
+				prev_u = u;
 				s += 2;
 			}
 			if (run == s) {
@@ -1602,7 +1638,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			bool has_kana = kana_count > 0;
 			// Prefer GBK inside a GB2312 run, and require positive Shift-JIS evidence
 			// so dual-valid GBK/3+GBK/4 characters (e.g. char-by-char dialogue 剣/鎧/険/書/報
-			// or short kanji words like 戦闘/時間/標準/係數) are never misread as CP932.
+			// or short kanji words like 戦闘/時間/標準/係數/關係欄) are never misread as CP932.
 			if (!token_is_numeric && !has_sjis_only) {
 				if ((common && (!has_kana || extended / 3 < common))
 						|| token_has_gbk_text
@@ -1613,8 +1649,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 						if (!has_sjis_punct)
 							continue;
 					} else if (!(kana_count >= 2 || has_sjis_punct || sjis_digit_count >= 2
-							|| has_non_ambiguous_sjis_digit
-							|| (sjis_digit_count == 1 && extended >= 3)
+							|| has_counter_digit
 							|| (kana_count == 1 && extended >= 3))) {
 						continue;
 					}

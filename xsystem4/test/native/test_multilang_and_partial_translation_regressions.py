@@ -303,6 +303,22 @@ int main(void) {
     free(config.game_name);
     ain_free(hw_mixed_trail);
 
+    // 12. Bracketed GBK text whose trail byte + ']' looks like CP932 before Chinese text
+    //     (e.g. "[初級]开始游戏。": '[' B3 F5 8F E6 ']' + GBK) MUST still score all Chinese
+    //     GBK pairs so mixed mode enables when paired with separate CP932 messages!
+    struct ain *bracket_gbk = ain_new(6, 0);
+    const char *bracket_gbk_line = "[\xb3\xf5\x8f\xe6]\xbf\xaa\xca\xbc\xd3\xce\xcf\xb7\xa1\xa3";
+    add_msgs(bracket_gbk, bracket_gbk_line, 12);
+    add_msgs(bracket_gbk, "\x83\x89\x83\x93\x83\x58", 11); // "ランス" (33 kana)
+    memset(&config, 0, sizeof(config));
+    config.game_name = strdup("BracketGbkPartialCN");
+    sys4_set_text_gbk(false);
+    apply_game_specific_hacks(bracket_gbk);
+    assert(sys4_text_is_gbk == true);
+    assert(game_has_mixed_gbk_sjis_text == true);
+    free(config.game_name);
+    ain_free(bracket_gbk);
+
     puts("OK");
     return 0;
 }

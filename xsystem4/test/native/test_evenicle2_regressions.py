@@ -657,7 +657,8 @@ int main(void)
         "剣", "鎧", "険", "書", "報", "聖", "係", "時", "鎖",
         "無", "愛", "宮", "欸", "間", "気", "強", "場", "戦", "悪", "変", "楽", "実",
         "僕", "働", "備", "偽", "両", "乗", "仮", "仏", "丼", "亀", "並", "亜", "亂",
-        "戦闘", "時間", "標準", "強敵", "剣鎧", "準備", "労働", "準備　労働", "係數",
+        "戦闘", "時間", "標準", "強敵", "剣鎧", "準備", "労働", "準備　労働", "係數", "關係欄",
+        "亂眮z",
         "戦闘tutorial１", "戦闘３０",
         "%4d年%2d月%2d日(%s) %2d時%2d分%2d秒 [%s][%s] プレイ%d分",
         "Ｐ＿ループＣＧ設定(パーツ番号 = %d, 時間 = %d)\n",
@@ -722,9 +723,10 @@ int main(void)
         free_string(src);
         free(p1); free(p2); free(p3); free(p4); free(p5);
     }
-    /* Single-digit CP932 chapter counters beside GBK text must still convert, while GBK 係數 stays GBK. */
+    /* Single-digit CP932 chapter counters beside GBK text must still convert, while GBK 係數/關係欄 stay GBK. */
     check("第１章 ", "存档", "第１章 存档");
     check("第４章 ", "存档", "第４章 存档");
+    check("４章 ", "存档", "４章 存档");
     check("１章 ", "存档", "１章 存档");
     const char *config_labels[] = {
         " 显示示例信息", " 跳过文本中，削除各种演出使其高速化", " 不启用", " ２ｘ", " ４ｘ", " ８ｘ"

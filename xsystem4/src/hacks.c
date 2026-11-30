@@ -769,6 +769,52 @@ static void scan_string_array_encoding(struct string **arr, int count,
 		const unsigned char *s = (const unsigned char *)arr[i]->text;
 		if (sys4_bytes_look_utf8(s, (size_t)arr[i]->size))
 			continue;
+		// Keep whole-string GBK and Shift-JIS scoring passes completely independent so
+		// neither cursor can skip bytes belonging to the other encoding (e.g. a GBK
+		// character whose trail byte + ']' looks like a CP932 pair before Chinese text).
+		for (size_t j = 0; s[j]; ) {
+			unsigned char b0 = s[j];
+			if (b0 < 0x80) {
+				j++;
+				continue;
+			}
+			if (b0 >= 0x81 && b0 <= 0xfe && s[j + 1] >= 0x40 && s[j + 1] <= 0xfe && s[j + 1] != 0x7f) {
+				unsigned char b1 = s[j + 1];
+				if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
+						|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
+					gbk_score++;
+				} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
+					gbk_invalid_a1_a9++;
+				} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
+					gbk_low_trail++;
+				}
+				j += 2;
+				continue;
+			}
+			j++;
+		}
+		for (size_t j = 0; s[j]; ) {
+			unsigned char b0 = s[j];
+			if (b0 < 0x80 || (b0 >= 0xa1 && b0 <= 0xdf)) {
+				j++;
+				continue;
+			}
+			if (((b0 >= 0x81 && b0 <= 0x9f) || (b0 >= 0xe0 && b0 <= 0xfc))
+					&& ((s[j + 1] >= 0x40 && s[j + 1] <= 0x7e) || (s[j + 1] >= 0x80 && s[j + 1] <= 0xfc))) {
+				unsigned char b1 = s[j + 1];
+				if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
+						|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)
+						|| (b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
+						|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
+					sjis_score++;
+				}
+				j += 2;
+				continue;
+			}
+			j++;
+		}
+		if (!mixed_sjis_kana_out)
+			continue;
 		bool line_has_gbk_token = false;
 		unsigned long line_strong_sjis_kana = 0;
 		unsigned long line_single_sjis_kana = 0;
@@ -792,14 +838,9 @@ static void scan_string_array_encoding(struct string **arr, int count,
 					unsigned char b1 = s[gbk_end + 1];
 					if ((b0 >= 0xb0 && b0 <= 0xd7 && b1 >= 0xa1 && b1 <= 0xfe)
 							|| (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0xa1 && b1 <= 0xfe)) {
-						gbk_score++;
 						tok_gbk_pairs++;
 						if (b0 > 0xdf || b1 > 0xdf)
 							tok_has_non_hw_gbk = true;
-					} else if (b0 >= 0xa1 && b0 <= 0xa9 && b1 >= 0x40 && b1 <= 0x7e) {
-						gbk_invalid_a1_a9++;
-					} else if (b0 >= 0xaa && b1 >= 0x40 && b1 <= 0x7e) {
-						gbk_low_trail++;
 					}
 					gbk_end += 2;
 				} else {
@@ -820,19 +861,13 @@ static void scan_string_array_encoding(struct string **arr, int count,
 							|| (s[sjis_end + 1] >= 0x80 && s[sjis_end + 1] <= 0xfc))) {
 					unsigned char b1 = s[sjis_end + 1];
 					if ((b0 == 0x82 && b1 >= 0x9f && b1 <= 0xf1)
-							|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96)) {
-						sjis_score++;
+							|| (b0 == 0x83 && b1 >= 0x40 && b1 <= 0x96))
 						tok_sjis_kana++;
-					} else if ((b0 == 0x81 && b1 >= 0x40 && b1 <= 0xac)
-							|| (b0 >= 0x88 && b0 <= 0x9f && b1 >= 0x40 && b1 <= 0x7e)) {
-						sjis_score++;
-					}
 					sjis_end += 2;
 					continue;
 				}
 				sjis_end++;
 			}
-			j = gbk_end > sjis_end ? gbk_end : sjis_end;
 			// A valid GBK token covering the full Shift-JIS span with GB2312 pairs (not just
 			// half-width kana 0xA1..0xDF paired with full-width CP932 kana) is Chinese text,
 			// so embedded GBK/3 kanji (e.g. 備儀 inside 正在進行準備儀式。) must not vote SJIS.
@@ -841,10 +876,13 @@ static void scan_string_array_encoding(struct string **arr, int count,
 				&& (tok_has_non_hw_gbk || tok_gbk_pairs > tok_sjis_kana || tok_sjis_kana < 2);
 			if (tok_is_gbk) {
 				line_has_gbk_token = true;
-			} else if (tok_sjis_kana >= 2) {
-				line_strong_sjis_kana += tok_sjis_kana;
-			} else if (tok_sjis_kana == 1) {
-				line_single_sjis_kana++;
+				j = gbk_end;
+			} else {
+				if (tok_sjis_kana >= 2)
+					line_strong_sjis_kana += tok_sjis_kana;
+				else if (tok_sjis_kana == 1)
+					line_single_sjis_kana++;
+				j = sjis_end;
 			}
 		}
 		if (!line_has_gbk_token) {
