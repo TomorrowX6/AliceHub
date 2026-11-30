@@ -276,6 +276,15 @@ public class MonetThemeAndSettingsTest {
             Button copyButton = findButtonWithText(decor, expectedLabel);
             assertNotNull(copyButton);
 
+            // Constrained split-screen height (220dp) must still measure the full copy button height.
+            int widthPx = UiKit.INSTANCE.dpInt(activity, 360);
+            int shortHeightPx = UiKit.INSTANCE.dpInt(activity, 220);
+            decor.measure(
+                    View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(shortHeightPx, View.MeasureSpec.EXACTLY));
+            decor.layout(0, 0, widthPx, shortHeightPx);
+            assertTrue(copyButton.getMeasuredHeight() >= UiKit.INSTANCE.dpInt(activity, 48));
+
             copyButton.performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 

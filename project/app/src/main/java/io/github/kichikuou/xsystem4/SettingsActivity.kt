@@ -39,6 +39,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -667,6 +668,46 @@ class SettingsActivity : ThemedActivity() {
         val basePadTop = UiKit.dpInt(this, 12)
         val basePadBottom = UiKit.dpInt(this, 24)
 
+        val bodyContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(
+                qrView,
+                LinearLayout.LayoutParams(
+                    effectiveQrWidth,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addView(
+                copyBtn,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = UiKit.dpInt(this@SettingsActivity, 18)
+                }
+            )
+        }
+
+        val bodyScroll = object : ScrollView(this) {
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (!canScrollVertically(-1) && !canScrollVertically(1)) {
+                    return false
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(
+                bodyContent,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -693,20 +734,11 @@ class SettingsActivity : ThemedActivity() {
                 }
             )
             addView(
-                qrView,
-                LinearLayout.LayoutParams(
-                    effectiveQrWidth,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-            addView(
-                copyBtn,
+                bodyScroll,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = UiKit.dpInt(this@SettingsActivity, 18)
-                }
+                )
             )
         }
 
