@@ -11,6 +11,7 @@ struct HubSettingsView: View {
     @AppStorage("hub.longPressCtrl") private var longPressCtrl = false
     @AppStorage(OnlineInstall.storageKey) private var onlineInstall = false
     @AppStorage(UpdateCheck.storageKey) private var checkForUpdates = true
+    @AppStorage(HubFavorites.enabledStorageKey) private var favoritesEnabled = true
     @State private var onlineDisclaimer = false
     @State private var gamepad = false
     @State private var choosingSyncFolder = false
@@ -57,6 +58,7 @@ struct HubSettingsView: View {
                     Picker("主题模式", selection: $appearance) {
                         ForEach(HubAppearance.allCases) { Text(LocalizedStringKey($0.title)).tag($0.rawValue) }
                     }.pickerStyle(.segmented).padding(.vertical, 8)
+                    Toggle("收藏功能", isOn: $favoritesEnabled)
                 }.listRowBackground(HubTheme.surface)
                 Section("操作") {
                     NavigationLink { TouchControlsGuideView(initialEngine: .system35) } label: {

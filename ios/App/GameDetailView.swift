@@ -21,11 +21,17 @@ struct GameDetailView: View {
     @State private var uncensoredDescriptor: UncensoredGameDescriptor?
     @State private var uncensoredInstalled = false
     @AppStorage(OnlineInstall.storageKey) private var onlineInstall = false
+    @AppStorage(HubFavorites.enabledStorageKey) private var favoritesEnabled = true
+    @AppStorage(HubFavorites.idsStorageKey) private var favoriteIDsRaw = ""
     @State private var supportsSaveEditor = false
     @State private var loadedCapabilities = false
 
     private var currentGame: Game {
         library.games.first(where: { $0.id == game.id }) ?? game
+    }
+
+    private func favoriteKey(for active: Game) -> String {
+        HubFavorites.key(catalog: catalog, game: active)
     }
 
     private func isRance10Instance(_ item: Game) -> Bool {
@@ -46,6 +52,8 @@ struct GameDetailView: View {
         let isRance10 = isRance10Instance(active)
         let hasChinese = OnlineGame.hasChinese(for: active)
         let manual = HubToolFiles.manual(in: active.url)
+        let activeFavoriteKey = favoriteKey(for: active)
+        let isFavorite = HubFavorites.contains(activeFavoriteKey, in: favoriteIDsRaw)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(spacing: 16) {
@@ -158,8 +166,32 @@ struct GameDetailView: View {
                     }
                 }
 
-                Button(role: .destructive) { deleting = true } label: {
-                    Label("删除游戏", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 48)
+                if favoritesEnabled {
+                    HStack(spacing: 12) {
+                        Button {
+                            favoriteIDsRaw = HubFavorites.toggled(activeFavoriteKey, in: favoriteIDsRaw)
+                        } label: {
+                            Label(localized(isFavorite ? "取消收藏" : "收藏"), systemImage: isFavorite ? "star.fill" : "star")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .foregroundColor(isFavorite ? .orange : HubTheme.primary)
+                                .background(HubTheme.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(role: .destructive) { deleting = true } label: {
+                            Label("删除游戏", systemImage: "trash")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(HubTheme.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
+                } else {
+                    Button(role: .destructive) { deleting = true } label: {
+                        Label("删除游戏", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 48)
+                    }
                 }
             }.padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }

@@ -571,5 +571,45 @@ struct OnlineGameChecks {
         } catch ArchiveError.invalidPath {}
         try check(try files.contentsOfDirectory(atPath: outside.path).isEmpty)
         print("PASS: symlink staging rejected before writes")
+
+        // Verify HubFavorites key resolution, toggle/JSON round-trip, and LibraryEntry partitioning.
+        let rance10Catalog = OnlineGame.all.first { $0.id == "rance10" }!
+        let sengokuCatalog = OnlineGame.all.first { $0.id == "sengokurance" }!
+        let customGameDir = root.appendingPathComponent("CustomFavGame")
+        try files.createDirectory(at: customGameDir, withIntermediateDirectories: true)
+        let customGame = Game(url: customGameDir)
+        let rance10Key = HubFavorites.key(catalog: rance10Catalog, game: nil)
+        let sengokuKey = HubFavorites.key(catalog: sengokuCatalog, game: nil)
+        let customKey = HubFavorites.key(catalog: nil, game: customGame)
+        precondition(rance10Key == "catalog:rance10")
+        precondition(sengokuKey == "catalog:sengokurance")
+        precondition(customKey == "local:CustomFavGame")
+
+        var rawFavorites = ""
+        precondition(!HubFavorites.contains(rance10Key, in: rawFavorites))
+        rawFavorites = HubFavorites.toggled(rance10Key, in: rawFavorites)
+        precondition(HubFavorites.contains(rance10Key, in: rawFavorites))
+        rawFavorites = HubFavorites.toggled(customKey, in: rawFavorites)
+        precondition(HubFavorites.decode(rawFavorites) == Set([rance10Key, customKey]))
+        rawFavorites = HubFavorites.toggled("   ", in: rawFavorites)
+        precondition(HubFavorites.decode(rawFavorites) == Set([rance10Key, customKey]))
+
+        let sampleEntries = [
+            LibraryEntry(catalog: rance10Catalog, installations: []),
+            LibraryEntry(catalog: sengokuCatalog, installations: []),
+            LibraryEntry(catalog: nil, installations: [customGame]),
+        ]
+        let enabledSplit = HubFavorites.partition(sampleEntries, enabled: true, rawIDs: rawFavorites)
+        precondition(enabledSplit.favorites.map(\.id) == [rance10Key, customKey])
+        precondition(enabledSplit.others.map(\.id) == [sengokuKey])
+
+        let disabledSplit = HubFavorites.partition(sampleEntries, enabled: false, rawIDs: rawFavorites)
+        precondition(disabledSplit.favorites.isEmpty)
+        precondition(disabledSplit.others.map(\.id) == [rance10Key, sengokuKey, customKey])
+
+        rawFavorites = HubFavorites.toggled(rance10Key, in: rawFavorites)
+        precondition(!HubFavorites.contains(rance10Key, in: rawFavorites))
+        precondition(HubFavorites.contains(customKey, in: rawFavorites))
+        print("PASS: HubFavorites key stability, toggle persistence, and library partitioning")
     }
 }

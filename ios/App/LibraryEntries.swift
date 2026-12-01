@@ -253,3 +253,76 @@ struct LibraryEntry: Identifiable {
         ("vanishpalm", "2009-12-18", 60.9),
     ]
 }
+
+enum HubFavorites {
+    static let enabledStorageKey = "hub.favoritesEnabled"
+    static let idsStorageKey = "hub.favoriteGameIDs"
+
+    static func key(catalog: OnlineGame?, game: Game?) -> String {
+        if let catalog { return "catalog:" + catalog.id }
+        if let game, let matched = OnlineGame.catalogEntry(for: game) {
+            return "catalog:" + matched.id
+        }
+        if let game { return "local:" + game.id }
+        return ""
+    }
+
+    static func decode(_ raw: String) -> Set<String> {
+        guard !raw.isEmpty,
+              let data = raw.data(using: .utf8),
+              let array = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return Set(array.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    }
+
+    static func encode(_ ids: Set<String>) -> String {
+        let sorted = ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .sorted()
+        guard !sorted.isEmpty,
+              let data = try? JSONEncoder().encode(sorted),
+              let text = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return text
+    }
+
+    static func contains(_ key: String, in raw: String) -> Bool {
+        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return false }
+        return decode(raw).contains(normalized)
+    }
+
+    static func toggled(_ key: String, in raw: String) -> String {
+        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return raw }
+        var ids = decode(raw)
+        if ids.contains(normalized) {
+            ids.remove(normalized)
+        } else {
+            ids.insert(normalized)
+        }
+        return encode(ids)
+    }
+
+    static func partition(_ entries: [LibraryEntry], enabled: Bool, rawIDs: String)
+        -> (favorites: [LibraryEntry], others: [LibraryEntry])
+    {
+        guard enabled else { return ([], entries) }
+        let ids = decode(rawIDs)
+        guard !ids.isEmpty else { return ([], entries) }
+        var favorites: [LibraryEntry] = []
+        var others: [LibraryEntry] = []
+        favorites.reserveCapacity(min(entries.count, ids.count))
+        others.reserveCapacity(entries.count)
+        for entry in entries {
+            if ids.contains(entry.id) {
+                favorites.append(entry)
+            } else {
+                others.append(entry)
+            }
+        }
+        return (favorites, others)
+    }
+}

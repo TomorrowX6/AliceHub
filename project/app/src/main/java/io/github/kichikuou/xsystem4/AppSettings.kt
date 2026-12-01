@@ -17,6 +17,8 @@ object AppSettings {
     private const val KEY_COLOR_PALETTE = "color_palette"
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_GAME_SORT = "game_sort"
+    private const val KEY_FAVORITES_ENABLED = "favorites_enabled"
+    private const val KEY_FAVORITE_GAME_IDS = "favorite_game_ids"
     private const val KEY_ONLINE_INSTALL = "online_install_enabled"
     private const val KEY_LEGACY_DOWNLOAD_ROUTE = "download_route"
     private const val KEY_CHECK_FOR_UPDATES = "check_for_updates"
@@ -384,6 +386,55 @@ object AppSettings {
 
     fun setGameSortMode(context: Context, mode: GameSortMode) {
         prefs(context).edit().putString(KEY_GAME_SORT, mode.key).apply()
+    }
+
+    fun isFavoritesEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FAVORITES_ENABLED, true)
+
+    fun setFavoritesEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FAVORITES_ENABLED, enabled).apply()
+    }
+
+    fun getFavoriteGameIds(context: Context): Set<String> {
+        val raw = try {
+            prefs(context).getStringSet(KEY_FAVORITE_GAME_IDS, null)
+        } catch (_: ClassCastException) {
+            null
+        } ?: return emptySet()
+        return raw.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    fun isGameFavorite(context: Context, gameId: String): Boolean {
+        val normalized = gameId.trim()
+        if (normalized.isEmpty()) return false
+        return normalized in getFavoriteGameIds(context)
+    }
+
+    fun setGameFavorite(context: Context, gameId: String, favorite: Boolean) {
+        val normalized = gameId.trim()
+        if (normalized.isEmpty()) return
+        val next = HashSet(getFavoriteGameIds(context))
+        val changed = if (favorite) next.add(normalized) else next.remove(normalized)
+        if (!changed) return
+        prefs(context).edit().putStringSet(KEY_FAVORITE_GAME_IDS, next).apply()
+    }
+
+    fun toggleFavoriteGame(context: Context, gameId: String): Boolean {
+        val normalized = gameId.trim()
+        if (normalized.isEmpty()) return false
+        val next = HashSet(getFavoriteGameIds(context))
+        val nowFavorite = if (next.contains(normalized)) {
+            next.remove(normalized)
+            false
+        } else {
+            next.add(normalized)
+            true
+        }
+        prefs(context).edit().putStringSet(KEY_FAVORITE_GAME_IDS, next).apply()
+        return nowFavorite
     }
 
     fun isOnlineInstallEnabled(context: Context): Boolean =
