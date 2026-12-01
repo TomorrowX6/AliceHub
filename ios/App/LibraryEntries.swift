@@ -255,7 +255,6 @@ struct LibraryEntry: Identifiable {
 }
 
 enum HubFavorites {
-    static let enabledStorageKey = "hub.favoritesEnabled"
     static let idsStorageKey = "hub.favoriteGameIDs"
 
     private static func isBlank(_ value: String) -> Bool {
@@ -347,10 +346,9 @@ enum HubFavorites {
         return changed ? encode(ids) : raw
     }
 
-    static func partition(_ entries: [LibraryEntry], enabled: Bool, rawIDs: String)
+    static func partition(_ entries: [LibraryEntry], rawIDs: String)
         -> (favorites: [LibraryEntry], others: [LibraryEntry])
     {
-        guard enabled else { return ([], entries) }
         let ids = decode(rawIDs)
         guard !ids.isEmpty else { return ([], entries) }
         var favorites: [LibraryEntry] = []

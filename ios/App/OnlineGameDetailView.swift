@@ -6,7 +6,6 @@ struct OnlineGameDetailView: View {
     @ObservedObject var download: OnlineGameDownloadModel
     @HubLocalizedText private var localized
     @AppStorage(OnlineInstall.storageKey) private var onlineInstall = false
-    @AppStorage(HubFavorites.enabledStorageKey) private var favoritesEnabled = true
     @AppStorage(HubFavorites.idsStorageKey) private var favoriteIDsRaw = ""
     @State private var manifest: OnlineGameManifest?
     @State private var loading = false
@@ -83,16 +82,14 @@ struct OnlineGameDetailView: View {
             .navigationTitle("游戏详情").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if favoritesEnabled {
-                        Button {
-                            favoriteIDsRaw = HubFavorites.toggled(favoriteKey, in: favoriteIDsRaw)
-                        } label: {
-                            Image(systemName: isFavorite ? "star.fill" : "star")
-                                .foregroundColor(isFavorite ? .orange : HubTheme.primary)
-                                .frame(width: 32, height: 32)
-                        }
-                        .accessibilityLabel(localized(isFavorite ? "取消收藏" : "收藏"))
+                    Button {
+                        favoriteIDsRaw = HubFavorites.toggled(favoriteKey, in: favoriteIDsRaw)
+                    } label: {
+                        Image(systemName: isFavorite ? "star.fill" : "star")
+                            .foregroundColor(isFavorite ? .orange : HubTheme.primary)
+                            .frame(width: 32, height: 32)
                     }
+                    .accessibilityLabel(localized(isFavorite ? "取消收藏" : "收藏"))
                 }
             }
             .task(id: onlineInstall) { if onlineInstall { await load() } }

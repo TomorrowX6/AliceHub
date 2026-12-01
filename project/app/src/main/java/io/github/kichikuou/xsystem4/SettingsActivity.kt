@@ -109,8 +109,6 @@ class SettingsActivity : ThemedActivity() {
             .setImageDrawable(UiKit.tonalIcon(this, R.drawable.ic_language, accent))
         findViewById<ImageView>(R.id.icon_settings_game_sort)
             .setImageDrawable(UiKit.tonalIcon(this, R.drawable.ic_sort, accent))
-        findViewById<ImageView>(R.id.icon_settings_favorites)
-            .setImageDrawable(UiKit.tonalIcon(this, R.drawable.ic_star, accent))
         findViewById<ImageView>(R.id.icon_settings_online)
             .setImageDrawable(UiKit.tonalIcon(this, R.drawable.ic_cloud_download, accent))
         findViewById<ImageView>(R.id.icon_settings_updates)
@@ -126,7 +124,6 @@ class SettingsActivity : ThemedActivity() {
         findViewById<ImageView>(R.id.icon_settings_storage)
             .setImageDrawable(UiKit.tonalIcon(this, R.drawable.ic_folder_open, accent))
 
-        UiKit.tintSwitch(findViewById(R.id.switch_favorites), accent)
         UiKit.tintSwitch(findViewById(R.id.switch_online_install), accent)
         UiKit.tintSwitch(findViewById(R.id.switch_updates), accent)
 
@@ -153,10 +150,6 @@ class SettingsActivity : ThemedActivity() {
         }
         findViewById<View>(R.id.row_settings_game_sort).setOnClickListener {
             showGameSortDialog()
-        }
-        findViewById<View>(R.id.row_settings_favorites).setOnClickListener {
-            AppSettings.setFavoritesEnabled(this, !AppSettings.isFavoritesEnabled(this))
-            refreshSettingsUi()
         }
         findViewById<View>(R.id.row_settings_online_install).setOnClickListener {
             onOnlineInstallClicked()
@@ -300,8 +293,6 @@ class SettingsActivity : ThemedActivity() {
             AppSettings.LANG_EN -> getString(R.string.lang_en)
             else -> getString(R.string.lang_auto)
         }
-        findViewById<Switch>(R.id.switch_favorites).isChecked =
-            AppSettings.isFavoritesEnabled(this)
         findViewById<Switch>(R.id.switch_online_install).isChecked =
             AppSettings.isOnlineInstallEnabled(this)
         refreshStorageLabel()

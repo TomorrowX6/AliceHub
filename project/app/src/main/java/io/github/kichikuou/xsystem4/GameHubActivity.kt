@@ -278,15 +278,14 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         val favItem = menu.findItem(R.id.menu_favorite)
-        val favoritesEnabled = AppSettings.isFavoritesEnabled(this)
-        favItem?.isVisible = favoritesEnabled
-        if (favoritesEnabled && ::descriptor.isInitialized) {
+        if (favItem != null && ::descriptor.isInitialized) {
+            favItem.isVisible = true
             val isFavorite = AppSettings.isGameFavorite(this, descriptor.id)
-            favItem?.setIcon(if (isFavorite) R.drawable.ic_star_filled else R.drawable.ic_star_outline)
+            favItem.setIcon(if (isFavorite) R.drawable.ic_star_filled else R.drawable.ic_star_outline)
             val label = getString(if (isFavorite) R.string.action_unfavorite else R.string.action_favorite)
-            favItem?.title = label
+            favItem.title = label
             if (Build.VERSION.SDK_INT >= 26) {
-                favItem?.contentDescription = label
+                favItem.contentDescription = label
             }
         }
         val cur = selectedItem
@@ -310,7 +309,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 true
             }
             R.id.menu_favorite -> {
-                if (AppSettings.isFavoritesEnabled(this) && ::descriptor.isInitialized) {
+                if (::descriptor.isInitialized) {
                     val nowFavorite = AppSettings.toggleFavoriteGame(this, descriptor.id)
                     invalidateOptionsMenu()
                     Toast.makeText(

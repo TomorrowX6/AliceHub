@@ -599,13 +599,13 @@ struct OnlineGameChecks {
             LibraryEntry(catalog: sengokuCatalog, installations: []),
             LibraryEntry(catalog: nil, installations: [customGame]),
         ]
-        let enabledSplit = HubFavorites.partition(sampleEntries, enabled: true, rawIDs: rawFavorites)
-        precondition(enabledSplit.favorites.map(\.id) == [rance10Key, customKey])
-        precondition(enabledSplit.others.map(\.id) == [sengokuKey])
+        let split = HubFavorites.partition(sampleEntries, rawIDs: rawFavorites)
+        precondition(split.favorites.map(\.id) == [rance10Key, customKey])
+        precondition(split.others.map(\.id) == [sengokuKey])
 
-        let disabledSplit = HubFavorites.partition(sampleEntries, enabled: false, rawIDs: rawFavorites)
-        precondition(disabledSplit.favorites.isEmpty)
-        precondition(disabledSplit.others.map(\.id) == [rance10Key, sengokuKey, customKey])
+        let emptySplit = HubFavorites.partition(sampleEntries, rawIDs: "")
+        precondition(emptySplit.favorites.isEmpty)
+        precondition(emptySplit.others.map(\.id) == [rance10Key, sengokuKey, customKey])
 
         rawFavorites = HubFavorites.toggled(rance10Key, in: rawFavorites)
         precondition(!HubFavorites.contains(rance10Key, in: rawFavorites))
@@ -623,7 +623,7 @@ struct OnlineGameChecks {
         let spacedRaw = HubFavorites.toggled(spacedEntry.id, in: "")
         precondition(HubFavorites.contains(spacedEntry.id, in: spacedRaw))
         precondition(!HubFavorites.contains(plainEntry.id, in: spacedRaw))
-        let spacedSplit = HubFavorites.partition([plainEntry, spacedEntry], enabled: true, rawIDs: spacedRaw)
+        let spacedSplit = HubFavorites.partition([plainEntry, spacedEntry], rawIDs: spacedRaw)
         precondition(spacedSplit.favorites.map(\.id) == [spacedEntry.id])
         precondition(spacedSplit.others.map(\.id) == [plainEntry.id])
 
@@ -631,7 +631,7 @@ struct OnlineGameChecks {
         let legacyKey = "local:" + customGame.id
         let reclassifiedEntry = LibraryEntry(catalog: rance10Catalog, installations: [customGame])
         let legacyRaw = HubFavorites.toggled(legacyKey, in: "")
-        let reclassifiedSplit = HubFavorites.partition([reclassifiedEntry], enabled: true, rawIDs: legacyRaw)
+        let reclassifiedSplit = HubFavorites.partition([reclassifiedEntry], rawIDs: legacyRaw)
         precondition(reclassifiedSplit.favorites.map(\.id) == [rance10Key])
         let migratedRaw = HubFavorites.migrated(legacyRaw, entries: [reclassifiedEntry])
         precondition(HubFavorites.contains(rance10Key, in: migratedRaw))

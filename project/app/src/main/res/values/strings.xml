@@ -563,7 +563,6 @@
     <string name="palette_amber_short">Amber</string>
     <string name="palette_violet">Soft Violet</string>
     <string name="palette_violet_short">Violet</string>
-    <string name="settings_favorites">Favorites</string>
     <string name="action_favorite">Favorite</string>
     <string name="action_unfavorite">Remove Favorite</string>
     <string name="favorite_added_toast">Added to Favorites</string>

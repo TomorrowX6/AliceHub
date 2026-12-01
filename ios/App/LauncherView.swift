@@ -20,7 +20,6 @@ struct LauncherView: View {
     @AppStorage("gameSortMode") private var sortMode: LibrarySortMode = .catalog
     @AppStorage(OnlineInstall.storageKey) private var onlineInstall = false
     @AppStorage(UpdateCheck.storageKey) private var checkForUpdates = true
-    @AppStorage(HubFavorites.enabledStorageKey) private var favoritesEnabled = true
     @AppStorage(HubFavorites.idsStorageKey) private var favoriteIDsRaw = ""
     @State private var didCheckForUpdates = false
     @State private var availableRelease: String?
@@ -40,7 +39,7 @@ struct LauncherView: View {
 
     var body: some View {
         let entries = filteredGames
-        let partitioned = HubFavorites.partition(entries, enabled: favoritesEnabled, rawIDs: favoriteIDsRaw)
+        let partitioned = HubFavorites.partition(entries, rawIDs: favoriteIDsRaw)
         let showFavorites = !partitioned.favorites.isEmpty
         NavigationView {
             ScrollView {

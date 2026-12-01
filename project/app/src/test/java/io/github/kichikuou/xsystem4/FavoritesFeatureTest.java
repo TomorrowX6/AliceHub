@@ -10,7 +10,6 @@ import android.widget.EditText;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.PopupMenu;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import org.junit.Before;
@@ -49,9 +48,8 @@ public class FavoritesFeatureTest {
     }
 
     @Test
-    public void appSettingsFavoritesDefaultToggleAndPersistence() {
+    public void appSettingsFavoritesToggleAndPersistence() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        assertTrue(AppSettings.INSTANCE.isFavoritesEnabled(activity));
         assertTrue(AppSettings.INSTANCE.getFavoriteGameIds(activity).isEmpty());
         assertFalse(AppSettings.INSTANCE.isGameFavorite(activity, GameCatalog.ID_RANCE10));
 
@@ -65,11 +63,6 @@ public class FavoritesFeatureTest {
         assertEquals(2, both.size());
         assertTrue(both.contains(GameCatalog.ID_RANCE10));
         assertTrue(both.contains(GameCatalog.ID_SENGOKU_RANCE));
-
-        // Disabling the feature preserves stored favorite IDs.
-        AppSettings.INSTANCE.setFavoritesEnabled(activity, false);
-        assertFalse(AppSettings.INSTANCE.isFavoritesEnabled(activity));
-        assertEquals(2, AppSettings.INSTANCE.getFavoriteGameIds(activity).size());
 
         // Toggling off removes only the specified game.
         assertFalse(AppSettings.INSTANCE.toggleFavoriteGame(activity, GameCatalog.ID_RANCE10));
@@ -118,28 +111,6 @@ public class FavoritesFeatureTest {
     }
 
     @Test
-    public void settingsActivitySwitchTogglesFavoritesFeature() {
-        try (ActivityController<SettingsActivity> controller =
-                     Robolectric.buildActivity(SettingsActivity.class).setup()) {
-            SettingsActivity settings = controller.get();
-            Switch favSwitch = settings.findViewById(R.id.switch_favorites);
-            View favRow = settings.findViewById(R.id.row_settings_favorites);
-            assertNotNull(favSwitch);
-            assertNotNull(favRow);
-            assertNotNull(favSwitch.getThumbTintList());
-            assertTrue(favSwitch.isChecked());
-
-            favRow.performClick();
-            assertFalse(AppSettings.INSTANCE.isFavoritesEnabled(settings));
-            assertFalse(favSwitch.isChecked());
-
-            favRow.performClick();
-            assertTrue(AppSettings.INSTANCE.isFavoritesEnabled(settings));
-            assertTrue(favSwitch.isChecked());
-        }
-    }
-
-    @Test
     public void gameHubMenuPlacesFavoriteLeftOfDeleteAndTogglesState() {
         Intent intent = new Intent();
         intent.putExtra(GameHubActivity.EXTRA_GAME_ID, GameCatalog.ID_RANCE10);
@@ -171,16 +142,11 @@ public class FavoritesFeatureTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertFalse(AppSettings.INSTANCE.isGameFavorite(hub, GameCatalog.ID_RANCE10));
             assertEquals(hub.getString(R.string.favorite_removed_toast), ShadowToast.getTextOfLatestToast());
-
-            // Disabling Favorites in Settings hides the favorite menu button.
-            AppSettings.INSTANCE.setFavoritesEnabled(hub, false);
-            assertTrue(hub.onPrepareOptionsMenu(menu));
-            assertFalse(favItem.isVisible());
         }
     }
 
     @Test
-    public void launcherShowsMyFavoritesSectionWhenEnabledAndHidesWhenDisabled() {
+    public void launcherShowsMyFavoritesSectionAndCollapsesWhenCleared() {
         try (ActivityController<LauncherActivity> controller =
                      Robolectric.buildActivity(LauncherActivity.class).setup()) {
             LauncherActivity launcher = controller.get();
@@ -248,21 +214,14 @@ public class FavoritesFeatureTest {
                     ((GameSelectEntry) adapter.getItem(0)).getDescriptor().getId());
             searchInput.setText("");
 
-            // Disabling Favorites in Settings collapses back to the flat game list on resume.
-            AppSettings.INSTANCE.setFavoritesEnabled(launcher, false);
+            // Unstarring all games collapses back to the flat game list on resume.
+            AppSettings.INSTANCE.setGameFavorite(launcher, GameCatalog.ID_EVENICLE, false);
+            AppSettings.INSTANCE.setGameFavorite(launcher, GameCatalog.ID_SENGOKU_RANCE, false);
             controller.pause().resume();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
             assertEquals(totalGames, adapter.getCount());
             assertTrue(adapter.getItem(0) instanceof GameSelectEntry);
-
-            // Re-enabling restores the My Favorites section with the preserved favorites.
-            AppSettings.INSTANCE.setFavoritesEnabled(launcher, true);
-            controller.pause().resume();
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-
-            assertEquals(totalGames + 2, adapter.getCount());
-            assertEquals(launcher.getString(R.string.launcher_section_favorites), adapter.getItem(0));
         }
     }
 }

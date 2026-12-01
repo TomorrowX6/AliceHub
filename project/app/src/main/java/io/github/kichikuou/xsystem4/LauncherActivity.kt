@@ -190,9 +190,6 @@ private class GameSelectAdapter(
 
     private fun buildDisplayItems(filtered: List<BoundRow>): List<AdapterItem> {
         if (filtered.isEmpty()) return emptyList()
-        if (!AppSettings.isFavoritesEnabled(context)) {
-            return filtered.map { AdapterItem.GameRow(it) }
-        }
         val favoriteIds = AppSettings.getFavoriteGameIds(context)
         if (favoriteIds.isEmpty()) {
             return filtered.map { AdapterItem.GameRow(it) }
@@ -558,7 +555,6 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
     private var lastRenderedSortMode: GameSortMode? = null
     private var lastRenderedLocaleTag: String? = null
     private var lastRenderedRunningRoot: String? = null
-    private var lastRenderedFavoritesEnabled: Boolean = true
     private var lastRenderedFavoriteIds: Set<String> = emptySet()
     private var availableRelease: String? = null
     private var initialState: Bundle? = null
@@ -726,12 +722,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         lastRenderedLocaleTag = AppSettings.resolveLocale(this).toLanguageTag()
         lastRenderedRunningRoot = runningRoot
         lastRenderedInstallingGameId = gameList.activeTargetGameId
-        lastRenderedFavoritesEnabled = AppSettings.isFavoritesEnabled(this)
-        lastRenderedFavoriteIds = if (lastRenderedFavoritesEnabled) {
-            AppSettings.getFavoriteGameIds(this)
-        } else {
-            emptySet()
-        }
+        lastRenderedFavoriteIds = AppSettings.getFavoriteGameIds(this)
     }
 
     private fun reloadEntries(runningRoot: String? = GameCatalog.getRunningGameRoot(this)) {
@@ -883,8 +874,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             val curSort = AppSettings.getGameSortMode(this)
             val curLocale = AppSettings.resolveLocale(this).toLanguageTag()
             val curInstalling = gameList.activeTargetGameId
-            val curFavEnabled = AppSettings.isFavoritesEnabled(this)
-            val curFavIds = if (curFavEnabled) AppSettings.getFavoriteGameIds(this) else emptySet()
+            val curFavIds = AppSettings.getFavoriteGameIds(this)
             when {
                 curVersion != lastRenderedDataVersion ||
                     curSort != lastRenderedSortMode ||
@@ -896,8 +886,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
                     adapter.refreshTransientStates(runningRoot)
                     recordRenderedSnapshot(runningRoot)
                 }
-                curFavEnabled != lastRenderedFavoritesEnabled ||
-                    curFavIds != lastRenderedFavoriteIds -> {
+                curFavIds != lastRenderedFavoriteIds -> {
                     adapter.refreshFavorites()
                     recordRenderedSnapshot(runningRoot)
                     updateSearchEmptyState()

@@ -17,7 +17,6 @@ object AppSettings {
     private const val KEY_COLOR_PALETTE = "color_palette"
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_GAME_SORT = "game_sort"
-    private const val KEY_FAVORITES_ENABLED = "favorites_enabled"
     private const val KEY_FAVORITE_GAME_IDS = "favorite_game_ids"
     private const val KEY_ONLINE_INSTALL = "online_install_enabled"
     private const val KEY_LEGACY_DOWNLOAD_ROUTE = "download_route"
@@ -386,13 +385,6 @@ object AppSettings {
 
     fun setGameSortMode(context: Context, mode: GameSortMode) {
         prefs(context).edit().putString(KEY_GAME_SORT, mode.key).apply()
-    }
-
-    fun isFavoritesEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FAVORITES_ENABLED, true)
-
-    fun setFavoritesEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_FAVORITES_ENABLED, enabled).apply()
     }
 
     fun getFavoriteGameIds(context: Context): Set<String> {
