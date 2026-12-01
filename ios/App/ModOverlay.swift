@@ -170,8 +170,21 @@ enum ModOverlay {
         var current = root
         for (index, part) in parts.enumerated() {
             let name = String(part)
-            let matched = ModFiles.children(current).first { child in
-                child.lastPathComponent.lowercased() == name.lowercased() && (index == parts.count - 1 ? (ModFiles.isFile(child) && !child.lastPathComponent.hasSuffix(".vanilla.bak") && !child.lastPathComponent.hasSuffix(".vanilla.bak.tmp")) : ModFiles.isDirectory(child))
+            let lowerName = name.lowercased()
+            let isLast = index == parts.count - 1
+            let candidates = ModFiles.children(current).filter { child in
+                isLast
+                    ? (ModFiles.isFile(child) && !child.lastPathComponent.hasSuffix(".vanilla.bak") && !child.lastPathComponent.hasSuffix(".vanilla.bak.tmp"))
+                    : ModFiles.isDirectory(child)
+            }
+            var matched = candidates.first { $0.lastPathComponent.lowercased() == lowerName }
+            if matched == nil && name.unicodeScalars.contains(where: { $0.value >= 0x80 }) {
+                let repairedLower = ArchiveExtractor.repairSjisAsGbkMojibake(name).lowercased()
+                matched = candidates.first { child in
+                    let childName = child.lastPathComponent
+                    return childName.unicodeScalars.contains(where: { $0.value >= 0x80 }) &&
+                        ArchiveExtractor.repairSjisAsGbkMojibake(childName).lowercased() == repairedLower
+                }
             }
             current = matched ?? current.appendingPathComponent(name)
             _ = try ModFiles.checked(root, ModFiles.relative(current, to: root))

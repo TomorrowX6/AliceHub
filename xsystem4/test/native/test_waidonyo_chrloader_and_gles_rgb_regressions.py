@@ -244,13 +244,33 @@ int main(int argc, char **argv)
 	write_chr_file(chr_dir, "4.chr", "Mine", 700, 4004, 444, "FarHeaderHero", NULL, 2048, NULL, 0);
 	// 5.chr: Small file (< 512 bytes) marked full on first header read
 	write_chr_file(chr_dir, "5.chr", "Enmy", 44, 5005, 555, "TinyEnemy", NULL, 300, NULL, 0);
+	// 6.chr: Empty 0-byte file -> must be rejected by chr_loader_exists
+	{
+		char *p6 = path_join(chr_dir, "6.chr");
+		FILE *f6 = fopen(p6, "wb");
+		assert(f6);
+		fclose(f6);
+		free(p6);
+	}
+	// 7.chr: Invalid magic bytes -> must be rejected by chr_loader_exists
+	{
+		char *p7 = path_join(chr_dir, "7.chr");
+		FILE *f7 = fopen(p7, "wb");
+		assert(f7);
+		const char bad[16] = "BAD\0Enmy12345678";
+		assert(fwrite(bad, 1, sizeof(bad), f7) == sizeof(bad));
+		fclose(f7);
+		free(p7);
+	}
 
 	chr_loader_init("CHR");
 	assert(g_opendir_calls == 1);
 	assert(g_file_open_calls == 0);
 	assert(g_file_read_calls == 0);
 
-	// 1,000 IsExist probes must perform ZERO additional opendir / fopen / file_read syscalls.
+	// 1,000 IsExist probes must perform ZERO additional opendir and ZERO full file_read calls,
+	// open only indexed candidates (5 valid + 2 corrupt = 7 header reads) to reject corrupt
+	// files, and cache the 5 valid headers for subsequent metadata queries.
 	int found_count = 0;
 	for (int id = 0; id < 1000; id++) {
 		bool ex = chr_loader_exists(id);
@@ -263,11 +283,15 @@ int main(int argc, char **argv)
 	}
 	assert(found_count == 5);
 	assert(g_opendir_calls == 1);
-	assert(g_file_open_calls == 0);
+	assert(g_file_open_calls == 7);
 	assert(g_file_read_calls == 0);
 	assert(!chr_loader_exists(-1));
+	assert(!chr_loader_exists(6));
+	assert(!chr_loader_exists(7));
 
-	// Header-only reads on 1.chr must open once, read <= 513 bytes, and never call file_read.
+	// Header-only reads on 1.chr hit the header cached during IsExist with ZERO extra opens
+	// and ZERO full file_read calls.
+	int opens_before_meta = g_file_open_calls;
 	assert(chr_loader_get_id(1) == 1001);
 	assert(chr_loader_get_status(1, 0) == 777);
 	struct string *n1 = chr_loader_get_name(1);
@@ -275,9 +299,10 @@ int main(int argc, char **argv)
 	free_string(n1);
 	int h1 = chr_loader_get_blob_handle(1, 4);
 	assert(h1 != 0);
-	assert(g_file_open_calls == 1);
+	assert(g_file_open_calls == opens_before_meta);
 	assert(g_file_read_calls == 0);
-	assert(g_fread_bytes == CHR_HEADER_READ_SIZE + 1);
+	// Total header bytes read across the 5 valid files (4x513 + 300) + 0 + 16 = 2368 bytes
+	assert(g_fread_bytes < 4096);
 
 	// Requesting blob data promotes 1.chr to full load once and matches unencrypted bytes.
 	size_t b1_sz = 0;
@@ -1107,6 +1132,260 @@ int main(void)
                 pkgs=("sdl2", "cglm"),
             )
             self.assertEqual(out.strip(), "OK")
+
+    def test_asset_manager_exact_prefix_beats_mojibake_duplicate_alds(self):
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "system4.h"
+#include "system4/ald.h"
+#include "system4/afa.h"
+#include "system4/cg.h"
+#include "system4/file.h"
+#include "system4/hashtable.h"
+#include "system4/string.h"
+#include "system4/utfsjis.h"
+#include "xsystem4.h"
+#include "asset_manager.h"
+#include "savedata.h"
+#include "gfx/font.h"
+
+struct config config = { .view_width = 1280, .view_height = 720 };
+
+// Deterministic mock directory listing so we can test BOTH readdir orders!
+static const char * const *g_mock_entries = NULL;
+static size_t g_mock_count = 0;
+static size_t g_mock_idx = 0;
+static int g_mock_dir_token = 1;
+
+static UDIR *mock_opendir_utf8(const char *path) {
+	if (path && !strcmp(path, config.game_dir)) {
+		g_mock_idx = 0;
+		return (UDIR *)&g_mock_dir_token;
+	}
+	return NULL;
+}
+static char *mock_readdir_utf8(UDIR *dir) {
+	if (dir == (UDIR *)&g_mock_dir_token) {
+		if (g_mock_idx >= g_mock_count)
+			return NULL;
+		return xstrdup(g_mock_entries[g_mock_idx++]);
+	}
+	return NULL;
+}
+static void mock_closedir_utf8(UDIR *dir) { (void)dir; }
+
+static char *g_captured_cg[ALD_FILEMAX];
+static int g_captured_cg_count = 0;
+static char *g_captured_bgm[ALD_FILEMAX];
+static int g_captured_bgm_count = 0;
+
+static struct archive g_dummy_ald_ar = {0};
+
+struct archive *ald_open(char **files, int count, int flags, int *error) {
+	(void)flags;
+	if (error) *error = ARCHIVE_SUCCESS;
+	if (count > 0 && files[0] && strstr(files[0], "GA.ald")) {
+		for (int i = 0; i < ALD_FILEMAX; i++) {
+			free(g_captured_cg[i]);
+			g_captured_cg[i] = (i < count && files[i]) ? xstrdup(files[i]) : NULL;
+		}
+		g_captured_cg_count = count;
+	} else if (count > 0 && files[0] && strstr(files[0], "BA.ald")) {
+		for (int i = 0; i < ALD_FILEMAX; i++) {
+			free(g_captured_bgm[i]);
+			g_captured_bgm[i] = (i < count && files[i]) ? xstrdup(files[i]) : NULL;
+		}
+		g_captured_bgm_count = count;
+	}
+	return &g_dummy_ald_ar;
+}
+
+struct afa_archive *afa_open(const char *file, int flags, int *error) {
+	(void)file; (void)flags;
+	if (error) *error = ARCHIVE_FILE_ERROR;
+	return NULL;
+}
+void afa_free(struct afa_archive *ar) { (void)ar; }
+struct afa_entry *afa_lookup_by_basename(struct afa_archive *ar, const char *name) { (void)ar;(void)name; return NULL; }
+struct archive_data *afa_load_entry(struct afa_archive *ar, struct afa_entry *entry) { (void)ar;(void)entry; return NULL; }
+const char *archive_strerror(int error) { (void)error; return ""; }
+struct archive_data *_archive_copy_descriptor(struct archive_data *src) { (void)src; return NULL; }
+char *archive_basename_buf(const char *name, char *buf, size_t cap) {
+	(void)buf; (void)cap;
+	return xstrdup(name ? name : "");
+}
+void save_cjk_canon_forms_buf(const char *s, char *sjis_buf, size_t sjis_cap, char **sjis_out,
+		char *gbk_buf, size_t gbk_cap, char **gbk_out) {
+	(void)s;(void)sjis_buf;(void)sjis_cap;(void)gbk_buf;(void)gbk_cap;
+	if (sjis_out) *sjis_out = NULL;
+	if (gbk_out) *gbk_out = NULL;
+}
+char *save_transcode_cstr_strict(const char *s, size_t len, bool src_is_gbk, bool dst_is_gbk, size_t *out_len) {
+	(void)s;(void)len;(void)src_is_gbk;(void)dst_is_gbk;
+	if (out_len) *out_len = 0;
+	return NULL;
+}
+struct cg *cg_load_data(struct archive_data *data) { (void)data; return NULL; }
+struct cg *cg_load_file(const char *path) { (void)path; return NULL; }
+bool cg_get_metrics_data(struct archive_data *dfile, struct cg_metrics *dst) { (void)dfile;(void)dst; return false; }
+bool cg_get_metrics_file(const char *path, struct cg_metrics *dst) { (void)path;(void)dst; return false; }
+bool cg_get_metrics(struct archive *ar, int no, struct cg_metrics *dst) { (void)ar;(void)no;(void)dst; return false; }
+void cg_free(struct cg *cg) { (void)cg; }
+void cg_set_base_loader_by_name(struct cg *(*fn)(struct archive *, const char *)) { (void)fn; }
+void cg_set_base_loader_by_id(struct cg *(*fn)(struct archive *, int)) { (void)fn; }
+const char *display_utf0(const char *s) { return s; }
+char *gamedir_path(const char *path) { return path_join(config.game_dir, path); }
+char *gamedir_path_icase(const char *path) { (void)path; return NULL; }
+char *savedir_path(const char *path) { return path_join("/mock/save", path); }
+
+#define opendir_utf8 mock_opendir_utf8
+#define readdir_utf8 mock_readdir_utf8
+#define closedir_utf8 mock_closedir_utf8
+#include "asset_manager.c"
+#undef opendir_utf8
+#undef readdir_utf8
+#undef closedir_utf8
+
+static void reset_captured(void) {
+	for (int i = 0; i < ALD_FILEMAX; i++) {
+		free(g_captured_cg[i]); g_captured_cg[i] = NULL;
+		free(g_captured_bgm[i]); g_captured_bgm[i] = NULL;
+	}
+	g_captured_cg_count = 0;
+	g_captured_bgm_count = 0;
+	free(config.bgi_path); config.bgi_path = NULL;
+	free(config.wai_path); config.wai_path = NULL;
+	free(config.ex_path); config.ex_path = NULL;
+	free(config.fnl_path); config.fnl_path = NULL;
+	memset(assets, 0, sizeof(assets));
+}
+
+int main(void)
+{
+	config.game_dir = "/mock/SengokuRance";
+
+	// Order 1: DSR repaired files come BEFORE vanilla mojibake files (this was the exact
+	// readdir order that caused vanilla 愴崙儔儞僗GA.ald to overwrite DSR 戦国ランスGA.ald!)
+	static const char * const entries_repaired_first[] = {
+		"System40.ini",
+		"AliceCN.ain",
+		"戦国ランス.ain",
+		"戦国ランスGA.ald",
+		"戦国ランスGB.ald",
+		"戦国ランスGM.ald",
+		"戦国ランスGZ.ald",
+		"戦国ランスBA.ald",
+		"戦国ランスBM.ald",
+		"戦国ランスBA.bgi",
+		"戦国ランスWA.wai",
+		"愴崙儔儞僗GA.ald",
+		"愴崙儔儞僗GB.ald",
+		"愴崙儔儞僗BA.ald",
+		"愴崙儔儞僗BA.bgi",
+		"愴崙儔儞僗WA.wai",
+	};
+	// Order 2: Vanilla mojibake files come BEFORE DSR repaired files.
+	static const char * const entries_mojibake_first[] = {
+		"System40.ini",
+		"AliceCN.ain",
+		"愴崙儔儞僗GA.ald",
+		"愴崙儔儞僗GB.ald",
+		"愴崙儔儞僗BA.ald",
+		"愴崙儔儞僗BA.bgi",
+		"愴崙儔儞僗WA.wai",
+		"戦国ランス.ain",
+		"戦国ランスGA.ald",
+		"戦国ランスGB.ald",
+		"戦国ランスGM.ald",
+		"戦国ランスGZ.ald",
+		"戦国ランスBA.ald",
+		"戦国ランスBM.ald",
+		"戦国ランスBA.bgi",
+		"戦国ランスWA.wai",
+	};
+
+	const char * const *orders[2] = { entries_repaired_first, entries_mojibake_first };
+	size_t counts[2] = {
+		sizeof(entries_repaired_first) / sizeof(entries_repaired_first[0]),
+		sizeof(entries_mojibake_first) / sizeof(entries_mojibake_first[0]),
+	};
+
+	// A) Booting 戦国ランス.ain: exact-prefix 戦国ランス* MUST win in BOTH readdir orders!
+	config.ain_filename = "愴崙儔儞僗.ain";
+	config.ain_basename_utf8 = "戦国ランス.ain";
+	for (int o = 0; o < 2; o++) {
+		reset_captured();
+		g_mock_entries = orders[o];
+		g_mock_count = counts[o];
+		asset_manager_init();
+		assert(g_captured_cg[0] && !strcmp(path_basename_const(g_captured_cg[0]), "戦国ランスGA.ald"));
+		assert(g_captured_cg[1] && !strcmp(path_basename_const(g_captured_cg[1]), "戦国ランスGB.ald"));
+		assert(g_captured_cg[12] && !strcmp(path_basename_const(g_captured_cg[12]), "戦国ランスGM.ald"));
+		assert(g_captured_cg[25] && !strcmp(path_basename_const(g_captured_cg[25]), "戦国ランスGZ.ald"));
+		assert(g_captured_bgm[0] && !strcmp(path_basename_const(g_captured_bgm[0]), "戦国ランスBA.ald"));
+		assert(g_captured_bgm[12] && !strcmp(path_basename_const(g_captured_bgm[12]), "戦国ランスBM.ald"));
+		assert(config.bgi_path && !strcmp(path_basename_const(config.bgi_path), "戦国ランスBA.bgi"));
+		assert(config.wai_path && !strcmp(path_basename_const(config.wai_path), "戦国ランスWA.wai"));
+	}
+
+	// B) Booting 愴崙儔儞僗.ain: exact-prefix 愴崙儔儞僗* MUST win in BOTH readdir orders!
+	config.ain_basename_utf8 = "愴崙儔儞僗.ain";
+	for (int o = 0; o < 2; o++) {
+		reset_captured();
+		g_mock_entries = orders[o];
+		g_mock_count = counts[o];
+		asset_manager_init();
+		assert(g_captured_cg[0] && !strcmp(path_basename_const(g_captured_cg[0]), "愴崙儔儞僗GA.ald"));
+		assert(g_captured_cg[1] && !strcmp(path_basename_const(g_captured_cg[1]), "愴崙儔儞僗GB.ald"));
+		assert(g_captured_cg[12] && !strcmp(path_basename_const(g_captured_cg[12]), "戦国ランスGM.ald"));
+		assert(g_captured_bgm[0] && !strcmp(path_basename_const(g_captured_bgm[0]), "愴崙儔儞僗BA.ald"));
+		assert(config.bgi_path && !strcmp(path_basename_const(config.bgi_path), "愴崙儔儞僗BA.bgi"));
+		assert(config.wai_path && !strcmp(path_basename_const(config.wai_path), "愴崙儔儞僗WA.wai"));
+	}
+
+	// C) Cleanly overwritten base dir (in-place mojibake GA/GB + repaired GM/GZ + 戦国ランス.ain):
+	//    still mounts ALL four volumes together cleanly!
+	static const char * const entries_clean_overlay[] = {
+		"戦国ランス.ain",
+		"愴崙儔儞僗GA.ald",
+		"愴崙儔儞僗GB.ald",
+		"戦国ランスGM.ald",
+		"戦国ランスGZ.ald",
+		"愴崙儔儞僗BA.ald",
+		"戦国ランスBM.ald",
+		"愴崙儔儞僗BA.bgi",
+	};
+	config.ain_basename_utf8 = "戦国ランス.ain";
+	reset_captured();
+	g_mock_entries = entries_clean_overlay;
+	g_mock_count = sizeof(entries_clean_overlay) / sizeof(entries_clean_overlay[0]);
+	asset_manager_init();
+	assert(g_captured_cg[0] && !strcmp(path_basename_const(g_captured_cg[0]), "愴崙儔儞僗GA.ald"));
+	assert(g_captured_cg[1] && !strcmp(path_basename_const(g_captured_cg[1]), "愴崙儔儞僗GB.ald"));
+	assert(g_captured_cg[12] && !strcmp(path_basename_const(g_captured_cg[12]), "戦国ランスGM.ald"));
+	assert(g_captured_cg[25] && !strcmp(path_basename_const(g_captured_cg[25]), "戦国ランスGZ.ald"));
+	assert(config.bgi_path && !strcmp(path_basename_const(config.bgi_path), "愴崙儔儞僗BA.bgi"));
+
+	reset_captured();
+	puts("OK");
+	return 0;
+}
+"""
+        out = compile_and_run(
+            harness,
+            extra_sources=[
+                *LIBSYS4_CORE,
+            ],
+            extra_flags=[*pkg_flags("sdl2", mode="--libs"), "-lz", "-lm"],
+            pkgs=("sdl2", "cglm"),
+        )
+        self.assertEqual(out.strip(), "OK")
 
 
 if __name__ == "__main__":

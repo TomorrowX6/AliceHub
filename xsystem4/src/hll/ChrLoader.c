@@ -359,8 +359,8 @@ bool chr_loader_exists(int id)
 		return false;
 	if (ht_get_int(chr_table, id, NULL) != NULL)
 		return true;
-	if (chr_dir_indexed)
-		return id >= 0 && chr_path_table && ht_get_int(chr_path_table, id, NULL) != NULL;
+	if (chr_dir_indexed && (id < 0 || !chr_path_table || ht_get_int(chr_path_table, id, NULL) == NULL))
+		return false;
 	return chr_get_header(id) != NULL;
 }
 
