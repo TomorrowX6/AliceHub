@@ -272,9 +272,9 @@ object Rance10InstanceManager {
         if (cleanVanilla) {
             val cleanEntries = collectCleanVanillaEntries(sourceDir)
             if (cleanEntries != null) {
-                cleanEntries.sortBy { it.targetRelPath }
-                val totalBytes = cleanEntries.sumOf { it.sizeBytes }
-                return CopyPlan(cleanEntries, totalBytes, cleanVanilla = true)
+                val sorted = cleanEntries.sortedBy { it.targetRelPath }
+                val totalBytes = sorted.sumOf { it.sizeBytes }
+                return CopyPlan(sorted, totalBytes, cleanVanilla = true)
             }
         }
 
