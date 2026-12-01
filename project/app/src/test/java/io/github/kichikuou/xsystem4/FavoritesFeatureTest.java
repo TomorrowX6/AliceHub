@@ -79,6 +79,42 @@ public class FavoritesFeatureTest {
         // Blank IDs are ignored safely.
         assertFalse(AppSettings.INSTANCE.toggleFavoriteGame(activity, "   "));
         assertFalse(AppSettings.INSTANCE.isGameFavorite(activity, "   "));
+
+        // Non-blank custom IDs with trailing spaces remain distinct from their untrimmed counterparts.
+        String spacedId = GameCatalog.PREFIX_CUSTOM + "Indie Game ";
+        String plainId = GameCatalog.PREFIX_CUSTOM + "Indie Game";
+        assertTrue(AppSettings.INSTANCE.toggleFavoriteGame(activity, spacedId));
+        assertTrue(AppSettings.INSTANCE.isGameFavorite(activity, spacedId));
+        assertFalse(AppSettings.INSTANCE.isGameFavorite(activity, plainId));
+        assertTrue(AppSettings.INSTANCE.getFavoriteGameIds(activity).contains(spacedId));
+        assertFalse(AppSettings.INSTANCE.getFavoriteGameIds(activity).contains(plainId));
+    }
+
+    @Test
+    public void reclassifiedCustomInstallationMigratesFavoriteAndClearsObsoleteKeyOnUnstar() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        String legacyCustomId = GameCatalog.PREFIX_CUSTOM + "AmbiguousGame";
+        AppSettings.INSTANCE.setGameFavorite(activity, legacyCustomId, true);
+        assertTrue(AppSettings.INSTANCE.isGameFavorite(activity, legacyCustomId));
+
+        java.io.File gameDir = new java.io.File(activity.getFilesDir(), "AmbiguousGame");
+        Item reclassifiedItem = new Item("AmbiguousGame", gameDir, activity.getFilesDir(), null, null, null);
+        GameDescriptor escaDescriptor = GameCatalog.INSTANCE.descriptorFor(activity, GameCatalog.ID_ESCALAYER_REBOOT, null);
+        GameSelectEntry reclassifiedEntry = new GameSelectEntry(
+                escaDescriptor,
+                Collections.singletonList(reclassifiedItem),
+                reclassifiedItem
+        );
+
+        assertTrue(AppSettings.INSTANCE.migrateReclassifiedFavorites(
+                activity, Collections.singletonList(reclassifiedEntry)));
+        assertTrue(AppSettings.INSTANCE.isGameFavorite(activity, GameCatalog.ID_ESCALAYER_REBOOT));
+        assertFalse(AppSettings.INSTANCE.isGameFavorite(activity, legacyCustomId));
+
+        // Unstarring the migrated catalog entry leaves no obsolete custom favorite key behind.
+        assertFalse(AppSettings.INSTANCE.toggleFavoriteGame(activity, GameCatalog.ID_ESCALAYER_REBOOT));
+        assertFalse(AppSettings.INSTANCE.isGameFavorite(activity, GameCatalog.ID_ESCALAYER_REBOOT));
+        assertTrue(AppSettings.INSTANCE.getFavoriteGameIds(activity).isEmpty());
     }
 
     @Test

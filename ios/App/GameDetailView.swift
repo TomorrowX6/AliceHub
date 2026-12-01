@@ -53,7 +53,12 @@ struct GameDetailView: View {
         let hasChinese = OnlineGame.hasChinese(for: active)
         let manual = HubToolFiles.manual(in: active.url)
         let activeFavoriteKey = favoriteKey(for: active)
-        let isFavorite = HubFavorites.contains(activeFavoriteKey, in: favoriteIDsRaw)
+        let activeCatalog = catalog ?? OnlineGame.catalogEntry(for: active)
+        let legacyAliases = HubFavorites.legacyLocalKeys(
+            catalog: activeCatalog,
+            installations: installations.isEmpty ? [active] : installations
+        )
+        let isFavorite = HubFavorites.contains(activeFavoriteKey, aliases: legacyAliases, in: favoriteIDsRaw)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(spacing: 16) {
@@ -169,7 +174,7 @@ struct GameDetailView: View {
                 if favoritesEnabled {
                     HStack(spacing: 12) {
                         Button {
-                            favoriteIDsRaw = HubFavorites.toggled(activeFavoriteKey, in: favoriteIDsRaw)
+                            favoriteIDsRaw = HubFavorites.toggled(activeFavoriteKey, aliases: legacyAliases, in: favoriteIDsRaw)
                         } label: {
                             Label(localized(isFavorite ? "取消收藏" : "收藏"), systemImage: isFavorite ? "star.fill" : "star")
                                 .font(.subheadline.weight(.semibold))
@@ -218,6 +223,15 @@ struct GameDetailView: View {
             if !launching { dismiss() }
         }
         .onAppear {
+            let resolvedCatalog = catalog ?? OnlineGame.catalogEntry(for: active)
+            let migrated = HubFavorites.migrated(
+                favoriteIDsRaw,
+                catalog: resolvedCatalog,
+                installations: installations.isEmpty ? [active] : installations
+            )
+            if migrated != favoriteIDsRaw {
+                favoriteIDsRaw = migrated
+            }
             if !loadedCapabilities {
                 loadedCapabilities = true
                 reloadCapabilities(for: active)

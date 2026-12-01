@@ -385,6 +385,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     private fun rebindGameState() {
         descriptor = GameCatalog.descriptorFor(this, gameId, gameList)
         matchingItems = GameCatalog.matchingItems(gameList, descriptor.id)
+        AppSettings.migrateReclassifiedFavorites(this, descriptor.id, matchingItems)
         val effectivePath = selectedPath?.takeIf { it.isNotBlank() }
             ?: loadPersistedInstancePath(descriptor.id)
         val matchedByPath = effectivePath?.let { p ->

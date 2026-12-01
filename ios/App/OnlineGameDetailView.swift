@@ -82,8 +82,8 @@ struct OnlineGameDetailView: View {
         }.background(HubTheme.background.ignoresSafeArea())
             .navigationTitle("游戏详情").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if favoritesEnabled {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if favoritesEnabled {
                         Button {
                             favoriteIDsRaw = HubFavorites.toggled(favoriteKey, in: favoriteIDsRaw)
                         } label: {

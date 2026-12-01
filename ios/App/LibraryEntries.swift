@@ -258,6 +258,10 @@ enum HubFavorites {
     static let enabledStorageKey = "hub.favoritesEnabled"
     static let idsStorageKey = "hub.favoriteGameIDs"
 
+    private static func isBlank(_ value: String) -> Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     static func key(catalog: OnlineGame?, game: Game?) -> String {
         if let catalog { return "catalog:" + catalog.id }
         if let game, let matched = OnlineGame.catalogEntry(for: game) {
@@ -267,19 +271,22 @@ enum HubFavorites {
         return ""
     }
 
+    static func legacyLocalKeys(catalog: OnlineGame?, installations: [Game]) -> [String] {
+        guard catalog != nil else { return [] }
+        return installations.map { "local:" + $0.id }
+    }
+
     static func decode(_ raw: String) -> Set<String> {
         guard !raw.isEmpty,
               let data = raw.data(using: .utf8),
               let array = try? JSONDecoder().decode([String].self, from: data) else {
             return []
         }
-        return Set(array.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        return Set(array.filter { !isBlank($0) })
     }
 
     static func encode(_ ids: Set<String>) -> String {
-        let sorted = ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .sorted()
+        let sorted = ids.filter { !isBlank($0) }.sorted()
         guard !sorted.isEmpty,
               let data = try? JSONEncoder().encode(sorted),
               let text = String(data: data, encoding: .utf8) else {
@@ -288,22 +295,56 @@ enum HubFavorites {
         return text
     }
 
-    static func contains(_ key: String, in raw: String) -> Bool {
-        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return false }
-        return decode(raw).contains(normalized)
+    static func contains(_ key: String, aliases: [String] = [], in raw: String) -> Bool {
+        guard !isBlank(key) else { return false }
+        let ids = decode(raw)
+        if ids.contains(key) { return true }
+        return aliases.contains { !isBlank($0) && ids.contains($0) }
     }
 
-    static func toggled(_ key: String, in raw: String) -> String {
-        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return raw }
+    static func toggled(_ key: String, aliases: [String] = [], in raw: String) -> String {
+        guard !isBlank(key) else { return raw }
         var ids = decode(raw)
-        if ids.contains(normalized) {
-            ids.remove(normalized)
-        } else {
-            ids.insert(normalized)
+        let hadFavorite = ids.contains(key) || aliases.contains { !isBlank($0) && ids.contains($0) }
+        ids.remove(key)
+        for alias in aliases where !isBlank(alias) {
+            ids.remove(alias)
+        }
+        if !hadFavorite {
+            ids.insert(key)
         }
         return encode(ids)
+    }
+
+    static func migrated(_ raw: String, entries: [LibraryEntry]) -> String {
+        var ids = decode(raw)
+        guard !ids.isEmpty else { return raw }
+        var changed = false
+        for entry in entries {
+            guard entry.catalog != nil else { continue }
+            for alias in legacyLocalKeys(catalog: entry.catalog, installations: entry.installations) {
+                if ids.remove(alias) != nil {
+                    ids.insert(entry.id)
+                    changed = true
+                }
+            }
+        }
+        return changed ? encode(ids) : raw
+    }
+
+    static func migrated(_ raw: String, catalog: OnlineGame?, installations: [Game]) -> String {
+        guard let catalog else { return raw }
+        var ids = decode(raw)
+        guard !ids.isEmpty else { return raw }
+        var changed = false
+        let canonical = "catalog:" + catalog.id
+        for alias in legacyLocalKeys(catalog: catalog, installations: installations) {
+            if ids.remove(alias) != nil {
+                ids.insert(canonical)
+                changed = true
+            }
+        }
+        return changed ? encode(ids) : raw
     }
 
     static func partition(_ entries: [LibraryEntry], enabled: Bool, rawIDs: String)
@@ -317,7 +358,9 @@ enum HubFavorites {
         favorites.reserveCapacity(min(entries.count, ids.count))
         others.reserveCapacity(entries.count)
         for entry in entries {
-            if ids.contains(entry.id) {
+            let isFav = ids.contains(entry.id) ||
+                legacyLocalKeys(catalog: entry.catalog, installations: entry.installations).contains { ids.contains($0) }
+            if isFav {
                 favorites.append(entry)
             } else {
                 others.append(entry)

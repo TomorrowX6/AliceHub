@@ -610,6 +610,34 @@ struct OnlineGameChecks {
         rawFavorites = HubFavorites.toggled(rance10Key, in: rawFavorites)
         precondition(!HubFavorites.contains(rance10Key, in: rawFavorites))
         precondition(HubFavorites.contains(customKey, in: rawFavorites))
-        print("PASS: HubFavorites key stability, toggle persistence, and library partitioning")
+
+        // Verify trailing-space custom folder IDs are preserved verbatim and never misrouted.
+        let plainDir = root.appendingPathComponent("Indie Game")
+        let spacedDir = root.appendingPathComponent("Indie Game ")
+        try files.createDirectory(at: plainDir, withIntermediateDirectories: true)
+        try files.createDirectory(at: spacedDir, withIntermediateDirectories: true)
+        let plainEntry = LibraryEntry(catalog: nil, installations: [Game(url: plainDir)])
+        let spacedEntry = LibraryEntry(catalog: nil, installations: [Game(url: spacedDir)])
+        precondition(plainEntry.id == "local:Indie Game")
+        precondition(spacedEntry.id == "local:Indie Game ")
+        let spacedRaw = HubFavorites.toggled(spacedEntry.id, in: "")
+        precondition(HubFavorites.contains(spacedEntry.id, in: spacedRaw))
+        precondition(!HubFavorites.contains(plainEntry.id, in: spacedRaw))
+        let spacedSplit = HubFavorites.partition([plainEntry, spacedEntry], enabled: true, rawIDs: spacedRaw)
+        precondition(spacedSplit.favorites.map(\.id) == [spacedEntry.id])
+        precondition(spacedSplit.others.map(\.id) == [plainEntry.id])
+
+        // Verify reclassified custom installation migrates legacy local key to catalog key and clears on unstar.
+        let legacyKey = "local:" + customGame.id
+        let reclassifiedEntry = LibraryEntry(catalog: rance10Catalog, installations: [customGame])
+        let legacyRaw = HubFavorites.toggled(legacyKey, in: "")
+        let reclassifiedSplit = HubFavorites.partition([reclassifiedEntry], enabled: true, rawIDs: legacyRaw)
+        precondition(reclassifiedSplit.favorites.map(\.id) == [rance10Key])
+        let migratedRaw = HubFavorites.migrated(legacyRaw, entries: [reclassifiedEntry])
+        precondition(HubFavorites.contains(rance10Key, in: migratedRaw))
+        precondition(!HubFavorites.contains(legacyKey, in: migratedRaw))
+        let unstarredRaw = HubFavorites.toggled(rance10Key, aliases: [legacyKey], in: legacyRaw)
+        precondition(unstarredRaw.isEmpty)
+        print("PASS: HubFavorites key stability, trailing spaces, reclassification migration, and library partitioning")
     }
 }

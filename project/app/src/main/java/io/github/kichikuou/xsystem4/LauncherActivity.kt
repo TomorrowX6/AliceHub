@@ -120,6 +120,7 @@ private class GameSelectAdapter(
     }
 
     private fun buildRows(entries: List<GameSelectEntry>): List<BoundRow> {
+        AppSettings.migrateReclassifiedFavorites(context, entries)
         val runRoot = runningRoot
         return entries.map { entry ->
             val desc = entry.descriptor
