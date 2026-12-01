@@ -719,7 +719,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         fun updateSourcePreview() {
             val src = chosenSource
             val hasMod = gameList.hasInstalledMod(src)
-            val canRestore = hasMod && Item.canRestoreVanillaDir(src.path)
+            val canRestore = hasMod && Rance10InstanceManager.canCloneCleanVanilla(src.path)
             cleanVanillaCheck.visibility = if (canRestore) View.VISIBLE else View.GONE
             val clean = canRestore && cleanVanillaCheck.isChecked
             sizeJob?.cancel()

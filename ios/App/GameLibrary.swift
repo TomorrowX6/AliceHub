@@ -1336,9 +1336,11 @@ final class GameLibrary: ObservableObject {
 
     func suggestNextDirectoryName(basePrefix: String = "Rance10") -> String {
         let existing = Set(((try? files.contentsOfDirectory(atPath: gamesDirectory.path)) ?? []).map { $0.lowercased() })
+        let dsrSuffixLower = Self.daiSengokuSaveDirSuffix.lowercased()
         for index in 1...999 {
             let candidate = "\(basePrefix)-\(index)"
-            if !existing.contains(candidate.lowercased()) {
+            let lower = candidate.lowercased()
+            if !existing.contains(lower) && !existing.contains(lower + dsrSuffixLower) {
                 return candidate
             }
         }
@@ -1356,9 +1358,13 @@ final class GameLibrary: ObservableObject {
         if trimmed.rangeOfCharacter(from: forbidden) != nil {
             return .invalid(hubText("目录名称不能包含非法字符或以点号开头"))
         }
-        let existing = (try? files.contentsOfDirectory(atPath: gamesDirectory.path)) ?? []
         let lower = trimmed.lowercased()
-        if existing.contains(where: { $0.lowercased() == lower }) {
+        let dsrSuffixLower = Self.daiSengokuSaveDirSuffix.lowercased()
+        if lower.hasSuffix(dsrSuffixLower) {
+            return .invalid(hubText("目录名称不能包含非法字符或以点号开头"))
+        }
+        let existing = Set(((try? files.contentsOfDirectory(atPath: gamesDirectory.path)) ?? []).map { $0.lowercased() })
+        if existing.contains(lower) || existing.contains(lower + dsrSuffixLower) {
             return .invalid(hubText("已存在同名目录，请换一个名称"))
         }
         return .valid(trimmed)

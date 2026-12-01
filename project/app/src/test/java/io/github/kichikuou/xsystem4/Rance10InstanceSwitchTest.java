@@ -308,6 +308,18 @@ public class Rance10InstanceSwitchTest {
 
         assertEquals("SengokuRance-1", Rance10InstanceManager.INSTANCE.suggestNextDirName(root, "SengokuRance"));
 
+        // Reserved Dai Sengoku save suffix must be rejected so vanilla clones never share MOD saves
+        assertEquals(Rance10InstanceManager.NameValidationError.INVALID_CHARS,
+                Rance10InstanceManager.INSTANCE.validateDirName(root, "SengokuRance__SaveDataDSR").getError());
+        assertEquals(Rance10InstanceManager.NameValidationError.INVALID_CHARS,
+                Rance10InstanceManager.INSTANCE.validateDirName(root, "MyCopy__savedatadsr").getError());
+        assertEquals(Rance10InstanceManager.NameValidationError.ALREADY_EXISTS,
+                Rance10InstanceManager.INSTANCE.validateDirName(
+                        root, "LegacySR", java.util.Collections.singletonList("LegacySR__SaveDataDSR")).getError());
+
+        // Journaled Dai Sengoku source is cleanly restorable to vanilla
+        assertTrue(Rance10InstanceManager.INSTANCE.canCloneCleanVanilla(src));
+
         // Clean vanilla clone strips Dai Sengoku MOD files & NSPicDSR and restores vanilla backups
         Rance10InstanceManager.CopyPlan cleanPlan = Rance10InstanceManager.INSTANCE.planCopy(src, true);
         assertTrue(cleanPlan.getCleanVanilla());
@@ -342,5 +354,27 @@ public class Rance10InstanceSwitchTest {
         // Source MOD directory remains untouched
         assertArrayEquals(dsrGa, Files.readAllBytes(new File(src, "戦国ランスGA.ald").toPath()));
         assertTrue(new File(src, "戦国ランスGM.ald").isFile());
+
+        // Backup-only Dai Sengoku source WITHOUT .mod_installed_files.txt must NOT claim clean vanilla clone
+        File backupOnly = new File(root, "SengokuRance-BackupOnly");
+        assertTrue(backupOnly.mkdir());
+        Files.write(new File(backupOnly, "System40.ini").toPath(), dsrIni);
+        Files.write(new File(backupOnly, "System40.ini.vanilla.bak").toPath(), vanillaIni);
+        Files.write(new File(backupOnly, "AliceCN.ain").toPath(), vanillaAin);
+        Files.write(new File(backupOnly, "戦国ランス.ain").toPath(), dsrAin);
+        Files.write(new File(backupOnly, "戦国ランスGA.ald").toPath(), dsrGa);
+        Files.write(new File(backupOnly, "戦国ランスGA.ald.vanilla.bak").toPath(), vanillaGa);
+        assertTrue(Item.Companion.canRestoreVanillaDir(backupOnly));
+        assertFalse(Rance10InstanceManager.INSTANCE.canCloneCleanVanilla(backupOnly));
+        assertFalse(Rance10InstanceManager.INSTANCE.planCopy(backupOnly, true).getCleanVanilla());
+
+        // Dai Sengoku GM.ald aliases without metadata or MOD INI are still detected as MOD
+        for (String gmAlias : new String[]{"战国兰斯GM.ald", "Rance7GM.ald", "AliceCNGM.ald"}) {
+            File aliasDir = new File(root, "SR_" + gmAlias);
+            assertTrue(aliasDir.mkdir());
+            Files.write(new File(aliasDir, "System40.ini").toPath(), vanillaIni);
+            Files.write(new File(aliasDir, gmAlias).toPath(), dsrGm);
+            assertTrue("Expected MOD detection for " + gmAlias, Item.Companion.detectInstalledMod(aliasDir, null));
+        }
     }
 }

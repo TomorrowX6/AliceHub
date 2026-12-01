@@ -324,7 +324,7 @@ struct GameDetailView: View {
         let source = selectedCloneSource
         let isSengokuRance = activeMultiInstanceCatalogID == "sengokurance"
         let sourceHasMod = ModOverlay.detectInstalledMod(source.url)
-        let canRestoreVanilla = sourceHasMod && ModOverlay.canRestoreVanilla(source.url)
+        let canRestoreVanilla = sourceHasMod && ModOverlay.canCloneCleanVanilla(source.url)
         let willBeVanilla = !sourceHasMod || (canRestoreVanilla && cleanVanilla)
         return NavigationView {
             Form {
@@ -384,7 +384,7 @@ struct GameDetailView: View {
                             creatingInstance = false
                             let shouldClean = canRestoreVanilla && cleanVanilla
                             let transform: ((URL) throws -> Void)? = shouldClean ? { stage in
-                                if ModOverlay.canRestoreVanilla(stage) {
+                                if ModOverlay.canCloneCleanVanilla(stage) {
                                     try ModOverlay.restoreVanilla(stage)
                                 }
                             } : nil

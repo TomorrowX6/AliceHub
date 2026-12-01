@@ -785,6 +785,12 @@ struct LibraryChecks {
         }
         precondition(srGame.artworkKey == "sengokurance")
         precondition(library.suggestNextDirectoryName(basePrefix: "SengokuRance") == "SengokuRance-1")
+        // Reserved Dai Sengoku save suffix must be rejected so vanilla clones never share MOD saves
+        for reservedName in ["SengokuRance__SaveDataDSR", "mycopy__savedatadsr"] {
+            if case .valid = library.validateNewDirectoryName(reservedName) {
+                preconditionFailure("Expected reserved DSR suffix name to be rejected: \(reservedName)")
+            }
+        }
         var srVanillaClone: Game?
         library.cloneDirectory(from: srGame, named: "SengokuRance-原版", transformStage: { stage in
             for base in ["System40.ini", "戦国ランスGA.ald"] {
