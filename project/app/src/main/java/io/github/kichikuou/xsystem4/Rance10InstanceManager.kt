@@ -10,8 +10,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pure, atomic directory cloning helpers for creating additional Rance 10 instances
- * so players can keep vanilla and multiple MOD versions side by side with isolated saves.
+ * Pure, atomic directory cloning helpers for creating additional game instances
+ * (Rance 10, Sengoku Rance) so players can keep vanilla and multiple MOD versions
+ * side by side with isolated saves.
  */
 object Rance10InstanceManager {
     const val CLONE_STAGING_PREFIX = ".clone_rance10_"

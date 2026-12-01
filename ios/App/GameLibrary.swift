@@ -787,6 +787,20 @@ final class GameLibrary: ObservableObject {
 
         let dirLower = url.lastPathComponent.lowercased()
         let isRance10 = engine == .system4 && regularNamesLower.contains("rance10.ain")
+        let isSengokuRance = engine == .system4 && (
+            regularNamesLower.contains("sengokurance.ain") ||
+            regularNamesLower.contains("rance7.ain") ||
+            regularNamesLower.contains("daisengoku.ain") ||
+            regularNamesLower.contains("愴崙儔儞僗.ain") ||
+            regularNamesLower.contains("戦国ランス.ain") ||
+            regularNamesLower.contains("战国兰斯.ain") ||
+            regularNamesLower.contains(where: {
+                $0.hasSuffix("ga.ald") && (
+                    $0 == "daisengokuga.ald" || $0.contains("愴崙") ||
+                    $0.contains("戦国") || $0.contains("战国") || $0.contains("sengoku")
+                )
+            })
+        )
         let isGirls = engine == .system4 && (regularNamesLower.contains("ｇｉｒｌｓ.ain") || regularNamesLower.contains("girls.ain") || dirLower == "girls")
         let isDebut = engine == .system4 && (regularNamesLower.contains("ｄｅｂｕｔ.ain") || regularNamesLower.contains("debut.ain") || dirLower == "debut")
         let isCarol = engine == .system3 && (regularNamesLower.contains("キャロルsa.ald") || dirLower == "carol")
@@ -798,6 +812,7 @@ final class GameLibrary: ObservableObject {
 
         let detectedArtworkID: String?
         if isRance10 { detectedArtworkID = "rance10" }
+        else if isSengokuRance { detectedArtworkID = "sengokurance" }
         else if kichikuou { detectedArtworkID = "kichikuou" }
         else if rance41 { detectedArtworkID = "rance41" }
         else if rance42 { detectedArtworkID = "rance42" }
