@@ -1284,11 +1284,13 @@ int main(void)
 		"戦国ランスBM.ald",
 		"戦国ランスBA.bgi",
 		"戦国ランスWA.wai",
+		"戦国ランス.fnl",
 		"愴崙儔儞僗GA.ald",
 		"愴崙儔儞僗GB.ald",
 		"愴崙儔儞僗BA.ald",
 		"愴崙儔儞僗BA.bgi",
 		"愴崙儔儞僗WA.wai",
+		"愴崙儔儞僗.fnl",
 	};
 	// Order 2: Vanilla mojibake files come BEFORE DSR repaired files.
 	static const char * const entries_mojibake_first[] = {
@@ -1299,6 +1301,7 @@ int main(void)
 		"愴崙儔儞僗BA.ald",
 		"愴崙儔儞僗BA.bgi",
 		"愴崙儔儞僗WA.wai",
+		"愴崙儔儞僗.fnl",
 		"戦国ランス.ain",
 		"戦国ランスGA.ald",
 		"戦国ランスGB.ald",
@@ -1308,6 +1311,7 @@ int main(void)
 		"戦国ランスBM.ald",
 		"戦国ランスBA.bgi",
 		"戦国ランスWA.wai",
+		"戦国ランス.fnl",
 	};
 
 	const char * const *orders[2] = { entries_repaired_first, entries_mojibake_first };
@@ -1332,6 +1336,19 @@ int main(void)
 		assert(g_captured_bgm[12] && !strcmp(path_basename_const(g_captured_bgm[12]), "戦国ランスBM.ald"));
 		assert(config.bgi_path && !strcmp(path_basename_const(config.bgi_path), "戦国ランスBA.bgi"));
 		assert(config.wai_path && !strcmp(path_basename_const(config.wai_path), "戦国ランスWA.wai"));
+		assert(config.fnl_path && !strcmp(path_basename_const(config.fnl_path), "戦国ランス.fnl"));
+	}
+
+	// A2) Explicit non-heap config.fnl_path (e.g. --font-fnl argv pointer) MUST NOT be freed or overwritten!
+	{
+		static char explicit_fnl[] = "/custom/user_font.fnl";
+		reset_captured();
+		config.fnl_path = explicit_fnl;
+		g_mock_entries = entries_repaired_first;
+		g_mock_count = counts[0];
+		asset_manager_init();
+		assert(config.fnl_path == explicit_fnl);
+		config.fnl_path = NULL; // non-heap pointer; clear before reset_captured()
 	}
 
 	// B) Booting 愴崙儔儞僗.ain: exact-prefix 愴崙儔儞僗* MUST win in BOTH readdir orders!

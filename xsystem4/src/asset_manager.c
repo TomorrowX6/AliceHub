@@ -2563,6 +2563,7 @@ void asset_manager_init(void)
 	bool wai_exact = false;
 	bool ex_exact = false;
 	bool ex_is_canonical = false;
+	char *discovered_fnl_path = NULL;
 	bool fnl_exact = false;
 	bool has_base_ald = false;
 	bool has_base_sengoku_files = false;
@@ -2701,9 +2702,10 @@ void asset_manager_init(void)
 				afa_exact[afa_type] = exact_match;
 			}
 		} else if (!strcasecmp(ext, "fnl")) {
-			if (should_replace_matched_asset(config.fnl_path, fnl_exact, d_name, exact_match)) {
-				free(config.fnl_path);
-				config.fnl_path = path_join(config.game_dir, d_name);
+			if (!config.fnl_path &&
+					should_replace_matched_asset(discovered_fnl_path, fnl_exact, d_name, exact_match)) {
+				free(discovered_fnl_path);
+				discovered_fnl_path = path_join(config.game_dir, d_name);
 				fnl_exact = exact_match;
 			}
 		}
@@ -2718,9 +2720,15 @@ void asset_manager_init(void)
 	free(base_repaired);
 	free(base);
 
-	if (!config.fnl_path && fallback_fnl_name) {
-		config.fnl_path = path_join(config.game_dir, fallback_fnl_name);
+	if (!config.fnl_path) {
+		if (discovered_fnl_path) {
+			config.fnl_path = discovered_fnl_path;
+			discovered_fnl_path = NULL;
+		} else if (fallback_fnl_name) {
+			config.fnl_path = path_join(config.game_dir, fallback_fnl_name);
+		}
 	}
+	free(discovered_fnl_path);
 	free(fallback_fnl_name);
 
 	if (nr_fallback_alds > 1)
