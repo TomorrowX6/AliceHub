@@ -42,7 +42,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         private const val KEY_SELECTED_INSTANCE_PREFIX = "hub_selected_instance_path_"
 
         fun shouldShowInstanceRow(descriptor: GameDescriptor, matchingCount: Int): Boolean {
-            return matchingCount > 1 || (descriptor.isRance10 && matchingCount >= 1)
+            return matchingCount > 1 || (descriptor.supportsMultiInstance && matchingCount >= 1)
         }
 
         fun persistSelectedInstancePath(context: android.content.Context, targetGameId: String, path: String?) {
@@ -469,8 +469,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         )
 
         // Show the directory switch row when multiple copies exist, and keep it permanently
-        // visible for installed Rance 10 copies so players can switch or create directories
-        // for vanilla and multi-version MOD setups.
+        // visible for multi-instance MOD games (Rance 10, Sengoku Rance) so players can
+        // switch or create directories for vanilla and multi-version MOD setups.
         val showInstanceRow = shouldShowInstanceRow(descriptor, matchingItems.size)
         findViewById<View>(R.id.hub_instance_row).visibility =
             if (showInstanceRow) View.VISIBLE else View.GONE
@@ -607,7 +607,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
             val v = info?.version?.takeIf { s -> s.isNotBlank() } ?: fallbackTag
             val g = info?.group?.takeIf { s -> s.isNotBlank() }
             if (!descriptor.isCnPatch && g != null && !g.equals(v, ignoreCase = true)) "$g · $v" else v
-        } else if (descriptor.isRance10) {
+        } else if (descriptor.supportsMultiInstance) {
             getString(R.string.hub_instance_vanilla_tag)
         } else {
             null
@@ -616,7 +616,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     }
 
     private fun showSwitchInstanceDialog() {
-        if (matchingItems.isEmpty() || (!descriptor.isRance10 && matchingItems.size <= 1)) return
+        if (matchingItems.isEmpty() || (!descriptor.supportsMultiInstance && matchingItems.size <= 1)) return
         val labels = Array(matchingItems.size) { idx -> formatInstanceLabel(matchingItems[idx]) }
         val curIdx = matchingItems.indexOfFirst { it.path.path == selectedItem?.path?.path }.coerceAtLeast(0)
         val builder = AlertDialog.Builder(this)
@@ -631,9 +631,9 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 dlg.dismiss()
             }
             .setNegativeButton(R.string.cancel, null)
-        if (descriptor.isRance10) {
+        if (descriptor.supportsMultiInstance) {
             builder.setPositiveButton(R.string.hub_create_instance) { _, _ ->
-                showCreateRance10InstanceDialog()
+                showCreateInstanceDialog()
             }
         }
         trackDialog(builder.show())
@@ -663,8 +663,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         )
     }
 
-    private fun showCreateRance10InstanceDialog() {
-        if (!descriptor.isRance10 || matchingItems.isEmpty()) return
+    private fun showCreateInstanceDialog() {
+        if (!descriptor.supportsMultiInstance || matchingItems.isEmpty()) return
         if (gameList.isRestoringMod || UncensoredPatchManager.isAnyDownloading()) {
             showOtherInstallBusyToast()
             return
@@ -687,6 +687,17 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         val parentDir = chosenSource.path.parentFile ?: chosenSource.path
         val usedNames = gameList.allExistingDirectoryNames()
         val suggestedName = Rance10InstanceManager.suggestNextDirName(parentDir, descriptor.defaultDirName, usedNames)
+        val isSengokuRance = descriptor.id == GameCatalog.ID_SENGOKU_RANCE
+        val nameHintRes = if (isSengokuRance) {
+            R.string.hub_create_instance_name_hint_sengokurance
+        } else {
+            R.string.hub_create_instance_name_hint
+        }
+        val titleRes = if (isSengokuRance) {
+            R.string.hub_create_instance_title_sengokurance
+        } else {
+            R.string.hub_create_instance_title
+        }
 
         val padH = UiKit.dpInt(this, 20)
         val padTop = UiKit.dpInt(this, 12)
@@ -703,7 +714,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         }
         val nameInput = EditText(this).apply {
             setText(suggestedName)
-            setHint(R.string.hub_create_instance_name_hint)
+            setHint(nameHintRes)
             isSingleLine = true
             setSelection(text.length)
         }
@@ -733,7 +744,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         fun updateSourcePreview() {
             val src = chosenSource
             val hasMod = gameList.hasInstalledMod(src)
-            val canRestore = hasMod && Item.canRestoreVanillaDir(src.path)
+            val canRestore = hasMod && Rance10InstanceManager.canCloneCleanVanilla(src.path)
             cleanVanillaCheck.visibility = if (canRestore) View.VISIBLE else View.GONE
             val clean = canRestore && cleanVanillaCheck.isChecked
             sizeJob?.cancel()
@@ -786,7 +797,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         updateSourcePreview()
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.hub_create_instance_title)
+            .setTitle(titleRes)
             .setView(container)
             .setPositiveButton(R.string.ok, null)
             .setNegativeButton(R.string.cancel, null)
@@ -818,7 +829,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 ensureGameNotRunning(this) {
                     InstallForegroundService.requestNotificationPermissionIfNeeded(this)
                     pendingCreatedInstanceName = result.sanitizedName
-                    val started = gameList.cloneRance10Directory(src, result.sanitizedName, cleanVanilla = clean)
+                    val started = gameList.cloneGameDirectory(descriptor.id, src, result.sanitizedName, cleanVanilla = clean)
                     if (!started) {
                         pendingCreatedInstanceName = null
                         showOtherInstallBusyToast()
