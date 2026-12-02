@@ -235,6 +235,7 @@ enum ModifierBridge {
 
     static func restartGame(system35: Bool) {
         if system35 {
+            xsystem35_clear_virtual_inputs()
             xsystem35_modifier_apply_action("sys35_restart_game")
         } else {
             modifier_api_restart_game()

@@ -403,11 +403,15 @@ int main(void)
 
     def test_ex_string_interning_and_single_block_read_real_c(self):
         sg_name = b"\x82\x64\x81\x51\x83\x54\x83\x45\x83\x93\x83\x68\x83\x4f\x83\x8b\x81\x5b\x83\x76\x90\xdd\x92\xe8"
+        sg_name_gbk = "Ｅ＿サウンドグループ設定".encode("gbk")
         ex_bytes = _build_synthetic_ex(sg_name)
+        ex_bytes_gbk = _build_synthetic_ex(sg_name_gbk)
 
         with tempfile.TemporaryDirectory() as tmp:
             ex_path = Path(tmp) / "test.ex"
             ex_path.write_bytes(ex_bytes)
+            ex_path_gbk = Path(tmp) / "test_gbk.ex"
+            ex_path_gbk.write_bytes(ex_bytes_gbk)
 
             harness = f"""
 #include <assert.h>
@@ -416,10 +420,12 @@ int main(void)
 #include <string.h>
 #include "system4/ex.h"
 #include "system4/string.h"
+#include "system4/utfsjis.h"
 
 int main(void)
 {{
 	const char *path = "{ex_path}";
+	const char *path_gbk = "{ex_path_gbk}";
 	const char *sg_name = "\\x82\\x64\\x81\\x51\\x83\\x54\\x83\\x45\\x83\\x93\\x83\\x68\\x83\\x4f\\x83\\x8b\\x81\\x5b\\x83\\x76\\x90\\xdd\\x92\\xe8";
 
 	/* Full read: verify string interning deduplicates repeated leaf names & values,
@@ -458,6 +464,16 @@ int main(void)
 	assert(sg_tbl->rows[0][1].type == EX_STRING && strcmp(sg_tbl->rows[0][1].s->text, "ExtraGroup") == 0);
 	assert(sg_tbl->rows[0][2].type == EX_FLOAT && fabsf(sg_tbl->rows[0][2].f - 0.75f) < 1e-5f);
 	ex_free(sg);
+
+	/* GBK CN-patched .ex: Shift-JIS lookup must match GBK block via ex_cjk_equals_n */
+	sys4_text_is_gbk = true;
+	struct ex *sg_gbk = ex_read_block_file(path_gbk, sg_name);
+	assert(sg_gbk != NULL && sg_gbk->nr_blocks == 1);
+	struct ex_table *sg_gbk_tbl = ex_get_table(sg_gbk, sg_name);
+	assert(sg_gbk_tbl != NULL && sg_gbk_tbl->nr_rows == 1 && sg_gbk_tbl->nr_columns == 3);
+	assert(sg_gbk_tbl->rows[0][0].type == EX_INT && sg_gbk_tbl->rows[0][0].i == 7);
+	ex_free(sg_gbk);
+	sys4_text_is_gbk = false;
 
 	/* Missing block returns NULL cleanly */
 	assert(ex_read_block_file(path, "DoesNotExist") == NULL);

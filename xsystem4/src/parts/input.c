@@ -732,10 +732,10 @@ static void parts_update_mouse(struct parts *parts, Point cur_pos, bool cur_clic
 	}
 
 	// click event: only if the click down event had same parts number.
-	// Defer release for an active drag so DRAG_END is delivered before MOUSE_CLICK.
+	// Defer release for an active drag (AIN >= 11) so DRAG_END is delivered before MOUSE_CLICK.
 	if (clickable && prev_clicking && !cur_clicking
 			&& click_down_parts == parts->no
-			&& !(is_dragging && drag_parts == parts)) {
+			&& !(ain->version >= 11 && is_dragging && drag_parts == parts)) {
 		parts_play_sound(parts, PARTS_STATE_CLICKED);
 		if (parts->clickable || (game_dohnadohna && parts->widget))
 			clicked_parts = parts->no;
@@ -1099,6 +1099,19 @@ void PE_UpdateInputState(int passed_time)
 					if (drag_clickable && drag_parts->enable_input
 							&& (!parts_v2 || (drag_parts->controller_no == ctrl_stack.active && parts_is_visible(drag_parts)))
 							&& parts_hittest(drag_parts, PARTS_STATE_DEFAULT, cur_pos)) {
+						if (!drag_parts->draggable) {
+							if (ain->version < 14) {
+								parts_play_sound(drag_parts, PARTS_STATE_CLICKED);
+								if (drag_parts->clickable)
+									clicked_parts = drag_parts->no;
+							}
+							click_fired_this_frame = true;
+							if (drag_parts->component_type == 1 && drag_parts->widget) {
+								if (ain->version >= 14 && game_dohnadohna)
+									clicked_parts = drag_parts->no;
+								parts_widget_check(drag_parts, !drag_parts->widget->checked);
+							}
+						}
 						parts_msg_push(drag_parts, PARTS_MSG_MOUSE_CLICK,
 								"iii", cur_pos.x, cur_pos.y, VK_LBUTTON);
 					}

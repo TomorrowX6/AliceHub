@@ -98,7 +98,7 @@ static struct string *ex_intern_string(struct ex_reader *r, struct string *s)
 			return s;
 		}
 		if (slot->size == s->size && memcmp(slot->text, s->text, (size_t)s->size) == 0) {
-			if (slot->ref < 0xFFFFF0u) {
+			if (slot->ref < 0x400000u) {
 				free_string(s);
 				return string_ref(slot);
 			}
@@ -546,9 +546,16 @@ static struct ex *_ex_read(uint8_t *data, size_t size, struct string*(*conv)(con
 	return ex;
 }
 
+static bool ex_bytes_has_non_ascii(const char *s, size_t len);
+static bool ex_cjk_equals_n(const char *a, size_t a_len, const char *b, size_t b_len);
+
 static struct ex *_ex_read_single_block(uint8_t *data, size_t size, const char *block_name,
 		struct string*(*conv)(const char*,size_t))
 {
+	if (!block_name || !block_name[0])
+		return NULL;
+	size_t block_name_len = strlen(block_name);
+	bool try_cjk = sys4_text_is_gbk && ex_bytes_has_non_ascii(block_name, block_name_len);
 	uint32_t nr_blocks = 0;
 	uint8_t *decoded = ex_decode(data, &size, &nr_blocks);
 	if (!decoded)
@@ -576,7 +583,11 @@ static struct ex *_ex_read_single_block(uint8_t *data, size_t size, const char *
 			free_string(name);
 			break;
 		}
-		if (!strcmp(name->text, block_name)) {
+		bool match = (name->size >= 0 && (size_t)name->size == block_name_len
+				&& !memcmp(name->text, block_name, block_name_len))
+			|| (try_cjk && name->size >= 0
+				&& ex_cjk_equals_n(name->text, (size_t)name->size, block_name, block_name_len));
+		if (match) {
 			r.intern.enabled = true;
 			ex = xcalloc(1, sizeof(struct ex));
 			ex->nr_blocks = 1;

@@ -570,6 +570,84 @@ static void test_normal_click_without_drag(void)
 	assert(find_msg(7, PARTS_MSG_KEY_UP, 0) >= 0);
 }
 
+static void test_ain_lt11_drag_and_ain_ge11_jittery_checkbox(void)
+{
+	/* AIN < 11: dragged clickable part must still deliver MOUSE_CLICK and KEY_UP */
+	reset_env();
+	g_ain.version = 8;
+	struct parts item = {
+		.no = 3, .controller_no = 0, .linked_from = -1,
+		.enable_input = true, .visible = true, .clickable = true, .draggable = true,
+		.x = 50, .y = 50, .w = 80, .h = 80,
+		.local = { .pos = {50.0f, 50.0f} },
+	};
+	g_parts[0] = &item;
+	g_nr_parts = 1;
+
+	mock_mouse_pos = (Point){80, 80};
+	mock_keys[VK_LBUTTON] = true;
+	PE_UpdateInputState(16);
+	mock_mouse_pos = (Point){100, 90};
+	PE_UpdateInputState(16);
+	assert(is_dragging);
+
+	clear_msgs();
+	mock_keys[VK_LBUTTON] = false;
+	PE_UpdateInputState(16);
+	assert(clicked_parts == 3);
+	assert(click_sound_count == 1);
+	assert(find_msg(3, PARTS_MSG_MOUSE_CLICK, 0) >= 0);
+	assert(find_msg(3, PARTS_MSG_KEY_UP, 0) >= 0);
+	assert(find_msg(3, PARTS_MSG_DRAG_END, 0) >= 0);
+
+	/* AIN >= 11: non-draggable checkbox with 4px mobile touch jitter still toggles */
+	reset_env();
+	g_ain.version = 12;
+	struct parts_widget cb_widget = { .enabled = true, .checked = false };
+	struct parts cb = {
+		.no = 9, .controller_no = 0, .linked_from = -1,
+		.enable_input = true, .visible = true, .clickable = true, .draggable = false,
+		.component_type = 1, .widget = &cb_widget,
+		.x = 40, .y = 40, .w = 60, .h = 40,
+	};
+	g_parts[0] = &cb;
+	g_nr_parts = 1;
+
+	mock_mouse_pos = (Point){60, 60};
+	mock_keys[VK_LBUTTON] = true;
+	PE_UpdateInputState(16);
+	mock_mouse_pos = (Point){65, 60}; /* 5px finger drift triggers is_dragging on AIN >= 11 */
+	PE_UpdateInputState(16);
+	assert(is_dragging);
+
+	clear_msgs();
+	mock_keys[VK_LBUTTON] = false;
+	PE_UpdateInputState(16);
+	assert(cb_widget.checked == true);
+	assert(clicked_parts == 9);
+	assert(click_sound_count == 1);
+	assert(find_msg(9, PARTS_MSG_MOUSE_CLICK, 0) > find_msg(9, PARTS_MSG_DRAG_END, 0));
+
+	/* AIN 14 (Dohna Dohna): non-draggable checkbox toggles on jitter, while card stays silent */
+	reset_env();
+	g_ain.version = 14;
+	game_dohnadohna = true;
+	cb_widget.checked = false;
+	g_parts[0] = &cb;
+	g_nr_parts = 1;
+	mock_mouse_pos = (Point){60, 60};
+	mock_keys[VK_LBUTTON] = true;
+	PE_UpdateInputState(16);
+	mock_mouse_pos = (Point){65, 60};
+	PE_UpdateInputState(16);
+	assert(is_dragging);
+	clear_msgs();
+	mock_keys[VK_LBUTTON] = false;
+	PE_UpdateInputState(16);
+	assert(cb_widget.checked == true);
+	assert(clicked_parts == 9);
+}
+
 int main(void)
 {
 	test_bug1_hover_leave_on_modal_and_disable();
@@ -579,6 +657,7 @@ int main(void)
 	run_drag_scenario(12, false);
 	run_drag_scenario(11, true);
 	test_normal_click_without_drag();
+	test_ain_lt11_drag_and_ain_ge11_jittery_checkbox();
 	puts("OK");
 	return 0;
 }

@@ -7587,7 +7587,10 @@ void modifier_on_ain_init(void)
 	s_in_modifier_frame = false;
 	pthread_mutex_lock(&g_mod_mutex);
 	g_vm_ready_cached = false;
+	free(g_cached_live_state_json);
+	g_cached_live_state_json = NULL;
 	modifier_clear_actions_locked();
+	pthread_cond_broadcast(&g_mod_cond);
 	pthread_mutex_unlock(&g_mod_mutex);
 	/* Also runs after vm_reset() with the same ain: globals are defaults again. */
 	s_game_config_ready = false;
