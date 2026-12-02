@@ -599,6 +599,18 @@ int main(void) {
         self.assertIn("hub_exit_lock()", online_c)
         self.assertIn("hub_exit_unlock()", online_c)
 
+        input_c = (XSYS4 / "src" / "input.c").read_text(encoding="utf-8")
+        self.assertIn(
+            "if (!gfx_android_consume_lifecycle_event(SDL_APP_WILLENTERBACKGROUND)) {\n"
+            "\t\tgfx_android_on_background();\n"
+            "\t\tsavedata_flush_on_background();\n"
+            "\t}",
+            input_c,
+        )
+
+        xs35_c = (XSYS35 / "src" / "xsystem35.c").read_text(encoding="utf-8")
+        self.assertIn("alicehub_bridge_reset();\n\tevent_reset_input_state();", xs35_c)
+
 
 if __name__ == "__main__":
     unittest.main()

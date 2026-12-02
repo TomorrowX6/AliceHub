@@ -3164,9 +3164,10 @@ static void on_app_will_enter_background(bool *returned_foreground)
 	reset_movie_hold_state();
 	movie_on_background(true);
 	mixer_set_app_backgrounded(true);
-	if (!gfx_android_consume_lifecycle_event(SDL_APP_WILLENTERBACKGROUND))
+	if (!gfx_android_consume_lifecycle_event(SDL_APP_WILLENTERBACKGROUND)) {
 		gfx_android_on_background();
-	savedata_flush_on_background();
+		savedata_flush_on_background();
+	}
 }
 
 static void on_app_did_enter_foreground(bool *returned_foreground)

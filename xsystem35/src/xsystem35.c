@@ -235,6 +235,7 @@ void sys35_remove(void) {
 
 static void sys_reset(void) {
 	alicehub_bridge_reset();
+	event_reset_input_state();
 	nact_reset();
 	ags_reset();
 	mus_reset();
