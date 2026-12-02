@@ -397,11 +397,12 @@ class XSystem4Activity : SDLActivity() {
         loadingLabel = label
         addContentView(label, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
-        GameModifierBridge.markAlreadyLoaded()
+        val sys3x = isSystem3xGame()
+        GameModifierBridge.markAlreadyLoaded(isSystem35 = sys3x)
         try {
             GameModifierBridge.syncNativeConfigPath(this)
             val scaleKey = currentUiScaleGameKey()
-            if (!isSystem3xGame()) {
+            if (!sys3x) {
                 GameModifierBridge.syncUiScaleToNative(this, scaleKey)
             }
             GameModifierBridge.syncGameSpeedToNative(this, scaleKey)

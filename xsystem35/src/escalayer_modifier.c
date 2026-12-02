@@ -416,11 +416,17 @@ static void refresh_escalayer_cache_locked(void) {
 		}
 	}
 
-	/* 5. SCO filename or catalog hint fallback (covers stripped/translated System39.ain VARI). */
+	/* 5. SCO filename or verified fixed-layout catalog hint fallback
+	 *    (only games with verified fixed variable layouts fall back without VARI;
+	 *     titles like Rance 5D / Tsumamigui require confirmed VARI matches so sequels
+	 *     such as Tsumamigui 2 never inherit first-game cheats). */
 	const char *mod_game_env = SDL_getenv("XSYSTEM35_MODIFIER_GAME");
 	esc_cache.game = detect_sco_game(sco0, mod_game_env);
-	if (esc_cache.game == S35_GAME_NONE)
-		esc_cache.game = parse_catalog_game_id(mod_game_env);
+	if (esc_cache.game == S35_GAME_NONE) {
+		enum s35_mod_game hinted = parse_catalog_game_id(mod_game_env);
+		if (hinted == S35_GAME_ESCALAYER || hinted == S35_GAME_DAIAKUJI)
+			esc_cache.game = hinted;
+	}
 	if (esc_cache.game == S35_GAME_ESCALAYER)
 		esc_apply_fixed_indices_locked();
 	else if (esc_cache.game == S35_GAME_DAIAKUJI)

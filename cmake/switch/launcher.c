@@ -360,8 +360,11 @@ static const char *match_xsystem35_modifier_game(const char *text)
     if (contains_icase(text, "kaeru") || contains_icase(text, "panyo") ||
         strstr(text, "かえるにょ") || strstr(text, "ぱにょ") || strstr(text, "青蛙"))
         return "kaerunyo";
-    if (contains_icase(text, "escalayer") || contains_icase(text, "doki_sa") ||
-        strstr(text, "エスカレイヤー") || strstr(text, "超昂"))
+    if ((contains_icase(text, "escalayer") || contains_icase(text, "doki_sa") ||
+         strstr(text, "エスカレイヤー") || strstr(text, "超昂")) &&
+        !contains_icase(text, "reboot") && !contains_icase(text, "ixseal") &&
+        !strstr(text, "エスカレイヤーR") && !strstr(text, "超昂神") &&
+        !strstr(text, "超昂閃") && !strstr(text, "超昂闪") && !strstr(text, "超昂大"))
         return "escalayer";
     if (contains_icase(text, "daiakuji") || strstr(text, "大悪司") || strstr(text, "大恶司"))
         return "daiakuji";
@@ -369,7 +372,13 @@ static const char *match_xsystem35_modifier_game(const char *text)
         strstr(text, "兰斯5D") || strstr(text, "兰斯5d") ||
         strstr(text, "ランス5D") || strstr(text, "ランス5d"))
         return "rance5d";
-    if (contains_icase(text, "tsumamigui") || strstr(text, "妻みぐい") || strstr(text, "妻中蜜"))
+    if ((contains_icase(text, "tsumamigui") || strstr(text, "妻みぐい") || strstr(text, "妻中蜜")) &&
+        !contains_icase(text, "tsumamigui2") && !contains_icase(text, "tsumamigui 2") &&
+        !contains_icase(text, "tsumamigui3") && !contains_icase(text, "tsumamigui 3") &&
+        !strstr(text, "妻みぐい2") && !strstr(text, "妻みぐい２") &&
+        !strstr(text, "妻みぐい3") && !strstr(text, "妻みぐい３") &&
+        !strstr(text, "妻中蜜2") && !strstr(text, "妻中蜜２") &&
+        !strstr(text, "妻中蜜3") && !strstr(text, "妻中蜜３"))
         return "tsumamigui";
     return NULL;
 }

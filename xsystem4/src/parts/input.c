@@ -714,7 +714,8 @@ static void parts_update_mouse(struct parts *parts, Point cur_pos, bool cur_clic
 		if (click_down_repeat_ms >= (click_down_repeating ? 50 : 350)) {
 			click_down_repeat_ms = 0;
 			click_down_repeating = true;
-			parts_hold_active = true;
+			if (clickable && (!parts_v2 || parts->delegate_index >= 0))
+				parts_hold_active = true;
 			parts_msg_push(parts, PARTS_MSG_KEY_PRESS, "i", VK_LBUTTON);
 		}
 	}

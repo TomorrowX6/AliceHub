@@ -108,6 +108,9 @@ int main(void) {
         sb_c = (XSYS4_SRC / "parts" / "scrollbar.c").read_text(encoding="utf-8")
         self.assertIn("if (s->pressed == 3 && s->hovered == 2)", sb_c)
 
+        input_c = (XSYS4_SRC / "parts" / "input.c").read_text(encoding="utf-8")
+        self.assertIn("if (clickable && (!parts_v2 || parts->delegate_index >= 0))", input_c)
+
     def test_dohna_battle_context_title_screen_and_forbidden_items_real_c(self):
         fn_bc = extract_function("src/modifier.c", "vm_dd_get_battle_context_slot")
         fn_forbid = extract_function("src/modifier.c", "vm_dd_is_forbidden_item_utf8")

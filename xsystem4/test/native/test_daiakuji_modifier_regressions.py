@@ -535,6 +535,14 @@ int main(void) {
 	escalayer_modifier_tick();
 	assert(sysVar[238] == 10050);
 
+	/* 7. Tsumamigui2 / unverified VARI must NOT inherit Tsumamigui 1 cheats via env hint */
+	setenv("XSYSTEM35_MODIFIER_GAME", "tsumamigui", 1);
+	v_reset();
+	memset(&nact_data, 0, sizeof(nact_data));
+	escalayer_modifier_reset(true);
+	assert(!escalayer_modifier_available());
+	assert(strcmp(xsystem35_modifier_current_game(), "") == 0);
+
 	unsetenv("XSYSTEM35_MODIFIER_GAME");
 	return 0;
 }

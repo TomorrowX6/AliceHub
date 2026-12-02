@@ -160,7 +160,7 @@ object GameModifierBridge {
 
     @Synchronized
     fun ensureLoaded(): Boolean {
-        if (loaded) return !loadedEngineIsSystem35
+        if (loaded) return true
         return try {
             System.loadLibrary("SDL2")
             System.loadLibrary("xsystem4")
@@ -2358,7 +2358,7 @@ object GameModifierBridge {
             json.put(KEY_LOCK_MASK, mask)
             writeConfigJson(context, json)
         }
-        if (loaded) {
+        if (loaded && !loadedEngineIsSystem35) {
             try {
                 nativeSetConfigPath(getConfigFilePath(context))
                 nativeSetLiveLocks(mask)
@@ -2456,7 +2456,7 @@ object GameModifierBridge {
             json.put(KEY_DOHNA_LOCK_MASK, clean)
             writeConfigJson(context, json)
         }
-        if (loaded) {
+        if (loaded && !loadedEngineIsSystem35) {
             try {
                 nativeSetConfigPath(getConfigFilePath(context))
                 setDohnaLiveLocks(clean)
@@ -2466,7 +2466,7 @@ object GameModifierBridge {
     }
 
     fun setDohnaLiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetDohnaLiveLocks(mask and LOCK_DD_ALL_MASK)
         } catch (_: Throwable) {
@@ -2474,7 +2474,7 @@ object GameModifierBridge {
     }
 
     fun getDohnaLiveLocks(): Int {
-        if (!loaded) return 0
+        if (!loaded || loadedEngineIsSystem35) return 0
         return try {
             nativeGetDohnaLiveLocks() and LOCK_DD_ALL_MASK
         } catch (_: Throwable) {
@@ -2497,7 +2497,7 @@ object GameModifierBridge {
             json.put(KEY_EVENICLE_LOCK_MASK, clean)
             writeConfigJson(context, json)
         }
-        if (loaded) {
+        if (loaded && !loadedEngineIsSystem35) {
             try {
                 nativeSetConfigPath(getConfigFilePath(context))
                 setEvenicleLiveLocks(clean)
@@ -2507,7 +2507,7 @@ object GameModifierBridge {
     }
 
     fun setEvenicleLiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetEvenicleLiveLocks(mask and LOCK_EV_ALL_MASK)
         } catch (_: Throwable) {
@@ -2515,7 +2515,7 @@ object GameModifierBridge {
     }
 
     fun getEvenicleLiveLocks(): Int {
-        if (!loaded) return 0
+        if (!loaded || loadedEngineIsSystem35) return 0
         return try {
             nativeGetEvenicleLiveLocks() and LOCK_EV_ALL_MASK
         } catch (_: Throwable) {
@@ -2532,8 +2532,8 @@ object GameModifierBridge {
         key: String,
         allMask: Int,
         mask: Int,
-        isSystem35: Boolean = false,
-        pushNative: (Int) -> Unit
+        pushNative: (Int) -> Unit,
+        isSystem35: Boolean = false
     ) {
         val clean = mask and allMask
         synchronized(configLock) {
@@ -2553,7 +2553,7 @@ object GameModifierBridge {
     }
 
     private fun safeGetNativeMask(allMask: Int, reader: () -> Int): Int {
-        if (!loaded) return 0
+        if (!loaded || loadedEngineIsSystem35) return 0
         return try {
             reader() and allMask
         } catch (_: Throwable) {
@@ -2567,7 +2567,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_SR_LOCK_MASK, LOCK_SR_ALL_MASK, mask, ::setSrLiveLocks)
 
     fun setSrLiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetSrLiveLocks(mask and LOCK_SR_ALL_MASK)
         } catch (_: Throwable) {
@@ -2582,7 +2582,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_R01_LOCK_MASK, LOCK_R01_ALL_MASK, mask, ::setR01LiveLocks)
 
     fun setR01LiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetR01LiveLocks(mask and LOCK_R01_ALL_MASK)
         } catch (_: Throwable) {
@@ -2590,7 +2590,7 @@ object GameModifierBridge {
     }
 
     fun getR01LiveLocks(): Int {
-        if (!loaded) return 0
+        if (!loaded || loadedEngineIsSystem35) return 0
         return try {
             nativeGetR01LiveLocks() and LOCK_R01_ALL_MASK
         } catch (_: Throwable) {
@@ -2604,7 +2604,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_R02_LOCK_MASK, LOCK_R02_ALL_MASK, mask, ::setR02LiveLocks)
 
     fun setR02LiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetR02LiveLocks(mask and LOCK_R02_ALL_MASK)
         } catch (_: Throwable) {
@@ -2612,7 +2612,7 @@ object GameModifierBridge {
     }
 
     fun getR02LiveLocks(): Int {
-        if (!loaded) return 0
+        if (!loaded || loadedEngineIsSystem35) return 0
         return try {
             nativeGetR02LiveLocks() and LOCK_R02_ALL_MASK
         } catch (_: Throwable) {
@@ -2626,7 +2626,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_R03_LOCK_MASK, LOCK_R03_ALL_MASK, mask, ::setR03LiveLocks)
 
     fun setR03LiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetR03LiveLocks(mask and LOCK_R03_ALL_MASK)
         } catch (_: Throwable) {
@@ -2641,7 +2641,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_R08_LOCK_MASK, LOCK_R08_ALL_MASK, mask, ::setR08LiveLocks)
 
     fun setR08LiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetR08LiveLocks(mask and LOCK_R08_ALL_MASK)
         } catch (_: Throwable) {
@@ -2656,7 +2656,7 @@ object GameModifierBridge {
         setSavedMaskedLock(context, KEY_R09_LOCK_MASK, LOCK_R09_ALL_MASK, mask, ::setR09LiveLocks)
 
     fun setR09LiveLocks(mask: Int) {
-        if (!loaded) return
+        if (!loaded || loadedEngineIsSystem35) return
         try {
             nativeSetR09LiveLocks(mask and LOCK_R09_ALL_MASK)
         } catch (_: Throwable) {
@@ -2668,9 +2668,9 @@ object GameModifierBridge {
     fun getSavedEscLockMask(context: Context): Int = getSavedMaskedLock(context, KEY_ESC_LOCK_MASK, LOCK_ESC_ALL_MASK)
     fun getEscLiveLockCount(context: Context): Int = Integer.bitCount(getSavedEscLockMask(context))
     fun setSavedEscLockMask(context: Context, mask: Int) =
-        setSavedMaskedLock(context, KEY_ESC_LOCK_MASK, LOCK_ESC_ALL_MASK, mask, isSystem35 = true) { clean ->
+        setSavedMaskedLock(context, KEY_ESC_LOCK_MASK, LOCK_ESC_ALL_MASK, mask, { clean ->
             nativeSetLiveLocks(clean)
-        }
+        }, isSystem35 = true)
 
     private fun parseExtraLocksMap(raw: String?): JSONObject {
         if (raw.isNullOrBlank()) return JSONObject()
