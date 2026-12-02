@@ -332,21 +332,265 @@ int main(void)
         )
         self.assertEqual(compile_and_run(code), "OK")
 
+    def test_movie_on_background_clamps_underflow_real_c(self):
+        plmpeg = XSYS4 / "src" / "movie_plmpeg.c"
+        fn_clamp = extract_function(plmpeg, "static uint32_t shift_movie_tick_clamped(")
+        fn_bg = extract_function(plmpeg, "void movie_on_background(")
+        code = (
+            r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef void SDL_mutex;
+static uint32_t fake_ticks = 1000;
+static uint32_t SDL_GetTicks(void) { return fake_ticks; }
+static int SDL_LockMutex(SDL_mutex *m) { (void)m; return 0; }
+static int SDL_UnlockMutex(SDL_mutex *m) { (void)m; return 0; }
+
+struct apeg_context { bool playing; uint32_t start_ticks_ms; };
+struct movie_context {
+	void *plm;
+	struct apeg_context *apeg;
+	bool plm_playing;
+	bool skipped;
+	uint32_t wall_time_ms;
+	SDL_mutex *timer_mutex;
+};
+
+static struct movie_context *active_movies[4];
+static int nr_active_movies = 0;
+static bool movie_bg_paused = false;
+static uint32_t movie_bg_pause_tick = 0;
+"""
+            + fn_clamp
+            + "\n"
+            + fn_bg
+            + r"""
+int main(void)
+{
+	int dummy_plm = 1;
+	struct apeg_context apeg = { .playing = true, .start_ticks_ms = 900 };
+	struct movie_context m_apeg = { .apeg = &apeg };
+	struct movie_context m_plm = { .plm = &dummy_plm, .plm_playing = true, .wall_time_ms = 1200 };
+	struct movie_context m_zero = { .plm = &dummy_plm, .plm_playing = true, .wall_time_ms = 0 };
+	active_movies[0] = &m_apeg;
+	active_movies[1] = &m_plm;
+	active_movies[2] = &m_zero;
+	nr_active_movies = 3;
+
+	/* Background at t=1000, resume at t=2000 (delta=1000).
+	 * m_plm had wall_time_ms=1200 (> pause_tick), so 1200+1000=2200 MUST clamp to 2000! */
+	fake_ticks = 1000;
+	movie_on_background(true);
+	fake_ticks = 2000;
+	movie_on_background(false);
+
+	assert(apeg.start_ticks_ms == 1900);
+	assert(m_plm.wall_time_ms == 2000);
+	assert((uint32_t)(fake_ticks - m_plm.wall_time_ms) == 0);
+	/* Unstarted movie (wall_time_ms == 0) must stay 0 */
+	assert(m_zero.wall_time_ms == 0);
+
+	puts("OK");
+	return 0;
+}
+"""
+        )
+        self.assertEqual(compile_and_run(code), "OK")
+
+    def test_xsystem35_mixer_reopen_preserves_rate_and_bgm_real_c(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "sdl_compat.h").write_text(
+                r"""
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+typedef uint8_t Uint8;
+typedef uint16_t Uint16;
+typedef uint32_t Uint32;
+#define AUDIO_S16LSB 0x8010
+#define SDL_AUDIO_ALLOW_FREQUENCY_CHANGE 1
+#define SDL_TRUE 1
+static inline void *SDL_IOFromConstMem(const void *m, size_t s) { (void)m; (void)s; return NULL; }
+""",
+                encoding="utf-8",
+            )
+            (t / "SDL_mixer.h").write_text(
+                r"""
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#define SDL_MIXER_MAJOR_VERSION 2
+#define SDL_MIXER_MINOR_VERSION 8
+#define SDL_MIXER_PATCHLEVEL 0
+#define SDL_MIXER_VERSION_ATLEAST(a,b,c) 1
+#define MIX_INIT_MP3 1
+#define MIX_INIT_OGG 2
+#define MIX_INIT_MID 4
+#define MIX_MAX_VOLUME 128
+#define MUS_MID 1
+typedef struct { uint8_t *abuf; uint32_t alen; } Mix_Chunk;
+typedef struct { int id; } Mix_Music;
+
+int Mix_Init(int flags);
+void Mix_Quit(void);
+int Mix_OpenAudioDevice(int freq, uint16_t fmt, int ch, int chunk, const char *dev, int changes);
+void Mix_CloseAudio(void);
+int Mix_QuerySpec(int *freq, uint16_t *fmt, int *ch);
+int Mix_AllocateChannels(int numchans);
+Mix_Chunk *Mix_LoadWAV_RW(void *rw, int f);
+Mix_Chunk *Mix_QuickLoad_RAW(uint8_t *mem, uint32_t len);
+void Mix_FreeChunk(Mix_Chunk *c);
+int Mix_PlayChannel(int ch, Mix_Chunk *c, int loops);
+int Mix_HaltChannel(int ch);
+int Mix_FadeOutChannel(int ch, int ms);
+void Mix_Pause(int ch);
+void Mix_Resume(int ch);
+int Mix_Playing(int ch);
+int Mix_Volume(int ch, int vol);
+Mix_Music *Mix_LoadMUS_RW(void *rw, int f);
+Mix_Music *Mix_LoadMUSType_RW(void *rw, int t, int f);
+Mix_Music *Mix_LoadMUS(const char *p);
+void Mix_FreeMusic(Mix_Music *m);
+int Mix_FadeInMusic(Mix_Music *m, int loops, int ms);
+int Mix_PlayMusic(Mix_Music *m, int loops);
+int Mix_FadeOutMusic(int ms);
+void Mix_PauseMusic(void);
+void Mix_ResumeMusic(void);
+int Mix_PlayingMusic(void);
+int Mix_VolumeMusic(int vol);
+void Mix_PauseAudio(int pause_on);
+""",
+                encoding="utf-8",
+            )
+            harness = r"""
+#include <assert.h>
+#include <stdio.h>
+#include "mixer.h"
+#include "SDL_mixer.h"
+
+static int g_open_calls = 0, g_close_calls = 0;
+static int g_last_open_freq = 0, g_last_open_changes = -1;
+static int g_fail_next_open = 0;
+static int g_music_playing = 0, g_music_paused = 0, g_music_loops = 0, g_music_vol = -1;
+static int g_play_music_calls = 0;
+static int g_audio_paused = 0;
+static Mix_Music g_mus = { .id = 42 };
+
+int Mix_Init(int flags) { return flags; }
+void Mix_Quit(void) {}
+int Mix_OpenAudioDevice(int freq, uint16_t fmt, int ch, int chunk, const char *dev, int changes) {
+	(void)fmt; (void)ch; (void)chunk; (void)dev;
+	g_open_calls++;
+	g_last_open_freq = freq;
+	g_last_open_changes = changes;
+	if (g_fail_next_open) { g_fail_next_open = 0; return -1; }
+	return 0;
+}
+void Mix_CloseAudio(void) { g_close_calls++; g_music_playing = 0; }
+int Mix_QuerySpec(int *freq, uint16_t *fmt, int *ch) {
+	(void)fmt; (void)ch;
+	if (freq) *freq = 48000;
+	return 1;
+}
+int Mix_AllocateChannels(int numchans) { return numchans; }
+Mix_Chunk *Mix_LoadWAV_RW(void *rw, int f) { (void)rw; (void)f; return NULL; }
+Mix_Chunk *Mix_QuickLoad_RAW(uint8_t *m, uint32_t l) { (void)m; (void)l; return NULL; }
+void Mix_FreeChunk(Mix_Chunk *c) { (void)c; }
+int Mix_PlayChannel(int ch, Mix_Chunk *c, int loops) { (void)ch; (void)c; (void)loops; return 0; }
+int Mix_HaltChannel(int ch) { (void)ch; return 0; }
+int Mix_FadeOutChannel(int ch, int ms) { (void)ch; (void)ms; return 0; }
+void Mix_Pause(int ch) { (void)ch; }
+void Mix_Resume(int ch) { (void)ch; }
+int Mix_Playing(int ch) { (void)ch; return 0; }
+int Mix_Volume(int ch, int vol) { (void)ch; (void)vol; return 0; }
+Mix_Music *Mix_LoadMUS_RW(void *rw, int f) { (void)rw; (void)f; return &g_mus; }
+Mix_Music *Mix_LoadMUSType_RW(void *rw, int ty, int f) { (void)rw; (void)ty; (void)f; return &g_mus; }
+Mix_Music *Mix_LoadMUS(const char *p) { (void)p; return &g_mus; }
+void Mix_FreeMusic(Mix_Music *m) { (void)m; }
+int Mix_FadeInMusic(Mix_Music *m, int loops, int ms) {
+	(void)m; (void)ms; g_music_playing = 1; g_music_paused = 0; g_music_loops = loops; return 0;
+}
+int Mix_PlayMusic(Mix_Music *m, int loops) {
+	(void)m; g_play_music_calls++; g_music_playing = 1; g_music_paused = 0; g_music_loops = loops; return 0;
+}
+int Mix_FadeOutMusic(int ms) { (void)ms; g_music_playing = 0; return 1; }
+void Mix_PauseMusic(void) { g_music_paused = 1; }
+void Mix_ResumeMusic(void) { g_music_paused = 0; }
+int Mix_PlayingMusic(void) { return g_music_playing; }
+int Mix_VolumeMusic(int vol) { g_music_vol = vol; return vol; }
+void Mix_PauseAudio(int pause_on) { g_audio_paused = pause_on; }
+
+int main(void) {
+	assert(mixer_init(16, 1024));
+	assert(g_open_calls == 1);
+	mixer_music *bgm = mixer_music_load_file("bgm.ogg");
+	assert(bgm != NULL);
+	mixer_music_set_gain(bgm, 0.5f);
+	assert(mixer_music_play(bgm, -1, 0));
+	assert(g_music_playing == 1 && g_music_vol == 64);
+
+	/* Device removal while open fails immediate reopen, then retry succeeds at locked 48000 Hz */
+	g_fail_next_open = 1;
+	mixer_handle_device_removed();
+	assert(g_close_calls == 1 && g_open_calls == 2);
+	assert(g_last_open_freq == 48000 && g_last_open_changes == 0);
+	assert(g_music_playing == 0);
+	assert(mixer_music_playing(bgm));
+
+	mixer_retry_audio_device();
+	assert(g_open_calls == 3 && g_last_open_freq == 48000 && g_last_open_changes == 0);
+	assert(g_play_music_calls == 1 && g_music_playing == 1 && g_music_loops == -1 && g_music_vol == 64);
+
+	/* Removal while backgrounded defers reopen until foreground resume */
+	mixer_pause_all(true);
+	assert(g_audio_paused == 1);
+	mixer_handle_device_removed();
+	assert(g_close_calls == 2 && g_open_calls == 3);
+	mixer_pause_all(false);
+	assert(g_open_calls == 4 && g_play_music_calls == 2 && g_music_playing == 1 && g_audio_paused == 0);
+
+	mixer_music_free(bgm);
+	mixer_quit();
+	puts("OK");
+	return 0;
+}
+"""
+            mixer_copy = t / "mixer.sdl2mixer.c"
+            mixer_copy.write_text((XSYS35 / "src" / "mixer.sdl2mixer.c").read_text(encoding="utf-8"), encoding="utf-8")
+            out = compile_and_run(
+                harness,
+                extra_flags=["-I", str(t), "-I", str(XSYS35 / "src")],
+                extra_sources=[mixer_copy],
+            )
+            self.assertEqual(out, "OK")
+
     def test_cross_platform_audit_invariants(self):
         act = (ROOT / "project/app/src/main/java/io/github/kichikuou/xsystem4/XSystem4Activity.kt").read_text(encoding="utf-8")
         self.assertIn("activeInputWaitCanceller", act)
         self.assertIn("activeInputWaitCanceller?.invoke()", act)
+        self.assertIn("isDestroying = true", act)
+        self.assertIn("isDestroying || isFinishing || isDestroyed", act)
 
         s3_ios = (ROOT / "cmake/system3/window.ios.m").read_text(encoding="utf-8")
         self.assertIn("UISceneWillDeactivateNotification", s3_ios)
         self.assertIn("UISceneDidActivateNotification", s3_ios)
         self.assertIn("alicehub_system3_on_background(true)", s3_ios)
         self.assertIn("alicehub_system3_destroy_renderer", s3_ios)
+        self.assertIn("system3_session_active", s3_ios)
 
         s3_cmake = (ROOT / "cmake/system3/CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("SDL_DestroyRenderer=alicehub_system3_destroy_renderer", s3_cmake)
         self.assertIn("system3_handle_audio_device_removed", s3_cmake)
         self.assertIn("!defined(__ANDROID__) && !defined(ALICEHUB_IOS) && !defined(__SWITCH__)", s3_cmake)
+
+        savedata_c = (XSYS35 / "src" / "savedata.c").read_text(encoding="utf-8")
+        self.assertIn("if (backed_up && bak)\n\t\tremove(bak);", savedata_c)
+        self.assertIn('snprintf(bak, n, "%s.bak", canonical);\n\t\tremove(bak);', savedata_c)
 
         ios_app = (ROOT / "ios/App/AliceHubApp.swift").read_text(encoding="utf-8")
         self.assertIn("final class LandscapeHostingController", ios_app)

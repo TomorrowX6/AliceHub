@@ -140,6 +140,7 @@ class XSystem4Activity : SDLActivity() {
     private var activeMessageBoxDialog: Dialog? = null
     private var activeInputDialog: Dialog? = null
     @Volatile private var activeInputWaitCanceller: (() -> Unit)? = null
+    @Volatile private var isDestroying: Boolean = false
     private var messageboxDone: Boolean = true
     private var lastBackDispatchMs: Long = 0L
     private var backHandledInCurrentGesture: Boolean = false
@@ -1496,7 +1497,7 @@ class XSystem4Activity : SDLActivity() {
             addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         }
 
-        if (isFinishing || isDestroyed) {
+        if (isDestroying || isFinishing || isDestroyed) {
             if (activeMessageBoxDialog === dialog) {
                 activeMessageBoxDialog = null
             }
@@ -1605,6 +1606,7 @@ class XSystem4Activity : SDLActivity() {
     }
 
     override fun onDestroy() {
+        isDestroying = true
         unregisterModernBackCallback()
         unregisterControllerListener()
         virtualGamepadView?.releaseAllInputs()
@@ -1753,7 +1755,7 @@ class XSystem4Activity : SDLActivity() {
     // Native JNI helpers invoked by the SDL engines.
     @Suppress("unused")
     fun inputString(msg: String, oldVal: String, maxLen: Int): String? {
-        if (isFinishing || isDestroyed) return null
+        if (isDestroying || isFinishing || isDestroyed) return null
         val lock = Object()
         var done = false
         var value: String? = null
@@ -1768,11 +1770,11 @@ class XSystem4Activity : SDLActivity() {
         }
         val cancelWait: () -> Unit = { finish(null) }
         activeInputWaitCanceller = cancelWait
-        if (isFinishing || isDestroyed) {
+        if (isDestroying || isFinishing || isDestroyed) {
             finish(null)
         }
         runOnUiThread {
-            if (isFinishing || isDestroyed) {
+            if (isDestroying || isFinishing || isDestroyed) {
                 finish(null)
                 return@runOnUiThread
             }
@@ -1842,7 +1844,7 @@ class XSystem4Activity : SDLActivity() {
 
     @Suppress("unused")
     fun inputNumber(msg: String, min: Int, max: Int, initial: Int): Int {
-        if (isFinishing || isDestroyed) return -1
+        if (isDestroying || isFinishing || isDestroyed) return -1
         val (low, high, clampedInit) = normalizeInputNumberBounds(min, max, initial)
         val lock = Object()
         var done = false
@@ -1858,11 +1860,11 @@ class XSystem4Activity : SDLActivity() {
         }
         val cancelWait: () -> Unit = { finish(-1) }
         activeInputWaitCanceller = cancelWait
-        if (isFinishing || isDestroyed) {
+        if (isDestroying || isFinishing || isDestroyed) {
             finish(-1)
         }
         runOnUiThread {
-            if (isFinishing || isDestroyed) {
+            if (isDestroying || isFinishing || isDestroyed) {
                 finish(-1)
                 return@runOnUiThread
             }

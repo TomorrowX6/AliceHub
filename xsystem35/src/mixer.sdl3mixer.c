@@ -309,3 +309,6 @@ void mixer_pause_all(bool paused) {
 
 void mixer_handle_device_removed(void) {
 }
+
+void mixer_retry_audio_device(void) {
+}

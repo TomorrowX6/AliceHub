@@ -778,6 +778,10 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 		if (!e->adevice.iscapture)
 			mixer_handle_device_removed();
 		break;
+	case SDL_AUDIODEVICEADDED:
+		if (!e->adevice.iscapture)
+			mixer_retry_audio_device();
+		break;
 #ifdef _WIN32
 	case SDL_SYSWMEVENT:
 		win_menu_onSysWMEvent(e->syswm.msg);
@@ -813,6 +817,10 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 		if (!e->adevice.recording)
 			mixer_handle_device_removed();
 		break;
+	case SDL_EVENT_AUDIO_DEVICE_ADDED:
+		if (!e->adevice.recording)
+			mixer_retry_audio_device();
+		break;
 #endif
 	case SDL_EVENT_WILL_ENTER_BACKGROUND:
 #if defined(ALICEHUB_RUNTIME_MENU) || defined(__SWITCH__)
@@ -832,6 +840,7 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 		gfx_android_on_foreground();
 #endif
 		mixer_pause_all(false);
+		mixer_retry_audio_device();
 		gfx_requestRedraw();
 		break;
 	case SDL_EVENT_KEY_DOWN:

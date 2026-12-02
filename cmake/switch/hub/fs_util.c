@@ -332,6 +332,7 @@ bool hub_save_recover(const char *destination)
     if (dest_dir) {
         static const char suffix[] = ".switch-old";
         const size_t suffix_len = sizeof(suffix) - 1;
+        bool recovered = false;
         for (;;) {
             struct dirent *entry = readdir(dest_dir);
             if (!entry)
@@ -350,10 +351,14 @@ bool hub_save_recover(const char *destination)
                 !child_path(target_path, destination, base))
                 continue;
             struct stat st;
-            if (lstat(target_path, &st) != 0 && errno == ENOENT)
-                rename(old_path, target_path);
+            if (lstat(target_path, &st) != 0 && errno == ENOENT) {
+                if (rename(old_path, target_path) == 0)
+                    recovered = true;
+            }
         }
         closedir(dest_dir);
+        if (recovered)
+            save_flush();
     }
     return true;
 }

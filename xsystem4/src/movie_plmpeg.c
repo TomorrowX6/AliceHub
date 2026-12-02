@@ -1242,6 +1242,14 @@ bool movie_skip_active(void)
 static bool movie_bg_paused = false;
 static uint32_t movie_bg_pause_tick = 0;
 
+static uint32_t shift_movie_tick_clamped(uint32_t tick, uint32_t delta, uint32_t now_ticks)
+{
+	uint32_t shifted = tick + delta;
+	if ((int32_t)(now_ticks - shifted) < 0)
+		return now_ticks;
+	return shifted;
+}
+
 void movie_on_background(bool paused)
 {
 	if (paused) {
@@ -1253,17 +1261,21 @@ void movie_on_background(bool paused)
 	}
 	if (!movie_bg_paused)
 		return;
-	uint32_t delta = SDL_GetTicks() - movie_bg_pause_tick;
+	uint32_t now_ticks = SDL_GetTicks();
+	uint32_t delta = now_ticks - movie_bg_pause_tick;
 	movie_bg_paused = false;
 	for (int i = 0; i < nr_active_movies; i++) {
 		struct movie_context *mc = active_movies[i];
 		if (!mc || mc->skipped)
 			continue;
 		if (mc->apeg && mc->apeg->playing) {
-			mc->apeg->start_ticks_ms += delta;
+			mc->apeg->start_ticks_ms = shift_movie_tick_clamped(mc->apeg->start_ticks_ms, delta, now_ticks);
 		} else if (mc->plm && mc->plm_playing) {
 			SDL_LockMutex(mc->timer_mutex);
-			mc->wall_time_ms += delta;
+			if (mc->wall_time_ms) {
+				uint32_t shifted = shift_movie_tick_clamped(mc->wall_time_ms, delta, now_ticks);
+				mc->wall_time_ms = shifted ? shifted : 1;
+			}
 			SDL_UnlockMutex(mc->timer_mutex);
 		}
 	}

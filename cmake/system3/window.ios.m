@@ -2,11 +2,13 @@
 #import <UIKit/UIKit.h>
 #include <SDL.h>
 #include <SDL_syswm.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 extern void alicehub_system3_on_background(bool paused);
 extern void alicehub_system3_retry_audio(void);
 
+static _Atomic bool system3_session_active = false;
 static __weak UIWindow *system3_window;
 static id system3_inactive_observer;
 static id system3_active_observer;
@@ -15,6 +17,7 @@ static id system3_audio_route_observer;
 
 static void system3_remove_observers(void)
 {
+    atomic_store(&system3_session_active, false);
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     if (system3_inactive_observer) {
         [nc removeObserver:system3_inactive_observer];
@@ -92,14 +95,19 @@ SDL_Renderer *alicehub_system3_create_renderer(SDL_Window *window, int index, Ui
     ]];
 
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    atomic_store(&system3_session_active, true);
     system3_inactive_observer = [nc addObserverForName:UISceneWillDeactivateNotification
         object:native.windowScene queue:nil usingBlock:^(NSNotification *notification) {
             (void)notification;
+            if (!atomic_load(&system3_session_active))
+                return;
             alicehub_system3_on_background(true);
         }];
     system3_active_observer = [nc addObserverForName:UISceneDidActivateNotification
         object:native.windowScene queue:nil usingBlock:^(NSNotification *notification) {
             (void)notification;
+            if (!atomic_load(&system3_session_active))
+                return;
             UIWindow *win = system3_window;
             if (win) {
                 if (@available(iOS 16.0, *)) {
@@ -117,6 +125,8 @@ SDL_Renderer *alicehub_system3_create_renderer(SDL_Window *window, int index, Ui
         }];
     system3_audio_interrupt_observer = [nc addObserverForName:AVAudioSessionInterruptionNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+            if (!atomic_load(&system3_session_active))
+                return;
             NSNumber *type = notification.userInfo[AVAudioSessionInterruptionTypeKey];
             if (type && type.unsignedIntegerValue == AVAudioSessionInterruptionTypeEnded) {
                 alicehub_system3_retry_audio();
@@ -125,6 +135,8 @@ SDL_Renderer *alicehub_system3_create_renderer(SDL_Window *window, int index, Ui
     system3_audio_route_observer = [nc addObserverForName:AVAudioSessionRouteChangeNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
             (void)notification;
+            if (!atomic_load(&system3_session_active))
+                return;
             alicehub_system3_retry_audio();
         }];
 

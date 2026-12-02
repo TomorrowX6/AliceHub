@@ -952,7 +952,7 @@ static void open_default_audio_device(void)
 }
 
 #ifdef ALICEHUB_IOS
-static Uint64 last_auto_retry_ms = 0;
+static atomic_uint_least64_t last_auto_retry_ms;
 
 static void update_audio_device(void)
 {
@@ -960,18 +960,19 @@ static void update_audio_device(void)
 		SDL_AudioDeviceID dev = atomic_exchange(&audio_device, 0);
 		SDL_CloseAudioDevice(dev);
 	}
-	bool explicit_retry = atomic_exchange(&retry_device, false);
 	if (atomic_load(&output_paused))
 		return;
+	bool explicit_retry = atomic_exchange(&retry_device, false);
 	Uint64 now = SDL_GetTicks64();
 	Uint64 callback_time = atomic_load(&last_callback);
 	bool stalled = audio_device && now > callback_time &&
 		now - callback_time > (explicit_retry ? 500 : 1200);
 	if (!audio_device || stalled) {
-		if (!explicit_retry && last_auto_retry_ms &&
-				now >= last_auto_retry_ms && now - last_auto_retry_ms < 750)
+		Uint64 last_retry = atomic_load(&last_auto_retry_ms);
+		if (!explicit_retry && last_retry &&
+				now >= last_retry && now - last_retry < 750)
 			return;
-		last_auto_retry_ms = now;
+		atomic_store(&last_auto_retry_ms, now);
 		if (stalled) {
 			SDL_AudioDeviceID dev = atomic_exchange(&audio_device, 0);
 			if (dev)
@@ -1030,7 +1031,7 @@ bool mixer_fini(void)
 	nr_mixers = 0;
 	atomic_store(&retry_device, false);
 	atomic_store(&remove_device, false);
-	last_auto_retry_ms = 0;
+	atomic_store(&last_auto_retry_ms, 0);
 	audio_metadata_reset();
 	if (!audio_device_thread) {
 		SDL_DestroyMutex(audio_mutex);
@@ -1183,6 +1184,7 @@ void mixer_init(void)
 	audio_clock_thread = SDL_CreateThread(audio_clock_main, "mixer-clock", NULL);
 	if (!audio_clock_thread)
 		ERROR("SDL_CreateThread(mixer-clock): %s", SDL_GetError());
+	atomic_store(&last_auto_retry_ms, 0);
 	atomic_store(&retry_device, true);
 	atomic_store(&audio_device_stopped, false);
 	audio_device_thread = SDL_CreateThread(audio_device_main, "mixer-device", NULL);

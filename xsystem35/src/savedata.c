@@ -366,12 +366,15 @@ static bool save_commit_atomic_target(FILE *fp, const char *canonical, char *tmp
 		free(tmp);
 		return false;
 	}
+	if (backed_up && bak)
+		remove(bak);
 	free(bak);
 	free(tmp);
 	return true;
 }
 #endif
 
+#ifndef __SWITCH__
 static bool save_prepare_write(int no) {
 	if (no < 0 || no >= SAVE_MAXNUMBER || !nact->files.save_fname[no])
 		return false;
@@ -382,6 +385,7 @@ static bool save_prepare_write(int no) {
 	}
 	return false;
 }
+#endif
 
 static void save_finalize_write(int no, bool backed_up) {
 	if (no < 0 || no >= SAVE_MAXNUMBER || !nact->files.save_fname[no])
@@ -540,7 +544,17 @@ const char *save_get_file(int index) {
 int save_delete_file(int index) {
 	if (index < 0 || index >= SAVE_MAXNUMBER || !nact->files.save_fname[index])
 		return 0;
-	fc_remove_case_variants(nact->files.save_fname[index], false, NULL);
+	const char *canonical = nact->files.save_fname[index];
+	fc_remove_case_variants(canonical, false, NULL);
+#ifdef __SWITCH__
+	size_t n = strlen(canonical) + 5;
+	char *bak = malloc(n);
+	if (bak) {
+		snprintf(bak, n, "%s.bak", canonical);
+		remove(bak);
+		free(bak);
+	}
+#endif
 	return 1; /* とりあえず */
 }
 

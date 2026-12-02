@@ -349,6 +349,7 @@ int SDL_GetNumTouchFingers(SDL_TouchID touchID) {
 static int g_redraw_count = 0;
 static int g_render_reset_count = 0;
 static int g_audio_removed_count = 0;
+static int g_audio_retry_count = 0;
 void gfx_getViewSize(int *w, int *h) { *w = 640; *h = 480; }
 void gfx_requestRedraw(void) { g_redraw_count++; }
 void gfx_handleRenderReset(void) { g_render_reset_count++; }
@@ -362,6 +363,7 @@ void dbg_post_command(void *data) { (void)data; }
 void volume_on_window_focus(bool focus) { (void)focus; }
 void mixer_pause_all(bool pause) { (void)pause; }
 void mixer_handle_device_removed(void) { g_audio_removed_count++; }
+void mixer_retry_audio_device(void) { g_audio_retry_count++; }
 bool msgskip_isActivated(void) { return false; }
 void msgskip_activate(bool on) { (void)on; }
 bool modal_handle_event(const SDL_Event *e) { (void)e; return false; }
