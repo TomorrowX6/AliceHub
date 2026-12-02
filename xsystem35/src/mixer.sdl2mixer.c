@@ -61,8 +61,9 @@ static int to_mix_volume(float gain) {
 }
 
 bool mixer_init(int num_channels, int buffer_size) {
-	saved_num_channels = num_channels;
-	saved_buffer_size = buffer_size;
+	saved_num_channels = 0;
+	saved_buffer_size = 0;
+	mixer_initialized = false;
 	mixer_paused = false;
 	current_music = NULL;
 	current_music_loops = 0;
@@ -71,6 +72,8 @@ bool mixer_init(int num_channels, int buffer_size) {
 	Mix_Init(MIX_INIT_MP3 | MIX_INIT_OGG);
 	if (Mix_OpenAudioDevice(SAMPLE_RATE, AUDIO_S16LSB, 2, buffer_size, NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
 		return false;
+	saved_num_channels = num_channels;
+	saved_buffer_size = buffer_size;
 	mixer_initialized = true;
 	Mix_QuerySpec(&output_rate, NULL, NULL);
 	Mix_AllocateChannels(num_channels);

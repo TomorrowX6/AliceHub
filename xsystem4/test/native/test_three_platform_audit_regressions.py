@@ -526,6 +526,15 @@ int Mix_VolumeMusic(int vol) { g_music_vol = vol; return vol; }
 void Mix_PauseAudio(int pause_on) { g_audio_paused = pause_on; }
 
 int main(void) {
+	/* Failed startup mixer_init must NOT allow retry/foreground to open an orphaned device */
+	g_fail_next_open = 1;
+	assert(!mixer_init(16, 1024));
+	assert(g_open_calls == 1);
+	mixer_retry_audio_device();
+	mixer_pause_all(false);
+	assert(g_open_calls == 1);
+	g_open_calls = 0;
+
 	assert(mixer_init(16, 1024));
 	assert(g_open_calls == 1);
 	mixer_music *bgm = mixer_music_load_file("bgm.ogg");
