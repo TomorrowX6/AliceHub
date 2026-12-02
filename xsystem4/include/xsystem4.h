@@ -29,6 +29,7 @@ enum text_encoding_override {
 	TEXT_ENCODING_AUTO = 0,
 	TEXT_ENCODING_SJIS = 1,
 	TEXT_ENCODING_GBK = 2,
+	TEXT_ENCODING_UTF8 = 3,
 };
 
 struct config {

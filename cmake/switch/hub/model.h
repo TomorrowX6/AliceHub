@@ -62,6 +62,7 @@ typedef enum {
     HUB_ENCODING_AUTO,
     HUB_ENCODING_SJIS,
     HUB_ENCODING_GBK,
+    HUB_ENCODING_UTF8,
     HUB_ENCODING_COUNT
 } HubTextEncoding;
 

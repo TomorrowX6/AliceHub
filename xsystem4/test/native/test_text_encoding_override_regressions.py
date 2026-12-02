@@ -111,6 +111,11 @@ int main(void) {
 	config.text_encoding = TEXT_ENCODING_SJIS;
 	apply_game_specific_hacks(sjis_ain);
 	assert(sys4_text_is_gbk == false);
+
+	config.text_encoding = TEXT_ENCODING_UTF8;
+	apply_game_specific_hacks(sjis_ain);
+	assert(sys4_text_is_gbk == true);
+	assert(game_has_mixed_gbk_sjis_text == false);
 	ain_free(sjis_ain);
 
 	/* 3. Partially translated GBK+SJIS forced to SJIS clears mixed flag */
@@ -139,6 +144,60 @@ int main(void) {
         )
         self.assertEqual(out.strip(), "OK")
 
+    def test_parts_mixed_display_text_disabled_when_encoding_forced_real_c(self):
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "system4.h"
+#include "system4/string.h"
+#include "system4/utfsjis.h"
+#include "xsystem4.h"
+
+struct config config;
+bool game_evenicle_rance_cn = true;
+bool game_maman = false;
+bool game_haharanman = false;
+#include "parts/text.c"
+
+int main(void) {
+	/* CP932 katakana name ("ランス") under GBK mode with Evenicle Rance CN active */
+	const char *cp932_name = "\x83\x89\x83\x93\x83\x58";
+	sys4_set_source_utf8(false);
+	sys4_set_text_gbk(true);
+
+	/* Auto mode (allow=true): Evenicle Rance CN enables mixed display conversion */
+	parts_set_allow_mixed_display_text(true);
+	parts_set_mixed_display_text(false);
+	assert(parts_uses_mixed_display_text() == true);
+	char *auto_res = parts_prepare_display_text(cp932_name);
+	assert(auto_res != NULL);
+	free(auto_res);
+
+	/* Forced encoding (allow=false): MUST NOT rewrite text even for Evenicle Rance CN */
+	parts_set_allow_mixed_display_text(false);
+	parts_set_mixed_display_text(true);
+	assert(parts_uses_mixed_display_text() == false);
+	assert(parts_prepare_display_text(cp932_name) == NULL);
+
+	/* Reset restores default behavior */
+	parts_set_allow_mixed_display_text(true);
+	assert(parts_uses_mixed_display_text() == true);
+
+	puts("OK");
+	return 0;
+}
+"""
+        out = compile_and_run(
+            harness,
+            [*LIBSYS4_CORE],
+            [f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/parts'}", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-lz", "-lm"],
+        )
+        self.assertEqual(out.strip(), "OK")
+
     def test_switch_linux_hub_encoding_storage_clone_isolation_and_cli_real_c(self):
         harness = r"""
 #include <assert.h>
@@ -159,14 +218,21 @@ int main(void) {
 	assert(hub_text_encoding_cli(HUB_ENCODING_AUTO) == NULL);
 	assert(strcmp(hub_text_encoding_cli(HUB_ENCODING_SJIS), "sjis") == 0);
 	assert(strcmp(hub_text_encoding_cli(HUB_ENCODING_GBK), "gbk") == 0);
+	assert(strcmp(hub_text_encoding_cli(HUB_ENCODING_UTF8), "utf8") == 0);
+	assert(strcmp(hub_text_encoding_label(HUB_ENCODING_SJIS), "Shift-JIS") == 0);
+	assert(strcmp(hub_text_encoding_label(HUB_ENCODING_GBK), "GBK") == 0);
+	assert(strcmp(hub_text_encoding_label(HUB_ENCODING_UTF8), "UTF-8") == 0);
 
-	/* 2. Persist GBK, SJIS, and reset back to AUTO */
+	/* 2. Persist GBK, SJIS, UTF-8, and reset back to AUTO */
 	assert(hub_game_encoding_set("GameA", HUB_ENCODING_GBK));
 	assert(hub_game_encoding_get("GameA") == HUB_ENCODING_GBK);
 	assert(hub_game_encoding_get("GameB") == HUB_ENCODING_AUTO);
 
 	assert(hub_game_encoding_set("GameA", HUB_ENCODING_SJIS));
 	assert(hub_game_encoding_get("GameA") == HUB_ENCODING_SJIS);
+
+	assert(hub_game_encoding_set("GameA", HUB_ENCODING_UTF8));
+	assert(hub_game_encoding_get("GameA") == HUB_ENCODING_UTF8);
 
 	assert(hub_game_encoding_set("GameA", HUB_ENCODING_AUTO));
 	assert(hub_game_encoding_get("GameA") == HUB_ENCODING_AUTO);
@@ -188,7 +254,22 @@ int main(void) {
 	assert(symlink("../outside.txt", "SymGame/" HUB_ENCODING_SETTING) == 0);
 	assert(hub_game_encoding_get("SymGame") == HUB_ENCODING_AUTO);
 
-	/* 5. Corrupt setting falls back to AUTO */
+	/* 5. Symlinked .tmp file MUST NOT truncate unrelated target when publishing */
+	FILE *target = fopen("keep_me.txt", "wb");
+	assert(target);
+	fputs("KEEP_ME\n", target);
+	fclose(target);
+	assert(symlink("../keep_me.txt", "SymGame/" HUB_ENCODING_SETTING ".tmp") == 0);
+	assert(hub_game_encoding_set("SymGame", HUB_ENCODING_UTF8));
+	assert(hub_game_encoding_get("SymGame") == HUB_ENCODING_UTF8);
+	char buf[32] = {0};
+	target = fopen("keep_me.txt", "rb");
+	assert(target);
+	assert(fgets(buf, sizeof(buf), target) != NULL);
+	fclose(target);
+	assert(strcmp(buf, "KEEP_ME\n") == 0);
+
+	/* 6. Corrupt setting falls back to AUTO */
 	assert(mkdir("BadGame", 0755) == 0);
 	f = fopen("BadGame/" HUB_ENCODING_SETTING, "wb");
 	assert(f);
@@ -208,12 +289,18 @@ int main(void) {
     def test_cross_platform_wiring_guards(self):
         sys4_c = (XSYS4_DIR / "src" / "system4.c").read_text(encoding="utf-8")
         self.assertIn('{ "encoding",', sys4_c)
-        self.assertIn("config.text_encoding == TEXT_ENCODING_AUTO", sys4_c)
-        self.assertIn("config.text_encoding != TEXT_ENCODING_SJIS && !sys4_source_is_utf8 && ain_content_is_utf8(ain)", sys4_c)
+        self.assertIn("TEXT_ENCODING_UTF8", sys4_c)
+        self.assertIn("should_enable_utf8_for_ain(ain_path)", sys4_c)
+        self.assertIn("config.text_encoding == TEXT_ENCODING_AUTO && !sys4_source_is_utf8 && ain_content_is_utf8(ain)", sys4_c)
+        self.assertIn("parts_set_allow_mixed_display_text(config.text_encoding == TEXT_ENCODING_AUTO);", sys4_c)
+
+        sys35_h = (XSYS35_DIR / "src" / "nact.h").read_text(encoding="utf-8")
+        self.assertIn("extern void sys_resetCharacterEncoding(void);", sys35_h)
+        self.assertNotIn("#ifdef ALICEHUB_IOS\nextern void sys_resetCharacterEncoding", sys35_h)
 
         sys35_c = (XSYS35_DIR / "src" / "xsystem35.c").read_text(encoding="utf-8")
         self.assertIn('if (0 == strcasecmp(enc_arg, "auto"))', sys35_c)
-        self.assertIn("chs_tbl_reset();", sys35_c)
+        self.assertIn("if (enc != SHIFT_JIS)\n\t\t\t\t\tchs_tbl_reset();", sys35_c)
 
         launcher_c = (SWITCH_DIR / "launcher.c").read_text(encoding="utf-8")
         self.assertIn("hub_game_encoding_get(game)", launcher_c)

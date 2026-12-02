@@ -685,11 +685,17 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     private fun showTextEncodingDialog() {
         val item = selectedItem ?: return
         if (item.error != null || GameCatalog.isLegacySystem3GameDir(item.path)) return
-        val values = arrayOf(GameTextEncoding.AUTO, GameTextEncoding.SJIS, GameTextEncoding.GBK)
+        val values = arrayOf(
+            GameTextEncoding.AUTO,
+            GameTextEncoding.SJIS,
+            GameTextEncoding.GBK,
+            GameTextEncoding.UTF8
+        )
         val labels = arrayOf(
             getString(R.string.hub_text_encoding_auto),
             getString(R.string.hub_text_encoding_sjis),
-            getString(R.string.hub_text_encoding_gbk)
+            getString(R.string.hub_text_encoding_gbk),
+            getString(R.string.hub_text_encoding_utf8)
         )
         val current = GameTextEncoding.get(this, item.path)
         val curIdx = values.indexOf(current).coerceAtLeast(0)

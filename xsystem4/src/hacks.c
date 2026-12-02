@@ -1893,7 +1893,9 @@ void apply_game_specific_hacks(struct ain *ain)
 	if (config.text_encoding == TEXT_ENCODING_SJIS) {
 		game_has_mixed_gbk_sjis_text = false;
 		sys4_set_text_gbk(false);
-	} else if (config.text_encoding == TEXT_ENCODING_GBK) {
+	} else if (config.text_encoding == TEXT_ENCODING_GBK
+			|| config.text_encoding == TEXT_ENCODING_UTF8) {
+		game_has_mixed_gbk_sjis_text = false;
 		sys4_set_text_gbk(true);
 	} else {
 		sys4_set_text_gbk(auto_gbk);

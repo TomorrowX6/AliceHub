@@ -1167,6 +1167,7 @@ final class GameLibrary: ObservableObject {
         case auto = ""
         case sjis = "sjis"
         case gbk = "gbk"
+        case utf8 = "utf8"
 
         var id: Self { self }
 
@@ -1174,6 +1175,7 @@ final class GameLibrary: ObservableObject {
             switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
             case "sjis", "shift_jis", "shift-jis", "cp932": return .sjis
             case "gbk", "gb2312", "gb18030", "cp936": return .gbk
+            case "utf8", "utf-8": return .utf8
             default: return .auto
             }
         }
@@ -1185,8 +1187,9 @@ final class GameLibrary: ObservableObject {
         var labelKey: String {
             switch self {
             case .auto: return "自动"
-            case .sjis: return "日文 (Shift-JIS)"
-            case .gbk: return "中文 (GBK)"
+            case .sjis: return "Shift-JIS"
+            case .gbk: return "GBK"
+            case .utf8: return "UTF-8"
             }
         }
     }

@@ -67,10 +67,13 @@ public class GameTextEncodingTest {
         assertEquals(GameTextEncoding.GBK, GameTextEncoding.normalize("gbk"));
         assertEquals(GameTextEncoding.GBK, GameTextEncoding.normalize("CP936"));
         assertEquals(GameTextEncoding.GBK, GameTextEncoding.normalize("gb18030"));
+        assertEquals(GameTextEncoding.UTF8, GameTextEncoding.normalize("utf8"));
+        assertEquals(GameTextEncoding.UTF8, GameTextEncoding.normalize("UTF-8"));
 
         assertEquals("auto", GameTextEncoding.runningMarkerValue(null));
         assertEquals("sjis", GameTextEncoding.runningMarkerValue("shift_jis"));
         assertEquals("gbk", GameTextEncoding.runningMarkerValue("GBK"));
+        assertEquals("utf8", GameTextEncoding.runningMarkerValue("UTF-8"));
 
         assertArrayEquals(
                 new String[]{"--save-folder", "/saves", "--save-format=rsm", "/game"},
@@ -94,10 +97,17 @@ public class GameTextEncodingTest {
                 )
         );
         assertArrayEquals(
-                new String[]{"-gamedir", "/game", "-savedir", "/saves", "-encoding", "sjis"},
+                new String[]{"--save-folder", "/saves", "--save-format=rsm", "--encoding", "utf8", "/game"},
+                GameTextEncoding.applySystem4Args(
+                        Arrays.asList("--save-folder", "/saves", "--save-format=rsm", "/game"),
+                        "UTF-8"
+                )
+        );
+        assertArrayEquals(
+                new String[]{"-gamedir", "/game", "-savedir", "/saves", "-encoding", "utf8"},
                 GameTextEncoding.applySystem35Args(
                         Arrays.asList("-gamedir", "/game", "-savedir", "/saves"),
-                        "shift-jis"
+                        "utf-8"
                 )
         );
     }
@@ -186,11 +196,19 @@ public class GameTextEncodingTest {
             sys4Act.findViewById(R.id.btn_hub_text_encoding).performClick();
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
             assertNotNull(dialog);
-            // Index 0 = Auto, 1 = Shift-JIS, 2 = GBK
+            // Index 0 = Auto, 1 = Shift-JIS, 2 = GBK, 3 = UTF-8
             Shadows.shadowOf(dialog).clickOnItem(2);
             assertEquals(GameTextEncoding.GBK, GameTextEncoding.get(context, sys4Dir));
-            assertEquals(sys4Act.getString(R.string.hub_text_encoding_gbk), encValue.getText().toString());
+            assertEquals("GBK", encValue.getText().toString());
             assertFalse(dialog.isShowing());
+
+            sys4Act.findViewById(R.id.btn_hub_text_encoding).performClick();
+            AlertDialog utf8Dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(utf8Dialog);
+            Shadows.shadowOf(utf8Dialog).clickOnItem(3);
+            assertEquals(GameTextEncoding.UTF8, GameTextEncoding.get(context, sys4Dir));
+            assertEquals("UTF-8", encValue.getText().toString());
+            assertFalse(utf8Dialog.isShowing());
 
             // 2. Legacy System 3 hides the encoding row.
             Intent sys3Intent = new Intent(context, GameHubActivity.class);

@@ -381,7 +381,8 @@ static void sys35_ParseOption(int *argc, char **argv) {
 					fprintf(stderr, "xsystem35: Invalid encoding '%s'\n\n", enc_arg);
 					sys35_usage(false);
 				}
-				chs_tbl_reset();
+				if (enc != SHIFT_JIS)
+					chs_tbl_reset();
 				sys_setDefaultCharacterEncoding(enc, true);
 			}
 		}

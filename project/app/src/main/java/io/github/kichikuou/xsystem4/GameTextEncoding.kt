@@ -11,12 +11,14 @@ object GameTextEncoding {
     const val AUTO = ""
     const val SJIS = "sjis"
     const val GBK = "gbk"
+    const val UTF8 = "utf8"
 
     @JvmStatic
     fun normalize(raw: String?): String {
         return when (raw?.trim()?.lowercase(Locale.ROOT)) {
             "sjis", "shift_jis", "shift-jis", "cp932" -> SJIS
             "gbk", "gb2312", "gb18030", "cp936" -> GBK
+            "utf8", "utf-8" -> UTF8
             else -> AUTO
         }
     }
@@ -59,6 +61,7 @@ object GameTextEncoding {
         return when (normalize(encoding)) {
             SJIS -> R.string.hub_text_encoding_sjis
             GBK -> R.string.hub_text_encoding_gbk
+            UTF8 -> R.string.hub_text_encoding_utf8
             else -> R.string.hub_text_encoding_auto
         }
     }
