@@ -735,6 +735,59 @@ bool hub_game_boot_set(const char *dir, const char *entry)
     return publish(dir, HUB_BOOT_SETTING, record);
 }
 
+const char *hub_text_encoding_cli(HubTextEncoding encoding)
+{
+    switch (encoding) {
+    case HUB_ENCODING_SJIS: return "sjis";
+    case HUB_ENCODING_GBK: return "gbk";
+    default: return NULL;
+    }
+}
+
+const char *hub_text_encoding_label(HubTextEncoding encoding)
+{
+    switch (encoding) {
+    case HUB_ENCODING_SJIS: return "日文 (Shift-JIS)";
+    case HUB_ENCODING_GBK: return "中文 (GBK)";
+    default: return "自动";
+    }
+}
+
+HubTextEncoding hub_game_encoding_get(const char *dir)
+{
+    char path[HUB_PATH_SIZE], saved[32];
+    if (!dir || !*dir || !storage_path(path, dir, HUB_ENCODING_SETTING, ""))
+        return HUB_ENCODING_AUTO;
+    FILE *file = boot_regular(path) ? fopen(path, "rb") : NULL;
+    if (!file && storage_path(path, dir, HUB_ENCODING_SETTING, ".bak") && boot_regular(path))
+        file = fopen(path, "rb");
+    if (!file)
+        return HUB_ENCODING_AUTO;
+    bool ok = read_line(file, saved, sizeof(saved)) && fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (!ok)
+        return HUB_ENCODING_AUTO;
+    if (!strcasecmp(saved, "sjis") || !strcasecmp(saved, "shift_jis") ||
+        !strcasecmp(saved, "shift-jis") || !strcasecmp(saved, "cp932"))
+        return HUB_ENCODING_SJIS;
+    if (!strcasecmp(saved, "gbk") || !strcasecmp(saved, "gb2312") ||
+        !strcasecmp(saved, "gb18030") || !strcasecmp(saved, "cp936"))
+        return HUB_ENCODING_GBK;
+    return HUB_ENCODING_AUTO;
+}
+
+bool hub_game_encoding_set(const char *dir, HubTextEncoding encoding)
+{
+    if (!dir || !*dir)
+        return false;
+    switch (encoding) {
+    case HUB_ENCODING_AUTO: return publish(dir, HUB_ENCODING_SETTING, "\n");
+    case HUB_ENCODING_SJIS: return publish(dir, HUB_ENCODING_SETTING, "sjis\n");
+    case HUB_ENCODING_GBK: return publish(dir, HUB_ENCODING_SETTING, "gbk\n");
+    default: return false;
+    }
+}
+
 bool hub_settings_load(const char *root, HubSettings *settings)
 {
     char path[HUB_PATH_SIZE], header[24], sort[16];

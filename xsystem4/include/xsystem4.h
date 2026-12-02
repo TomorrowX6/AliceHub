@@ -25,6 +25,12 @@ enum resume_save_format {
 	SAVE_FORMAT_RSM,
 };
 
+enum text_encoding_override {
+	TEXT_ENCODING_AUTO = 0,
+	TEXT_ENCODING_SJIS = 1,
+	TEXT_ENCODING_GBK = 2,
+};
+
 struct config {
 	char *game_name;
 	char *boot_name;
@@ -54,6 +60,7 @@ struct config {
 	float text_x_scale;
 	bool manual_text_x_scale;
 	enum resume_save_format save_format;
+	enum text_encoding_override text_encoding;
 	int msgskip_delay;
 };
 
