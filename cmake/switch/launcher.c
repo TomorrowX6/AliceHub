@@ -358,13 +358,16 @@ static const char *match_xsystem35_modifier_game(const char *text)
     if (contains_icase(text, "kichiku") || strstr(text, "鬼畜王"))
         return "kichikuou";
     if (contains_icase(text, "kaeru") || contains_icase(text, "panyo") ||
-        strstr(text, "かえるにょ") || strstr(text, "ぱにょ"))
+        strstr(text, "かえるにょ") || strstr(text, "ぱにょ") || strstr(text, "青蛙"))
         return "kaerunyo";
-    if (contains_icase(text, "escalayer") || strstr(text, "エスカレイヤー"))
+    if (contains_icase(text, "escalayer") || contains_icase(text, "doki_sa") ||
+        strstr(text, "エスカレイヤー") || strstr(text, "超昂"))
         return "escalayer";
     if (contains_icase(text, "daiakuji") || strstr(text, "大悪司") || strstr(text, "大恶司"))
         return "daiakuji";
-    if (contains_icase(text, "rance5d") || contains_icase(text, "r5d_"))
+    if (contains_icase(text, "rance5d") || contains_icase(text, "r5d_") ||
+        strstr(text, "兰斯5D") || strstr(text, "兰斯5d") ||
+        strstr(text, "ランス5D") || strstr(text, "ランス5d"))
         return "rance5d";
     if (contains_icase(text, "tsumamigui") || strstr(text, "妻みぐい") || strstr(text, "妻中蜜"))
         return "tsumamigui";
@@ -408,6 +411,7 @@ static int launch_game(const char *game, char *target, char *save)
     switch_controls_load(ALICEHUB_ENGINE, game);
 #if defined(ALICEHUB_SWITCH_XSYSTEM4)
     setenv("XSYSTEM4_HOME", ROOT, 1);
+    setenv("XSYS4_MOD_CONFIG_FILE", ROOT "/modifier_config.json", 1);
     char *args[] = { ALICEHUB_ENGINE, "--save-folder", save, "--save-format=rsm", "--joypad", target, NULL };
 #elif defined(ALICEHUB_SWITCH_XSYSTEM35)
     setenv("XSYSTEM35_SOUNDFONT", "romfs:/soundfonts/TimGM6mb.sf2", 1);
