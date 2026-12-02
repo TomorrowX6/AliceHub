@@ -994,7 +994,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             .setTitle("${spec.name.resolve(isZh, isJa)} · ${tr("常用作弊", "定番チート", "Common Cheats")}")
             .setItems(labels) { _, which ->
                 val item = spec.cheats[which]
-                val execute = {
+                val execute: () -> Unit = {
                     try {
                         val payload = item.s35Action ?: item.toJsonString()
                         GameModifierBridge.nativeApplyLiveAction(payload)
@@ -1164,7 +1164,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             .setTitle(tr("超昂天使 · 修改选项", "エスカレイヤー · 改造", "Escalayer · Cheats"))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
                 val (label, cmd) = actions[which]
-                val execute = {
+                val execute: () -> Unit = {
                     try {
                         GameModifierBridge.nativeApplyLiveAction(cmd)
                         Toast.makeText(activity, tr("已应用修改", "適用しました", "Applied"), Toast.LENGTH_SHORT).show()
