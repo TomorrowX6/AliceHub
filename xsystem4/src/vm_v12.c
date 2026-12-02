@@ -130,12 +130,11 @@ static void resize_array_mode(int slot, int count, bool construct)
 	free_page(old);
 	if (type.data == AIN_STRUCT && construct) {
 		for (int i = keep_elems; i < count; i++) {
-			int object = alloc_struct(type.struc);
 			struct page *cur = heap_get_page(slot);
-			if (!cur || cur->type != ARRAY_PAGE || i >= v12_array_length(cur)) {
-				heap_unref(object);
+			if (!cur || cur->type != ARRAY_PAGE || i >= v12_array_length(cur))
 				break;
-			}
+			int object = alloc_struct(type.struc);
+			cur = heap_get_page(slot);
 			int prev = cur->values[i * width].i;
 			cur->values[i * width].i = object;
 			if (prev >= 0)
