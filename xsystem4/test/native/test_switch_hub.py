@@ -3150,6 +3150,14 @@ class SwitchSupportTextTest(unittest.TestCase):
             (work / "unclosed_comment.html").write_bytes(b"<p>Before</p><!-- unclosed comment <p>Hidden</p>")
             (work / "unclosed_script.html").write_bytes(b"<p>BeforeScript</p><script>var x = 1; <p>Hidden</p>")
             (work / "empty_only_head.html").write_bytes(b"<head><title>OnlyHead</title></head>")
+            (work / "implicit_body.html").write_bytes(
+                b"<!doctype html><head><title>Manual</title><meta charset=\"utf-8\">"
+                b"<style>h1{color:red}</style><script>var s=\"<p>Hidden</p>\";</script>"
+                b"<!-- <p>Commented</p> --><h1>Controls</h1><p>Continue &rarr; Caf&eacute; &Gamma;/&gamma;</p>"
+            )
+            (work / "implicit_body_text.html").write_bytes(
+                b"<head><title>SkipMe</title>DirectText &yen;100"
+            )
 
             # 5. Plain text (html=false) keeps tags literally
             (work / "plain.txt").write_text("<p>Literal &amp; Text</p>\nSecond\n", encoding="utf-8")
@@ -3239,6 +3247,19 @@ int main(void)
     support_text_free(&doc);
 
     assert(!support_text_load(&doc, "empty_only_head.html", true));
+
+    assert(support_text_load(&doc, "implicit_body.html", true));
+    assert(!any_contains(&doc, "Manual"));
+    assert(!any_contains(&doc, "Hidden"));
+    assert(!any_contains(&doc, "Commented"));
+    assert(has_line(&doc, "Controls"));
+    assert(has_line(&doc, "Continue \xe2\x86\x92 Caf\xc3\xa9 \xce\x93/\xce\xb3"));
+    support_text_free(&doc);
+
+    assert(support_text_load(&doc, "implicit_body_text.html", true));
+    assert(!any_contains(&doc, "SkipMe"));
+    assert(has_line(&doc, "DirectText \xc2\xa5""100"));
+    support_text_free(&doc);
 
     assert(support_text_load(&doc, "plain.txt", false));
     assert(has_line(&doc, "<p>Literal &amp; Text</p>"));

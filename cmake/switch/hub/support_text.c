@@ -249,33 +249,89 @@ static size_t decode_entity(const char *p, const char *end, uint32_t *cp_out)
     if (s == name_start || s >= end || *s != ';')
         return 0;
     size_t name_len = (size_t)(s - name_start);
-    static const struct { const char *name; uint32_t cp; } entities[] = {
-        {"amp", '&'},
-        {"lt", '<'},
-        {"gt", '>'},
-        {"quot", '"'},
-        {"apos", '\''},
-        {"nbsp", 0x00A0u},
-        {"copy", 0x00A9u},
-        {"reg", 0x00AEu},
-        {"trade", 0x2122u},
-        {"mdash", 0x2014u},
-        {"ndash", 0x2013u},
-        {"hellip", 0x2026u},
-        {"lsquo", 0x2018u},
-        {"rsquo", 0x2019u},
-        {"ldquo", 0x201Cu},
-        {"rdquo", 0x201Du},
-        {"bull", 0x2022u},
-        {"middot", 0x00B7u},
-        {"yen", 0x00A5u},
-        {"times", 0x00D7u},
-    };
-    for (size_t i = 0; i < sizeof(entities) / sizeof(*entities); ++i) {
-        if (name_ieq(name_start, name_len, entities[i].name)) {
-            *cp_out = entities[i].cp;
+static const struct { const char *name; uint32_t cp; } html4_entities[] = {
+    {"AElig", 0x00C6u}, {"Aacute", 0x00C1u}, {"Acirc", 0x00C2u}, {"Agrave", 0x00C0u},
+    {"Alpha", 0x0391u}, {"Aring", 0x00C5u}, {"Atilde", 0x00C3u}, {"Auml", 0x00C4u},
+    {"Beta", 0x0392u}, {"Ccedil", 0x00C7u}, {"Chi", 0x03A7u}, {"Dagger", 0x2021u},
+    {"Delta", 0x0394u}, {"ETH", 0x00D0u}, {"Eacute", 0x00C9u}, {"Ecirc", 0x00CAu},
+    {"Egrave", 0x00C8u}, {"Epsilon", 0x0395u}, {"Eta", 0x0397u}, {"Euml", 0x00CBu},
+    {"Gamma", 0x0393u}, {"Iacute", 0x00CDu}, {"Icirc", 0x00CEu}, {"Igrave", 0x00CCu},
+    {"Iota", 0x0399u}, {"Iuml", 0x00CFu}, {"Kappa", 0x039Au}, {"Lambda", 0x039Bu},
+    {"Mu", 0x039Cu}, {"Ntilde", 0x00D1u}, {"Nu", 0x039Du}, {"OElig", 0x0152u},
+    {"Oacute", 0x00D3u}, {"Ocirc", 0x00D4u}, {"Ograve", 0x00D2u}, {"Omega", 0x03A9u},
+    {"Omicron", 0x039Fu}, {"Oslash", 0x00D8u}, {"Otilde", 0x00D5u}, {"Ouml", 0x00D6u},
+    {"Phi", 0x03A6u}, {"Pi", 0x03A0u}, {"Prime", 0x2033u}, {"Psi", 0x03A8u},
+    {"Rho", 0x03A1u}, {"Scaron", 0x0160u}, {"Sigma", 0x03A3u}, {"THORN", 0x00DEu},
+    {"Tau", 0x03A4u}, {"Theta", 0x0398u}, {"Uacute", 0x00DAu}, {"Ucirc", 0x00DBu},
+    {"Ugrave", 0x00D9u}, {"Upsilon", 0x03A5u}, {"Uuml", 0x00DCu}, {"Xi", 0x039Eu},
+    {"Yacute", 0x00DDu}, {"Yuml", 0x0178u}, {"Zeta", 0x0396u}, {"aacute", 0x00E1u},
+    {"acirc", 0x00E2u}, {"acute", 0x00B4u}, {"aelig", 0x00E6u}, {"agrave", 0x00E0u},
+    {"alefsym", 0x2135u}, {"alpha", 0x03B1u}, {"amp", 0x0026u}, {"and", 0x2227u},
+    {"ang", 0x2220u}, {"apos", 0x0027u}, {"aring", 0x00E5u}, {"asymp", 0x2248u},
+    {"atilde", 0x00E3u}, {"auml", 0x00E4u}, {"bdquo", 0x201Eu}, {"beta", 0x03B2u},
+    {"brvbar", 0x00A6u}, {"bull", 0x2022u}, {"cap", 0x2229u}, {"ccedil", 0x00E7u},
+    {"cedil", 0x00B8u}, {"cent", 0x00A2u}, {"chi", 0x03C7u}, {"circ", 0x02C6u},
+    {"clubs", 0x2663u}, {"cong", 0x2245u}, {"copy", 0x00A9u}, {"crarr", 0x21B5u},
+    {"cup", 0x222Au}, {"curren", 0x00A4u}, {"dArr", 0x21D3u}, {"dagger", 0x2020u},
+    {"darr", 0x2193u}, {"deg", 0x00B0u}, {"delta", 0x03B4u}, {"diams", 0x2666u},
+    {"divide", 0x00F7u}, {"eacute", 0x00E9u}, {"ecirc", 0x00EAu}, {"egrave", 0x00E8u},
+    {"empty", 0x2205u}, {"emsp", 0x2003u}, {"ensp", 0x2002u}, {"epsilon", 0x03B5u},
+    {"equiv", 0x2261u}, {"eta", 0x03B7u}, {"eth", 0x00F0u}, {"euml", 0x00EBu},
+    {"euro", 0x20ACu}, {"exist", 0x2203u}, {"fnof", 0x0192u}, {"forall", 0x2200u},
+    {"frac12", 0x00BDu}, {"frac14", 0x00BCu}, {"frac34", 0x00BEu}, {"frasl", 0x2044u},
+    {"gamma", 0x03B3u}, {"ge", 0x2265u}, {"gt", 0x003Eu}, {"hArr", 0x21D4u},
+    {"harr", 0x2194u}, {"hearts", 0x2665u}, {"hellip", 0x2026u}, {"iacute", 0x00EDu},
+    {"icirc", 0x00EEu}, {"iexcl", 0x00A1u}, {"igrave", 0x00ECu}, {"image", 0x2111u},
+    {"infin", 0x221Eu}, {"int", 0x222Bu}, {"iota", 0x03B9u}, {"iquest", 0x00BFu},
+    {"isin", 0x2208u}, {"iuml", 0x00EFu}, {"kappa", 0x03BAu}, {"lArr", 0x21D0u},
+    {"lambda", 0x03BBu}, {"lang", 0x2329u}, {"laquo", 0x00ABu}, {"larr", 0x2190u},
+    {"lceil", 0x2308u}, {"ldquo", 0x201Cu}, {"le", 0x2264u}, {"lfloor", 0x230Au},
+    {"lowast", 0x2217u}, {"loz", 0x25CAu}, {"lrm", 0x200Eu}, {"lsaquo", 0x2039u},
+    {"lsquo", 0x2018u}, {"lt", 0x003Cu}, {"macr", 0x00AFu}, {"mdash", 0x2014u},
+    {"micro", 0x00B5u}, {"middot", 0x00B7u}, {"minus", 0x2212u}, {"mu", 0x03BCu},
+    {"nabla", 0x2207u}, {"nbsp", 0x00A0u}, {"ndash", 0x2013u}, {"ne", 0x2260u},
+    {"ni", 0x220Bu}, {"not", 0x00ACu}, {"notin", 0x2209u}, {"nsub", 0x2284u},
+    {"ntilde", 0x00F1u}, {"nu", 0x03BDu}, {"oacute", 0x00F3u}, {"ocirc", 0x00F4u},
+    {"oelig", 0x0153u}, {"ograve", 0x00F2u}, {"oline", 0x203Eu}, {"omega", 0x03C9u},
+    {"omicron", 0x03BFu}, {"oplus", 0x2295u}, {"or", 0x2228u}, {"ordf", 0x00AAu},
+    {"ordm", 0x00BAu}, {"oslash", 0x00F8u}, {"otilde", 0x00F5u}, {"otimes", 0x2297u},
+    {"ouml", 0x00F6u}, {"para", 0x00B6u}, {"part", 0x2202u}, {"permil", 0x2030u},
+    {"perp", 0x22A5u}, {"phi", 0x03C6u}, {"pi", 0x03C0u}, {"piv", 0x03D6u},
+    {"plusmn", 0x00B1u}, {"pound", 0x00A3u}, {"prime", 0x2032u}, {"prod", 0x220Fu},
+    {"prop", 0x221Du}, {"psi", 0x03C8u}, {"quot", 0x0022u}, {"rArr", 0x21D2u},
+    {"radic", 0x221Au}, {"rang", 0x232Au}, {"raquo", 0x00BBu}, {"rarr", 0x2192u},
+    {"rceil", 0x2309u}, {"rdquo", 0x201Du}, {"real", 0x211Cu}, {"reg", 0x00AEu},
+    {"rfloor", 0x230Bu}, {"rho", 0x03C1u}, {"rlm", 0x200Fu}, {"rsaquo", 0x203Au},
+    {"rsquo", 0x2019u}, {"sbquo", 0x201Au}, {"scaron", 0x0161u}, {"sdot", 0x22C5u},
+    {"sect", 0x00A7u}, {"shy", 0x00ADu}, {"sigma", 0x03C3u}, {"sigmaf", 0x03C2u},
+    {"sim", 0x223Cu}, {"spades", 0x2660u}, {"sub", 0x2282u}, {"sube", 0x2286u},
+    {"sum", 0x2211u}, {"sup", 0x2283u}, {"sup1", 0x00B9u}, {"sup2", 0x00B2u},
+    {"sup3", 0x00B3u}, {"supe", 0x2287u}, {"szlig", 0x00DFu}, {"tau", 0x03C4u},
+    {"there4", 0x2234u}, {"theta", 0x03B8u}, {"thetasym", 0x03D1u}, {"thinsp", 0x2009u},
+    {"thorn", 0x00FEu}, {"tilde", 0x02DCu}, {"times", 0x00D7u}, {"trade", 0x2122u},
+    {"uArr", 0x21D1u}, {"uacute", 0x00FAu}, {"uarr", 0x2191u}, {"ucirc", 0x00FBu},
+    {"ugrave", 0x00F9u}, {"uml", 0x00A8u}, {"upsih", 0x03D2u}, {"upsilon", 0x03C5u},
+    {"uuml", 0x00FCu}, {"weierp", 0x2118u}, {"xi", 0x03BEu}, {"yacute", 0x00FDu},
+    {"yen", 0x00A5u}, {"yuml", 0x00FFu}, {"zeta", 0x03B6u}, {"zwj", 0x200Du},
+    {"zwnj", 0x200Cu},
+};
+    size_t lo = 0, hi = sizeof(html4_entities) / sizeof(*html4_entities);
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        const char *cand = html4_entities[mid].name;
+        size_t cand_len = strlen(cand);
+        size_t cmp_len = name_len < cand_len ? name_len : cand_len;
+        int cmp = memcmp(name_start, cand, cmp_len);
+        if (cmp == 0)
+            cmp = (name_len < cand_len) ? -1 : (name_len > cand_len ? 1 : 0);
+        if (cmp == 0) {
+            *cp_out = html4_entities[mid].cp;
             return (size_t)((s + 1) - p);
         }
+        if (cmp < 0)
+            hi = mid;
+        else
+            lo = mid + 1;
     }
     return 0;
 }
@@ -335,34 +391,101 @@ static const char *skip_tag_end(const char *p, const char *end, bool *self_closi
     return end;
 }
 
-static const char *skip_ignored_element(const char *p, const char *end, const char *tag, size_t tag_len)
+static bool is_head_container_tag(const char *tag, size_t len)
 {
-    bool is_head = name_ieq(tag, tag_len, "head");
+    return name_ieq(tag, len, "title") || name_ieq(tag, len, "script") ||
+           name_ieq(tag, len, "style") || name_ieq(tag, len, "noscript") ||
+           name_ieq(tag, len, "noframes") || name_ieq(tag, len, "template");
+}
+
+static bool is_head_void_tag(const char *tag, size_t len)
+{
+    return name_ieq(tag, len, "base") || name_ieq(tag, len, "basefont") ||
+           name_ieq(tag, len, "bgsound") || name_ieq(tag, len, "link") ||
+           name_ieq(tag, len, "meta") || name_ieq(tag, len, "head");
+}
+
+static const char *skip_raw_element(const char *p, const char *end, const char *tag, size_t tag_len)
+{
     while (p < end) {
-        if (is_head && end - p >= 4 && memcmp(p, "<!--", 4) == 0) {
-            p = skip_comment(p + 4, end);
-            continue;
-        }
-        if (*p == '<') {
-            if (p + 2 < end && p[1] == '/') {
-                const char *name = p + 2;
-                if ((size_t)(end - name) >= tag_len) {
-                    bool match = true;
-                    for (size_t i = 0; i < tag_len; ++i) {
-                        if (ascii_lower((unsigned char)name[i]) != ascii_lower((unsigned char)tag[i])) {
-                            match = false;
-                            break;
-                        }
+        if (*p == '<' && p + 2 < end && p[1] == '/') {
+            const char *name = p + 2;
+            if ((size_t)(end - name) >= tag_len) {
+                bool match = true;
+                for (size_t i = 0; i < tag_len; ++i) {
+                    if (ascii_lower((unsigned char)name[i]) != ascii_lower((unsigned char)tag[i])) {
+                        match = false;
+                        break;
                     }
-                    if (match && tag_boundary(name + tag_len, end))
-                        return skip_tag_end(name + tag_len, end, NULL);
                 }
-            } else if (is_head && end - p >= 5 && name_ieq(p + 1, 4, "body") && tag_boundary(p + 5, end)) {
-                /* Unclosed <head> implicitly closes before <body>. */
-                return p;
+                if (match && tag_boundary(name + tag_len, end))
+                    return skip_tag_end(name + tag_len, end, NULL);
             }
         }
         ++p;
+    }
+    return end;
+}
+
+static const char *skip_ignored_element(const char *p, const char *end, const char *tag, size_t tag_len)
+{
+    if (!name_ieq(tag, tag_len, "head"))
+        return skip_raw_element(p, end, tag, tag_len);
+
+    while (p < end) {
+        if (is_ascii_space((unsigned char)*p)) {
+            ++p;
+            continue;
+        }
+        if (*p != '<') {
+            /* Non-whitespace text outside head elements implicitly starts <body>. */
+            return p;
+        }
+        if (end - p >= 4 && memcmp(p, "<!--", 4) == 0) {
+            p = skip_comment(p + 4, end);
+            continue;
+        }
+        if (p + 1 < end && (p[1] == '!' || p[1] == '?')) {
+            p = skip_tag_end(p + 2, end, NULL);
+            continue;
+        }
+        const char *t = p + 1;
+        bool closing = false;
+        if (t < end && *t == '/') {
+            closing = true;
+            ++t;
+        }
+        if (t >= end || !is_ascii_alpha((unsigned char)*t)) {
+            /* Literal '<' text implicitly starts <body>. */
+            return p;
+        }
+        const char *name_start = t;
+        while (t < end && is_ascii_alnum((unsigned char)*t))
+            ++t;
+        size_t name_len = (size_t)(t - name_start);
+        if (closing) {
+            if (name_ieq(name_start, name_len, "head"))
+                return skip_tag_end(t, end, NULL);
+            if (is_head_container_tag(name_start, name_len) || is_head_void_tag(name_start, name_len)) {
+                p = skip_tag_end(t, end, NULL);
+                continue;
+            }
+            /* Closing a body/html tag implies <head> ended already. */
+            return p;
+        }
+        if (is_head_container_tag(name_start, name_len)) {
+            bool self_closing = false;
+            p = skip_tag_end(t, end, &self_closing);
+            if (!self_closing)
+                p = skip_raw_element(p, end, name_start, name_len);
+            continue;
+        }
+        if (is_head_void_tag(name_start, name_len)) {
+            p = skip_tag_end(t, end, NULL);
+            continue;
+        }
+        /* Any non-head opening tag (including <body>, <h1>, <p>, etc.) implicitly closes <head>. */
+        return p;
     }
     return end;
 }

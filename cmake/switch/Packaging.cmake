@@ -18,10 +18,14 @@ function(alicehub_switch_package target romfs)
 
   # Engine NROs do not duplicate AliceHub.nro's shared fonts or catalog artwork;
   # generate only the 256x256 NRO header icon and embed the tiny alicehub.png logo.
-  set(icon "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../project/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png")
+  get_filename_component(icon
+    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../project/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png"
+    ABSOLUTE)
+  get_filename_component(artwork_script
+    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generate_artwork.py"
+    ABSOLUTE)
   set(nro_icon "${CMAKE_CURRENT_BINARY_DIR}/alicehub-icon.jpg")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${icon}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generate_artwork.py")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${artwork_script}")
   execute_process(
     COMMAND "${Python3_EXECUTABLE}" -c
       "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import generate_artwork; generate_artwork.render(Path(sys.argv[2]), Path(sys.argv[3]), (256, 256), 12)"
