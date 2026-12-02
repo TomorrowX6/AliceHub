@@ -46,15 +46,23 @@ struct mixer_music {
 
 static int output_rate = SAMPLE_RATE;
 static mixer_music *current_music;
+static int saved_num_channels;
+static int saved_buffer_size;
+static bool mixer_initialized;
+static bool mixer_paused;
 
 static int to_mix_volume(float gain) {
 	return (int)(gain * MIX_MAX_VOLUME + 0.5f);
 }
 
 bool mixer_init(int num_channels, int buffer_size) {
+	saved_num_channels = num_channels;
+	saved_buffer_size = buffer_size;
+	mixer_paused = false;
 	Mix_Init(MIX_INIT_MP3 | MIX_INIT_OGG);
 	if (Mix_OpenAudioDevice(SAMPLE_RATE, AUDIO_S16LSB, 2, buffer_size, NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
 		return false;
+	mixer_initialized = true;
 	Mix_QuerySpec(&output_rate, NULL, NULL);
 	Mix_AllocateChannels(num_channels);
 #if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX)
@@ -65,6 +73,9 @@ bool mixer_init(int num_channels, int buffer_size) {
 }
 
 void mixer_quit(void) {
+	mixer_initialized = false;
+	mixer_paused = false;
+	current_music = NULL;
 	Mix_CloseAudio();
 	Mix_Quit();
 }
@@ -213,6 +224,7 @@ void mixer_music_set_gain(mixer_music *music, float gain) {
 }
 
 void mixer_pause_all(bool paused) {
+	mixer_paused = paused;
 #if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX)
 	extern void midi_tsf_pause_all(bool paused);
 	midi_tsf_pause_all(paused);
@@ -224,4 +236,24 @@ void mixer_pause_all(bool paused) {
 		Mix_Resume(-1);
 		Mix_ResumeMusic();
 	}
+#if SDL_MIXER_VERSION_ATLEAST(2, 8, 0)
+	if (mixer_initialized)
+		Mix_PauseAudio(paused ? 1 : 0);
+#endif
+}
+
+void mixer_handle_device_removed(void) {
+	if (!mixer_initialized || saved_num_channels <= 0)
+		return;
+	Mix_CloseAudio();
+	if (Mix_OpenAudioDevice(SAMPLE_RATE, AUDIO_S16LSB, 2, saved_buffer_size, NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
+		return;
+	Mix_QuerySpec(&output_rate, NULL, NULL);
+	Mix_AllocateChannels(saved_num_channels);
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX)
+	extern void midi_tsf_audio_ready(void);
+	midi_tsf_audio_ready();
+#endif
+	if (mixer_paused)
+		mixer_pause_all(true);
 }

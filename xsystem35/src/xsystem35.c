@@ -78,6 +78,7 @@
 #include "msgskip.h"
 #include "texthook.h"
 #include "utfsjis.h"
+#include "alicehub_bridge.h"
 #ifdef __SWITCH__
 #include "launcher.h"
 #include <errno.h>
@@ -233,6 +234,7 @@ void sys35_remove(void) {
 }
 
 static void sys_reset(void) {
+	alicehub_bridge_reset();
 	nact_reset();
 	ags_reset();
 	mus_reset();
@@ -960,6 +962,7 @@ int xsystem35_main(int argc, char **argv) {
 	fontname_tt[FONT_MINCHO] = DEFAULT_MINCHO_TTF;
 	sys_resetCharacterEncoding();
 	escalayer_modifier_reset(false);
+	alicehub_bridge_reset();
 	return exit_code;
 }
 #endif

@@ -139,6 +139,7 @@ class XSystem4Activity : SDLActivity() {
     private var lastSyncedConfigSeq: Int = -1
     private var activeMessageBoxDialog: Dialog? = null
     private var activeInputDialog: Dialog? = null
+    @Volatile private var activeInputWaitCanceller: (() -> Unit)? = null
     private var messageboxDone: Boolean = true
     private var lastBackDispatchMs: Long = 0L
     private var backHandledInCurrentGesture: Boolean = false
@@ -1630,6 +1631,8 @@ class XSystem4Activity : SDLActivity() {
             }
         }
         activeInputDialog = null
+        activeInputWaitCanceller?.invoke()
+        activeInputWaitCanceller = null
         setCtrlSkipLatched(false)
         resetMovieSkipOverlay()
         if (launchedGameRoot != null) {
@@ -1763,6 +1766,11 @@ class XSystem4Activity : SDLActivity() {
                 }
             }
         }
+        val cancelWait: () -> Unit = { finish(null) }
+        activeInputWaitCanceller = cancelWait
+        if (isFinishing || isDestroyed) {
+            finish(null)
+        }
         runOnUiThread {
             if (isFinishing || isDestroyed) {
                 finish(null)
@@ -1813,16 +1821,22 @@ class XSystem4Activity : SDLActivity() {
                 finish(null)
             }
         }
-        synchronized(lock) {
-            while (!done) {
-                try {
-                    lock.wait()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
+        try {
+            synchronized(lock) {
+                while (!done) {
+                    try {
+                        lock.wait()
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 }
+                return value
             }
-            return value
+        } finally {
+            if (activeInputWaitCanceller === cancelWait) {
+                activeInputWaitCanceller = null
+            }
         }
     }
 
@@ -1841,6 +1855,11 @@ class XSystem4Activity : SDLActivity() {
                     lock.notifyAll()
                 }
             }
+        }
+        val cancelWait: () -> Unit = { finish(-1) }
+        activeInputWaitCanceller = cancelWait
+        if (isFinishing || isDestroyed) {
+            finish(-1)
         }
         runOnUiThread {
             if (isFinishing || isDestroyed) {
@@ -1908,16 +1927,22 @@ class XSystem4Activity : SDLActivity() {
                 finish(-1)
             }
         }
-        synchronized(lock) {
-            while (!done) {
-                try {
-                    lock.wait()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
+        try {
+            synchronized(lock) {
+                while (!done) {
+                    try {
+                        lock.wait()
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 }
+                return value
             }
-            return value
+        } finally {
+            if (activeInputWaitCanceller === cancelWait) {
+                activeInputWaitCanceller = null
+            }
         }
     }
 

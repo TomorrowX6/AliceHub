@@ -670,3 +670,30 @@ bool movie_skip_active(void)
 	}
 	return skipped_any;
 }
+
+
+void movie_on_background(bool paused)
+{
+	static bool bg_paused = false;
+	static uint32_t pause_tick = 0;
+	if (paused) {
+		if (!bg_paused) {
+			bg_paused = true;
+			pause_tick = SDL_GetTicks();
+		}
+		return;
+	}
+	if (!bg_paused)
+		return;
+	uint32_t delta = SDL_GetTicks() - pause_tick;
+	bg_paused = false;
+	for (int i = 0; i < nr_active_movies; i++) {
+		struct movie_context *mc = active_movies[i];
+		if (!mc || !mc->playing || mc->skipped)
+			continue;
+		SDL_LockMutex(mc->timer_mutex);
+		if (mc->wall_time_ms)
+			mc->wall_time_ms += delta;
+		SDL_UnlockMutex(mc->timer_mutex);
+	}
+}
