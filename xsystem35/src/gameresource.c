@@ -384,11 +384,7 @@ bool initGameResource(GameResource *gr, const char *gr_fname, const char *savedi
 	}
 #endif
 	if (fp) {
-#if defined(__SWITCH__) || defined(ALICEHUB_LINUX)
 		bool result = initGameResourceFromFile(gr, fp, gr_fname, savedir);
-#else
-		bool result = initGameResourceFromFile(gr, fp, gr_fname, NULL);
-#endif
 		fclose(fp);
 		return result;
 	}
