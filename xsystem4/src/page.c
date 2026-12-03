@@ -398,8 +398,49 @@ void variable_set(struct page *page, int varno, enum ain_data_type type, union v
 	page->values[varno] = val;
 }
 
+static inline bool data_type_is_scalar(enum ain_data_type type)
+{
+	switch (type) {
+	case AIN_INT:
+	case AIN_FLOAT:
+	case AIN_BOOL:
+	case AIN_LONG_INT:
+	case AIN_FUNC_TYPE:
+	case AIN_ENUM:
+	case AIN_ENUM2:
+	case AIN_IMAIN_SYSTEM:
+	case AIN_HLL_FUNC:
+	case AIN_VOID:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static inline bool array_page_is_scalar(const struct page *page)
+{
+	if (page->type != ARRAY_PAGE)
+		return false;
+	if (page->a_type == AIN_ARRAY)
+		return data_type_is_scalar(page->array.element_type.data);
+	if (page->array.rank > 1)
+		return false;
+	switch (page->a_type) {
+	case AIN_ARRAY_INT:
+	case AIN_ARRAY_FLOAT:
+	case AIN_ARRAY_BOOL:
+	case AIN_ARRAY_LONG_INT:
+	case AIN_ARRAY_FUNC_TYPE:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void delete_page_vars(struct page *page)
 {
+	if (array_page_is_scalar(page))
+		return;
 	for (int i = page->nr_vars - 1; i >= 0; i--) {
 		page_var_fini(page, i, true);
 	}
@@ -463,6 +504,12 @@ struct page *copy_page(struct page *src)
 	} else if (src->type == LOCAL_PAGE) {
 		dst->local = src->local;
 		heap_ref(src->local.parent_page);
+	}
+
+	if (array_page_is_scalar(src)) {
+		if (src->nr_vars > 0)
+			memcpy(dst->values, src->values, (size_t)src->nr_vars * sizeof(union vm_value));
+		return dst;
 	}
 
 	for (int i = 0; i < src->nr_vars; i++) {

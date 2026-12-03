@@ -104,6 +104,7 @@ struct parts_text_char {
 struct parts_text_line {
 	struct parts_text_char *chars;
 	int nr_chars;
+	int cap_chars;
 	unsigned height;
 	float width;
 	int line_space;

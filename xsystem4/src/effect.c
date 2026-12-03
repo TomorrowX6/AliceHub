@@ -397,10 +397,7 @@ int effect_update(float rate)
 	if (effect_functions[effect.type]) {
 		effect_functions[effect.type](&effect.view, &effect.old, gfx_main_surface(), rate);
 	} else {
-		Texture new;
-		gfx_copy_main_surface(&new);
-		render_effect_shader(effect_shaders[effect.type], &effect.view, &effect.old, &new, rate);
-		gfx_delete_texture(&new);
+		render_effect_shader(effect_shaders[effect.type], &effect.view, &effect.old, gfx_main_surface(), rate);
 	}
 
 	gfx_swap();

@@ -103,6 +103,7 @@ static bool init_decoder(struct decoder *dec, AVStream *stream)
 	dec->ctx = avcodec_alloc_context3(codec);
 	if (avcodec_parameters_to_context(dec->ctx, stream->codecpar) < 0)
 		return false;
+	dec->ctx->thread_count = 0;
 	if (avcodec_open2(dec->ctx, codec, NULL) != 0)
 		return false;
 	dec->frame = av_frame_alloc();
@@ -520,7 +521,7 @@ bool movie_draw(struct movie_context *mc, struct sact_sprite *sprite)
 
 		mc->sws_ctx = sws_getContext(
 			mc->video.ctx->width, mc->video.ctx->height, mc->video.ctx->pix_fmt,
-			texture->w, texture->h, AV_PIX_FMT_RGBA, SWS_BICUBIC, NULL, NULL, NULL);
+			texture->w, texture->h, AV_PIX_FMT_RGBA, SWS_FAST_BILINEAR, NULL, NULL, NULL);
 		if (!mc->sws_ctx)
 			return false;
 		mc->sws_frame = av_frame_alloc();
@@ -561,6 +562,12 @@ bool movie_draw(struct movie_context *mc, struct sact_sprite *sprite)
 		// We have spare time, let's buffer some packets.
 		preload_packets(mc);
 		return true;
+	}
+	int skipped = 0;
+	while (pts + 0.04 < now && skipped < 8 && decode_frame(&mc->video, mc)) {
+		ts = mc->video.frame->best_effort_timestamp;
+		pts = (ts != AV_NOPTS_VALUE) ? av_q2d(mc->video.stream->time_base) * (double)ts : now;
+		skipped++;
 	}
 
 	// Convert to RGB and update the texture.

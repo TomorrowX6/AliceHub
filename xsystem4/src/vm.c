@@ -3551,12 +3551,16 @@ bool vm_reset_requested(void)
 static void vm_execute(void)
 {
 	vm_execute_depth++;
+	uint32_t reset_poll_countdown = 0;
 	for (;;) {
 		uint16_t opcode;
-		if (unlikely(vm_reset_armed && vm_execute_depth == 1 &&
-			     atomic_load_explicit(&vm_pending_reset, memory_order_acquire))) {
-			atomic_store_explicit(&vm_pending_reset, false, memory_order_release);
-			vm_reset();
+		if (unlikely((reset_poll_countdown++ & 0xffu) == 0 &&
+			     vm_reset_armed && vm_execute_depth == 1 &&
+			     atomic_load_explicit(&vm_pending_reset, memory_order_relaxed))) {
+			if (atomic_load_explicit(&vm_pending_reset, memory_order_acquire)) {
+				atomic_store_explicit(&vm_pending_reset, false, memory_order_release);
+				vm_reset();
+			}
 		}
 		if (instr_ptr == VM_RETURN) {
 			vm_execute_depth--;
@@ -3632,6 +3636,7 @@ void vm_end_session(void)
 	}
 	unlink_libraries();
 	modifier_end_session();
+	v12_reset_caches();
 	ain = NULL;
 	page_end_session();
 	call_stack_ptr = 0;
@@ -3651,6 +3656,7 @@ _Noreturn void vm_reset(void)
 int vm_execute_ain(struct ain *program)
 {
 	ain = program;
+	v12_reset_caches();
 	init_lambda_parents();
 	setjmp(reset_buf);
 	vm_reset_armed = false;

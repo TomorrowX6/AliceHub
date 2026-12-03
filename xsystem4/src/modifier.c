@@ -3408,6 +3408,9 @@ static void maybe_load_initial_modifier_config(void)
 	}
 #endif
 	if (!cfg_path) {
+		pthread_mutex_lock(&g_mod_mutex);
+		g_initial_cfg_checked = true;
+		pthread_mutex_unlock(&g_mod_mutex);
 		free(ui_game_key);
 		return;
 	}
@@ -4246,6 +4249,8 @@ static int s_dd_glob_battle_stage = -1;
 static int s_dd_glob_pill_max    = -1;
 
 static int s_dd_struc_decision_timer = -1;
+static int s_dd_cached_timer_slot    = -1;
+static uint32_t s_dd_cached_timer_seq = 0;
 static int s_dd_struc_player         = -1;
 static int s_dd_struc_enemy          = -1;
 static int s_dd_struc_boss_bp        = -1;
@@ -4282,6 +4287,8 @@ static void vm_inspect_dohna_ain(void)
 	s_dd_glob_pill_max     = -1;
 
 	s_dd_struc_decision_timer = -1;
+	s_dd_cached_timer_slot    = -1;
+	s_dd_cached_timer_seq     = 0;
 	s_dd_struc_player         = -1;
 	s_dd_struc_enemy          = -1;
 	s_dd_struc_boss_bp        = -1;
@@ -4396,13 +4403,6 @@ static inline int vm_dd_clamp(int val, int lo, int hi)
 	if (val < lo) return lo;
 	if (val > hi) return hi;
 	return val;
-}
-
-static inline int vm_dd_clamp_i64(int64_t val, int lo, int hi)
-{
-	if (val < lo) return lo;
-	if (val > hi) return hi;
-	return (int)val;
 }
 
 static inline int vm_dd_clamp_double(double val, int lo, int hi)
@@ -5045,18 +5045,41 @@ static void vm_enforce_dohna_locks(int dd_mask, uint32_t frame_tick)
 
 	if ((dd_mask & LOCK_DD_WORK_FREEZE_TIMER) && (frame_tick % 10 == 1) &&
 	    s_dd_struc_decision_timer >= 0 && s_dd_fno_dt_restart >= 0 && bc_slot <= 0) {
-		for (size_t s = 1; s < heap_size; s++) {
-			if (heap[s].ref <= 0 || heap[s].type != VM_PAGE)
-				continue;
-			struct page *p = heap[s].page;
-			if (!p || p->type != STRUCT_PAGE || p->index != s_dd_struc_decision_timer)
-				continue;
-			/* DecisionTimer::State: Running == 1 */
-			if (vm_get_field_int(p, "m_state", NULL, 0) == 1) {
-				union vm_value *rem = vm_get_struct_member(p, "m_remain", NULL);
-				if (!rem || rem->f < 0.98f) {
-					vm_dd_call_void_0(s_dd_fno_dt_restart, (int)s);
-					if (rem) rem->f = 1.0f;
+		bool handled = false;
+		if (s_dd_cached_timer_slot > 0 && (size_t)s_dd_cached_timer_slot < heap_size &&
+		    heap[s_dd_cached_timer_slot].ref > 0 &&
+		    heap[s_dd_cached_timer_slot].type == VM_PAGE &&
+		    heap[s_dd_cached_timer_slot].seq == s_dd_cached_timer_seq) {
+			struct page *p = heap[s_dd_cached_timer_slot].page;
+			if (p && p->type == STRUCT_PAGE && p->index == s_dd_struc_decision_timer) {
+				handled = true;
+				/* DecisionTimer::State: Running == 1 */
+				if (vm_get_field_int(p, "m_state", NULL, 0) == 1) {
+					union vm_value *rem = vm_get_struct_member(p, "m_remain", NULL);
+					if (!rem || rem->f < 0.98f) {
+						vm_dd_call_void_0(s_dd_fno_dt_restart, s_dd_cached_timer_slot);
+						if (rem) rem->f = 1.0f;
+					}
+				}
+			}
+		}
+		if (!handled) {
+			s_dd_cached_timer_slot = -1;
+			for (size_t s = 1; s < heap_size; s++) {
+				if (heap[s].ref <= 0 || heap[s].type != VM_PAGE)
+					continue;
+				struct page *p = heap[s].page;
+				if (!p || p->type != STRUCT_PAGE || p->index != s_dd_struc_decision_timer)
+					continue;
+				/* DecisionTimer::State: Running == 1 */
+				if (vm_get_field_int(p, "m_state", NULL, 0) == 1) {
+					s_dd_cached_timer_slot = (int)s;
+					s_dd_cached_timer_seq = heap[s].seq;
+					union vm_value *rem = vm_get_struct_member(p, "m_remain", NULL);
+					if (!rem || rem->f < 0.98f) {
+						vm_dd_call_void_0(s_dd_fno_dt_restart, (int)s);
+						if (rem) rem->f = 1.0f;
+					}
 				}
 			}
 		}
@@ -7801,8 +7824,10 @@ void modifier_before_method(void)
 		return;
 	if (s_r01_compatible && !s_r01_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
+		if (f->fno < 0 || f->fno != s_r01_fn_dec_hp)
+			return;
 		int enabled = r03_current_mask_ptr(&g_r01_lock_mask);
-		if (f->fno == s_r01_fn_dec_hp && (enabled & (LOCK_R01_FULL_HP | LOCK_R01_ONE_HIT_KILL))) {
+		if (enabled & (LOCK_R01_FULL_HP | LOCK_R01_ONE_HIT_KILL)) {
 			struct page *sb = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r01_sb_type, 22);
 			struct page *dmg_arr = sb ? r03_checked_page(sb->values[9].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0) : NULL;
 			if (dmg_arr && dmg_arr->nr_vars >= 2) {
@@ -7854,9 +7879,14 @@ void modifier_before_method(void)
 	}
 	if (s_r08_compatible && !s_r08_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
-		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, f->fno, 1);
+		int fno = f->fno;
+		if (fno < 0 || (fno != s_r08_fn_c_hp && fno != s_r08_fn_c_skill_cnt && fno != s_r08_fn_check_encount))
+			return;
+		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, fno, 1);
+		if (!local)
+			return;
 		int enabled = r03_current_mask_ptr(&g_r08_lock_mask);
-		if (local && local->nr_vars >= 2 && f->fno == s_r08_fn_c_hp && local->values[1].i >= 0) {
+		if (local->nr_vars >= 2 && fno == s_r08_fn_c_hp && local->values[1].i >= 0) {
 			int c_idx = local->values[0].i;
 			struct page *carr = r08_get_c_array();
 			struct page *c = (carr && c_idx > 0 && c_idx < carr->nr_vars)
@@ -7867,7 +7897,7 @@ void modifier_before_method(void)
 				else if ((enabled & LOCK_R08_ONE_HIT_KILL) && r08_is_enemy_c(c_idx) && local->values[1].i < c->values[19].i)
 					local->values[1].i = 0;
 			}
-		} else if (local && local->nr_vars >= 3 && f->fno == s_r08_fn_c_skill_cnt && local->values[2].i >= 0 && (enabled & LOCK_R08_INF_SKILLS)) {
+		} else if (local->nr_vars >= 3 && fno == s_r08_fn_c_skill_cnt && local->values[2].i >= 0 && (enabled & LOCK_R08_INF_SKILLS)) {
 			int c_idx = local->values[0].i;
 			int sk_idx = local->values[1].i;
 			struct page *carr = r08_is_ally_c(c_idx) ? r08_get_c_array() : NULL;
@@ -7878,7 +7908,7 @@ void modifier_before_method(void)
 				? r03_checked_page(skills->values[sk_idx].i, STRUCT_PAGE, s_r08_skill_type, 12) : NULL;
 			if (sk && sk->values[6].i > 0 && local->values[2].i < sk->values[6].i)
 				local->values[2].i = sk->values[6].i;
-		} else if (local && f->fno == s_r08_fn_check_encount && (enabled & LOCK_R08_NO_ENCOUNT)) {
+		} else if (fno == s_r08_fn_check_encount && (enabled & LOCK_R08_NO_ENCOUNT)) {
 			/* Keep dungeon encounter gauge at 0 without breaking placed enemies or boss/event fights. */
 			local->values[0].f = 0.0f;
 			struct page *pl = s_r08_player_type >= 0
@@ -7897,11 +7927,15 @@ void modifier_before_method(void)
 	}
 	if (s_r09_compatible && !s_r09_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
-		int enabled = r03_current_mask_ptr(&g_r09_lock_mask);
-		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, f->fno, 1);
+		int fno = f->fno;
+		if (fno < 0 || (fno != s_r09_fn_ally_dmg && fno != s_r09_fn_mon_dmg
+				&& fno != s_r09_fn_obs_dmg && fno != s_r09_fn_set_pass))
+			return;
+		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, fno, 1);
 		if (!local)
 			return;
-		if ((enabled & LOCK_R09_ALLY_GOD) && f->fno == s_r09_fn_ally_dmg && local->nr_vars >= 2) {
+		int enabled = r03_current_mask_ptr(&g_r09_lock_mask);
+		if ((enabled & LOCK_R09_ALLY_GOD) && fno == s_r09_fn_ally_dmg && local->nr_vars >= 2) {
 			struct page *dv = r03_checked_page(local->values[1].i, STRUCT_PAGE, s_r09_dmg_type, 14);
 			if (dv) {
 				dv->values[0].i = 0;
@@ -7914,7 +7948,7 @@ void modifier_before_method(void)
 				dv->values[13].i = 0;
 			}
 		} else if ((enabled & LOCK_R09_ONE_HIT_KILL)
-				&& (f->fno == s_r09_fn_mon_dmg || f->fno == s_r09_fn_obs_dmg)
+				&& (fno == s_r09_fn_mon_dmg || fno == s_r09_fn_obs_dmg)
 				&& local->nr_vars >= 2) {
 			struct page *dv = r03_checked_page(local->values[1].i, STRUCT_PAGE, s_r09_dmg_type, 14);
 			if (dv && !dv->values[12].i && (dv->values[0].i > 0 || dv->values[2].i > 0
@@ -7925,7 +7959,7 @@ void modifier_before_method(void)
 				dv->values[9].i = 0;
 				dv->values[13].i = 1;
 			}
-		} else if ((enabled & LOCK_R09_INF_ACTION) && f->fno == s_r09_fn_set_pass && local->values[0].i != 0) {
+		} else if ((enabled & LOCK_R09_INF_ACTION) && fno == s_r09_fn_set_pass && local->values[0].i != 0) {
 			struct page *ch = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r09_chara_type, 12);
 			if (ch)
 				local->values[0].i = 0;
@@ -7935,22 +7969,26 @@ void modifier_before_method(void)
 	if (!s_r03_compatible || s_r03_applying)
 		return;
 	struct function_call *f = &call_stack[call_stack_ptr - 1];
-	struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, f->fno, 1);
+	int fno = f->fno;
+	if (fno < 0 || (fno != s_r03_funcs[R03_FN_HP] && fno != s_r03_funcs[R03_FN_ADD_EXP]
+			&& fno != s_r03_funcs[R03_FN_ADD_GOLD] && fno != s_r03_funcs[R03_FN_MON_SET_HP]))
+		return;
+	struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, fno, 1);
 	if (!local)
 		return;
 	int enabled = r03_current_mask();
 
 	struct page *p = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_player_type, 31);
-	if (p && f->fno == s_r03_funcs[R03_FN_HP] && (enabled & LOCK_R03_HP) && local->values[0].i < p->values[10].i)
+	if (p && fno == s_r03_funcs[R03_FN_HP] && (enabled & LOCK_R03_HP) && local->values[0].i < p->values[10].i)
 		local->values[0].i = p->values[10].i;
-	if (p && f->fno == s_r03_funcs[R03_FN_ADD_EXP] && p->values[14].i >= 0)
+	if (p && fno == s_r03_funcs[R03_FN_ADD_EXP] && p->values[14].i >= 0)
 		local->values[0].i = r03_clamp_sum(p->values[14].i, local->values[0].i) - p->values[14].i;
 
 	struct page *c = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_common_type, 16);
-	if (c && f->fno == s_r03_funcs[R03_FN_ADD_GOLD] && c->values[0].i >= 0)
+	if (c && fno == s_r03_funcs[R03_FN_ADD_GOLD] && c->values[0].i >= 0)
 		local->values[0].i = r03_clamp_sum(c->values[0].i, local->values[0].i) - c->values[0].i;
 
-	if ((enabled & LOCK_R03_ONE_HIT_KILL) && f->fno == s_r03_funcs[R03_FN_MON_SET_HP]
+	if ((enabled & LOCK_R03_ONE_HIT_KILL) && fno == s_r03_funcs[R03_FN_MON_SET_HP]
 			&& call_stack_ptr >= 2 && call_stack[call_stack_ptr - 2].fno == s_r03_funcs[R03_FN_DEC_MON_HP]) {
 		struct page *m = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_mon_type, 4);
 		if (m && local->values[0].i > 0)
@@ -7990,8 +8028,10 @@ void modifier_after_method_return(void)
 		return;
 	if (s_r01_compatible && !s_r01_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
+		if (f->fno < 0 || f->fno != s_r01_fn_calc_drop)
+			return;
 		int enabled = r03_current_mask_ptr(&g_r01_lock_mask);
-		if ((enabled & LOCK_R01_DROP_100) && f->fno == s_r01_fn_calc_drop) {
+		if (enabled & LOCK_R01_DROP_100) {
 			struct page *sb = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r01_sb_type, 22);
 			struct page *mon = sb ? r03_checked_page(sb->values[2].i, STRUCT_PAGE, s_r01_mon_type, 13) : NULL;
 			if (sb && mon && string_index_valid(mon->values[7].i) && heap[mon->values[7].i].s->size > 0
@@ -8020,28 +8060,35 @@ void modifier_after_method_return(void)
 	}
 	if (s_r09_compatible && !s_r09_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
+		if (f->fno < 0 || f->fno != s_r09_fn_gold_drop || stack_ptr <= 0)
+			return;
 		int enabled = r03_current_mask_ptr(&g_r09_lock_mask);
-		if ((enabled & LOCK_R09_DROP_100) && f->fno == s_r09_fn_gold_drop && stack_ptr > 0)
+		if (enabled & LOCK_R09_DROP_100)
 			stack_set(0, 1);
 		return;
 	}
 	if (!s_r03_compatible || s_r03_applying)
 		return;
 	struct function_call *f = &call_stack[call_stack_ptr - 1];
+	int fno = f->fno;
+	if (fno < 0 || (fno != s_r03_funcs[R03_FN_SET_CD] && fno != s_r03_funcs[R03_FN_OVER_CD]
+			&& fno != s_r03_funcs[R03_FN_GET_CD] && fno != s_r03_funcs[R03_FN_PARTY_CD]
+			&& fno != s_r03_funcs[R03_FN_GET_PARTY_CD] && fno != s_r03_funcs[R03_FN_DROP]))
+		return;
 	int enabled = r03_current_mask();
 	if (enabled & LOCK_R03_NO_CD) {
 		struct page *p = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_player_type, 31);
-		if (p && (f->fno == s_r03_funcs[R03_FN_SET_CD] || f->fno == s_r03_funcs[R03_FN_OVER_CD]))
+		if (p && (fno == s_r03_funcs[R03_FN_SET_CD] || fno == s_r03_funcs[R03_FN_OVER_CD]))
 			r03_clear_cooldowns(p);
-		if (p && f->fno == s_r03_funcs[R03_FN_GET_CD] && stack_ptr > 0)
+		if (p && fno == s_r03_funcs[R03_FN_GET_CD] && stack_ptr > 0)
 			stack_set(0, 0);
 		struct page *c = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_common_type, 16);
-		if (c && f->fno == s_r03_funcs[R03_FN_PARTY_CD])
+		if (c && fno == s_r03_funcs[R03_FN_PARTY_CD])
 			c->values[6].i = 0;
-		if (c && f->fno == s_r03_funcs[R03_FN_GET_PARTY_CD] && stack_ptr > 0)
+		if (c && fno == s_r03_funcs[R03_FN_GET_PARTY_CD] && stack_ptr > 0)
 			stack_set(0, 0);
 	}
-	if ((enabled & LOCK_R03_DROP_100) && f->fno == s_r03_funcs[R03_FN_DROP] && stack_ptr > 0) {
+	if ((enabled & LOCK_R03_DROP_100) && fno == s_r03_funcs[R03_FN_DROP] && stack_ptr > 0) {
 		struct page *r = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_result_type, 10);
 		if (r && r03_valid_drop(r))
 			stack_set(0, 1);
@@ -8050,13 +8097,15 @@ void modifier_after_method_return(void)
 
 bool modifier_keep_dec_item(union vm_value *value)
 {
-	if (!s_r03_compatible || !(r03_current_mask() & LOCK_R03_INF_ITEMS) || call_stack_ptr <= 0)
+	if (!s_r03_compatible || call_stack_ptr <= 0)
 		return false;
 	struct function_call *f = &call_stack[call_stack_ptr - 1];
-	bool normal_use = (f->fno == s_r03_funcs[R03_FN_USE_ITEM]);
-	bool quick_lion = (f->fno == s_r03_funcs[R03_FN_DEC_ITEM] && call_stack_ptr >= 2
+	bool normal_use = (f->fno >= 0 && f->fno == s_r03_funcs[R03_FN_USE_ITEM]);
+	bool quick_lion = (f->fno >= 0 && f->fno == s_r03_funcs[R03_FN_DEC_ITEM] && call_stack_ptr >= 2
 		&& call_stack[call_stack_ptr - 2].fno == s_r03_funcs[R03_FN_CAMP_LION]);
 	if (!normal_use && !quick_lion)
+		return false;
+	if (!(r03_current_mask() & LOCK_R03_INF_ITEMS))
 		return false;
 	struct page *c = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r03_common_type, 16);
 	struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, f->fno, 3);

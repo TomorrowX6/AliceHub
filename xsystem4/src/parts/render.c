@@ -1192,7 +1192,9 @@ bool parts_sprite_is_fullscreen_opaque(struct sprite *sp)
 					key->reverse_lr || key->reverse_tb ||
 					key->area_width != 0 || key->area_height != 0)
 				continue;
-			int lib_idx = parts_flat_find_library(f->flat, tl->library_name->text);
+			int lib_idx = (f->asset && f->asset->root_timeline_lib_idx && f->asset->flat == f->flat)
+				? f->asset->root_timeline_lib_idx[i]
+				: parts_flat_find_library(f->flat, tl->library_name->text);
 			if (lib_idx < 0 || (size_t)lib_idx >= f->nr_libraries)
 				continue;
 			if (f->flat->libraries[lib_idx].type == FLAT_LIB_STOP_MOTION) {
