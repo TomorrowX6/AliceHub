@@ -647,7 +647,7 @@ struct page *realloc_array(struct page *src, int rank, union vm_value *dimension
 		}
 		return page;
 	}
-	if (!src && (!ain || ain->version < 11 || rank > 1) && !dimensions->i)
+	if (!src && (!ain || ain->version < 11 || rank > 1) && dimensions->i <= 0)
 		return NULL;
 	if (!src)
 		return alloc_array(rank, dimensions, data_type, struct_type, init_structs);
@@ -655,7 +655,7 @@ struct page *realloc_array(struct page *src, int rank, union vm_value *dimension
 		VM_ERROR("Not an array");
 	if (src->array.rank != rank)
 		VM_ERROR("Attempt to reallocate array with different rank");
-	if (!dimensions->i) {
+	if (dimensions->i <= 0) {
 		delete_page_vars(src);
 		free_page(src);
 		return NULL;
@@ -729,9 +729,15 @@ void array_copy(struct page *dst, int dst_i, struct page *src, int src_i, int n)
 	if (dst->a_type != src->a_type)
 		VM_ERROR("Array types do not match");
 
-	for (int i = 0; i < n; i++) {
-		enum ain_data_type type = array_type(dst->a_type);
-		variable_set(dst, dst_i+i, type, vm_copy(src->values[src_i+i], type));
+	enum ain_data_type type = array_type(dst->a_type);
+	if (dst == src && dst_i > src_i) {
+		for (int i = n - 1; i >= 0; i--) {
+			variable_set(dst, dst_i + i, type, vm_copy(src->values[src_i + i], type));
+		}
+	} else {
+		for (int i = 0; i < n; i++) {
+			variable_set(dst, dst_i + i, type, vm_copy(src->values[src_i + i], type));
+		}
 	}
 }
 
@@ -742,19 +748,25 @@ int array_fill(struct page *dst, int dst_i, int n, union vm_value v)
 	if (dst->type != ARRAY_PAGE)
 		VM_ERROR("Not an array");
 
+	enum ain_data_type type = array_type(dst->a_type);
 	// clamp (dst_i, dst_i+n) to range of array
 	if (dst_i < 0) {
+		if (n <= -dst_i) {
+			variable_fini(v, type, true);
+			return 0;
+		}
 		n += dst_i;
 		dst_i = 0;
 	}
-	if (dst_i >= dst->nr_vars)
+	if (n <= 0 || dst_i >= dst->nr_vars) {
+		variable_fini(v, type, true);
 		return 0;
-	if (dst_i + n >= dst->nr_vars)
+	}
+	if (n > dst->nr_vars - dst_i)
 		n = dst->nr_vars - dst_i;
 
-	enum ain_data_type type = array_type(dst->a_type);
 	for (int i = 0; i < n; i++) {
-		variable_set(dst, dst_i+i, type, vm_copy(v, type));
+		variable_set(dst, dst_i + i, type, vm_copy(v, type));
 	}
 	variable_fini(v, type, true);
 	return n;

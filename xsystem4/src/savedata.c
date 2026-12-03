@@ -1174,7 +1174,7 @@ static int get_group_index(const char *name)
 	return -1;
 }
 
-static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, struct gsave *save);
+static int32_t add_value_to_gsave(enum ain_data_type type, int struct_type, union vm_value val, struct gsave *save);
 
 static bool nested_array(struct page *page)
 {
@@ -1202,6 +1202,18 @@ static enum ain_data_type page_array_leaf_type(struct page *page)
 	return t ? t->data : AIN_INT;
 }
 
+static int page_array_leaf_struct_type(struct page *page)
+{
+	if (!page)
+		return -1;
+	if (page->a_type != AIN_ARRAY)
+		return page->array.struct_type;
+	const struct ain_type *t = &page->array.element_type;
+	while (t && t->data == AIN_ARRAY)
+		t = t->array_type;
+	return t ? t->struc : -1;
+}
+
 static bool is_gsave_heap_type(enum ain_data_type type)
 {
 	switch (type) {
@@ -1217,22 +1229,24 @@ static bool is_gsave_heap_type(enum ain_data_type type)
 
 static struct gsave_flat_array *collect_flat_arrays(struct page *page, struct gsave_flat_array *fa,
 		struct gsave_flat_array *fa_end, int dim, const int32_t *dims,
-		enum ain_data_type leaf_type, struct gsave *save)
+		enum ain_data_type leaf_type, int leaf_struct_type, struct gsave *save)
 {
 	if (dim > 0) {
 		int count = dims[dim];
 		for (int i = 0; i < count; i++) {
-			struct page *child = (page && page->type == ARRAY_PAGE && i < page->nr_vars)
-				? heap_get_page(page->values[i].i) : NULL;
-			fa = collect_flat_arrays(child, fa, fa_end, dim - 1, dims, leaf_type, save);
+			struct page *child = NULL;
+			if (page && page->type == ARRAY_PAGE && i < page->nr_vars && page_index_valid(page->values[i].i))
+				child = heap_get_page(page->values[i].i);
+			fa = collect_flat_arrays(child, fa, fa_end, dim - 1, dims, leaf_type, leaf_struct_type, save);
 		}
 		return fa;
 	}
 	if (fa >= fa_end)
 		return fa;
 	int count = dims[0];
+	int elem_struct_type = leaf_struct_type;
 	enum ain_data_type type = (page && page->type == ARRAY_PAGE && page->nr_vars > 0)
-		? variable_type(page, 0, NULL, NULL) : leaf_type;
+		? variable_type(page, 0, &elem_struct_type, NULL) : leaf_type;
 	fa->nr_values = count;
 	fa->type = type;
 	fa->values = xcalloc(count, sizeof(struct gsave_array_value));
@@ -1240,24 +1254,34 @@ static struct gsave_flat_array *collect_flat_arrays(struct page *page, struct gs
 		bool has_elem = (page && page->type == ARRAY_PAGE && i < page->nr_vars);
 		union vm_value elem = has_elem ? page->values[i] : (union vm_value){ .i = is_gsave_heap_type(type) ? -1 : 0 };
 		fa->values[i].type = type;
-		fa->values[i].value = add_value_to_gsave(type, elem, save);
+		fa->values[i].value = add_value_to_gsave(type, elem_struct_type, elem, save);
 	}
 	return fa + 1;
 }
 
-static int32_t add_empty_struct_to_gsave(struct gsave *save)
+static int32_t add_empty_struct_to_gsave(struct gsave *save, int struct_type)
 {
+	const char *sname = "";
+	struct ain_struct *st = NULL;
+	if (ain && struct_type >= 0 && struct_type < ain->nr_structures && ain->structures[struct_type].name) {
+		st = &ain->structures[struct_type];
+		sname = st->name;
+	}
 	int32_t sidx = 0;
 	if (save->version >= 7) {
-		sidx = gsave_get_struct_def(save, "");
+		sidx = gsave_get_struct_def(save, sname);
 		if (sidx < 0) {
-			struct ain_struct dummy = { .name = "" };
-			sidx = gsave_add_struct_def(save, &dummy);
+			if (st) {
+				sidx = gsave_add_struct_def(save, st);
+			} else {
+				struct ain_struct dummy = { .name = "" };
+				sidx = gsave_add_struct_def(save, &dummy);
+			}
 		}
 	}
 	struct gsave_record rec = {
 		.type = GSAVE_RECORD_STRUCT,
-		.struct_name = xstrdup(""),
+		.struct_name = xstrdup(sname),
 		.struct_index = sidx,
 		.nr_indices = 0,
 		.indices = NULL,
@@ -1265,7 +1289,7 @@ static int32_t add_empty_struct_to_gsave(struct gsave *save)
 	return gsave_add_record(save, &rec);
 }
 
-static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, struct gsave *save)
+static int32_t add_value_to_gsave(enum ain_data_type type, int struct_type, union vm_value val, struct gsave *save)
 {
 	switch (type) {
 	case AIN_VOID:
@@ -1284,9 +1308,9 @@ static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, s
 		return gsave_add_string(save, string_index_valid(val.i) ? heap[val.i].s : &EMPTY_STRING);
 	case AIN_STRUCT:
 		{
-			struct page *page = heap_get_page(val.i);
+			struct page *page = page_index_valid(val.i) ? heap_get_page(val.i) : NULL;
 			if (!page || page->type != STRUCT_PAGE || page->index < 0 || page->index >= ain->nr_structures)
-				return add_empty_struct_to_gsave(save);
+				return add_empty_struct_to_gsave(save, struct_type);
 			struct ain_struct *st = &ain->structures[page->index];
 			int nr_members = st->nr_members;
 			struct gsave_record rec = {
@@ -1304,7 +1328,7 @@ static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, s
 				enum ain_data_type ftype = st->members[i].type.data;
 				const char *field_name = st->members[i].name2 ? st->members[i].name2 : st->members[i].name;
 				int32_t value = (field_name && field_name[0] && i < page->nr_vars)
-					? add_value_to_gsave(ftype, page->values[i], save) : 0;
+					? add_value_to_gsave(ftype, st->members[i].type.struc, page->values[i], save) : 0;
 				struct gsave_keyval kv = {
 					.name = xstrdup(field_name ? field_name : ""),
 					.type = ftype,
@@ -1317,7 +1341,7 @@ static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, s
 	case AIN_ARRAY_TYPE:
 	case AIN_ARRAY:
 		{
-			struct page *page = heap_get_page(val.i);
+			struct page *page = page_index_valid(val.i) ? heap_get_page(val.i) : NULL;
 			if (!page || page->type != ARRAY_PAGE) {
 				struct gsave_array array = { .rank = -1 };
 				return gsave_add_array(save, &array);
@@ -1345,6 +1369,8 @@ static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, s
 					struct page *next_p = NULL;
 					if (p && p->type == ARRAY_PAGE) {
 						for (int j = 0; j < count; j++) {
+							if (!page_index_valid(p->values[j].i))
+								continue;
 							next_p = heap_get_page(p->values[j].i);
 							if (next_p && next_p->type == ARRAY_PAGE)
 								break;
@@ -1355,7 +1381,8 @@ static int32_t add_value_to_gsave(enum ain_data_type type, union vm_value val, s
 			}
 			array.flat_arrays = xcalloc(array.nr_flat_arrays, sizeof(struct gsave_flat_array));
 			collect_flat_arrays(page, array.flat_arrays, array.flat_arrays + array.nr_flat_arrays,
-				rank - 1, array.dimensions, page_array_leaf_type(page), save);
+				rank - 1, array.dimensions, page_array_leaf_type(page),
+				page_array_leaf_struct_type(page), save);
 			return gsave_add_array(save, &array);
 		}
 	case AIN_REF_TYPE:
@@ -1452,7 +1479,7 @@ int save_globals(const char *keyname, const char *filename, const char *group_na
 			const char *gname = (ain->globals[i].name2 && ain->globals[i].name2[0]) ? ain->globals[i].name2 : ain->globals[i].name;
 			global->name = xstrdup(gname);
 			global->type = ain->globals[i].type.data;
-			global->value = add_value_to_gsave(global->type, global_get(i), save);
+			global->value = add_value_to_gsave(global->type, ain->globals[i].type.struc, global_get(i), save);
 			global++;
 		}
 	}

@@ -856,9 +856,9 @@ struct channel *channel_open_archive_data(struct archive_data *dfile,
 	ch->file = sf_open_virtual(&channel_vio, SFM_READ, &ch->info, ch);
 
 	if (!init_channel(ch)) {
-		archive_free_data(dfile);
 		if (ch->file)
 			sf_close(ch->file);
+		archive_free_data(dfile);
 		free(ch);
 		return NULL;
 	}

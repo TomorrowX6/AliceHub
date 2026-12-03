@@ -401,6 +401,7 @@ static bool flat_advance_layer(struct flat *fl,
 	int max_end_frame = max(0, flat_compute_max_frame(timelines, nr_timelines) - 1);
 	int prev_frame = state->current_frame;
 
+	int jump_guard = 0;
 	do {
 		int next_frame;
 		if (state->jump_target != -1) {
@@ -415,6 +416,10 @@ static bool flat_advance_layer(struct flat *fl,
 		state->current_frame = min(max(0, next_frame), max_end_frame);
 
 		flat_process_layer_scripts(state, timelines, nr_timelines);
+		if (state->jump_target != -1 && ++jump_guard >= 64) {
+			state->jump_target = -1;
+			break;
+		}
 	} while (state->jump_target != -1);
 
 	if (state->current_frame < prev_frame)
@@ -1051,10 +1056,12 @@ bool parts_flat_update(struct parts_flat *f, int passed_time)
 	f->elapsed += passed_time * (double)f->fps_rate;
 	// Negative rates in v12 advance one frame per update, rather than reversing.
 	double frames = f->elapsed * f->flat->hdr.fps / 1000.0;
-	int delta = f->fps_rate < 0 ? 1 : (int)min(frames, (double)INT_MAX);
+	int delta = f->fps_rate < 0 ? 1 : (int)min(frames, 120.0);
 	if (!delta)
 		return false;
 	f->elapsed = f->fps_rate < 0 ? 0 : f->elapsed - (double)delta * 1000.0 / f->flat->hdr.fps;
+	if (frames > 120.0)
+		f->elapsed = 0;
 
 	bool any_changed = false;
 	for (int i = 0; i < delta; i++) {
@@ -1940,9 +1947,10 @@ bool PE_GoFramePartsFlat(int parts_no, int frame_no, int state)
 		f->pending_seek_delta = 0;
 		f->needs_advance = true;
 	} else {
-		// Forward seek: defer to next update.
+		// Forward seek: clamp to end_frame and defer to next update.
+		int target = min(max(0, frame_no), f->end_frame);
 		f->root_state->stopped = false;
-		f->pending_seek_delta = frame_no - current;
+		f->pending_seek_delta = max(0, target - current);
 	}
 	f->elapsed = 0;
 	parts_dirty(parts);

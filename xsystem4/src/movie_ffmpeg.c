@@ -196,6 +196,7 @@ static int audio_callback(sts_mixer_sample_t *sample, void *data)
 		free(sample->data);
 		sample->length = 0;
 		sample->data = NULL;
+		mc->audio.finished = true;
 		mc->voice = -1;
 		return STS_STREAM_COMPLETE;
 	}
@@ -205,12 +206,15 @@ static int audio_callback(sts_mixer_sample_t *sample, void *data)
 		free(sample->data);
 		sample->length = 0;
 		sample->data = NULL;
+		mc->audio.finished = true;
 		mc->voice = -1;
 		return STS_STREAM_COMPLETE;
 	}
 	unsigned samples = mc->audio.frame->nb_samples;
 	if (samples == 0) {
 		sample->length = 0;
+		mc->audio.finished = true;
+		mc->voice = -1;
 		return STS_STREAM_COMPLETE;
 	}
 	if (samples * out_channels != sample->length) {
@@ -476,6 +480,8 @@ bool movie_play(struct movie_context *mc)
 		return true;
 	}
 	mc->voice = mixer_stream_play(&mc->sts_stream, mc->volume);
+	if (mc->voice < 0)
+		mc->audio.finished = true;
 	return true;
 }
 

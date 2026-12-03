@@ -487,7 +487,7 @@ static struct glyph *font_get_glyph(struct font_size *size, uint32_t code, enum 
 		return slot->value;
 	if (!slot->value && *cached_count >= MAX_CACHED_GLYPHS_PER_SIZE) {
 		ht_foreach_value(size->glyph_table, free_cached_glyph);
-		ht_free(size->glyph_table);
+		ht_free_int(size->glyph_table);
 		size->glyph_table = ht_create(4096);
 		*cached_count = 0;
 		slot = ht_put_int(size->glyph_table, code, NULL);
@@ -808,7 +808,8 @@ void gfx_font_size_fini(struct font_size *size)
 	if (!size->glyph_table)
 		return;
 	ht_foreach_value(size->glyph_table, free_cached_glyph);
-	ht_free(size->glyph_table);
+	ht_free_int(size->glyph_table);
+	size->glyph_table = NULL;
 }
 
 void gfx_font_fini(void)

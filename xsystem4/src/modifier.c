@@ -420,6 +420,20 @@ static char *mod_sjis2utf_safe(const char *src, size_t len)
 	return sanitize_utf8_alloc(src, len);
 }
 
+static char *mod_cjk2utf_enc_safe(const char *src, size_t len, bool gbk) __attribute__((unused));
+static char *mod_cjk2utf_enc_safe(const char *src, size_t len, bool gbk)
+{
+	if (!src || len == 0 || !src[0])
+		return strdup("");
+	char *u = cjk2utf(src, len, gbk);
+	if (u) {
+		char *clean = sanitize_utf8_alloc(u, strlen(u));
+		free(u);
+		return clean;
+	}
+	return sanitize_utf8_alloc(src, len);
+}
+
 /* =========================================================================
  * Cross-Platform & Out-of-Game gsave (.asd) Helpers
  * ========================================================================= */
@@ -982,7 +996,6 @@ static bool json_write_int_if_present(cJSON *root, const char *key, struct gsave
 
 static char *read_local_save_summary_str(const char *path)
 {
-	sys4_set_text_gbk(true);
 	enum savefile_error serr;
 	struct gsave *gs = gsave_read(path, &serr);
 	cJSON *root = cJSON_CreateObject();
@@ -996,7 +1009,9 @@ static char *read_local_save_summary_str(const char *path)
 	cJSON_AddBoolToObject(root, "valid", true);
 	cJSON_AddBoolToObject(root, "ok", true);
 	if (gs->nr_comments > 0 && gs->comments[0] && gs->comments[0]->size > 0) {
-		char *utf = mod_sjis2utf_safe(gs->comments[0]->text, (size_t)gs->comments[0]->size);
+		bool save_is_sjis = gs_find_global(gs, SJIS_DIFFICULTY, NULL) != NULL
+			&& gs_find_global(gs, GBK_DIFFICULTY, NULL) == NULL;
+		char *utf = mod_cjk2utf_enc_safe(gs->comments[0]->text, (size_t)gs->comments[0]->size, !save_is_sjis);
 		cJSON_AddStringToObject(root, "comment", utf ? utf : "");
 		free(utf);
 	} else {
@@ -1092,7 +1107,6 @@ static char *read_local_save_summary_str(const char *path)
 
 static bool write_local_save_mod_str(const char *path, const char *mod_json_str)
 {
-	sys4_set_text_gbk(true);
 	cJSON *mod = cJSON_Parse(mod_json_str);
 	if (!mod) return false;
 
@@ -1765,7 +1779,6 @@ static char *csd_resolve_path(const char *global_path, const char *collection_pa
 
 static char *read_global_save_summary_str(const char *global_path, const char *collection_path)
 {
-	sys4_set_text_gbk(true);
 	cJSON *root = cJSON_CreateObject();
 	enum savefile_error serr;
 	bool has_global = false;
@@ -1863,7 +1876,6 @@ static bool json_get_int_or_bool_item(cJSON *obj, const char *key, int32_t *out_
 
 static bool write_global_save_mod_str(const char *global_path, const char *collection_path, const char *mod_json_str)
 {
-	sys4_set_text_gbk(true);
 	cJSON *mod = cJSON_Parse(mod_json_str);
 	if (!mod) return false;
 	bool all_ok = true;
@@ -2742,6 +2754,53 @@ bool modifier_api_has_streamer_mode(void)
 	return vm_has_mod_streamer_mode();
 }
 
+static void vm_reset_rcs_session_state(bool free_override_strings)
+{
+	if (s_rcs_popup_override_active && ain && ain->strings) {
+		if (s_rcs_invalid_title_idx >= 0 && s_rcs_invalid_title_idx < ain->nr_strings && s_orig_invalid_title_str)
+			ain->strings[s_rcs_invalid_title_idx] = s_orig_invalid_title_str;
+		if (s_rcs_invalid_msg_idx >= 0 && s_rcs_invalid_msg_idx < ain->nr_strings && s_orig_invalid_msg_str)
+			ain->strings[s_rcs_invalid_msg_idx] = s_orig_invalid_msg_str;
+	}
+	s_rcs_popup_override_active = false;
+	s_orig_invalid_title_str = NULL;
+	s_orig_invalid_msg_str = NULL;
+	s_saved_tt0_active = false;
+	s_saved_tt0 = 0;
+	s_saved_tt6655_active = false;
+	s_saved_tt6655 = 0;
+	s_pulse_key0_frames = 0;
+	free(s_pending_cheat_gbk);
+	s_pending_cheat_gbk = NULL;
+	s_cheat_wait_frames = 0;
+	s_pending_is_streamer_cheat = false;
+	s_wait_post_rcs_streamer_refresh = false;
+	s_pending_clear_card_cache = false;
+	s_pending_live_ui_refresh = false;
+	s_last_observed_summary_mode = -1;
+	s_card_org_mdata_slot = -1;
+	s_card_org_pair0_slot = -1;
+	if (free_override_strings) {
+		if (s_override_ok_title_str) {
+			free_string(s_override_ok_title_str);
+			s_override_ok_title_str = NULL;
+		}
+		if (s_override_off_msg_str) {
+			free_string(s_override_off_msg_str);
+			s_override_off_msg_str = NULL;
+		}
+		free(s_rcs_streamer_cheat_gbk);
+		s_rcs_streamer_cheat_gbk = NULL;
+		s_rcs_streamer_has_tt0_req = false;
+		s_rcs_streamer_req_tt0 = 0;
+		s_rcs_invalid_title_idx = -1;
+		s_rcs_invalid_msg_idx = -1;
+		free(s_fno_flags);
+		s_fno_flags = NULL;
+		s_fno_flags_len = 0;
+	}
+}
+
 static void vm_activate_rcs_popup_override(void)
 {
 	vm_inspect_mod_streamer_ain();
@@ -3511,8 +3570,11 @@ void modifier_on_config_loaded(void)
 	modifier_mark_config_ready();
 }
 
+static void ex_hhr_reset_assists(void);
+
 void modifier_on_globals_loaded(void)
 {
+	ex_hhr_reset_assists();
 	if (!game_rance10 || !vm_globals_ready())
 		return;
 	vm_ensure_card_org_fallback_proc();
@@ -4334,6 +4396,20 @@ static inline int vm_dd_clamp(int val, int lo, int hi)
 	if (val < lo) return lo;
 	if (val > hi) return hi;
 	return val;
+}
+
+static inline int vm_dd_clamp_i64(int64_t val, int lo, int hi)
+{
+	if (val < lo) return lo;
+	if (val > hi) return hi;
+	return (int)val;
+}
+
+static inline int vm_dd_clamp_double(double val, int lo, int hi)
+{
+	if (isnan(val) || val <= (double)lo) return lo;
+	if (val >= (double)hi) return hi;
+	return (int)val;
 }
 
 static int vm_dd_get_option_global_slot(int glob_idx)
@@ -7580,8 +7656,6 @@ static void r02_on_rand_encount(void)
 		frg->values[1].i = 1;
 }
 
-static void ex_hhr_reset_assists(void);
-
 void modifier_on_ain_init(void)
 {
 	s_in_modifier_frame = false;
@@ -7593,6 +7667,7 @@ void modifier_on_ain_init(void)
 	pthread_cond_broadcast(&g_mod_cond);
 	pthread_mutex_unlock(&g_mod_mutex);
 	/* Also runs after vm_reset() with the same ain: globals are defaults again. */
+	vm_reset_rcs_session_state(false);
 	s_game_config_ready = false;
 	s_game_config_loaded = false;
 	ex_hhr_reset_assists();
@@ -7675,6 +7750,7 @@ void modifier_end_session(void)
 	pthread_cond_broadcast(&g_mod_cond);
 	pthread_mutex_unlock(&g_mod_mutex);
 
+	vm_reset_rcs_session_state(true);
 	s_applied_font_scale_pct = 100;
 	s_applied_scrollbar_scale_pct = 100;
 	s_game_config_ready = false;
@@ -8305,10 +8381,10 @@ static bool vm_execute_r08_action(const char *json_str)
 	s_r08_applying = true;
 	if ((it = cJSON_GetObjectItem(act, "r08AddGold")) && cJSON_IsNumber(it) && s_r08_gold_glob >= 0) {
 		int32_t cur = heap[0].page->values[s_r08_gold_glob].i;
-		heap[0].page->values[s_r08_gold_glob].i = vm_dd_clamp((double)cur + it->valuedouble, 0, 999999999);
+		heap[0].page->values[s_r08_gold_glob].i = vm_dd_clamp_double((double)cur + it->valuedouble, 0, 999999999);
 	}
 	if ((it = cJSON_GetObjectItem(act, "r08Gold")) && cJSON_IsNumber(it) && s_r08_gold_glob >= 0)
-		heap[0].page->values[s_r08_gold_glob].i = vm_dd_clamp(it->valuedouble, 0, 999999999);
+		heap[0].page->values[s_r08_gold_glob].i = vm_dd_clamp_double(it->valuedouble, 0, 999999999);
 	if ((it = cJSON_GetObjectItem(act, "r08FameMax")) && cJSON_IsNumber(it) && s_r08_famemax_glob >= 0)
 		heap[0].page->values[s_r08_famemax_glob].i = vm_dd_clamp(it->valueint, 0, 999999);
 	if ((it = cJSON_GetObjectItem(act, "r08Fame")) && cJSON_IsNumber(it) && s_r08_fame_glob >= 0)
@@ -8553,13 +8629,13 @@ static int vm_execute_r09_action(const char *json_str)
 	if (sd && sd->nr_vars >= 4) {
 		int gold = sd->values[1].i, points = sd->values[2].i, stones = sd->values[3].i;
 		if ((it = cJSON_GetObjectItem(act, "r09AddGold")) && cJSON_IsNumber(it))
-			sd->values[1].i = vm_dd_clamp((double)sd->values[1].i + it->valuedouble, 0, INT32_MAX);
+			sd->values[1].i = vm_dd_clamp_double((double)sd->values[1].i + it->valuedouble, 0, INT32_MAX);
 		if ((it = cJSON_GetObjectItem(act, "r09Gold")) && cJSON_IsNumber(it))
-			sd->values[1].i = vm_dd_clamp(it->valuedouble, 0, INT32_MAX);
+			sd->values[1].i = vm_dd_clamp_double(it->valuedouble, 0, INT32_MAX);
 		if ((it = cJSON_GetObjectItem(act, "r09AddSeimaPoint")) && cJSON_IsNumber(it))
-			sd->values[2].i = vm_dd_clamp((double)sd->values[2].i + it->valuedouble, 0, INT32_MAX);
+			sd->values[2].i = vm_dd_clamp_double((double)sd->values[2].i + it->valuedouble, 0, INT32_MAX);
 		if ((it = cJSON_GetObjectItem(act, "r09SeimaPoint")) && cJSON_IsNumber(it))
-			sd->values[2].i = vm_dd_clamp(it->valuedouble, 0, INT32_MAX);
+			sd->values[2].i = vm_dd_clamp_double(it->valuedouble, 0, INT32_MAX);
 		if ((it = cJSON_GetObjectItem(act, "r09SeimaStone")) && cJSON_IsNumber(it))
 			sd->values[3].i = vm_dd_clamp(it->valueint, 0, 99999999);
 		refresh_system_bar = gold != sd->values[1].i || points != sd->values[2].i || stones != sd->values[3].i;
@@ -8832,7 +8908,7 @@ static void vm_execute_r01_action(const char *json_str)
 			p = r01_get_player(&p_slot);
 		}
 		if (p && (it = cJSON_GetObjectItem(act, "r01Gold")) && cJSON_IsNumber(it)) {
-			int32_t next = vm_dd_clamp(it->valuedouble, 0, INT32_MAX);
+			int32_t next = vm_dd_clamp_double(it->valuedouble, 0, INT32_MAX);
 			if (s_r01_fn_set_gold >= 0) vm_call_method_1(s_r01_fn_set_gold, p_slot, next);
 			else p->values[10].i = next;
 			p = r01_get_player(&p_slot);
@@ -8887,7 +8963,7 @@ static void vm_execute_r01_action(const char *json_str)
 			p = r01_get_player(&p_slot);
 		}
 		if (p && (it = cJSON_GetObjectItem(act, "r01Exp")) && cJSON_IsNumber(it)) {
-			int32_t exp = vm_dd_clamp(it->valuedouble, 0, INT32_MAX);
+			int32_t exp = vm_dd_clamp_double(it->valuedouble, 0, INT32_MAX);
 			if (s_r01_fn_set_exp >= 0) vm_call_method_1(s_r01_fn_set_exp, p_slot, exp);
 			else p->values[2].i = exp;
 			p = r01_get_player(&p_slot);
@@ -9152,10 +9228,10 @@ static bool vm_execute_r02_action(const char *json_str)
 		}
 		if ((it = cJSON_GetObjectItem(act, "r02AddGold")) && cJSON_IsNumber(it) && s_r02_gold_glob >= 0) {
 			int32_t cur = heap[0].page->values[s_r02_gold_glob].i;
-			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp((double)cur + it->valuedouble, 0, 99999999);
+			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp_double((double)cur + it->valuedouble, 0, 99999999);
 		}
 		if ((it = cJSON_GetObjectItem(act, "r02Gold")) && cJSON_IsNumber(it) && s_r02_gold_glob >= 0)
-			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp(it->valuedouble, 0, 99999999);
+			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp_double(it->valuedouble, 0, 99999999);
 		if ((it = cJSON_GetObjectItem(act, "r02Karma")) && cJSON_IsNumber(it) && s_r02_karma_glob >= 0)
 			heap[0].page->values[s_r02_karma_glob].i = vm_dd_clamp(it->valueint, -9999, 9999);
 		if ((it = cJSON_GetObjectItem(act, "r02SupplyItems")) && cJSON_IsTrue(it)) {
@@ -9192,7 +9268,7 @@ static bool vm_execute_r02_action(const char *json_str)
 				if ((f = cJSON_GetObjectItem(ce, "lv")) && cJSON_IsNumber(f))
 					c->values[1].i = vm_dd_clamp(f->valueint, 1, 999);
 				if ((f = cJSON_GetObjectItem(ce, "exp")) && cJSON_IsNumber(f))
-					c->values[2].i = vm_dd_clamp(f->valuedouble, 0, 9999999);
+					c->values[2].i = vm_dd_clamp_double(f->valuedouble, 0, 9999999);
 				if (hp && hp->nr_vars >= 3) {
 					if ((f = cJSON_GetObjectItem(ce, "hpMax")) && cJSON_IsNumber(f))
 						hp->values[2].i = vm_dd_clamp(f->valueint, 1, 99999);
@@ -9962,38 +10038,26 @@ char *modifier_api_read_local_save_summary(const char *path)
 {
 	if (!path)
 		return NULL;
-	bool previous_gbk = sys4_text_is_gbk;
-	char *summary = read_local_save_summary_str(path);
-	sys4_set_text_gbk(previous_gbk);
-	return summary;
+	return read_local_save_summary_str(path);
 }
 
 bool modifier_api_write_local_save_mod(const char *path, const char *mod_json)
 {
 	if (!path || !mod_json)
 		return false;
-	bool previous_gbk = sys4_text_is_gbk;
-	bool written = write_local_save_mod_str(path, mod_json);
-	sys4_set_text_gbk(previous_gbk);
-	return written;
+	return write_local_save_mod_str(path, mod_json);
 }
 
 char *modifier_api_read_global_save_summary(const char *global_path, const char *collection_path)
 {
-	bool previous_gbk = sys4_text_is_gbk;
-	char *summary = read_global_save_summary_str(global_path ? global_path : "", collection_path ? collection_path : "");
-	sys4_set_text_gbk(previous_gbk);
-	return summary;
+	return read_global_save_summary_str(global_path ? global_path : "", collection_path ? collection_path : "");
 }
 
 bool modifier_api_write_global_save_mod(const char *global_path, const char *collection_path, const char *mod_json)
 {
 	if (!mod_json)
 		return false;
-	bool previous_gbk = sys4_text_is_gbk;
-	bool written = write_global_save_mod_str(global_path ? global_path : "", collection_path ? collection_path : "", mod_json);
-	sys4_set_text_gbk(previous_gbk);
-	return written;
+	return write_global_save_mod_str(global_path ? global_path : "", collection_path ? collection_path : "", mod_json);
 }
 #endif
 

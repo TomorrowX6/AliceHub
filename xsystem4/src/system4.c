@@ -1434,7 +1434,7 @@ bool switch_is_applet_mode(void)
 }
 #endif
 
-static void init_mai_word_table(void)
+static void init_sjis_remap_table(void)
 {
 	sys4_reset_mai_word_table();
 	if (!config.game_dir)
@@ -1467,7 +1467,11 @@ static void init_mai_word_table(void)
 		}
 		free(uif_path);
 	}
-	if (sys4_text_is_gbk)
+}
+
+static void init_mai_word_table(void)
+{
+	if (!config.game_dir || sys4_has_mai_word_table() || sys4_text_is_gbk)
 		return;
 	char *path = gamedir_path_icase("mai/word.mai");
 	if (path && file_exists(path)) {
@@ -1705,24 +1709,30 @@ int main(int argc, char *argv[])
 
 	// NOTE: some command line options are handled here so that they
 	//       will override settings from .xsys4rc files
-	if (font_mincho)
-#ifdef ALICEHUB_IOS
+	if (font_mincho) {
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__)
+		free(config.font_paths[FONT_MINCHO]);
 		config.font_paths[FONT_MINCHO] = xstrdup(font_mincho);
 #else
 		config.font_paths[FONT_MINCHO] = font_mincho;
 #endif
-	if (font_gothic)
-#ifdef ALICEHUB_IOS
+	}
+	if (font_gothic) {
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__)
+		free(config.font_paths[FONT_GOTHIC]);
 		config.font_paths[FONT_GOTHIC] = xstrdup(font_gothic);
 #else
 		config.font_paths[FONT_GOTHIC] = font_gothic;
 #endif
-	if (font_fnl)
-#ifdef ALICEHUB_IOS
+	}
+	if (font_fnl) {
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__)
+		free(config.fnl_path);
 		config.fnl_path = xstrdup(font_fnl);
 #else
 		config.fnl_path = font_fnl;
 #endif
+	}
 	if (joypad) {
 		if (!strcmp(joypad, "on"))
 			config.joypad = true;
@@ -1782,10 +1792,11 @@ int main(int argc, char *argv[])
 #if defined(ALICEHUB_RUNTIME_MENU) || defined(__SWITCH__)
 	switch_menu4_load_display(config.save_dir);
 #endif
+	init_sjis_remap_table();
 	apply_game_specific_hacks(ain);
-	parts_set_allow_mixed_display_text(config.text_encoding == TEXT_ENCODING_AUTO);
+	parts_set_allow_mixed_display_text(!sys4_has_mai_word_table() && config.text_encoding == TEXT_ENCODING_AUTO);
 	parts_set_mixed_display_text(
-		config.text_encoding == TEXT_ENCODING_AUTO && (
+		!sys4_has_mai_word_table() && config.text_encoding == TEXT_ENCODING_AUTO && (
 			game_has_mixed_gbk_sjis_text
 			|| game_maman
 			|| game_haharanman

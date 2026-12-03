@@ -3347,6 +3347,8 @@ static bool _parts_animation_set_cg(struct parts *parts, struct parts_animation 
 		int start_no, int nr_frames, int frame_time,
 		struct cg *(*load_cg)(int no, void *data), void *data)
 {
+	if (nr_frames <= 0)
+		return false;
 	int w = 0, h = 0;
 	Texture *frames = xcalloc(nr_frames, sizeof(Texture));
 	for (int i = 0; i < nr_frames; i++) {

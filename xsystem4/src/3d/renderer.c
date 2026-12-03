@@ -1629,6 +1629,9 @@ void RE_render(struct sact_sprite *sp)
 		render_instance(inst, r, view_transform, DRAW_TRANSPARENT);
 	}
 
+	// Restore standard alpha blend before outlines (additive transparent draws change blend func).
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+
 	// Render outlines.
 	render_outlines(plugin, view_transform);
 
