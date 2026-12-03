@@ -173,8 +173,10 @@ static SDL_Surface *blend(SDL_Surface *base, int x, int y, SDL_Surface *blend, i
 			} else if (alpha == 255) {
 				memcpy(dstpp, srcpp, 3);
 			} else {
+				unsigned inv_a = 255u - alpha;
 				for (int k = 0; k < 3; k++) {
-					dstpp[k] = (dstpp[k] * (255 - alpha) + srcpp[k] * alpha) / 255;
+					unsigned v = (unsigned)dstpp[k] * inv_a + (unsigned)srcpp[k] * alpha;
+					dstpp[k] = (uint8_t)((v + 1u + (v >> 8)) >> 8);
 				}
 			}
 			if (mode) {
@@ -189,8 +191,10 @@ static SDL_Surface *blend(SDL_Surface *base, int x, int y, SDL_Surface *blend, i
 			} else if (alpha == 255) {
 				memcpy(dstpp + 1, srcpp + 1, 3);
 			} else {
+				unsigned inv_a = 255u - alpha;
 				for (int k = 1; k < 4; k++) {
-					dstpp[k] = (dstpp[k] * (255 - alpha) + srcpp[k] * alpha) / 255;
+					unsigned v = (unsigned)dstpp[k] * inv_a + (unsigned)srcpp[k] * alpha;
+					dstpp[k] = (uint8_t)((v + 1u + (v >> 8)) >> 8);
 				}
 			}
 			if (mode) {

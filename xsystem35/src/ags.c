@@ -458,13 +458,12 @@ int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *r
 		gfx_drawString(x +1, y +1, utf8, nact->ags.text_decoration_color, font);
 		adj.x = 0; adj.y = 0; adj.w = 1; adj.h = 1;
 		break;
-	case TEXT_DECORATION_OUTLINE:
-		gfx_drawString(x -1, y, utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x +1, y, utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x, y -1, utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x, y +1, utf8, nact->ags.text_decoration_color, font);
+	case TEXT_DECORATION_OUTLINE: {
+		static const SDL_Point offsets[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+		gfx_drawStringMulti(x, y, utf8, nact->ags.text_decoration_color, font, offsets, 4);
 		adj.x = -1; adj.y = -1; adj.w = 2; adj.h = 2;
 		break;
+	}
 	case TEXT_DECORATION_BOLD_HORIZONTAL:
 		gfx_drawString(x +1, y, utf8, col, font);
 		adj.x = 0; adj.y = 0; adj.w = 1; adj.h = 0;
@@ -477,14 +476,12 @@ int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *r
 		gfx_drawString(x +1, y +1, utf8, col, font);
 		adj.x = 0; adj.y = 0; adj.w = 1; adj.h = 1;
 		break;
-	case TEXT_DECORATION_DROP_SHADOW_OUTLINE:
-		gfx_drawString(x -1, y   , utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x +1, y   , utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x   , y -1, utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x   , y +1, utf8, nact->ags.text_decoration_color, font);
-		gfx_drawString(x +2, y +2, utf8, nact->ags.text_decoration_color, font);
+	case TEXT_DECORATION_DROP_SHADOW_OUTLINE: {
+		static const SDL_Point offsets[5] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {2, 2}};
+		gfx_drawStringMulti(x, y, utf8, nact->ags.text_decoration_color, font, offsets, 5);
 		adj.x = -1; adj.y = -1; adj.w = 3; adj.h = 3;
 		break;
+	}
 	}
 	SDL_Rect r = gfx_drawString(x, y, utf8, col, font);
 	if (rect_out) {

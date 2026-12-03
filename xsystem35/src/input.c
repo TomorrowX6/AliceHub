@@ -105,7 +105,7 @@ int sys_getJoyInfo() {
 }
 
 int sys_getInputInfo() {
-	return event_get_mouse(NULL) | event_get_key() | event_get_joy();
+	return event_get_input_info();
 }
 
 int sys_keywait(int msec, unsigned flags) {

@@ -44,6 +44,39 @@ typedef struct {
 vmvar_t sysVar[SYSVAR_MAX];
 /* 配列変数の情報 */
 static VariableAttributes attributes[SYSVAR_MAX];
+static struct {
+	int *vars;
+	int count;
+	int cap;
+} page_bindings[PAGE_MAX];
+
+static void page_binding_remove(int page, int datavar) {
+	if (page <= 0 || page >= PAGE_MAX)
+		return;
+	int n = page_bindings[page].count;
+	int *v = page_bindings[page].vars;
+	for (int i = 0; i < n; i++) {
+		if (v[i] == datavar) {
+			v[i] = v[n - 1];
+			page_bindings[page].count = n - 1;
+			return;
+		}
+	}
+}
+
+static void page_binding_add(int page, int datavar) {
+	if (page <= 0 || page >= PAGE_MAX)
+		return;
+	if (page_bindings[page].count >= page_bindings[page].cap) {
+		int new_cap = page_bindings[page].cap ? page_bindings[page].cap * 2 : 16;
+		int *nv = realloc(page_bindings[page].vars, (size_t)new_cap * sizeof(int));
+		if (!nv)
+			NOMEMERR();
+		page_bindings[page].vars = nv;
+		page_bindings[page].cap = new_cap;
+	}
+	page_bindings[page].vars[page_bindings[page].count++] = datavar;
+}
 /* 配列本体 */
 struct VarPage varPage[PAGE_MAX];
 /* 64bit変数 */
@@ -123,10 +156,12 @@ int v_boundSliceSize(const struct VarRef *ref) {
 	int end = varPage[ref->page].size;
 	if (start < 0 || start >= end)
 		return 0;
-	for (int i = 0; i < SYSVAR_MAX; i++) {
-		if (attributes[i].page == ref->page && attributes[i].offset > start && attributes[i].offset < end) {
-			end = attributes[i].offset;
-		}
+	int count = page_bindings[ref->page].count;
+	const int *vars = page_bindings[ref->page].vars;
+	for (int j = 0; j < count; j++) {
+		int off = attributes[vars[j]].offset;
+		if (off > start && off < end)
+			end = off;
 	}
 	return end - start;
 }
@@ -158,7 +193,13 @@ bool v_bindArray(int datavar, vmvar_t *pointvar, int offset, int page) {
 	if (datavar <  0 || datavar >= SYSVAR_MAX)         { return false; }
 	if (page    <= 0 || page    >= PAGE_MAX)           { return false; }
 	if (offset  <  0 || offset  >= varPage[page].size) { return false; }
-	
+
+	int old_page = attributes[datavar].page;
+	if (old_page != page) {
+		if (old_page > 0)
+			page_binding_remove(old_page, datavar);
+		page_binding_add(page, datavar);
+	}
 	attributes[datavar].pointvar = pointvar;
 	attributes[datavar].page     = page;
 	attributes[datavar].offset   = offset;
@@ -167,6 +208,11 @@ bool v_bindArray(int datavar, vmvar_t *pointvar, int offset, int page) {
 
 // DR command
 bool v_unbindArray(int datavar) {
+	if (datavar < 0 || datavar >= SYSVAR_MAX)
+		return true;
+	int old_page = attributes[datavar].page;
+	if (old_page > 0)
+		page_binding_remove(old_page, datavar);
 	attributes[datavar].page = 0;
 	return true;
 }
@@ -224,6 +270,8 @@ void v_init(void) {
 void v_reset(void) {
 	memset(sysVar, 0, sizeof(sysVar));
 	memset(attributes, 0, sizeof(attributes));
+	for (int p = 0; p < PAGE_MAX; p++)
+		page_bindings[p].count = 0;
 	memset(longVar, 0, sizeof(longVar));
 
 	for (int i = 1; i < PAGE_MAX; i++) {

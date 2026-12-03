@@ -307,12 +307,21 @@ void sys_wait_vsync(void) {
 	dbg_onsleep();
 	gfx_android_post_present_wait();
 #else
+	static Uint32 s_last_vsync_tick = 0;
 	gfx_updateScreen();
 	dbg_onsleep();
 #ifdef __EMSCRIPTEN__
 	wait_vsync();
 #else
-	SDL_Delay(16);
+	Uint32 now = SDL_GetTicks();
+	if (s_last_vsync_tick != 0) {
+		Uint32 elapsed = now - s_last_vsync_tick;
+		if (elapsed < 16)
+			SDL_Delay(16 - elapsed);
+	} else {
+		SDL_Delay(16);
+	}
+	s_last_vsync_tick = SDL_GetTicks();
 #endif
 #endif
 	scheduler_on_event(SCHEDULER_EVENT_SLEEP);

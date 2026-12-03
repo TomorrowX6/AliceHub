@@ -214,12 +214,22 @@ void gr_copy_stretch_blend_alpha_map(surface_t *dst, int dx, int dy, int dw, int
 		uint32_t *yld = (uint32_t *)(dp +   y        * dst->sdl_surface->pitch);
 		uint8_t  *yla = (uint8_t  *)(sa + *(y + col) * src->width);
 		for (x = 0; x < dw; x++) {
-			*(yld + x) = ALPHABLEND24(*(yls+ *(row + x)), *(yld+x), *(yla+*(row+x)));
+			int rx = *(row + x);
+			uint8_t a = *(yla + rx);
+			if (a == 255)
+				*(yld + x) = *(yls + rx);
+			else if (a != 0)
+				*(yld + x) = ALPHABLEND24(*(yls + rx), *(yld + x), a);
 		}
 		while (y < dh - 1 && *(col + y) == *(col + y + 1)) {
 			yld = (uint32_t *)((uint8_t *)yld + dst->sdl_surface->pitch);
 			for (x = 0; x < dw; x++) {
-				*(yld + x) = ALPHABLEND24(*(yls+ *(row+x)), *(yld+x), *(yla+*(row+x)));
+				int rx = *(row + x);
+				uint8_t a = *(yla + rx);
+				if (a == 255)
+					*(yld + x) = *(yls + rx);
+				else if (a != 0)
+					*(yld + x) = ALPHABLEND24(*(yls + rx), *(yld + x), a);
 			}
 			y++;
 		}
