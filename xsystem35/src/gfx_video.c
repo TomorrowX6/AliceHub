@@ -356,6 +356,11 @@ void gfx_Remove(void) {
 #ifdef __ANDROID__
 	android_perf_pacing_fini();
 #endif
+	if (gfx_dibinfo) {
+		free(gfx_dibinfo->alpha);
+		free(gfx_dibinfo);
+		gfx_dibinfo = NULL;
+	}
 	if (gfx_palette)
 		SDL_DestroyPalette(gfx_palette);
 	if (main_surface)

@@ -243,6 +243,15 @@ int sys_scale_sleep_ms(int msec) {
 	return (int)scaled;
 }
 
+void sys_clock_reset(void) {
+	SYS_CLOCK_LOCK();
+	sys_clock_initialized = false;
+	sys_clock_last_real_ms = 0;
+	sys_clock_virtual_100 = 0;
+	sys_game_speed_pct = SYS_GAME_SPEED_DEFAULT_PCT;
+	SYS_CLOCK_UNLOCK();
+}
+
 uint32_t sys_get_ticks(void) {
 	uint32_t real_now = SDL_GetTicks();
 	SYS_CLOCK_LOCK();

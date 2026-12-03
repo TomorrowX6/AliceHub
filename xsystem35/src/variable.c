@@ -29,11 +29,9 @@
 #include "utfsjis.h"
 #include "variable.h"
 
-// For some reasons, System3.9's initial system page size is 65537.
-#define SYSVAR_MAX 65537
+// SYSVAR_MAX and SYSVARLONG_MAX are defined in variable.h
 #define STRVAR_MAX 5000
 
-#define SYSVARLONG_MAX 128
 #define PAGE_MAX 256
 
 typedef struct {
@@ -323,6 +321,16 @@ const char *svar_get(int no) {
 	return strVar[no] ? strVar[no] : "";
 }
 
+static const char *find_substring_cjk(const char *haystack, const char *needle, size_t needle_len) {
+	if (!haystack || !needle || needle_len == 0)
+		return haystack;
+	for (const char *p = haystack; *p; p = advance_char(p, encoding)) {
+		if (strncmp(p, needle, needle_len) == 0)
+			return p;
+	}
+	return NULL;
+}
+
 int svar_find(int no, int start, const char *str) {
 	if ((unsigned)no >= strvar_cnt) {
 		WARNING("string index out of range: %d", no);
@@ -333,7 +341,7 @@ int svar_find(int no, int start, const char *str) {
 	if (!strVar[no])
 		return -1;
 	const char *p = advance(strVar[no], start);
-	const char *found = strstr(p, str);
+	const char *found = find_substring_cjk(p, str, strlen(str));
 	if (!found)
 		return -1;
 	int n = 0;
@@ -441,29 +449,34 @@ int svar_getCharType(int no, int pos) {
 }
 
 void svar_replaceAll(int no, int pattern, int replacement) {
-	const char *pat = svar_get(pattern);
-	if (!*pat)
+	const char *pat_orig = svar_get(pattern);
+	if (!*pat_orig)
 		return;
-	const char *repl = svar_get(replacement);
-
 	if ((unsigned)no >= strvar_cnt) {
 		WARNING("string index out of range: %d", no);
 		return;
 	}
 	if (!strVar[no])
 		return;
+	char *pat = strdup(pat_orig);
+	char *repl = strdup(svar_get(replacement));
+	size_t pat_len = strlen(pat);
 	char *src = strVar[no];
 	strVar[no] = NULL;
 
-	char *start = src, *found;;
-	while ((found = strstr(start, pat))) {
-		char bak = *found;
-		*found = '\0';
+	char *start = src;
+	const char *found;
+	while ((found = find_substring_cjk(start, pat, pat_len))) {
+		char *f = (char *)found;
+		char bak = *f;
+		*f = '\0';
 		svar_append(no, start);
-		*found = bak;
+		*f = bak;
 		svar_append(no, repl);
-		start = found + strlen(pat);
+		start = f + pat_len;
 	}
 	svar_append(no, start);
 	free(src);
+	free(pat);
+	free(repl);
 }

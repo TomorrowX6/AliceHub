@@ -41,6 +41,8 @@ static void storeSaveName(GameResource *gr, int no, char *src) {
 	
 	if (*src == '~') {
 		home_dir = getenv("HOME");
+		if (!home_dir || !home_dir[0])
+			home_dir = ".";
 		if (NULL == (path = malloc(strlen(home_dir) + strlen(src) + 1))) {
 			NOMEMERR();
 		}
@@ -384,11 +386,7 @@ bool initGameResource(GameResource *gr, const char *gr_fname, const char *savedi
 	}
 #endif
 	if (fp) {
-#if defined(__SWITCH__) || defined(ALICEHUB_LINUX)
 		bool result = initGameResourceFromFile(gr, fp, gr_fname, savedir);
-#else
-		bool result = initGameResourceFromFile(gr, fp, gr_fname, NULL);
-#endif
 		fclose(fp);
 		return result;
 	}

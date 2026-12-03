@@ -314,10 +314,11 @@ void gfx_drawAntiAlias_8bpp(int dstx, int dsty, SDL_Surface *src, uint8_t col) {
 	for (int y = 0; y < src->h && dsty + y < main_surface->h; y++) {
 		if (dsty + y < 0)
 			continue;
-		uint8_t *sp = (uint8_t *)src->pixels + y * src->pitch;
+		int x0 = dstx < 0 ? -dstx : 0;
+		uint8_t *sp = (uint8_t *)src->pixels + y * src->pitch + x0 * sdl_SurfaceBytesPerPixel(src);
 		uint8_t *dp = (uint8_t *)main_surface->pixels
-		              + (dsty + y) * main_surface->pitch + dstx;
-		for (int x = 0; x < src->w && dstx + x < main_surface->w; x++) {
+		              + (dsty + y) * main_surface->pitch + dstx + x0;
+		for (int x = x0; x < src->w && dstx + x < main_surface->w; x++) {
 			Uint8 r, g, b, alpha;
 			sdl_GetSurfaceRGBA(*(Uint32 *)sp, src, &r, &g, &b, &alpha);
 			alpha >>= 5;  // reduce bit depth

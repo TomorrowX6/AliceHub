@@ -126,24 +126,30 @@ static enum s35_mod_game parse_catalog_game_id(const char *catalog_id) {
 }
 
 static enum s35_mod_game detect_sco_game(const char *sco, const char *catalog_id) {
+	if (catalog_id && catalog_id[0]) {
+		enum s35_mod_game from_cat = parse_catalog_game_id(catalog_id);
+		if (from_cat != S35_GAME_NONE)
+			return from_cat;
+		if (str_contains_icase(catalog_id, "kaerualice"))
+			return S35_GAME_NONE;
+	}
 	if (!sco)
 		return S35_GAME_NONE;
 	if (str_contains_icase(sco, "kichiku") || strstr(sco, "鬼畜王") || strstr(sco, "\x8b\x53\x92\x7b\x89\xa4"))
 		return S35_GAME_KICHIKUOU;
-	if (str_contains_icase(sco, "kaeru") || str_contains_icase(sco, "panyo") ||
-	    strstr(sco, "ぱにょ") || strstr(sco, "\xe3\x81\xaf\xe3\x82\x9a\xe3\x81\xab\xe3\x82\x87") ||
-	    strstr(sco, "\x82\xcf\x82\xc9\x82\xe5") ||
-	    strstr(sco, "\xa4\xd1\xa4\xcb\xa4\xe7") ||
-	    strstr(sco, "かえる") || strstr(sco, "青蛙"))
+	if ((str_contains_icase(sco, "kaeru") || str_contains_icase(sco, "panyo") ||
+	     strstr(sco, "ぱにょ") || strstr(sco, "\xe3\x81\xaf\xe3\x82\x9a\xe3\x81\xab\xe3\x82\x87") ||
+	     strstr(sco, "\x82\xcf\x82\xc9\x82\xe5") ||
+	     strstr(sco, "\xa4\xd1\xa4\xcb\xa4\xe7") ||
+	     strstr(sco, "かえる") || strstr(sco, "青蛙")) &&
+	    !str_contains_icase(sco, "alice") &&
+	    !strstr(sco, "アリス") && !strstr(sco, "国にょ") &&
+	    !strstr(sco, "蛙国") && !strstr(sco, "蛙國"))
 		return S35_GAME_KAERUNYO;
 	if (str_contains_icase(sco, "doki_sa") || str_contains_icase(sco, "escalayer") || strstr(sco, "超昂"))
 		return S35_GAME_ESCALAYER;
 	if (str_contains_icase(sco, "daiaku") || strstr(sco, "大悪司") || strstr(sco, "大恶司"))
 		return S35_GAME_DAIAKUJI;
-	if (catalog_id && strcmp(catalog_id, "kichikuou") == 0)
-		return S35_GAME_KICHIKUOU;
-	if (catalog_id && strcmp(catalog_id, "kaerunyo") == 0)
-		return S35_GAME_KAERUNYO;
 	return S35_GAME_NONE;
 }
 

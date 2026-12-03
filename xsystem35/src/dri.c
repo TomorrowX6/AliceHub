@@ -206,8 +206,16 @@ drifiles *dri_init(const char **file, int cnt, bool use_mmap) {
 		if (use_mmap) {
 			mmap_t *m = map_file(file[i]);
 			if (!m) {
+				for (int j = 0; j <= i; j++) {
+					if (d->mmap[j]) {
+						unmap_file(d->mmap[j]);
+						d->mmap[j] = NULL;
+					}
+					free(d->fnames[j]);
+					d->fnames[j] = NULL;
+				}
 				use_mmap = d->mmapped = false;
-				i = 0; /* retry */
+				i = -1; /* retry from 0 */
 			} else {
 				d->mmap[i] = m;
 				d->mmapped = true;
@@ -266,7 +274,7 @@ static void warn_missing_ald(drifiles *d, int no) {
 
 	int vol = d->link[no * 3];
 	char msgbuf[1024];
-	if (d->fnames[vol - 1]) {
+	if (vol >= 1 && vol <= DRIFILEMAX && d->fnames[vol - 1]) {
 		snprintf(msgbuf, sizeof(msgbuf), "Cannot read resource #%d from %s.", no, d->fnames[vol - 1]);
 	} else if (d->fnames[0]) {
 		char *fname = strdup(d->fnames[0]);

@@ -28,6 +28,7 @@ file(GLOB vm_sources "${src}/sys/*.cpp")
 list(REMOVE_ITEM vm_sources
   "${src}/sys/mako_midi.cpp"
   "${src}/sys/mako_music.cpp"
+  "${src}/sys/dri.cpp"
   "${src}/sys/game_id.cpp"
   "${src}/sys/scenario.cpp"
   "${src}/sys/msgskip.cpp"
@@ -37,6 +38,10 @@ list(REMOVE_ITEM vm_sources
   "${src}/sys/nact_sys2.cpp"
   "${src}/sys/nact_sys3.cpp"
   "${src}/sys/ags.cpp"
+  "${src}/sys/ags_draw.cpp"
+  "${src}/sys/ags_gl3.cpp"
+  "${src}/sys/ags_gm3.cpp"
+  "${src}/sys/ags_pms.cpp"
   "${src}/sys/ags_text.cpp"
   "${src}/sys/nact_input.cpp")
 
@@ -859,17 +864,62 @@ void mix_pcm(Uint8* out, int len)
 	}]=]
   "MAKO mix_pcm empty/error infinite loop guard")
 alicehub_patch_replace(patched_mako_cpp
+  [=[	for (int i = 1; i <= 99; i++)
+		cd_track[i] = 0;]=]
+  [=[	for (int i = 0; i <= 99; i++)
+		cd_track[i] = 0;]=]
+  "MAKO::MAKO zero-initialize cd_track[0]")
+alicehub_patch_replace(patched_mako_cpp
   [=[	want.samples = 4096;]=]
   [=[	want.samples = 2048;]=]
   "MAKO lower audio callback buffer to reduce lock stalls")
 alicehub_patch_replace(patched_mako_cpp
-  [=[	midi = std::make_unique<MAKOMidi>(config.midi_device);
+  [=[	if (!g_device) {
+		WARNING("SDL_OpenAudioDevice failed: %s", SDL_GetError());
+		use_fm = false;
+	} else {
+		SDL_PauseAudioDevice(g_device, 0);
+	}
+
+	midi = std::make_unique<MAKOMidi>(config.midi_device);
 	if (!midi->is_available())
 		use_fm = true;]=]
-  [=[	midi = std::make_unique<MAKOMidi>(config.midi_device);
-	if (g_device && !midi->is_available())
+  [=[	if (!g_device) {
+		WARNING("SDL_OpenAudioDevice failed: %s", SDL_GetError());
+	} else {
+		SDL_PauseAudioDevice(g_device, 0);
+	}
+
+	midi = std::make_unique<MAKOMidi>(config.midi_device);
+	if (!midi->is_available())
 		use_fm = true;]=]
-  "MAKO::MAKO !g_device guard")
+  "MAKO::MAKO keep use_fm enabled across audio reopen")
+alicehub_patch_replace(patched_mako_cpp
+  [=[void MAKO::play_music(int page)
+{
+	if (current_music == page)
+		return;
+
+	stop_music();
+
+	size_t track = page < 100 ? cd_track[page] : 0;
+	if (track && is_cd_available()) {]=]
+  [=[void MAKO::play_music(int page)
+{
+	if (page <= 0) {
+		stop_music();
+		return;
+	}
+	if (current_music == page)
+		return;
+
+	stop_music();
+
+	size_t track = (page >= 0 && page < 100) ? cd_track[page] : 0;
+	if (track && is_cd_available()) {
+		if (!g_device)
+			return;]=]
+  "MAKO::play_music reject page<=0 and guard CD-DA !g_device")
 alicehub_patch_replace(patched_mako_cpp
   [=[	if (g_device)
 		SDL_CloseAudioDevice(g_device);
@@ -993,6 +1043,37 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mako.cpp" CONTENT "${patched_
 set(orig_mako_music_cpp "${src}/sys/mako_music.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_mako_music_cpp}")
 file(READ "${orig_mako_music_cpp}" patched_mako_music_cpp)
+alicehub_patch_replace(patched_mako_music_cpp
+  [=[		initialized = true;
+		spec_.freq = static_cast<int>(mp3.sampleRate);
+		spec_.format = AUDIO_S16SYS;
+		spec_.channels = static_cast<Uint8>(mp3.channels);]=]
+  [=[		if (mp3.channels == 0 || mp3.channels > 2) {
+			WARNING("Unsupported MP3 channel count %u in %s", mp3.channels, path.c_str());
+			drmp3_uninit(&mp3);
+			return;
+		}
+		initialized = true;
+		spec_.freq = static_cast<int>(mp3.sampleRate);
+		spec_.format = AUDIO_S16SYS;
+		spec_.channels = static_cast<Uint8>(mp3.channels);]=]
+  "Mp3Decoder reject >2 channels to prevent pcm array overflow")
+alicehub_patch_replace(patched_mako_music_cpp
+  [=[		stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+		spec_.freq = static_cast<int>(info.sample_rate);
+		spec_.format = AUDIO_S16SYS;
+		spec_.channels = static_cast<Uint8>(info.channels);]=]
+  [=[		stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+		if (info.channels <= 0 || info.channels > 2) {
+			WARNING("Unsupported OGG channel count %d in %s", info.channels, path.c_str());
+			stb_vorbis_close(vorbis);
+			vorbis = nullptr;
+			return;
+		}
+		spec_.freq = static_cast<int>(info.sample_rate);
+		spec_.format = AUDIO_S16SYS;
+		spec_.channels = static_cast<Uint8>(info.channels);]=]
+  "OggDecoder reject >2 channels to prevent pcm array overflow")
 alicehub_patch_replace(patched_mako_music_cpp
   [=[	while (SDL_AudioStreamAvailable(stream) < len && !input_finished)
 		decode();]=]
@@ -1866,15 +1947,387 @@ std::string Scenario::get_syseng_string_dynamic(Encoding *enc, uint8_t terminato
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/scenario.cpp" CONTENT "${patched_scenario_cpp}" @ONLY)
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/scenario.cpp")
 
-# Copy nact.h and remaining unpatched sys/*.cpp that include nact.h so every translation unit sees patched scenario.h
-foreach(_sys_copy nact.h msgskip.cpp nact_gakuenking.cpp)
+# Copy nact.h and msgskip.cpp so every translation unit sees patched scenario.h
+foreach(_sys_copy nact.h msgskip.cpp)
   set(_sys_copy_src "${src}/sys/${_sys_copy}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sys_copy_src}")
   configure_file("${_sys_copy_src}" "${CMAKE_CURRENT_BINARY_DIR}/${_sys_copy}" COPYONLY)
 endforeach()
-list(APPEND vm_sources
-  "${CMAKE_CURRENT_BINARY_DIR}/msgskip.cpp"
-  "${CMAKE_CURRENT_BINARY_DIR}/nact_gakuenking.cpp")
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/msgskip.cpp")
+
+# --- Patch sys/dri.cpp (prevent page<=0 buffer underflow & invalid header sector crash) ---
+set(orig_dri_cpp "${src}/sys/dri.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_dri_cpp}")
+file(READ "${orig_dri_cpp}" patched_dri_cpp)
+alicehub_patch_replace(patched_dri_cpp
+  [=[	int link_sector = fio->getw();
+	int data_sector = fio->getw();
+
+	link_table.resize((data_sector - link_sector) * 256);]=]
+  [=[	int link_sector = fio->getw();
+	int data_sector = fio->getw();
+	if (link_sector < 1 || data_sector <= link_sector)
+		return;
+
+	link_table.resize((data_sector - link_sector) * 256);]=]
+  "Dri::open validate sector bounds")
+alicehub_patch_replace(patched_dri_cpp
+  [=[	if (static_cast<size_t>(page) >= link_table.size() / 2)
+		return {};]=]
+  [=[	if (page <= 0 || static_cast<size_t>(page) > link_table.size() / 2)
+		return {};]=]
+  "Dri::load reject page <= 0 underflow")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/dri.cpp" CONTENT "${patched_dri_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/dri.cpp")
+
+# --- Patch sys/nact_gakuenking.cpp (fix cmd_n D04 bit shift) ---
+set(orig_gakuenking_cpp "${src}/sys/nact_gakuenking.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_gakuenking_cpp}")
+file(READ "${orig_gakuenking_cpp}" patched_gakuenking_cpp)
+alicehub_patch_replace(patched_gakuenking_cpp
+  [=[			D03 = cell & 0xff;
+			D04 = cell & 0x1f;]=]
+  [=[			D03 = cell & 0xff;
+			D04 = (cell >> 8) & 0x1f;]=]
+  "Gakuen KING cmd_n D04 bit shift fix")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nact_gakuenking.cpp" CONTENT "${patched_gakuenking_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/nact_gakuenking.cpp")
+
+# --- Patch sys/ags_gl3.cpp, ags_gm3.cpp, ags_pms.cpp, ags_draw.cpp (CG & draw bounds guards) ---
+set(orig_ags_gl3_cpp "${src}/sys/ags_gl3.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_ags_gl3_cpp}")
+file(READ "${orig_ags_gl3_cpp}" patched_ags_gl3_cpp)
+alicehub_patch_replace(patched_ags_gl3_cpp
+  [=[			while(x < width) {
+				uint8 d1 = data[p++];
+				if(d1 == 0x0) {
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						uint8 d3 = data[p++];
+						for(int i = 0; i < d2; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					} else {
+						uint8 d3 = cgdata[pl][x + 1][2];
+						for(int i = 0; i < d2 - 0x80; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					}
+				} else if(d1 == 0x1) {
+					cgdata[pl][x++][0] = data[p++];
+				} else if(0x2 <= d1 && d1 <= 0x7) {
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d1; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(0x8 <= d1 && d1 <= 0xd) {
+					uint8 d2 = cgdata[pl][x + 1][2];
+					for(int i = 0; i < d1 - 6; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(d1 == 0xe) {
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d2; i++) {
+						cgdata[pl][x][0] = cgdata[2][x][0];
+						x++;
+					}
+				} else if(d1 == 0xf) {
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						for(int i = 0; i < d2; i++) {
+							cgdata[pl][x][0] = cgdata[0][x][0];
+							x++;
+						}
+					} else {
+						for(int i = 0; i < d2 - 0x80; i++) {
+							cgdata[pl][x][0] = cgdata[1][x][0];
+							x++;
+						}
+					}
+				} else {
+					cgdata[pl][x++][0] = d1;
+				}
+			}]=]
+  [=[			int max_w = width < 80 ? width : 80;
+			while(x < max_w && static_cast<size_t>(p) < data.size()) {
+				uint8 d1 = data[p++];
+				if(d1 == 0x0) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						if (static_cast<size_t>(p) >= data.size()) break;
+						uint8 d3 = data[p++];
+						for(int i = 0; i < d2 && x < max_w; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					} else {
+						uint8 d3 = (x + 1 < 80) ? cgdata[pl][x + 1][2] : 0;
+						for(int i = 0; i < d2 - 0x80 && x < max_w; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					}
+				} else if(d1 == 0x1) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					cgdata[pl][x++][0] = data[p++];
+				} else if(0x2 <= d1 && d1 <= 0x7) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d1 && x < max_w; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(0x8 <= d1 && d1 <= 0xd) {
+					uint8 d2 = (x + 1 < 80) ? cgdata[pl][x + 1][2] : 0;
+					for(int i = 0; i < d1 - 6 && x < max_w; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(d1 == 0xe) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d2 && x < max_w; i++) {
+						cgdata[pl][x][0] = cgdata[2][x][0];
+						x++;
+					}
+				} else if(d1 == 0xf) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						for(int i = 0; i < d2 && x < max_w; i++) {
+							cgdata[pl][x][0] = cgdata[0][x][0];
+							x++;
+						}
+					} else {
+						for(int i = 0; i < d2 - 0x80 && x < max_w; i++) {
+							cgdata[pl][x][0] = cgdata[1][x][0];
+							x++;
+						}
+					}
+				} else {
+					cgdata[pl][x++][0] = d1;
+				}
+			}]=]
+  "ags_gl3 bounds checks for x+1 and RLE runs")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ags_gl3.cpp" CONTENT "${patched_ags_gl3_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/ags_gl3.cpp")
+
+set(orig_ags_gm3_cpp "${src}/sys/ags_gm3.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_ags_gm3_cpp}")
+file(READ "${orig_ags_gm3_cpp}" patched_ags_gm3_cpp)
+alicehub_patch_replace(patched_ags_gm3_cpp
+  [=[			while(x < width) {
+				uint8 d1 = data[p++];
+				if(d1 == 0x0) {
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						uint8 d3 = data[p++];
+						for(int i = 0; i < d2; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					} else {
+						uint8 d3 = cgdata[pl][x + 1][2];
+						for(int i = 0; i < d2 - 0x80; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					}
+				} else if(d1 == 0x1) {
+					cgdata[pl][x++][0] = data[p++];
+				} else if(0x2 <= d1 && d1 <= 0x7) {
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d1; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(0x8 <= d1 && d1 <= 0xd) {
+					uint8 d2 = cgdata[pl][x + 1][2];
+					for(int i = 0; i < d1 - 6; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(d1 == 0xe) {
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d2; i++) {
+						cgdata[pl][x][0] = cgdata[2][x][0];
+						x++;
+					}
+				} else if(d1 == 0xf) {
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						for(int i = 0; i < d2; i++) {
+							cgdata[pl][x][0] = cgdata[0][x][0];
+							x++;
+						}
+					} else {
+						for(int i = 0; i < d2 - 0x80; i++) {
+							cgdata[pl][x][0] = cgdata[1][x][0];
+							x++;
+						}
+					}
+				} else {
+					cgdata[pl][x++][0] = d1;
+				}
+			}]=]
+  [=[			int max_w = width < 80 ? width : 80;
+			while(x < max_w && static_cast<size_t>(p) < data.size()) {
+				uint8 d1 = data[p++];
+				if(d1 == 0x0) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						if (static_cast<size_t>(p) >= data.size()) break;
+						uint8 d3 = data[p++];
+						for(int i = 0; i < d2 && x < max_w; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					} else {
+						uint8 d3 = (x + 1 < 80) ? cgdata[pl][x + 1][2] : 0;
+						for(int i = 0; i < d2 - 0x80 && x < max_w; i++) {
+							cgdata[pl][x++][0] = d3;
+						}
+					}
+				} else if(d1 == 0x1) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					cgdata[pl][x++][0] = data[p++];
+				} else if(0x2 <= d1 && d1 <= 0x7) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d1 && x < max_w; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(0x8 <= d1 && d1 <= 0xd) {
+					uint8 d2 = (x + 1 < 80) ? cgdata[pl][x + 1][2] : 0;
+					for(int i = 0; i < d1 - 6 && x < max_w; i++) {
+						cgdata[pl][x++][0] = d2;
+					}
+				} else if(d1 == 0xe) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					for(int i = 0; i < d2 && x < max_w; i++) {
+						cgdata[pl][x][0] = cgdata[2][x][0];
+						x++;
+					}
+				} else if(d1 == 0xf) {
+					if (static_cast<size_t>(p) >= data.size()) break;
+					uint8 d2 = data[p++];
+					if(d2 < 0x80) {
+						for(int i = 0; i < d2 && x < max_w; i++) {
+							cgdata[pl][x][0] = cgdata[0][x][0];
+							x++;
+						}
+					} else {
+						for(int i = 0; i < d2 - 0x80 && x < max_w; i++) {
+							cgdata[pl][x][0] = cgdata[1][x][0];
+							x++;
+						}
+					}
+				} else {
+					cgdata[pl][x++][0] = d1;
+				}
+			}]=]
+  "ags_gm3 bounds checks for x+1 and RLE runs")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ags_gm3.cpp" CONTENT "${patched_ags_gm3_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/ags_gm3.cpp")
+
+set(orig_ags_pms_cpp "${src}/sys/ags_pms.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_ags_pms_cpp}")
+file(READ "${orig_ags_pms_cpp}" patched_ags_pms_cpp)
+alicehub_patch_replace(patched_ags_pms_cpp
+  [=[			uint8_t d1 = data[p++];
+			if (d1 == 0xff) {
+				int length = data[p++] + 3;
+				memcpy(buf[0].data() + x, buf[1].data() + x, length);
+				x += length;
+			} else if (d1 == 0xfe) {
+				int length = data[p++] + 3;
+				memcpy(buf[0].data() + x, buf[2].data() + x, length);
+				x += length;
+			} else if (d1 == 0xfd) {
+				int length = data[p++] + 4;
+				uint8_t d2 = data[p++];
+				memset(buf[0].data() + x, d2, length);
+				x += length;
+			} else if (d1 == 0xfc) {
+				int length = data[p++] + 3;
+				uint8_t d2 = data[p++];
+				uint8_t d3 = data[p++];
+				for(int i = 0; i < length; i++) {
+					buf[0][x++] = d2;
+					buf[0][x++] = d3;
+				}
+			} else if (d1 == 0xfb || d1 == 0xfa || d1 == 0xf9 || d1 == 0xf8) {
+				buf[0][x++] = data[p++];
+			} else {
+				buf[0][x++] = d1;
+			}]=]
+  [=[			uint8_t d1 = data[p++];
+			if (d1 == 0xff) {
+				if (p >= data.size()) return cg;
+				int length = std::min(static_cast<int>(data[p++]) + 3, width - x);
+				memcpy(buf[0].data() + x, buf[1].data() + x, length);
+				x += length;
+			} else if (d1 == 0xfe) {
+				if (p >= data.size()) return cg;
+				int length = std::min(static_cast<int>(data[p++]) + 3, width - x);
+				memcpy(buf[0].data() + x, buf[2].data() + x, length);
+				x += length;
+			} else if (d1 == 0xfd) {
+				if (p + 2 > data.size()) return cg;
+				int length = std::min(static_cast<int>(data[p++]) + 4, width - x);
+				uint8_t d2 = data[p++];
+				memset(buf[0].data() + x, d2, length);
+				x += length;
+			} else if (d1 == 0xfc) {
+				if (p + 3 > data.size()) return cg;
+				int length = data[p++] + 3;
+				uint8_t d2 = data[p++];
+				uint8_t d3 = data[p++];
+				for (int i = 0; i < length && x < width; i++) {
+					buf[0][x++] = d2;
+					if (x < width)
+						buf[0][x++] = d3;
+				}
+			} else if (d1 == 0xfb || d1 == 0xfa || d1 == 0xf9 || d1 == 0xf8) {
+				if (p >= data.size()) return cg;
+				buf[0][x++] = data[p++];
+			} else {
+				buf[0][x++] = d1;
+			}]=]
+  "ags_pms RLE output and input bounds checks")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ags_pms.cpp" CONTENT "${patched_ags_pms_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/ags_pms.cpp")
+
+set(orig_ags_draw_cpp "${src}/sys/ags_draw.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_ags_draw_cpp}")
+file(READ "${orig_ags_draw_cpp}" patched_ags_draw_cpp)
+alicehub_patch_replace(patched_ags_draw_cpp
+  [=[void AGS::paint(int x, int y, uint8 color)
+{
+	uint8_t old_color = vram[0][y][x];]=]
+  [=[void AGS::paint(int x, int y, uint8 color)
+{
+	if (x < 0 || x >= 640 || y < 0 || y >= screen_height)
+		return;
+	uint8_t old_color = vram[0][y][x];]=]
+  "AGS::paint bounds guard")
+alicehub_patch_replace(patched_ags_draw_cpp
+  [=[	for(int y = sy, h = 0; h < height && y < 480; y += 2, h += 2) {
+		for(int x = sx, w = 0; w < width && x < 640; x += 2, w += 2) {
+			vram[0][y][x] = 255;
+		}
+		for(int x = sx + 1, w = 1; w < width && x < 640; x += 2, w += 2) {
+			vram[0][y + 1][x] = 255;
+		}
+	}]=]
+  [=[	for(int y = sy, h = 0; h < height && y < 480; y += 2, h += 2) {
+		if (y < 0) continue;
+		for(int x = sx, w = 0; w < width && x < 640; x += 2, w += 2) {
+			if (x >= 0) vram[0][y][x] = 255;
+		}
+		if (y + 1 < 480) {
+			for(int x = sx + 1, w = 1; w < width && x < 640; x += 2, w += 2) {
+				if (x >= 0) vram[0][y + 1][x] = 255;
+			}
+		}
+	}]=]
+  "AGS::draw_mesh y+1 and negative bounds guard")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ags_draw.cpp" CONTENT "${patched_ags_draw_cpp}" @ONLY)
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/ags_draw.cpp")
 
 # --- Patch sys/nact_sys1.cpp ---
 set(orig_nact_sys1 "${src}/sys/nact_sys1.cpp")
@@ -2017,6 +2470,38 @@ alicehub_patch_replace(patched_nact_cpp
 		}
 	}]=]
   "NACT::message std::string dynamic buffer")
+alicehub_patch_replace(patched_nact_cpp
+  [=[		for (int i = 0; i < d1; i++) {
+			caption_verb[i] = fio->gets();
+		}
+		for (int i = 0; i < d2; i++) {
+			caption_obj[i] = fio->gets();
+		}]=]
+  [=[		for (int i = 0; i < d1; i++) {
+			std::string s = fio->gets();
+			if (i < MAX_VERB) caption_verb[i] = std::move(s);
+		}
+		for (int i = 0; i < d2; i++) {
+			std::string s = fio->gets();
+			if (i < MAX_OBJ) caption_obj[i] = std::move(s);
+		}]=]
+  "NACT::NACT AG00.DAT verb/obj bounds guard")
+alicehub_patch_replace(patched_nact_cpp
+  [=[	TRACE("[%x,%s,%s:", addr,
+		encoding->toUtf8(caption_verb[verb]).c_str(),
+		encoding->toUtf8(caption_obj[obj]).c_str());]=]
+  [=[	TRACE("[%x,%s,%s:", addr,
+		(verb >= 0 && verb < MAX_VERB) ? encoding->toUtf8(caption_verb[verb]).c_str() : "?",
+		(obj >= 0 && obj < MAX_OBJ) ? encoding->toUtf8(caption_obj[obj]).c_str() : "?");]=]
+  "NACT::cmd_set_verbobj bounds guard")
+alicehub_patch_replace(patched_nact_cpp
+  [=[	TRACE(":%d,%x,%s,%s:", condition, addr,
+		encoding->toUtf8(caption_verb[verb]).c_str(),
+		encoding->toUtf8(caption_obj[obj]).c_str());]=]
+  [=[	TRACE(":%d,%x,%s,%s:", condition, addr,
+		(verb >= 0 && verb < MAX_VERB) ? encoding->toUtf8(caption_verb[verb]).c_str() : "?",
+		(obj >= 0 && obj < MAX_OBJ) ? encoding->toUtf8(caption_obj[obj]).c_str() : "?");]=]
+  "NACT::cmd_set_verbobj2 bounds guard")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nact.cpp" CONTENT "${patched_nact_cpp}" @ONLY)
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/nact.cpp")
 
@@ -2058,6 +2543,18 @@ alicehub_patch_replace(patched_nact_sys2
 		}
 	}]=]
   "NACT_Sys2::cmd_m std::string dynamic buffer")
+alicehub_patch_replace(patched_nact_sys2
+  [=[	// 指定した桁数だけ出力
+	char string[9];
+	int p = 0;
+	if(length == 0) {]=]
+  [=[	if (length < 0 || length >= 9)
+		return;
+	// 指定した桁数だけ出力
+	char string[9];
+	int p = 0;
+	if(length == 0) {]=]
+  "NACT_Sys2::cmd_h length bounds guard")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nact_sys2.cpp" CONTENT "${patched_nact_sys2}" @ONLY)
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/nact_sys2.cpp")
 
@@ -2196,6 +2693,63 @@ alicehub_patch_replace(patched_nact_sys3
 			}
 			break;]=]
   "System 3 Y 3 accurate wait, wrap safety, and short-poll tap latching")
+alicehub_patch_replace(patched_nact_sys3
+  [=[	if(cmd == 0) {
+		for(int i = 0; i < 20; i++) {
+			var[21 + i] = var_stack[index - 1][i];
+		}
+		for(int i = 0; i < 10; i++) {
+			tvar[i] = tvar_stack[index - 1][i];
+		}
+	} else {
+		for(int i = 0; i < 20; i++) {
+			var_stack[index - 1][i] = var[21 + i];
+		}
+		for(int i = 0; i< 10; i++) {
+			tvar_stack[index - 1][i] = tvar[i];
+		}
+	}]=]
+  [=[	if (index < 1 || index > 30)
+		return;
+	if(cmd == 0) {
+		for(int i = 0; i < 20; i++) {
+			var[21 + i] = var_stack[index - 1][i];
+		}
+		for(int i = 0; i < 10; i++) {
+			tvar[i] = tvar_stack[index - 1][i];
+		}
+	} else {
+		for(int i = 0; i < 20; i++) {
+			var_stack[index - 1][i] = var[21 + i];
+		}
+		for(int i = 0; i < 10; i++) {
+			tvar_stack[index - 1][i] = tvar[i];
+		}
+	}]=]
+  "NACT_Sys3::cmd_v var_stack bounds guard")
+alicehub_patch_replace(patched_nact_sys3
+  [=[				M_X = (x < 0) ? x : (x > 639) ? 639 : x;]=]
+  [=[				M_X = (x < 0) ? 0 : (x > 639) ? 639 : x;]=]
+  "NACT_Sys3 Y 70,2 clamp negative M_X to 0")
+alicehub_patch_replace(patched_nact_sys3
+  [=[				ags->draw_text(tvar[param - 1]);
+				int padlen = cmd - 220 - encoding->mbslen(tvar[param - 1]);
+				if (padlen > 0) {
+					char pad[10] = "         ";
+					pad[padlen] = '\0';
+					ags->draw_text(pad);
+				}]=]
+  [=[				if (param < 1 || param > MAX_STRVAR)
+					break;
+				ags->draw_text(tvar[param - 1]);
+				int padlen = cmd - 220 - encoding->mbslen(tvar[param - 1]);
+				if (padlen > 0) {
+					if (padlen > 9) padlen = 9;
+					char pad[10] = "         ";
+					pad[padlen] = '\0';
+					ags->draw_text(pad);
+				}]=]
+  "NACT_Sys3 Y 221..229 tvar bounds guard")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nact_sys3.cpp" CONTENT "${patched_nact_sys3}" @ONLY)
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/nact_sys3.cpp")
 
@@ -3439,6 +3993,14 @@ alicehub_patch_replace(patched_sdlmain_cpp
 	if (!g_renderer)
 		g_renderer = SDL_CreateRenderer(g_window, -1, 0);]=]
   "sdlmain.cpp VSync renderer with fallback")
+alicehub_patch_replace(patched_sdlmain_cpp
+  [=[		FILEIO::set_savedir(path);
+	}]=]
+  [=[		FILEIO::set_savedir(path);
+	} else {
+		FILEIO::set_savedir(".");
+	}]=]
+  "sdlmain.cpp reset FILEIO::savedir when save_dir is empty")
 
 if(NOT NINTENDO_SWITCH AND NOT ALICEHUB_LINUX)
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ags.cpp" CONTENT "${patched_ags_cpp}" @ONLY)
@@ -3603,6 +4165,7 @@ elseif(ALICEHUB_IOS)
 		g_window = nullptr;
 	}
 	SDL_Quit();
+	FILEIO::set_savedir(".");
 	system3_reset_input_state();
 	return exit_code;
 	} catch (const System3IosError&) {
@@ -3616,6 +4179,7 @@ elseif(ALICEHUB_IOS)
 			g_window = nullptr;
 		}
 		SDL_Quit();
+		FILEIO::set_savedir(".");
 		system3_reset_input_state();
 		return 1;
 	}

@@ -619,7 +619,9 @@ void ags_alpha_getPixel(int x, int y, vmvar_t *pic) {
 	if (!ags_check_param_xy(&x, &y)) {
 		*pic = 0;
 	} else {
-		alpha_get_pixel(nact->ags.dib, x, y, (uint8_t *)pic);
+		uint8_t a = 0;
+		alpha_get_pixel(nact->ags.dib, x, y, &a);
+		*pic = a;
 	}
 }
 
@@ -710,7 +712,7 @@ void ags_whiteIn(int rate, bool flag) {
 void ags_whiteOut(int rate, bool flag) {
 	if (need_update && !fade_outed) {
 		int duration = rate * 16 * 1000 / 60;
-		fade(duration, flag, nact->ags.world_depth == 8 ? EFFECT_WHITEIN : EFFECT_DITHERING_WHITEOUT);
+		fade(duration, flag, nact->ags.world_depth == 8 ? EFFECT_WHITEOUT : EFFECT_DITHERING_WHITEOUT);
 	}
 	fade_outed = true;
 
@@ -761,7 +763,7 @@ void ags_setCursorLocation(int x, int y, bool is_dibgeo, bool for_selection) {
 #else
 	if (nact->ags.mouse_warp_enabled) {
 		SDL_Point p;
-		sys_getMouseInfo(&p, is_dibgeo);
+		sys_getMouseInfo(&p, false);
 		int dx = x - p.x;
 		int dy = y - p.y;
 		for (int i = 1; i < 8; i++) {

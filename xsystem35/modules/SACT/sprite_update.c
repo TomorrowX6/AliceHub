@@ -58,7 +58,9 @@ static void get_updatearea() {
 	updatearea = NULL;
 	
 	// surface0との領域の積をとる
-	SDL_GetRectIntersection(&screen, &clip, &sact.updaterect);
+	if (!SDL_GetRectIntersection(&screen, &clip, &sact.updaterect)) {
+		sact.updaterect = (SDL_Rect){0, 0, 0, 0};
+	}
 	
 	SACT_DEBUG("clipped area x=%d y=%d w=%d h=%d",
 		sact.updaterect.x, sact.updaterect.y,
