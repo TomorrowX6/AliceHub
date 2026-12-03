@@ -1013,8 +1013,7 @@ class XSystem4Activity : SDLActivity() {
                 } catch (_: Throwable) {
                 }
             }
-            val handled = super.dispatchKeyEvent(event)
-            if (handled || event.keyCode == KeyEvent.KEYCODE_BACK ||
+            if (event.keyCode == KeyEvent.KEYCODE_BACK ||
                 GamepadBridge.androidKeyCodeToPadSlot(mappedCode) != null
             ) {
                 return true
@@ -1064,6 +1063,12 @@ class XSystem4Activity : SDLActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK &&
+            activeGamepadProfile.physical.enabled &&
+            GamepadBridge.isGamepadKeyEvent(event)
+        ) {
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK &&
             (event.source and InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE &&
             !GamepadBridge.isGamepadKeyEvent(event)
         ) {
@@ -1077,6 +1082,12 @@ class XSystem4Activity : SDLActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK &&
+            activeGamepadProfile.physical.enabled &&
+            GamepadBridge.isGamepadKeyEvent(event)
+        ) {
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK &&
             (event.source and InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE &&
             !GamepadBridge.isGamepadKeyEvent(event)

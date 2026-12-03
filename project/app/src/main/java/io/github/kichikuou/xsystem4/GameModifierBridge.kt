@@ -1665,6 +1665,7 @@ object GameModifierBridge {
 
     fun isEvenicleGameDir(gameDir: File?, dirNameFallback: String? = null, saveDir: File? = null): Boolean {
         if (isRance10GameDir(gameDir, dirNameFallback, saveDir) ||
+            isDohnaDohnaGameDir(gameDir, dirNameFallback, saveDir) ||
             isEvenicle2GameDir(gameDir, dirNameFallback, saveDir) ||
             isEscalayerRebootGameDir(gameDir, dirNameFallback, saveDir) ||
             isNonModifierBuiltInGameDir(gameDir, dirNameFallback, saveDir) ||
@@ -1677,6 +1678,15 @@ object GameModifierBridge {
             isRance09GameDir(gameDir, dirNameFallback, saveDir) ||
             isEscalayerGameDir(gameDir, dirNameFallback, saveDir)
         ) {
+            return false
+        }
+        val classified = GameCatalog.classifyDirectory(
+            gameDir = gameDir,
+            dirName = dirNameFallback ?: gameDir?.name ?: saveDir?.name ?: "",
+            saveDir = saveDir,
+            displayName = dirNameFallback ?: gameDir?.name ?: saveDir?.name ?: ""
+        )
+        if (!classified.startsWith(GameCatalog.PREFIX_CUSTOM) && classified != GameCatalog.ID_EVENICLE) {
             return false
         }
         if (gameDir != null && gameDir.isDirectory) {
@@ -1694,6 +1704,9 @@ object GameModifierBridge {
             if ((File(saveDir, "CommonSystemData.sav").isFile || File(saveDir, "CommonOtherData.sav").isFile) &&
                 !File(saveDir, "AFCommon.asd").isFile &&
                 !File(saveDir, "AFBGMMode.asd").isFile &&
+                !File(saveDir, "AFInfo.asd").isFile &&
+                !File(saveDir, "GlobalSaveData.asd").isFile &&
+                !File(saveDir, "SaveData5000.asd").isFile &&
                 !File(saveDir, "GlobalSave.asd").isFile &&
                 !File(saveDir, "Collection.asd").isFile
             ) {
