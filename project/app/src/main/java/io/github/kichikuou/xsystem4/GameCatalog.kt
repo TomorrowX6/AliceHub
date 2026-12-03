@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Process
 import android.widget.Toast
 import java.io.File
+import java.util.Locale
 
 data class GameDescriptor @JvmOverloads constructor(
     val id: String,
@@ -1405,6 +1406,14 @@ object GameCatalog {
         val children = gameDir.listFiles() ?: return null
         val files = children.filter { it.isFile }
         val fileNames = files.map { it.name }
+        val filesByLower = HashMap<String, File>(files.size * 2)
+        for (f in files) {
+            val key = f.name.lowercase(Locale.ROOT)
+            if (!filesByLower.containsKey(key)) {
+                filesByLower[key] = f
+            }
+        }
+        val smallFileCache = HashMap<String, ByteArray?>()
         val bgmFileNames = if (isSystem3xGameFiles(fileNames)) {
             children.firstOrNull { it.isDirectory && it.name.equals("bgm", true) }
                 ?.listFiles()
@@ -1418,17 +1427,24 @@ object GameCatalog {
             fileNames = fileNames,
             bgmFileNames = bgmFileNames,
             readSmallFile = { name ->
-                val f = files.firstOrNull { it.name.equals(name, true) }
-                when {
-                    f == null -> null
-                    name.equals("ADISK.DAT", true) || name.equals("BDISK.DAT", true) ||
-                        name.equals("GDISK.DAT", true) || name.equals("AGAME.DAT", true) -> readFilePrefix(f, 256)
-                    f.length() <= 256L * 1024L -> runCatching { f.readBytes() }.getOrNull()
-                    else -> null
+                val key = name.lowercase(Locale.ROOT)
+                if (smallFileCache.containsKey(key)) {
+                    smallFileCache[key]
+                } else {
+                    val f = filesByLower[key]
+                    val bytes = when {
+                        f == null -> null
+                        key == "adisk.dat" || key == "bdisk.dat" ||
+                            key == "gdisk.dat" || key == "agame.dat" -> readFilePrefix(f, 256)
+                        f.length() <= 256L * 1024L -> runCatching { f.readBytes() }.getOrNull()
+                        else -> null
+                    }
+                    smallFileCache[key] = bytes
+                    bytes
                 }
             },
             getFileSize = { name ->
-                files.firstOrNull { it.name.equals(name, true) }?.length()
+                filesByLower[name.lowercase(Locale.ROOT)]?.length()
             }
         )
     }

@@ -311,20 +311,7 @@ class XSystem4Activity : SDLActivity() {
             GameModifierBridge.nativeSetLiveLocks(mask)
             return
         }
-        GameModifierBridge.nativeSetLiveLocks(GameModifierBridge.getSavedLockMask(this))
-        GameModifierBridge.setDohnaLiveLocks(GameModifierBridge.getSavedDohnaLockMask(this))
-        GameModifierBridge.setEvenicleLiveLocks(GameModifierBridge.getSavedEvenicleLockMask(this))
-        GameModifierBridge.setSrLiveLocks(GameModifierBridge.getSavedSrLockMask(this))
-        GameModifierBridge.setR01LiveLocks(GameModifierBridge.getSavedR01LockMask(this))
-        GameModifierBridge.setR02LiveLocks(GameModifierBridge.getSavedR02LockMask(this))
-        GameModifierBridge.setR03LiveLocks(GameModifierBridge.getSavedR03LockMask(this))
-        GameModifierBridge.setR08LiveLocks(GameModifierBridge.getSavedR08LockMask(this))
-        GameModifierBridge.setR09LiveLocks(GameModifierBridge.getSavedR09LockMask(this))
-        for (spec in GenericModifierRegistry.all) {
-            if (!spec.isSystem35) {
-                GameModifierBridge.setGenericLiveLocks(spec.id, GameModifierBridge.getSavedGenericLockMask(this, spec.id))
-            }
-        }
+        GameModifierBridge.syncAllSavedSystem4LocksToNative(this)
     }
 
     private fun applyImmersiveFullscreen() {
@@ -774,9 +761,10 @@ class XSystem4Activity : SDLActivity() {
                     if (dragging) {
                         val parentW = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
                         val parentH = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-                        params.leftMargin = (startLeft + dx).coerceIn(0, (parentW - v.width).coerceAtLeast(0))
-                        params.topMargin = (startTop + dy).coerceIn(0, (parentH - v.height).coerceAtLeast(0))
-                        v.layoutParams = params
+                        val targetLeft = (startLeft + dx).coerceIn(0, (parentW - v.width).coerceAtLeast(0))
+                        val targetTop = (startTop + dy).coerceIn(0, (parentH - v.height).coerceAtLeast(0))
+                        v.translationX = (targetLeft - startLeft).toFloat()
+                        v.translationY = (targetTop - startTop).toFloat()
                     }
                     true
                 }
@@ -784,11 +772,18 @@ class XSystem4Activity : SDLActivity() {
                     if (!dragging) {
                         setCtrlSkipLatched(!ctrlSkipLatched)
                     } else {
+                        params.leftMargin = startLeft + v.translationX.toInt()
+                        params.topMargin = startTop + v.translationY.toInt()
+                        v.translationX = 0f
+                        v.translationY = 0f
+                        v.layoutParams = params
                         updateCtrlPillAppearance()
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    v.translationX = 0f
+                    v.translationY = 0f
                     updateCtrlPillAppearance()
                     true
                 }
