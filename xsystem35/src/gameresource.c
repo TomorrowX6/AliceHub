@@ -150,7 +150,7 @@ bool initGameResourceFromDir(GameResource *gr, DIR *dir, const char *savedir, st
 			if (type < 0) continue;
 			if (!is_chs && chs_slot[type][dno]) continue;
 			if (is_chs) chs_slot[type][dno] = true;
-			free(gr->game_fname[type][dno]);
+			free((void *)gr->game_fname[type][dno]);
 			storeDataName(gr, type, dno, filename);
 			if (type == DRIFILE_SCO && (!basename || is_chs)) {
 				free(basename);

@@ -106,12 +106,31 @@ static bool read_index(int volume, drifiles *d, FILE *fp) {
 			return false;
 		}
 		uint32_t off = (uint32_t)LittleEndian_get3B(otbl, (int)(offset_index * 3)) << 8;
-		if (off != 0 && (off > filesize || filesize - off < 8)) {
-			free(otbl);
-			free(vol_offsets);
-			free(new_link);
-			free(new_offset);
-			return false;
+		if (off != 0) {
+			if (off > filesize || filesize - off < 8) {
+				free(otbl);
+				free(vol_offsets);
+				free(new_link);
+				free(new_offset);
+				return false;
+			}
+			uint8_t eh[8];
+			if (fseek(fp, (long)off, SEEK_SET) != 0 || fread(eh, sizeof(eh), 1, fp) != 1) {
+				free(otbl);
+				free(vol_offsets);
+				free(new_link);
+				free(new_offset);
+				return false;
+			}
+			uint32_t ptr = LittleEndian_getDW(eh, 0);
+			uint32_t size = LittleEndian_getDW(eh, 4);
+			if (ptr < 8 || (uint64_t)ptr + (uint64_t)size > (uint64_t)(filesize - off)) {
+				free(otbl);
+				free(vol_offsets);
+				free(new_link);
+				free(new_offset);
+				return false;
+			}
 		}
 		vol_offsets[i] = off;
 	}

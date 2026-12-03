@@ -3551,11 +3551,9 @@ bool vm_reset_requested(void)
 static void vm_execute(void)
 {
 	vm_execute_depth++;
-	uint32_t reset_poll_countdown = 0;
 	for (;;) {
 		uint16_t opcode;
-		if (unlikely((reset_poll_countdown++ & 0xffu) == 0 &&
-			     vm_reset_armed && vm_execute_depth == 1 &&
+		if (unlikely(vm_reset_armed && vm_execute_depth == 1 &&
 			     atomic_load_explicit(&vm_pending_reset, memory_order_relaxed))) {
 			if (atomic_load_explicit(&vm_pending_reset, memory_order_acquire)) {
 				atomic_store_explicit(&vm_pending_reset, false, memory_order_release);

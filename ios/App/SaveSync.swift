@@ -355,103 +355,6 @@ final class SaveSync {
         try result.get()
     }
 
-    private func deleteRemoteIfUnchanged(path: String, records: inout [String: Record]) {
-        guard let base = records[path], base.conflict == nil else {
-            records.removeValue(forKey: path)
-            return
-        }
-        let parts = path.split(separator: "/").map(String.init)
-        let remotePath = [game] + parts
-        guard let target = try? checkedURL(remotePath, under: folder),
-              files.fileExists(atPath: target.deletingLastPathComponent().path) else {
-            records.removeValue(forKey: path)
-            return
-        }
-        let coordinator = NSFileCoordinator()
-        var coordError: NSError?
-        coordinator.coordinate(writingItemAt: target, options: .forDeleting, error: &coordError) { coordinatedURL in
-            guard let verified = try? checkedURL(remotePath, under: folder),
-                  canonical(coordinatedURL).pathComponents == canonical(verified).pathComponents else { return }
-            guard let bytes = try? existingBytes(at: coordinatedURL) else { return }
-            if Self.digest(bytes) == base.hash {
-                try? files.removeItem(at: coordinatedURL)
-            }
-        }
-        records.removeValue(forKey: path)
-    }
-
-    func delete(_ entry: SaveManager.FileEntry, using manager: SaveManager) throws {
-        try manager.delete(entry)
-        var records = loadRecords()
-        deleteRemoteIfUnchanged(path: entry.path, records: &records)
-        try? saveRecords(records)
-    }
-
-    func clear(using manager: SaveManager) throws {
-        let existing = try manager.list()
-        try manager.clear()
-        var records = loadRecords()
-        for entry in existing {
-            deleteRemoteIfUnchanged(path: entry.path, records: &records)
-        }
-        try? saveRecords(records)
-    }
-
-    func conflictedPaths() -> [String] {
-        loadRecords().compactMap { $0.value.conflict != nil ? $0.key : nil }.sorted()
-    }
-
-    func clearConflictsAfterLocalReplace(paths: Set<String>? = nil) {
-        var records = loadRecords()
-        var changed = false
-        for (path, record) in records where record.conflict != nil {
-            if let paths, !paths.contains(path) { continue }
-            let parts = path.split(separator: "/").map(String.init)
-            let remotePath = [game] + parts
-            if let remoteSnapshot = try? coordinatedRead(path: remotePath, under: folder) {
-                records[path] = Record(hash: Self.digest(remoteSnapshot.data))
-            } else {
-                records.removeValue(forKey: path)
-            }
-            changed = true
-        }
-        if changed { try? saveRecords(records) }
-    }
-
-    func resolveConflict(path: String, keepLocal: Bool) throws {
-        let parts = path.split(separator: "/").map(String.init)
-        let localPath = ["Saves", game] + parts
-        let remotePath = [game] + parts
-        var records = loadRecords()
-        if keepLocal {
-            let source = try checkedURL(localPath, under: documents)
-            guard let localSnap = stableLocalSnapshot(source) else { throw Failure.targetChanged }
-            let remoteSnap = try? coordinatedRead(path: remotePath, under: folder)
-            let hash = Self.digest(localSnap.data)
-            let written = try coordinatedWrite(localSnap, path: remotePath, under: folder, expected: remoteSnap?.data,
-                                               isCancelled: { false }) {
-                guard let verified = try? checkedURL(localPath, under: documents),
-                      let current = stableLocalSnapshot(verified) else { return false }
-                return current.data.count == localSnap.data.count && current.modified == localSnap.modified
-                    && Self.digest(current.data) == hash
-            }
-            guard written == .written else { throw Failure.targetChanged }
-            records[path] = Record(hash: hash)
-        } else {
-            let remoteSnap = try coordinatedRead(path: remotePath, under: folder)
-            let localURL = try checkedURL(localPath, under: documents)
-            let localSnap = files.fileExists(atPath: localURL.path) ? stableLocalSnapshot(localURL) : nil
-            if localSnap != nil {
-                try beforeLocalChange()
-            }
-            let written = try coordinatedWrite(remoteSnap, path: localPath, under: documents, expected: localSnap?.data,
-                                               isCancelled: { false })
-            guard written == .written else { throw Failure.targetChanged }
-            records[path] = Record(hash: Self.digest(remoteSnap.data))
-        }
-        try saveRecords(records)
-    }
-
     @discardableResult func sync(mode: Mode = .twoWay, isCancelled: () -> Bool = { false }) throws -> Summary {
         var summary = Summary()
         guard !isCancelled() else { return summary }
@@ -573,6 +476,103 @@ final class SaveSync {
             records.removeValue(forKey: rename.source)
         }
         return summary
+    }
+
+    private func deleteRemoteIfUnchanged(path: String, records: inout [String: Record]) {
+        guard let base = records[path], base.conflict == nil else {
+            records.removeValue(forKey: path)
+            return
+        }
+        let parts = path.split(separator: "/").map(String.init)
+        let remotePath = [game] + parts
+        guard let target = try? checkedURL(remotePath, under: folder),
+              files.fileExists(atPath: target.deletingLastPathComponent().path) else {
+            records.removeValue(forKey: path)
+            return
+        }
+        let coordinator = NSFileCoordinator()
+        var coordError: NSError?
+        coordinator.coordinate(writingItemAt: target, options: .forDeleting, error: &coordError) { coordinatedURL in
+            guard let verified = try? checkedURL(remotePath, under: folder),
+                  canonical(coordinatedURL).pathComponents == canonical(verified).pathComponents else { return }
+            guard let bytes = try? existingBytes(at: coordinatedURL) else { return }
+            if Self.digest(bytes) == base.hash {
+                try? files.removeItem(at: coordinatedURL)
+            }
+        }
+        records.removeValue(forKey: path)
+    }
+
+    func delete(_ entry: SaveManager.FileEntry, using manager: SaveManager) throws {
+        try manager.delete(entry)
+        var records = loadRecords()
+        deleteRemoteIfUnchanged(path: entry.path, records: &records)
+        try? saveRecords(records)
+    }
+
+    func clear(using manager: SaveManager) throws {
+        let existing = try manager.list()
+        try manager.clear()
+        var records = loadRecords()
+        for entry in existing {
+            deleteRemoteIfUnchanged(path: entry.path, records: &records)
+        }
+        try? saveRecords(records)
+    }
+
+    func conflictedPaths() -> [String] {
+        loadRecords().compactMap { $0.value.conflict != nil ? $0.key : nil }.sorted()
+    }
+
+    func clearConflictsAfterLocalReplace(paths: Set<String>? = nil) {
+        var records = loadRecords()
+        var changed = false
+        for (path, record) in records where record.conflict != nil {
+            if let paths, !paths.contains(path) { continue }
+            let parts = path.split(separator: "/").map(String.init)
+            let remotePath = [game] + parts
+            if let remoteSnapshot = try? coordinatedRead(path: remotePath, under: folder) {
+                records[path] = Record(hash: Self.digest(remoteSnapshot.data))
+            } else {
+                records.removeValue(forKey: path)
+            }
+            changed = true
+        }
+        if changed { try? saveRecords(records) }
+    }
+
+    func resolveConflict(path: String, keepLocal: Bool) throws {
+        let parts = path.split(separator: "/").map(String.init)
+        let localPath = ["Saves", game] + parts
+        let remotePath = [game] + parts
+        var records = loadRecords()
+        if keepLocal {
+            let source = try checkedURL(localPath, under: documents)
+            guard let localSnap = stableLocalSnapshot(source) else { throw Failure.targetChanged }
+            let remoteSnap = try? coordinatedRead(path: remotePath, under: folder)
+            let hash = Self.digest(localSnap.data)
+            let written = try coordinatedWrite(localSnap, path: remotePath, under: folder, expected: remoteSnap?.data,
+                                               isCancelled: { false }) {
+                guard let verified = try? checkedURL(localPath, under: documents),
+                      let current = stableLocalSnapshot(verified) else { return false }
+                return current.data.count == localSnap.data.count && current.modified == localSnap.modified
+                    && Self.digest(current.data) == hash
+            }
+            guard written == .written else { throw Failure.targetChanged }
+            records[path] = Record(hash: hash)
+        } else {
+            let remoteSnap = try coordinatedRead(path: remotePath, under: folder)
+            let localURL = try checkedURL(localPath, under: documents)
+            let localSnap = files.fileExists(atPath: localURL.path) ? stableLocalSnapshot(localURL) : nil
+            if localSnap != nil {
+                try beforeLocalChange()
+            }
+            let written = try coordinatedWrite(remoteSnap, path: localPath, under: documents, expected: localSnap?.data,
+                                               isCancelled: { false })
+            guard written == .written else { throw Failure.targetChanged }
+            records[path] = Record(hash: Self.digest(remoteSnap.data))
+        }
+        try saveRecords(records)
     }
 }
 
