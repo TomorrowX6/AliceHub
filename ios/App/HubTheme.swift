@@ -505,18 +505,18 @@ enum HubAppearanceTransition {
         }
     }
 
+    private static func applyPaletteChrome(to windows: [UIWindow]) {
+        UITableView.appearance().backgroundColor = UIColor(HubTheme.background)
+        UITableViewCell.appearance().backgroundColor = UIColor(HubTheme.surface)
+        let tint = UIColor(HubTheme.primary)
+        for window in windows {
+            window.tintColor = tint
+        }
+    }
+
     static func transitionPalette(commit: () -> Void) {
         let windows = allWindows
         let visibleWindows = windows.filter { !$0.isHidden && $0.alpha > 0 }
-        let applyChanges = {
-            commit()
-            UITableView.appearance().backgroundColor = UIColor(HubTheme.background)
-            UITableViewCell.appearance().backgroundColor = UIColor(HubTheme.surface)
-            let tint = UIColor(HubTheme.primary)
-            for window in windows {
-                window.tintColor = tint
-            }
-        }
 
         guard !visibleWindows.isEmpty, !UIAccessibility.isReduceMotionEnabled else {
             for window in windows {
@@ -525,11 +525,15 @@ enum HubAppearanceTransition {
                     existing.removeFromSuperview()
                 }
             }
-            applyChanges()
+            commit()
+            applyPaletteChrome(to: windows)
             return
         }
 
-        runSnapshotCrossDissolve(windows: windows, visibleWindows: visibleWindows, commit: applyChanges)
+        runSnapshotCrossDissolve(windows: windows, visibleWindows: visibleWindows) {
+            commit()
+            applyPaletteChrome(to: windows)
+        }
     }
 
     private static func runSnapshotCrossDissolve(
