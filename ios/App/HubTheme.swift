@@ -121,7 +121,7 @@ enum HubPalette: String, CaseIterable, Identifiable {
                     primary: Self.rgb(0x6E46B8), onPrimary: Self.rgb(0xFFFFFF),
                     primaryChip: Self.rgb(0x512DA8), primaryChipBackground: Self.rgb(0xE6DCFB))
         case .custom:
-            let seed = Self.parseHex(customHex) ?? Self.parseHex(defaultCustomHex)!
+            let seed = Self.parseHex(customHex) ?? Self.parseHex(Self.defaultCustomHex)!
             return Self.deriveCustomTokens(seed: seed, isDark: isDark)
         }
     }
@@ -321,10 +321,10 @@ struct HubListStyle: ViewModifier {
 
 struct HubPrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration)
+        ButtonBody(configuration: configuration)
     }
 
-    private struct Body: View {
+    private struct ButtonBody: View {
         @Environment(\.hubThemeRevision) private var themeRevision
         let configuration: Configuration
 
