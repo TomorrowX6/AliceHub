@@ -550,6 +550,8 @@
     <string name="storage_location_public">Shared</string>
     <string name="storage_location_private">App-specific</string>
     <string name="storage_location_pending">Access needed</string>
+    <string name="storage_path_directory">Path: %1$s</string>
+    <string name="storage_path_games_and_saves">Games: %1$s\nSaves: %2$s</string>
     <string name="onboarding_online_intro">Download games and updates directly from AliceHub. You can enable or disable this anytime in Settings.</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_storage">Downloads &amp; storage</string>

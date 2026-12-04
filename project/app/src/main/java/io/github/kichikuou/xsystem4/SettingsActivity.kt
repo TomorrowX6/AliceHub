@@ -229,6 +229,7 @@ class SettingsActivity : ThemedActivity() {
             else -> R.string.storage_location_public
         }
         findViewById<TextView>(R.id.value_settings_storage).setText(label)
+        findViewById<TextView>(R.id.subtitle_settings_storage)?.text = AppStorage.activeDisplayPath(this)
     }
 
     private fun showStorageLocationDialog() {

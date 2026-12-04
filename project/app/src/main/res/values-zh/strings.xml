@@ -549,6 +549,8 @@
     <string name="storage_location_public">公共储存</string>
     <string name="storage_location_private">应用专属</string>
     <string name="storage_location_pending">待授权</string>
+    <string name="storage_path_directory">目录：%1$s</string>
+    <string name="storage_path_games_and_saves">游戏：%1$s\n存档：%2$s</string>
     <string name="onboarding_online_intro">直接在 AliceHub 中下载游戏与更新，之后可在设置中开启或关闭。</string>
     <string name="settings_section_appearance">外观与显示</string>
     <string name="settings_section_storage">下载与储存</string>
