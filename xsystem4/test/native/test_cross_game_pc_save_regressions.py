@@ -835,6 +835,54 @@ int main(int argc, char **argv) {
     s = GetADVLogText(0, 0);
     assert(strcmp(s->text, "OldLine") == 0); free_string(s);
 
+    /* Codex P2 regression: exact 24-byte legacy empty page (have_window=0 + pad) must NOT disable logging */
+    {
+        uint8_t leg_empty_24[24] = {
+            'A','D','L',0,  1,0,0,0,  1,0,0,0,  1,0,0,0,  0,  0,0,0,0,  0,  0,0
+        };
+        int32_t leg_words[6];
+        memcpy(leg_words, leg_empty_24, sizeof(leg_empty_24));
+        struct page *p_le = make_int_array(leg_words, 6);
+        assert(Load(&p_le));
+        assert(IsEnable() == true);
+        assert(GetNumofADVLog() == 0);
+        struct string *tw = cstr_to_string("win_after");
+        struct string *tt = cstr_to_string("recorded_ok");
+        AddText(tt, tw);
+        assert(GetNumofADVLog() == 1);
+        s = GetADVLogText(0, 0);
+        assert(strcmp(s->text, "recorded_ok") == 0); free_string(s);
+        free_string(tw); free_string(tt);
+        free_page(p_le);
+    }
+    /* New Save() on empty disabled history writes count=0 -> unambiguous disabled round-trip */
+    {
+        Clear();
+        SetEnable(false);
+        struct page *p_dis = NULL;
+        assert(Save(&p_dis));
+        Clear();
+        assert(IsEnable() == true);
+        assert(Load(&p_dis));
+        assert(IsEnable() == false);
+        free_page(p_dis);
+    }
+    /* Native disabled 1-entry history with non-empty text and empty current_window stays disabled */
+    {
+        Clear();
+        struct string *ew = cstr_to_string("");
+        struct string *et = cstr_to_string("kept");
+        AddText(et, ew);
+        SetEnable(false);
+        struct page *p_nt = NULL;
+        assert(Save(&p_nt));
+        Clear();
+        assert(Load(&p_nt));
+        assert(IsEnable() == false && GetNumofADVLog() == 1);
+        free_string(ew); free_string(et);
+        free_page(p_nt);
+    }
+
     /* 2. MsgSkip.msk native format + System 4.3 adv_flags round-trip */
     {
         char mpath[512];

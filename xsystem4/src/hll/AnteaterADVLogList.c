@@ -179,7 +179,6 @@ static bool Save(struct page **out)
 	buffer_init(&b, NULL, 0);
 	buffer_write_bytes(&b, (const uint8_t *)"ADL\0", 4);
 	buffer_write_int32(&b, 1);
-	current();
 	int count = history.count;
 	buffer_write_int32(&b, count);
 	for (int i = 0; i < count; i++) {
@@ -218,6 +217,28 @@ static struct string *read_string(struct buffer *b)
 	struct string *s = make_string((char *)buffer_data(b), end - buffer_data(b));
 	buffer_skip(b, s->size + 1);
 	return s;
+}
+
+static bool trailing_pad_is_zero(struct buffer *b)
+{
+	size_t rem = buffer_remaining(b);
+	if (rem > 3)
+		return false;
+	const uint8_t *p = buffer_data(b);
+	for (size_t i = 0; i < rem; i++) {
+		if (p[i] != 0)
+			return false;
+	}
+	return true;
+}
+
+static bool entry_has_no_text(const struct history_entry *e)
+{
+	for (int i = 0; i < e->nr_lines; i++) {
+		if (e->lines[i] && e->lines[i]->size > 0)
+			return false;
+	}
+	return true;
 }
 
 static bool load_adl_v1(const uint8_t *raw, size_t raw_size, bool native_pc,
@@ -268,14 +289,14 @@ static bool load_adl_v1(const uint8_t *raw, size_t raw_size, bool native_pc,
 		struct string *win = read_string(&b);
 		if (!win)
 			return false;
-		if (buffer_remaining(&b) > 3) {
+		if (!trailing_pad_is_zero(&b)) {
 			free_string(win);
 			return false;
 		}
 		*enabled_out = (en != 0);
 		*window_out = win;
 	} else {
-		if (buffer_remaining(&b) > 3)
+		if (!trailing_pad_is_zero(&b))
 			return false;
 		*enabled_out = true;
 		*window_out = NULL;
@@ -295,13 +316,35 @@ static bool Load(struct page **in)
 	bool loaded_enabled = true;
 	struct string *loaded_window = NULL;
 	bool valid = load_adl_v1(b.buf, raw_size, true, loaded, &loaded_enabled, &loaded_window);
-	if (!valid) {
-		clear_history(loaded);
-		if (loaded_window) {
-			free_string(loaded_window);
-			loaded_window = NULL;
+	/*
+	 * Legacy xsystem4 saves with a single empty/windowless page (e.g. right after
+	 * AddNewPage() before any text) emit have_window=0 plus 1..3 zero pad bytes,
+	 * which collides byte-for-byte with native enabled=0 + empty current_window.
+	 * Resolve that exact overlap in favor of legacy (enabled=true) so loading old
+	 * saves never silently disables history.
+	 */
+	bool ambiguous_legacy_empty = valid && loaded->count == 1 && !loaded_enabled
+		&& (!loaded_window || loaded_window->size == 0)
+		&& entry_has_no_text(&loaded->entries[0]);
+	if (!valid || ambiguous_legacy_empty) {
+		struct history *legacy_loaded = xcalloc(1, sizeof(*legacy_loaded));
+		bool legacy_enabled = true;
+		struct string *legacy_window = NULL;
+		if (load_adl_v1(b.buf, raw_size, false, legacy_loaded, &legacy_enabled, &legacy_window)) {
+			clear_history(loaded);
+			free(loaded);
+			if (loaded_window)
+				free_string(loaded_window);
+			loaded = legacy_loaded;
+			loaded_enabled = legacy_enabled;
+			loaded_window = legacy_window;
+			valid = true;
+		} else {
+			clear_history(legacy_loaded);
+			free(legacy_loaded);
+			if (legacy_window)
+				free_string(legacy_window);
 		}
-		valid = load_adl_v1(b.buf, raw_size, false, loaded, &loaded_enabled, &loaded_window);
 	}
 	if (valid) {
 		Clear();
