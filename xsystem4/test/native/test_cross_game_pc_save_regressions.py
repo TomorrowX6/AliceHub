@@ -1026,10 +1026,12 @@ int main(int argc, char **argv) {
             )
             self.assertIn("SYS43_HLLS_OK", out)
 
-        # Separate lean test for SystemService_Load native backup_save_files vs legacy game_variables
+        # Separate lean test for SystemService_Save / SystemService_Load round-trip (native PC backups,
+        # legacy game_variables, and combined variables + backups)
         ss_src = (ROOT / "src/hll/SystemService.c").read_text(encoding="utf-8")
-        m_fn = re.search(r"static bool system_service_load_native_pc\(.*?\n\}\n", ss_src, re.DOTALL)
-        assert m_fn, "system_service_load_native_pc not found"
+        i_ss = ss_src.index("static void system_service_clear_backup_files(void)")
+        j_ss = ss_src.index("static void SystemService_ModuleFini(void)", i_ss)
+        ss_blk = ss_src[i_ss:j_ss]
         ss_harness = (
             """
 #include <assert.h>
@@ -1040,24 +1042,94 @@ int main(int argc, char **argv) {
 #include <string.h>
 #include "system4.h"
 #include "system4/little_endian.h"
+#include "system4/string.h"
+#include "vm/page.h"
 
+struct service_variable {
+    struct string *key;
+    struct string *value;
+    struct service_variable *next;
+};
+static struct service_variable *game_variables = NULL;
 static char **backup_save_files = NULL;
 static int nr_backup_save_files = 0;
+
+static void service_variable_clear(struct service_variable **head) {
+    struct service_variable *v = *head;
+    while (v) {
+        struct service_variable *next = v->next;
+        free_string(v->key); free_string(v->value); free(v);
+        v = next;
+    }
+    *head = NULL;
+}
+static void service_variable_set(struct service_variable **head, struct string *k, struct string *val) {
+    struct service_variable *n = xcalloc(1, sizeof(*n));
+    n->key = string_dup(k); n->value = string_dup(val); n->next = *head; *head = n;
+}
+struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init) {
+    (void)st;(void)init;
+    struct page *p = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * (size_t)(dims[0].i > 0 ? dims[0].i : 1));
+    p->type = ARRAY_PAGE; p->a_type = dt; p->array.rank = rank; p->nr_vars = dims[0].i;
+    return p;
+}
+void delete_page_vars(struct page *p) { (void)p; }
+void free_page(struct page *p) { free(p); }
 """
-            + m_fn.group(0)
-            + bytes_to_c_u8_array("ss_nat", bytes(ss_nat))
+            + ss_blk
+            + bytes_to_c_i32_array("ss_nat_words", bytes(ss_nat))
             + """
+static struct page *make_i32_page(const int32_t *w, int n) {
+    union vm_value d = { .i = n };
+    struct page *p = alloc_array(1, &d, AIN_ARRAY_INT, 0, false);
+    for (int i = 0; i < n; i++) p->values[i].i = w[i];
+    return p;
+}
+
 int main(void) {
-    assert(system_service_load_native_pc(ss_nat, sizeof(ss_nat)));
+    /* 1. Import native PC backup list, re-save, reset state, reload -> backups preserved! */
+    struct page *p_nat = make_i32_page(ss_nat_words, (int)(sizeof(ss_nat_words)/4));
+    assert(SystemService_Load(&p_nat));
     assert(nr_backup_save_files == 2);
     assert(strcmp(backup_save_files[0], "bak1.asd") == 0);
     assert(strcmp(backup_save_files[1], "bak2.asd") == 0);
-    /* Legacy game_variables buffer (count=1, key="foo", val="bar") must NOT match native format */
-    uint8_t leg[] = { 1,0,0,0, 'f','o','o',0, 'b','a','r',0 };
+
+    struct page *p_saved = NULL;
+    assert(SystemService_Save(&p_saved));
+    system_service_clear_backup_files();
+    assert(nr_backup_save_files == 0);
+    assert(SystemService_Load(&p_saved));
+    assert(nr_backup_save_files == 2);
+    assert(strcmp(backup_save_files[0], "bak1.asd") == 0);
+    assert(strcmp(backup_save_files[1], "bak2.asd") == 0);
+    free_page(p_saved); p_saved = NULL;
+
+    /* 2. Combined game_variables + backup_save_files round-trip */
+    struct string *k = cstr_to_string("foo");
+    struct string *v = cstr_to_string("bar");
+    service_variable_set(&game_variables, k, v);
+    free_string(k); free_string(v);
+    assert(SystemService_Save(&p_saved));
+    service_variable_clear(&game_variables);
+    system_service_clear_backup_files();
+    assert(SystemService_Load(&p_saved));
+    assert(game_variables && strcmp(game_variables->key->text, "foo") == 0 && strcmp(game_variables->value->text, "bar") == 0);
+    assert(nr_backup_save_files == 2 && strcmp(backup_save_files[0], "bak1.asd") == 0 && strcmp(backup_save_files[1], "bak2.asd") == 0);
+    free_page(p_saved); p_saved = NULL;
+
+    /* 3. Legacy game_variables-only buffer still loads cleanly */
+    uint8_t leg[] = { 1,0,0,0, 'a','b','c',0, 'x','y','z',0 };
+    int32_t leg_w[3];
+    memcpy(leg_w, leg, sizeof(leg));
+    struct page *p_leg = make_i32_page(leg_w, 3);
     assert(!system_service_load_native_pc(leg, sizeof(leg)));
-    assert(nr_backup_save_files == 2); /* untouched! */
-    for (int i = 0; i < nr_backup_save_files; i++) free(backup_save_files[i]);
-    free(backup_save_files);
+    assert(SystemService_Load(&p_leg));
+    assert(game_variables && strcmp(game_variables->key->text, "abc") == 0 && strcmp(game_variables->value->text, "xyz") == 0);
+    assert(nr_backup_save_files == 0);
+
+    free_page(p_nat); free_page(p_leg);
+    service_variable_clear(&game_variables);
+    system_service_clear_backup_files();
     printf("SYSSVC_OK\\n");
     return 0;
 }
@@ -1065,8 +1137,8 @@ int main(void) {
         )
         out2 = compile_and_run(
             ss_harness,
-            extra_sources=[LIBSYS4_SRC / "system.c"],
-            extra_flags=[f"-I{LIBSYS4_INC}"],
+            extra_sources=[LIBSYS4_SRC / "system.c", LIBSYS4_SRC / "string.c", LIBSYS4_SRC / "utfsjis.c", LIBSYS4_SRC / "file.c"],
+            extra_flags=[f"-I{ROOT / 'include'}", f"-I{LIBSYS4_INC}"],
         )
         self.assertIn("SYSSVC_OK", out2)
 
