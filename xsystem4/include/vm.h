@@ -155,6 +155,7 @@ void vm_request_reset(void);
 bool vm_reset_requested(void);
 void vm_delegate_on_remove(struct page *page, int index);
 void vm_delegate_reset_call_stack(void);
+void vm_delegate_restore_call_frame(int dg_slot, int cursor, int end, int32_t call_depth, int32_t dg_sp);
 
 extern bool vm_reset_once;
 

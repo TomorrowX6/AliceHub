@@ -888,6 +888,18 @@ static void dg_call_stack_push(int dg_slot, int cursor, int end, int32_t call_de
 	};
 }
 
+void vm_delegate_restore_call_frame(int dg_slot, int cursor, int end, int32_t call_depth, int32_t dg_sp)
+{
+	dg_call_stack_push(dg_slot, cursor, end, call_depth, dg_sp);
+	if (delegate_slot_valid(dg_slot)) {
+		struct page *page = heap[dg_slot].page;
+		if (page && page->type == DELEGATE_PAGE) {
+			page->delegate.cursor = cursor;
+			page->delegate.end = end;
+		}
+	}
+}
+
 static void dg_call_sync_page(int dg_slot, struct page *page)
 {
 	if (!page)

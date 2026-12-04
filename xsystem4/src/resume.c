@@ -26,6 +26,7 @@
 #include "system4.h"
 #include "system4/file.h"
 #include "system4/instructions.h"
+#include "system4/little_endian.h"
 #include "system4/savefile.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
@@ -1995,6 +1996,148 @@ static void load_json_image(const char *key, const char *path)
 	cJSON_Delete(save);
 }
 
+struct native_dg_frame_desc {
+	int32_t call_depth;
+	int nargs;
+	int callee_fno;
+	int callee_obj;
+	int matched_pos;
+	int matched_slot;
+	int matched_cursor;
+	int matched_numof;
+};
+
+static bool native_dg_match_at(int pos, const struct native_dg_frame_desc *desc,
+		int *slot_out, int *cursor_out, int *numof_out)
+{
+	if (pos < 0 || pos + 1 >= stack_ptr)
+		return false;
+	int dg_slot = stack[pos].i;
+	int cursor = stack[pos + 1].i;
+	if (dg_slot <= 0 || (size_t)dg_slot >= heap_size || heap[dg_slot].ref <= 0
+			|| heap[dg_slot].type != VM_PAGE || !heap[dg_slot].page
+			|| heap[dg_slot].page->type != DELEGATE_PAGE)
+		return false;
+	struct page *page = heap[dg_slot].page;
+	int width = ain->version >= 11 ? 4 : 3;
+	int numof = page->nr_vars / width;
+	if (cursor < 1 || cursor > numof)
+		return false;
+	int idx = (cursor - 1) * width;
+	int obj = page->values[idx + 0].i;
+	int fun = page->values[idx + 1].i;
+	uint32_t seq = (uint32_t)page->values[idx + 2].i;
+	if (fun != desc->callee_fno || obj != desc->callee_obj || heap_get_seq(obj) != seq)
+		return false;
+	*slot_out = dg_slot;
+	*cursor_out = cursor;
+	*numof_out = numof;
+	return true;
+}
+
+static bool search_native_dg_frames(struct native_dg_frame_desc *frames, int nr_frames,
+		int idx, int min_pos, int *steps)
+{
+	if (idx == nr_frames)
+		return true;
+	int start = min_pos + frames[idx].nargs;
+	for (int p = start; p + 1 < stack_ptr; p++) {
+		if (++(*steps) > 4096)
+			return false;
+		int dg_slot = 0, cursor = 0, numof = 0;
+		if (!native_dg_match_at(p, &frames[idx], &dg_slot, &cursor, &numof))
+			continue;
+		frames[idx].matched_pos = p;
+		frames[idx].matched_slot = dg_slot;
+		frames[idx].matched_cursor = cursor;
+		frames[idx].matched_numof = numof;
+		if (search_native_dg_frames(frames, nr_frames, idx + 1, p + 2, steps))
+			return true;
+	}
+	return false;
+}
+
+/* Native Windows Sys42/Sys43 VM (rsave < v14) pushes an extra iteration cursor
+ * integer onto the VM stack on top of dg_page for every active DG_CALL frame:
+ *   [arg0, ..., argN-1, dg_page, cursor]
+ * whereas xsystem4 stores [arg0, ..., argN-1, dg_page] on the VM stack and
+ * tracks cursor/end in dg_call_stack. Detect native PC DG_CALL frames by
+ * matching every active DG_CALL call-stack frame against (dg_page, cursor) on
+ * the VM stack, strip the cursor slots, and restore dg_call_stack frames.
+ */
+static void normalize_native_dg_call_stack(struct rsave *save)
+{
+	if (save->version >= 14 || ain->nr_delegates <= 0 || call_stack_ptr < 2 || stack_ptr < 2)
+		return;
+
+	int dg_width = instruction_width(DG_CALL);
+	if (dg_width <= 0)
+		return;
+
+	int nr_frames = 0;
+	for (int i = 0; i < call_stack_ptr - 1; i++) {
+		uint32_t ret = call_stack[i + 1].return_address;
+		uint32_t caller_addr = ain->functions[call_stack[i].fno].address;
+		if (ret >= (uint32_t)dg_width && ret <= ain->code_size
+				&& ret - (uint32_t)dg_width >= caller_addr
+				&& get_opcode(ret - (uint32_t)dg_width) == DG_CALL) {
+			nr_frames++;
+		}
+	}
+	if (nr_frames == 0)
+		return;
+
+	struct native_dg_frame_desc *frames = xcalloc((size_t)nr_frames, sizeof(*frames));
+	int k = 0;
+	for (int i = 0; i < call_stack_ptr - 1; i++) {
+		uint32_t ret = call_stack[i + 1].return_address;
+		uint32_t caller_addr = ain->functions[call_stack[i].fno].address;
+		if (ret < (uint32_t)dg_width || ret > ain->code_size
+				|| ret - (uint32_t)dg_width < caller_addr
+				|| get_opcode(ret - (uint32_t)dg_width) != DG_CALL)
+			continue;
+		int32_t dg_no = (int32_t)LittleEndian_getDW(ain->code, ret - (uint32_t)dg_width + 2);
+		if (dg_no < 0 || dg_no >= ain->nr_delegates) {
+			free(frames);
+			return;
+		}
+		frames[k++] = (struct native_dg_frame_desc) {
+			.call_depth = i + 1,
+			.nargs = max(0, ain->delegates[dg_no].nr_arguments),
+			.callee_fno = call_stack[i + 1].fno,
+			.callee_obj = call_stack[i + 1].has_struct_page ? call_stack[i + 1].struct_page : -1,
+		};
+	}
+
+	int steps = 0;
+	if (!search_native_dg_frames(frames, nr_frames, 0, 0, &steps)) {
+		free(frames);
+		return;
+	}
+
+	/* Strip the matched cursor slots (matched_pos + 1) from the VM stack */
+	int dst = 0;
+	int next_skip = 0;
+	for (int src = 0; src < stack_ptr; src++) {
+		if (next_skip < nr_frames && src == frames[next_skip].matched_pos + 1) {
+			next_skip++;
+			continue;
+		}
+		stack[dst++] = stack[src];
+	}
+	stack_ptr = dst;
+
+	/* Restore xsystem4 dg_call_stack frames with the exact saved cursors */
+	for (int i = 0; i < nr_frames; i++) {
+		int32_t new_dg_sp = frames[i].matched_pos - i;
+		vm_delegate_restore_call_frame(frames[i].matched_slot,
+			frames[i].matched_cursor, frames[i].matched_numof,
+			frames[i].call_depth, new_dg_sp);
+	}
+
+	free(frames);
+}
+
 static enum savefile_error load_rsave_image(const char *key, const char *path)
 {
 	char *full_path = savedir_path(path);
@@ -2010,6 +2153,7 @@ static enum savefile_error load_rsave_image(const char *key, const char *path)
 	load_rsave_heap(save, key);
 	load_rsave_call_stack(save);
 	load_rsave_stack(save);
+	normalize_native_dg_call_stack(save);
 	rsave_free(save);
 	return SAVEFILE_SUCCESS;
 }

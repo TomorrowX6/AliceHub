@@ -15,6 +15,11 @@
  */
 
 #include <assert.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "system4/little_endian.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
 
@@ -302,13 +307,220 @@ bool ADVLogList_Save(struct page **iarray)
 	return true;
 }
 
+struct adl_bin_reader {
+	const uint8_t *data;
+	size_t size;
+	size_t pos;
+	bool error;
+};
+
+static uint8_t adl_bin_read_u8(struct adl_bin_reader *r)
+{
+	if (r->error || r->pos >= r->size) {
+		r->error = true;
+		return 0;
+	}
+	return r->data[r->pos++];
+}
+
+static int32_t adl_bin_read_i32(struct adl_bin_reader *r)
+{
+	if (r->error || r->size - r->pos < 4) {
+		r->error = true;
+		return 0;
+	}
+	int32_t v = (int32_t)LittleEndian_getDW(r->data, r->pos);
+	r->pos += 4;
+	return v;
+}
+
+static struct string *adl_bin_read_cstr(struct adl_bin_reader *r, bool alloc)
+{
+	if (r->error || r->pos >= r->size) {
+		r->error = true;
+		return NULL;
+	}
+	const uint8_t *start = r->data + r->pos;
+	const uint8_t *end = memchr(start, 0, r->size - r->pos);
+	if (!end) {
+		r->error = true;
+		return NULL;
+	}
+	size_t len = (size_t)(end - start);
+	r->pos += len + 1;
+	if (!alloc)
+		return NULL;
+	return make_string((const char *)start, len);
+}
+
+static bool adl_bin_skip_entry(struct adl_bin_reader *r, int version)
+{
+	int32_t nr_lines = adl_bin_read_i32(r);
+	if (r->error || nr_lines < 0 || nr_lines > 10000) {
+		r->error = true;
+		return false;
+	}
+	for (int32_t j = 0; j < nr_lines; j++) {
+		adl_bin_read_cstr(r, false);
+		if (r->error)
+			return false;
+	}
+	int32_t nr_voices = adl_bin_read_i32(r);
+	if (r->error || nr_voices < 0 || nr_voices > 10000) {
+		r->error = true;
+		return false;
+	}
+	if (version == 1) {
+		for (int32_t j = 0; j < nr_voices; j++) {
+			adl_bin_read_cstr(r, false);
+			if (r->error)
+				return false;
+		}
+	} else {
+		if ((size_t)nr_voices > (r->size - r->pos) / 4) {
+			r->error = true;
+			return false;
+		}
+		r->pos += (size_t)nr_voices * 4;
+	}
+	return true;
+}
+
+/* Native PC AnteaterADVEngine.dll / Rance03.exe packed binary "ADL\0" format:
+ *   4B "ADL\0", i32 version (0=int voices, 1=cstr voices), i32 count,
+ *   count * (i32 nr_lines, cstr[nr_lines], i32 nr_voices, voice[nr_voices]),
+ *   u8 enabled, [i32 extra (required in v1, optional in v0)], 0..3 pad bytes.
+ */
+static bool load_native_adv_log(struct page *data)
+{
+	if (!data || data->type != ARRAY_PAGE || data->array.rank != 1)
+		return false;
+	if (data->a_type != AIN_ARRAY_INT
+			&& (data->a_type != AIN_ARRAY || data->array.element_type.data != AIN_INT))
+		return false;
+	if (data->nr_vars < 4 || data->nr_vars > INT_MAX / 4)
+		return false;
+	if ((uint32_t)data->values[0].i != 0x004c4441u) /* "ADL\0" */
+		return false;
+
+	size_t raw_size = (size_t)data->nr_vars * 4;
+	uint8_t *raw = malloc(raw_size);
+	if (!raw)
+		return false;
+	for (int i = 0; i < data->nr_vars; i++)
+		LittleEndian_putDW(raw, (size_t)i * 4, (uint32_t)data->values[i].i);
+
+	/* Pass 1: validate entire stream before mutating live log state */
+	struct adl_bin_reader r = { .data = raw, .size = raw_size, .pos = 4, .error = false };
+	int32_t version = adl_bin_read_i32(&r);
+	int32_t nr_pages = adl_bin_read_i32(&r);
+	if (r.error || (version != 0 && version != 1) || nr_pages < 0 || nr_pages > 10000) {
+		free(raw);
+		return false;
+	}
+	for (int32_t i = 0; i < nr_pages; i++) {
+		if (!adl_bin_skip_entry(&r, version)) {
+			free(raw);
+			return false;
+		}
+	}
+	uint8_t enabled_byte = adl_bin_read_u8(&r);
+	if (r.error || enabled_byte > 1) {
+		free(raw);
+		return false;
+	}
+	if (version == 1) {
+		(void)adl_bin_read_i32(&r);
+		if (r.error || r.size - r.pos >= 4) {
+			free(raw);
+			return false;
+		}
+	} else {
+		size_t rem = r.size - r.pos;
+		if (rem >= 8) {
+			free(raw);
+			return false;
+		}
+	}
+
+	/* Pass 2: populate log circular buffer (keeping up to LOG_BUFFER_SIZE most recent) */
+	ADVLogList_Clear();
+	enabled = (enabled_byte == 1);
+
+	if (nr_pages == 0) {
+		ensure_log();
+		free(raw);
+		return true;
+	}
+
+	struct adl_bin_reader r2 = { .data = raw, .size = raw_size, .pos = 12, .error = false };
+	int32_t skip = nr_pages > LOG_BUFFER_SIZE ? nr_pages - LOG_BUFFER_SIZE : 0;
+	for (int32_t i = 0; i < skip; i++)
+		adl_bin_skip_entry(&r2, version);
+
+	int32_t keep = nr_pages - skip;
+	logs = xcalloc(LOG_BUFFER_SIZE, sizeof(struct adv_log));
+	log_first = 0;
+	log_last = (unsigned)(keep - 1);
+
+	for (int32_t i = 0; i < keep; i++) {
+		struct adv_log *log = &logs[i];
+		int32_t nr_lines = adl_bin_read_i32(&r2);
+		if (nr_lines == 0) {
+			init_log(log);
+		} else {
+			log->lines = xcalloc((size_t)nr_lines, sizeof(struct string*));
+			for (int32_t j = 0; j < nr_lines; j++)
+				log->lines[j] = adl_bin_read_cstr(&r2, true);
+			log->nr_lines = (unsigned)nr_lines;
+		}
+
+		int32_t nr_voices = adl_bin_read_i32(&r2);
+		if (nr_voices > 0) {
+			if (version == 1) {
+				if (adv_string_voices) {
+					log->voice_names = xcalloc((size_t)nr_voices, sizeof(struct string*));
+					for (int32_t j = 0; j < nr_voices; j++)
+						log->voice_names[j] = adl_bin_read_cstr(&r2, true);
+				} else {
+					log->voices = xcalloc((size_t)nr_voices, sizeof(int));
+					for (int32_t j = 0; j < nr_voices; j++) {
+						struct string *vs = adl_bin_read_cstr(&r2, true);
+						log->voices[j] = vs ? atoi(vs->text) : 0;
+						if (vs)
+							free_string(vs);
+					}
+				}
+			} else {
+				if (adv_string_voices) {
+					log->voice_names = xcalloc((size_t)nr_voices, sizeof(struct string*));
+					for (int32_t j = 0; j < nr_voices; j++) {
+						int32_t vno = adl_bin_read_i32(&r2);
+						char buf[32];
+						int n = vno ? snprintf(buf, sizeof(buf), "%d", vno) : 0;
+						log->voice_names[j] = make_string(buf, n > 0 ? (size_t)n : 0);
+					}
+				} else {
+					log->voices = xcalloc((size_t)nr_voices, sizeof(int));
+					for (int32_t j = 0; j < nr_voices; j++)
+						log->voices[j] = adl_bin_read_i32(&r2);
+				}
+			}
+			log->nr_voices = (unsigned)nr_voices;
+		}
+	}
+
+	free(raw);
+	return true;
+}
+
 bool ADVLogList_Load(struct page **data)
 {
 	if (!(*data))
 		return false;
 	struct iarray_reader r;
 	if (!iarray_init_reader(&r, *data, "ADL"))
-		return false;
+		return load_native_adv_log(*data);
 	int version = iarray_read(&r);
 	if (version != 0 && version != 2)
 		return false;

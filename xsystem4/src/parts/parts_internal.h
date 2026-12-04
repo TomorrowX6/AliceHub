@@ -777,6 +777,8 @@ extern float parts_message_window_mul_color_rate;
 extern float parts_message_window_alpha_rate;
 
 // for save.c
+struct page;
+bool PE_LoadPartsNative(int parts_no, struct page **buffer);
 void parts_list_resort(struct parts *parts);
 void parts_component_dirty(struct parts *parts);
 void parts_recalculate_hitbox(struct parts *parts);
