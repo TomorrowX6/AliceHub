@@ -124,8 +124,10 @@ static void npe_motion_vec_free(struct npe_motion_vec *v)
 	if (!v || !v->items)
 		return;
 	for (int i = 0; i < v->count; i++) {
-		free_string(v->items[i].extra);
-		free_string(v->items[i].curve);
+		if (v->items[i].extra)
+			free_string(v->items[i].extra);
+		if (v->items[i].curve)
+			free_string(v->items[i].curve);
 	}
 	free(v->items);
 	v->items = NULL;
@@ -1269,7 +1271,8 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 		parts->position_is_ratio = pos_for_rate;
 		/* 1-based sound_names[1..3] -> xsystem4 sound_names[0..2] */
 		for (int i = 0; i < PARTS_NR_STATES; i++) {
-			free_string(parts->sound_names[i]);
+			if (parts->sound_names[i])
+				free_string(parts->sound_names[i]);
 			parts->sound_names[i] = sound_names[i + 1] ? sound_names[i + 1] : string_ref(&EMPTY_STRING);
 			sound_names[i + 1] = NULL;
 		}

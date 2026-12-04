@@ -175,12 +175,13 @@ struct rsave {
 	struct rsave_return_record *return_records;
 	int32_t uk2;  // always zero
 	int32_t uk3;  // always zero
-	int32_t uk4;  // always zero
+	int32_t uk4;  // count of (int32_t, int32_t) pairs in uk4_pairs
 	int32_t next_seq;  // version 9+
 	int32_t nr_heap_objs;
 	void **heap;  // pointers to `struct rsave_heap_xxx` or rsave_null
 	int32_t nr_func_names;  // version 6+
 	char **func_names;
+	int32_t *uk4_pairs;  // uk4 * 2 int32 values
 };
 
 enum rsave_frame_type {

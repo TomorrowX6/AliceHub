@@ -1874,6 +1874,99 @@ static struct string *save_decode_gsave_string(const char *s, size_t len, const 
 static union vm_value gsave_to_vm_value(struct gsave *save, enum ain_data_type type, int struct_type, int array_rank, int32_t value, const struct gsave_str_ctx *ctx);
 static union vm_value gsave_to_vm_value_typed(struct gsave *save, const struct ain_type *type, int32_t value, const struct gsave_str_ctx *ctx);
 
+/*
+ * Native System 4.3 (gsave v9) encodes composite/wrapper globals and struct members
+ * with a companion sub_type (unwrapping AIN_OPTION/AIN_REF_OPTION and mapping
+ * AIN_WRAP<T> -> AIN_REF_T) plus a 2nd slot for AIN_OPTION's is_none discriminator.
+ * Interfaces, wraps, refs, and delegates are unserialized placeholders (NOOP on load).
+ */
+static bool gsave_v9_type_is_unserialized(enum ain_data_type t)
+{
+	switch (t) {
+	case AIN_VOID:
+	case AIN_DELEGATE:
+	case AIN_WRAP:
+	case AIN_IFACE:
+	case AIN_IFACE_WRAP:
+	case AIN_REF_OPTION:
+	case AIN_REF_TYPE:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static enum ain_data_type gsave_v9_sub_type(const struct ain_type *type)
+{
+	while (type && (type->data == AIN_OPTION || type->data == AIN_REF_OPTION) && type->array_type)
+		type = type->array_type;
+	if (!type)
+		return AIN_VOID;
+	if (type->data == AIN_WRAP && type->array_type) {
+		switch (type->array_type->data) {
+		case AIN_INT:        return AIN_REF_INT;
+		case AIN_FLOAT:      return AIN_REF_FLOAT;
+		case AIN_STRING:     return AIN_REF_STRING;
+		case AIN_STRUCT:     return AIN_REF_STRUCT;
+		case AIN_BOOL:       return AIN_REF_BOOL;
+		case AIN_DELEGATE:   return AIN_REF_DELEGATE;
+		case AIN_ARRAY:      return AIN_REF_ARRAY;
+		case AIN_WRAP:       return AIN_WRAP;
+		case AIN_OPTION:     return AIN_REF_OPTION;
+		case AIN_ENUM:
+		case AIN_ENUM2:      return AIN_REF_ENUM;
+		case AIN_IFACE:
+		case AIN_IFACE_WRAP: return AIN_IFACE;
+		default:             return AIN_WRAP;
+		}
+	}
+	return type->data;
+}
+
+static bool gsave_v9_sub_type_matches(const struct ain_type *type, int32_t saved_sub_type)
+{
+	enum ain_data_type expected = gsave_v9_sub_type(type);
+	if (saved_sub_type == (int32_t)expected)
+		return true;
+	if ((expected == AIN_ENUM && saved_sub_type == AIN_ENUM2) ||
+	    (expected == AIN_ENUM2 && saved_sub_type == AIN_ENUM))
+		return true;
+	if (type && type->data == AIN_OPTION && type->array_type
+			&& type->array_type->data == AIN_WRAP && saved_sub_type == AIN_WRAP)
+		return true;
+	return false;
+}
+
+static bool gsave_load_option_slot(struct gsave *save, union vm_value *dst, int avail_slots,
+		const struct ain_type *type, int32_t saved_sub_type, int32_t value, int32_t is_none,
+		const struct gsave_str_ctx *ctx)
+{
+	if (!save || save->version < 9 || !dst || !type || type->data != AIN_OPTION || !type->array_type)
+		return false;
+	int w = ain_type_slot_width(type);
+	if (w < 2 || w > avail_slots)
+		return false;
+	if (!gsave_v9_sub_type_matches(type, saved_sub_type))
+		return false;
+	const struct ain_type *inner = type->array_type;
+	if (gsave_v9_type_is_unserialized(inner->data)) {
+		/* Unserialized inner ref/wrap/iface handle: leave runtime slots untouched. */
+		return true;
+	}
+	if (inner->data == AIN_OPTION || w != 2)
+		return false;
+
+	elem_value_fini(dst, type, false);
+	if (is_none != 0) {
+		dst[0].i = -1;
+		dst[1].i = 1;
+		return true;
+	}
+	dst[0] = gsave_to_vm_value_typed(save, inner, value, ctx);
+	dst[1].i = 0;
+	return true;
+}
+
 static struct gsave_flat_array *gsave_load_array(struct gsave *save, struct page *page,
 		struct gsave_flat_array *flat_array, struct gsave_flat_array *flat_end,
 		const struct gsave_str_ctx *ctx)
@@ -1890,6 +1983,33 @@ static struct gsave_flat_array *gsave_load_array(struct gsave *save, struct page
 		VM_ERROR("Bad save file: truncated flat array table");
 	if (flat_array->nr_values < 0 || page->nr_vars != flat_array->nr_values)
 		VM_ERROR("Bad save file: unexpected number of array elements");
+	if (save->version >= 9 && page->a_type == AIN_ARRAY) {
+		const struct ain_type *et = &page->array.element_type;
+		if (et->data == AIN_IFACE || et->data == AIN_IFACE_WRAP
+				|| et->data == AIN_WRAP || et->data == AIN_REF_OPTION) {
+			if (flat_array->type != et->data && flat_array->type != gsave_v9_sub_type(et))
+				VM_ERROR("Bad save file: unexpected array element type");
+			return flat_array + 1;
+		}
+		if (et->data == AIN_OPTION) {
+			int stride = ain_type_slot_width(et);
+			if (!et->array_type || stride < 2 || (page->nr_vars % stride) != 0)
+				VM_ERROR("Bad save file: unsupported v9 option array");
+			if (flat_array->type != AIN_OPTION && !gsave_v9_sub_type_matches(et, flat_array->type))
+				VM_ERROR("Bad save file: unexpected array element type");
+			if (gsave_v9_type_is_unserialized(et->array_type->data))
+				return flat_array + 1;
+			if (stride != 2)
+				VM_ERROR("Bad save file: unsupported v9 option array");
+			int32_t sub = (int32_t)gsave_v9_sub_type(et);
+			for (int i = 0; i < page->nr_vars; i += 2) {
+				if (!gsave_load_option_slot(save, &page->values[i], 2, et, sub,
+						flat_array->values[i].value, flat_array->values[i + 1].value, ctx))
+					VM_ERROR("Bad save file: invalid v9 option array element");
+			}
+			return flat_array + 1;
+		}
+	}
 	for (int i = 0; i < page->nr_vars; i++) {
 		int struct_type, array_rank;
 		enum ain_data_type data_type = variable_type(page, i, &struct_type, &array_rank);
@@ -1984,6 +2104,21 @@ static union vm_value gsave_to_vm_value(struct gsave *save, enum ain_data_type t
 				enum ain_data_type data_type = variable_type(page, index, &m_struct_type, &m_array_rank);
 				if (data_type != field_type)
 					VM_ERROR("Bad save file: structure member type mismatch");
+				if (save->version >= 9 && data_type == AIN_OPTION) {
+					if (i + 1 >= rec->nr_indices
+							|| rec->indices[i + 1] < 0 || rec->indices[i + 1] >= save->nr_keyvals)
+						VM_ERROR("Bad save file: truncated v9 option struct member");
+					int32_t opt_none = save->keyvals[rec->indices[i + 1]].value;
+					int32_t field_sub = sd ? sd->fields[i].sub_type : 0;
+					if (!gsave_load_option_slot(save, &page->values[index], page->nr_vars - index,
+							&st->members[index].type, field_sub, kv->value, opt_none, ctx))
+						VM_ERROR("Bad save file: invalid v9 option struct member");
+					continue;
+				}
+				if (save->version >= 9 && (data_type == AIN_IFACE || data_type == AIN_IFACE_WRAP
+						|| data_type == AIN_WRAP || data_type == AIN_REF_OPTION)) {
+					continue;
+				}
 				union vm_value val = gsave_to_vm_value_typed(save, &st->members[index].type, kv->value, ctx);
 				variable_fini(page->values[index], data_type, false);
 				page->values[index] = val;
@@ -2038,7 +2173,16 @@ static struct page *v12_saved_array_new(const struct ain_type *type, int rank, i
 		VM_ERROR("Bad save file: nested array type mismatch");
 	if (dimensions[rank - 1] < 0 || dimensions[rank - 1] > 16 * 1024 * 1024)
 		VM_ERROR("Bad save file: invalid array dimension %d", dimensions[rank - 1]);
-	struct page *page = v12_array_new(type->array_type, dimensions[rank - 1], false);
+	int count = dimensions[rank - 1];
+	if (rank == 1) {
+		int stride = ain_type_slot_width(type->array_type);
+		if (stride > 1) {
+			if (count % stride != 0)
+				VM_ERROR("Bad save file: unaligned multi-slot array dimension %d", count);
+			count /= stride;
+		}
+	}
+	struct page *page = v12_array_new(type->array_type, count, false);
 	if (rank > 1) {
 		for (int i = 0; i < page->nr_vars; i++) {
 			int slot = page->values[i].i;
@@ -2052,8 +2196,6 @@ static struct page *v12_saved_array_new(const struct ain_type *type, int rank, i
 
 static union vm_value gsave_to_vm_value_typed(struct gsave *save, const struct ain_type *type, int32_t value, const struct gsave_str_ctx *ctx)
 {
-	while (type->data == AIN_WRAP && type->array_type)
-		type = type->array_type;
 	if (type->data != AIN_ARRAY)
 		return gsave_to_vm_value(save, type->data, type->struc, type->rank, value, ctx);
 	if (save->version >= 9 && value == -1)
@@ -2332,6 +2474,31 @@ int load_globals_from_gsave(struct gsave *save, const char *keyname, const char 
 			goto cleanup;
 		}
 		if (should_preserve_static_global(global_index)) {
+			if (n)
+				(*n)++;
+			continue;
+		}
+		if (type->data == AIN_OPTION) {
+			if (save->version < 9 || !heap[0].page || !gsave_load_option_slot(save,
+					&heap[0].page->values[global_index],
+					heap[0].page->nr_vars - global_index,
+					type, g->sub_type, g->value, g->value2, &str_ctx)) {
+				WARNING("%s: failed to load option global", display_sjis0(g->name));
+				retval = 0;
+				goto cleanup;
+			}
+			if (n)
+				(*n)++;
+			continue;
+		}
+		if (type->data == AIN_IFACE || type->data == AIN_IFACE_WRAP
+				|| type->data == AIN_WRAP || type->data == AIN_REF_OPTION) {
+			if (save->version < 9) {
+				WARNING("%s: unsupported composite global in gsave v%d", display_sjis0(g->name), save->version);
+				retval = 0;
+				goto cleanup;
+			}
+			/* Native System 4.3 gsave v9 does not serialize interfaces/wraps/ref-options (NOOP on load). */
 			if (n)
 				(*n)++;
 			continue;

@@ -263,8 +263,11 @@ def pack_r1_scene():
     raw += struct.pack("<iiiBi", 15, 25, 9, 1, 200)
     raw += struct.pack("<iiiiii", 1, 2, 3, 250, 240, 230)
     raw += struct.pack("<iiBBB", 0, 1, 1, 0, 1)  # filter, origin, click, pass, drag
-    for _ in range(16):
-        raw += struct.pack("<i", 0)          # 16 empty motion lists
+    # 16 motion lists: non-empty mx and my to exercise npe_motion_vec_free with NULL extra/curve!
+    raw += struct.pack("<i", 1) + b"\x00\x00" + struct.pack("<iiii", 15, 115, 0, 400)
+    raw += struct.pack("<i", 1) + b"\x00\x00" + struct.pack("<iiii", 25, 125, 0, 400)
+    for _ in range(14):
+        raw += struct.pack("<i", 0)          # remaining 14 empty motion lists
     raw += struct.pack("<iiiiii", 0, 0, 0, 0, 55, 66)  # vib, cur/tot, hover_snd, click_snd
     raw += struct.pack("<fffff", 1.5, 2.0, 0.0, 0.0, 30.0)
     raw += struct.pack("<BBi", 0, 1, 4)      # msg_win, pixel_decide, num_states=4
@@ -309,7 +312,10 @@ def pack_goat_scene() -> list[int]:
     w += [1, 1]                               # has_parts_list=1, parts_cnt=1
     # Part 501: 18 header fields
     w += [501, 33, 44, 12, 1, 240, 1, 2, 3, 255, 255, 255, 0, 1, 1, 0, 0, 0, 0]
-    w += [0] * 16                             # 16 empty motion lists
+    # 16 motion lists: non-empty mx and my to exercise npe_motion_vec_free with NULL extra/curve!
+    w += [1, 0, 33, 133, 0, 400]             # mx: 1 item (name="", b=33, e=133, t=0..400)
+    w += [1, 0, 44, 144, 0, 400]             # my: 1 item (name="", b=44, e=144, t=0..400)
+    w += [0] * 14                            # remaining 14 empty motion lists
     # 15 transform/sound/proj/decide fields
     w += [0, 0, 15, 25, f2i(1.25), f2i(0.75), f2i(0.0), f2i(0.0), f2i(45.0),
           800, 600, f2i(0.1), f2i(1000.0), f2i(45.0), 1]
@@ -440,6 +446,8 @@ int main(void) {
     assert(p401->states[1].type == PARTS_NUMERAL && p401->states[1].num.num == 4321);
     assert(p401->states[1].num.show_comma == true && p401->states[1].num.length == 5);
     assert(p401->states[2].type == PARTS_RECT_DETECTION && p401->states[2].rect.common.w == 80 && p401->states[2].rect.common.h == 40);
+    struct parts_motion *r1m = TAILQ_FIRST(&p401->motion);
+    assert(r1m && r1m->type == PARTS_MOTION_POS && r1m->begin.x == 15 && r1m->end.x == 115 && r1m->begin.y == 25 && r1m->end.y == 125);
 
     /* 4. Rance Quest GoatGUIEngine uncompressed "GES\\0" v0 scene */
     captured_text_str[0] = '\\0';
@@ -454,6 +462,8 @@ int main(void) {
     assert(p501->states[1].type == PARTS_HGAUGE && fabsf(p501->states[1].gauge.numerator - 75.0f) < 0.01f);
     assert(p501->states[2].type == PARTS_CONSTRUCTION_PROCESS && captured_op_count == 2);
     assert(captured_ops[1].type == PARTS_CP_FILL && captured_ops[1].fill.r == 255 && captured_ops[1].fill.b == 128);
+    struct parts_motion *gm = TAILQ_FIRST(&p501->motion);
+    assert(gm && gm->type == PARTS_MOTION_POS && gm->begin.x == 33 && gm->end.x == 133 && gm->begin.y == 44 && gm->end.y == 144);
 
     free_page(p_fg); free_page(p_ev); free_page(p_r9); free_page(p_r9_one); free_page(p_r1); free_page(p_goat);
     if (captured_click_miss) free_string(captured_click_miss);
@@ -1407,29 +1417,47 @@ int main(int argc, char **argv) {
     assert(rs->version == 14 && rs->nr_heap_objs == 7);
     rsave_free(rs);
 
-    /* 3. rsave v8 with RSAVE_LOCALS.struct_ptr + uk4=2 pairs */
+    /* 3. rsave v8 with RSAVE_LOCALS.struct_ptr + uk4=2 pairs + full write/read round-trip */
     rs = xcalloc(1, sizeof(*rs));
     assert(rsave_parse((uint8_t *)rs8_buf, sizeof(rs8_buf), RSAVE_READ_ALL, rs) == SAVEFILE_SUCCESS);
-    assert(rs->version == 8 && rs->uk4 == 2 && rs->nr_heap_objs == 1);
+    assert(rs->version == 8 && rs->uk4 == 2 && rs->uk4_pairs != NULL && rs->nr_heap_objs == 1);
+    assert(rs->uk4_pairs[0] == 11 && rs->uk4_pairs[1] == 22 && rs->uk4_pairs[2] == 33 && rs->uk4_pairs[3] == 44);
     struct rsave_heap_frame *lf = rs->heap[0];
     assert(lf->tag == RSAVE_LOCALS && lf->struct_ptr == 555 && lf->slots[0] == 9);
+    char rs8path[512];
+    snprintf(rs8path, sizeof(rs8path), "%s/rs8_rt.asd", argv[1]);
+    FILE *rsf = fopen(rs8path, "wb");
+    assert(rsf && rsave_write(rs, rsf, false, 0) == SAVEFILE_SUCCESS);
+    fclose(rsf);
     rsave_free(rs);
+    enum savefile_error rs8err = SAVEFILE_SUCCESS;
+    struct rsave *rs_rt = rsave_read(rs8path, RSAVE_READ_ALL, &rs8err);
+    assert(rs_rt && rs8err == SAVEFILE_SUCCESS);
+    assert(rs_rt->version == 8 && rs_rt->uk4 == 2 && rs_rt->uk4_pairs != NULL && rs_rt->nr_heap_objs == 1);
+    assert(rs_rt->uk4_pairs[0] == 11 && rs_rt->uk4_pairs[1] == 22 && rs_rt->uk4_pairs[2] == 33 && rs_rt->uk4_pairs[3] == 44);
+    struct rsave_heap_frame *lf2 = rs_rt->heap[0];
+    assert(lf2->tag == RSAVE_LOCALS && lf2->struct_ptr == 555 && lf2->slots[0] == 9);
+    rsave_free(rs_rt);
 
-    /* 4. gsave v9 write + parse round-trip */
+    /* 4. gsave v9 write + parse round-trip + v9 AIN_OPTION sub_type validation */
     struct gsave gs = {0};
     gs.key = xstrdup("DD");
     gs.version = 9;
     gs.group = xstrdup("GRP");
-    gs.nr_globals = 2;
-    gs.globals = xcalloc(2, sizeof(struct gsave_global));
+    gs.nr_strings = 1;
+    gs.strings = xcalloc(1, sizeof(struct string *));
+    gs.strings[0] = make_string("opt_str", 7);
+    gs.nr_globals = 3;
+    gs.globals = xcalloc(3, sizeof(struct gsave_global));
     gs.globals[0] = (struct gsave_global){ .type = AIN_INT, .sub_type = 0, .value = 123, .value2 = 456, .name = xstrdup("g0") };
-    gs.globals[1] = (struct gsave_global){ .type = AIN_OPTION, .sub_type = 10, .value = -1, .value2 = 1, .name = xstrdup("g1") };
+    gs.globals[1] = (struct gsave_global){ .type = AIN_OPTION, .sub_type = AIN_INT, .value = -1, .value2 = 1, .name = xstrdup("g1") };
+    gs.globals[2] = (struct gsave_global){ .type = AIN_OPTION, .sub_type = AIN_STRING, .value = 0, .value2 = 0, .name = xstrdup("g2") };
     gs.nr_struct_defs = 1;
     gs.struct_defs = xcalloc(1, sizeof(struct gsave_struct_def));
     gs.struct_defs[0].name = xstrdup("S");
     gs.struct_defs[0].nr_fields = 1;
     gs.struct_defs[0].fields = xcalloc(1, sizeof(struct gsave_field_def));
-    gs.struct_defs[0].fields[0] = (struct gsave_field_def){ .type = AIN_WRAP, .sub_type = 13, .name = xstrdup("f0") };
+    gs.struct_defs[0].fields[0] = (struct gsave_field_def){ .type = AIN_WRAP, .sub_type = AIN_REF_STRUCT, .name = xstrdup("f0") };
 
     char gspath[512];
     snprintf(gspath, sizeof(gspath), "%s/gs9.asd", argv[1]);
@@ -1438,13 +1466,33 @@ int main(int argc, char **argv) {
     assert(gsave_write(&gs, tmpf, false, 0) == SAVEFILE_SUCCESS);
     fclose(tmpf);
     struct gsave *gs2 = gsave_read(gspath, &(enum savefile_error){0});
-    assert(gs2 && gs2->version == 9 && gs2->nr_globals == 2);
+    assert(gs2 && gs2->version == 9 && gs2->nr_globals == 3);
     assert(gs2->globals[0].value == 123 && gs2->globals[0].value2 == 456);
-    assert(gs2->globals[1].type == AIN_OPTION && gs2->globals[1].sub_type == 10 && gs2->globals[1].value == -1);
-    assert(gs2->nr_struct_defs == 1 && gs2->struct_defs[0].fields[0].sub_type == 13);
+    assert(gs2->globals[1].type == AIN_OPTION && gs2->globals[1].sub_type == AIN_INT && gs2->globals[1].value == -1 && gs2->globals[1].value2 == 1);
+    assert(gs2->globals[2].type == AIN_OPTION && gs2->globals[2].sub_type == AIN_STRING && gs2->globals[2].value == 0 && gs2->globals[2].value2 == 0);
+    assert(gs2->nr_struct_defs == 1 && gs2->struct_defs[0].fields[0].sub_type == AIN_REF_STRUCT);
     gsave_free(gs2);
+
+    /* Out-of-bounds AIN_OPTION<AIN_STRING> index when Some (value2==0) must fail validation */
+    gs.globals[2].value = 99;
+    tmpf = fopen(gspath, "wb");
+    assert(tmpf && gsave_write(&gs, tmpf, false, 0) == SAVEFILE_SUCCESS);
+    fclose(tmpf);
+    enum savefile_error gserr = SAVEFILE_SUCCESS;
+    assert(gsave_read(gspath, &gserr) == NULL && gserr == SAVEFILE_INVALID);
+    /* Unsupported AIN_IFACE_WRAP must fail validation */
+    gs.globals[2].type = AIN_IFACE_WRAP;
+    gs.globals[2].sub_type = AIN_IFACE_WRAP;
+    gs.globals[2].value = -1;
+    tmpf = fopen(gspath, "wb");
+    assert(tmpf && gsave_write(&gs, tmpf, false, 0) == SAVEFILE_SUCCESS);
+    fclose(tmpf);
+    gserr = SAVEFILE_SUCCESS;
+    assert(gsave_read(gspath, &gserr) == NULL && gserr == SAVEFILE_INVALID);
+
     free(gs.key); free(gs.group);
-    free(gs.globals[0].name); free(gs.globals[1].name); free(gs.globals);
+    free_string(gs.strings[0]); free(gs.strings);
+    free(gs.globals[0].name); free(gs.globals[1].name); free(gs.globals[2].name); free(gs.globals);
     free(gs.struct_defs[0].name); free(gs.struct_defs[0].fields[0].name); free(gs.struct_defs[0].fields); free(gs.struct_defs);
 
     /* 5. gd_ss_parse: rank=-1 empty array + rank=2 2D array (dims=[3,2], 2 rows) */
@@ -1517,7 +1565,8 @@ int main(int argc, char **argv) {
         builder_blk = slice_between("struct gd_ss_bschema_field {", "static int32_t gd_ss_wrap_to_ref(")
         is_struct_blk = slice_between("static bool gd_ss_type_is_struct_or_iface(", "static const char *gd_ss_member_save_name(")
         repair_blk = slice_between("static void gd_ss_barray_copy_from_parsed(", "static bool gd_ss_repair_raw_with_ain(")
-        gsave_vm_blk = slice_between("static union vm_value gsave_to_vm_value(struct gsave *save, enum ain_data_type type, int struct_type, int array_rank, int32_t value, const struct gsave_str_ctx *ctx)\n{", "static int *resolve_gsave_globals(")
+        gsave_vm_blk = slice_between("static bool gsave_v9_type_is_unserialized(", "static int *resolve_gsave_globals(")
+        load_globals_blk = slice_between("int load_globals_from_gsave(", "static char *make_comment_sidecar_path(")
 
         harness = (
             """
@@ -1542,6 +1591,7 @@ static struct ain mock_ain = { .version = 14 };
 static struct vm_pointer mock_heap[64];
 static int mock_next_slot = 1;
 struct vm_pointer *heap = mock_heap;
+static int mock_elem_fini_calls = 0;
 
 void _vm_error(const char *fmt, ...) { fprintf(stderr, "VM_ERROR: %s\\n", fmt); abort(); }
 const char *ain_strtype(struct ain *a, enum ain_data_type t, int s) { (void)a;(void)t;(void)s; return ""; }
@@ -1553,19 +1603,111 @@ bool atomic_save_commit(FILE *f, const char *path, char *tmp, bool backup) { (vo
 
 struct gsave_str_ctx { bool src_is_gbk; bool dst_is_gbk; bool raw_lookup_keys; };
 static struct string *save_decode_gsave_string(const char *s, size_t n, const struct gsave_str_ctx *c) { (void)c; return make_string(s, n); }
-static bool gsave_struct_matches(struct ain_struct *st, const char *n, struct gsave_record *r, struct gsave *s, struct gsave_struct_def *sd) { (void)st;(void)n;(void)r;(void)s;(void)sd; return false; }
-static int struct_member_index(struct ain_struct *st, const char *n) { (void)st;(void)n; return -1; }
-static struct gsave_flat_array *gsave_load_array(struct gsave *s, struct page *p, struct gsave_flat_array *f, struct gsave_flat_array *e, const struct gsave_str_ctx *c) { (void)s;(void)p;(void)e;(void)c; return f; }
+static bool gsave_struct_matches(struct ain_struct *st, const char *n, struct gsave_record *r, struct gsave *s, struct gsave_struct_def *sd) {
+    (void)r;(void)s;(void)sd; return st && st->name && n && strcmp(st->name, n) == 0;
+}
+static int struct_member_index(struct ain_struct *st, const char *n) {
+    for (int i = 0; i < st->nr_members; i++) {
+        if (st->members[i].name && strcmp(st->members[i].name, n) == 0)
+            return i;
+    }
+    return -1;
+}
+static union vm_value gsave_to_vm_value(struct gsave *save, enum ain_data_type type, int struct_type, int array_rank, int32_t value, const struct gsave_str_ctx *ctx);
 static union vm_value gsave_to_vm_value_typed(struct gsave *save, const struct ain_type *type, int32_t value, const struct gsave_str_ctx *ctx);
+static bool save_names_equal(const char *a, const char *b) { return a && b && strcmp(a, b) == 0; }
+static bool should_preserve_static_global(int idx) { (void)idx; return false; }
+static bool gsave_target_is_gbk(const char *k, const char *g) { (void)k;(void)g; return false; }
+static bool gsave_detect_is_gbk(const struct gsave *s, const int *r, const char *k, const char *g, bool d) { (void)s;(void)r;(void)k;(void)g; return d; }
+static bool gsave_is_raw_lookup_extra_group(const char *k, const char *g) { (void)k;(void)g; return false; }
+static int *resolve_gsave_globals(struct gsave *save, const char *group_name) {
+    (void)group_name;
+    int *res = xmalloc(sizeof(int) * (size_t)(save->nr_globals > 0 ? save->nr_globals : 1));
+    for (int i = 0; i < save->nr_globals; i++) {
+        res[i] = -1;
+        for (int g = 0; g < ain->nr_globals; g++) {
+            if (ain->globals[g].name && save->globals[i].name && strcmp(ain->globals[g].name, save->globals[i].name) == 0) {
+                res[i] = g;
+                break;
+            }
+        }
+    }
+    return res;
+}
 
 int heap_alloc_slot(enum vm_pointer_type t) { int s = mock_next_slot++; heap[s].type = t; heap[s].ref = 1; return s; }
 int heap_alloc_page(struct page *p) { int s = heap_alloc_slot(VM_PAGE); heap[s].page = p; return s; }
 void heap_set_page(int slot, struct page *p) { heap[slot].page = p; }
+struct page *heap_get_page(int slot) { return (slot >= 0 && slot < 64) ? heap[slot].page : NULL; }
 void delete_page(int slot) { (void)slot; }
-int alloc_struct(int no) { (void)no; return -1; }
+int ain_type_slot_width(const struct ain_type *t) {
+    if (!t) return 1;
+    if (t->data == AIN_OPTION) return (t->array_type ? ain_type_slot_width(t->array_type) : 1) + 1;
+    if (t->data == AIN_IFACE || t->data == AIN_IFACE_WRAP || t->data == AIN_REF_OPTION) return 2;
+    if (t->data == AIN_WRAP) return (t->array_type && (t->array_type->data == AIN_STRUCT || t->array_type->data == AIN_STRING || t->array_type->data == AIN_ARRAY)) ? 1 : 2;
+    return 1;
+}
+int elem_value_fini(const union vm_value *vals, const struct ain_type *type, bool call_dtor) {
+    (void)call_dtor;
+    int w = ain_type_slot_width(type);
+    if (type->data == AIN_OPTION && vals[w - 1].i == 0)
+        mock_elem_fini_calls++;
+    return w;
+}
+void global_set(int varno, union vm_value val, bool call_dtors) {
+    (void)call_dtors;
+    heap[0].page->values[varno] = val;
+}
+int alloc_struct(int no) {
+    struct ain_struct *st = &ain->structures[no];
+    struct page *p = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * (size_t)st->nr_members);
+    p->type = STRUCT_PAGE;
+    p->index = no;
+    p->nr_vars = st->nr_members;
+    for (int i = 0; i < st->nr_members; i++) {
+        if (st->members[i].type.data == AIN_OPTION && i + 1 < st->nr_members) {
+            p->values[i].i = -1;
+            p->values[i + 1].i = 1;
+        } else if (st->members[i].type.data == AIN_IFACE && i + 1 < st->nr_members) {
+            p->values[i].i = -1;
+            p->values[i + 1].i = 0;
+        } else if (st->members[i].type.data == AIN_WRAP) {
+            p->values[i].i = -1;
+        }
+    }
+    return heap_alloc_page(p);
+}
 struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init) { (void)rank;(void)dims;(void)dt;(void)st;(void)init; return NULL; }
-struct page *v12_array_new(const struct ain_type *et, int len, bool init) { (void)et;(void)len;(void)init; return NULL; }
-enum ain_data_type variable_type(struct page *p, int varno, int *st, int *rank) { (void)p;(void)varno;(void)st;(void)rank; return AIN_VOID; }
+struct page *v12_array_new(const struct ain_type *et, int len, bool init) {
+    (void)init;
+    int w = ain_type_slot_width(et);
+    struct page *p = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * (size_t)(len * w));
+    p->type = ARRAY_PAGE;
+    p->a_type = AIN_ARRAY;
+    p->array.rank = 1;
+    p->array.element_type = *et;
+    p->nr_vars = len * w;
+    for (int i = 0; i < len; i++) {
+        if (et->data == AIN_OPTION) {
+            p->values[i * w].i = -1;
+            p->values[i * w + w - 1].i = 1;
+        }
+    }
+    return p;
+}
+bool nested_array(struct page *p) { return p && p->array.rank > 1; }
+const struct ain_type *variable_full_type(struct page *p, int varno) {
+    if (p->type == STRUCT_PAGE) return &ain->structures[p->index].members[varno].type;
+    if (p->type == ARRAY_PAGE && p->a_type == AIN_ARRAY) return &p->array.element_type;
+    return NULL;
+}
+enum ain_data_type variable_type(struct page *p, int varno, int *st, int *rank) {
+    const struct ain_type *t = variable_full_type(p, varno);
+    if (!t) return AIN_VOID;
+    if (st) *st = t->struc;
+    if (rank) *rank = t->rank;
+    return t->data;
+}
 void variable_fini(union vm_value v, enum ain_data_type t, bool d) { (void)v;(void)t;(void)d; }
 union vm_value variable_initval(enum ain_data_type t) { (void)t; return vm_int(-1); }
 union vm_value variable_initval_typed(const struct ain_type *t) {
@@ -1576,6 +1718,7 @@ union vm_value variable_initval_typed(const struct ain_type *t) {
 }
 """
             + gsave_vm_blk
+            + load_globals_blk
             + gd_parse_blk
             + x4ss_buf_blk
             + builder_blk
@@ -1608,7 +1751,7 @@ int main(int argc, char **argv) {
     assert(gd_read_i32_le(rt.arrays[1].flats[1].elems_le + 8) == 6);
     gd_ss_free_parsed(&rt);
 
-    /* 2. Codex P2: gsave v9 -1 null sentinels decode cleanly without VM_ERROR */
+    /* 2. gsave v9 -1 null sentinels decode cleanly without VM_ERROR */
     struct gsave gs = { .version = 9 };
     struct gsave_str_ctx sctx = {0};
     struct ain_type t_str = { .data = AIN_STRING };
@@ -1617,18 +1760,143 @@ int main(int argc, char **argv) {
     struct ain_type t_arr_old = { .data = AIN_ARRAY_INT, .rank = 1 };
     struct ain_type t_int = { .data = AIN_INT };
     struct ain_type t_arr_v12 = { .data = AIN_ARRAY, .rank = 1, .array_type = &t_int };
+    struct ain_type t_opt_int = { .data = AIN_OPTION, .array_type = &t_int };
+    struct ain_type t_opt_str = { .data = AIN_OPTION, .array_type = &t_str };
+    struct ain_type t_opt_wrap = { .data = AIN_OPTION, .array_type = &t_wrap_st };
+    struct ain_type t_iface = { .data = AIN_IFACE, .struc = 0 };
+    struct ain_type t_arr_opt = { .data = AIN_ARRAY, .rank = 1, .array_type = &t_opt_int };
 
     union vm_value vs = gsave_to_vm_value_typed(&gs, &t_str, -1, &sctx);
     assert(vs.i > 0 && heap[vs.i].s == &EMPTY_STRING);
     union vm_value vst = gsave_to_vm_value_typed(&gs, &t_st, -1, &sctx);
     assert(vst.i == -1);
-    union vm_value vwst = gsave_to_vm_value_typed(&gs, &t_wrap_st, -1, &sctx);
-    assert(vwst.i == -1);
     union vm_value va_old = gsave_to_vm_value_typed(&gs, &t_arr_old, -1, &sctx);
     assert(va_old.i > 0 && heap[va_old.i].page == NULL);
     union vm_value va_v12 = gsave_to_vm_value_typed(&gs, &t_arr_v12, -1, &sctx);
     assert(va_v12.i > 0 && heap[va_v12.i].page == NULL);
 
+    /* 3. Codex P2: v9 composite globals (AIN_OPTION<int>, AIN_OPTION<string>, AIN_OPTION<wrap>,
+     *    AIN_IFACE, AIN_WRAP, struct with AIN_OPTION member, array<option<int>>) */
+    struct ain_variable st_members[4] = {
+        { .name = "m_opt", .type = t_opt_int },
+        { .name = "",      .type = { .data = AIN_VOID } },
+        { .name = "m_if",  .type = t_iface },
+        { .name = "",      .type = { .data = AIN_VOID } },
+    };
+    struct ain_struct mock_st = { .name = "TestOptStruct", .nr_members = 4, .members = st_members };
+    mock_ain.nr_structures = 1;
+    mock_ain.structures = &mock_st;
+
+    struct ain_variable mock_globals[11] = {
+        { .name = "opt_int",  .type = t_opt_int },
+        { .name = "",         .type = { .data = AIN_VOID } },
+        { .name = "opt_str",  .type = t_opt_str },
+        { .name = "",         .type = { .data = AIN_VOID } },
+        { .name = "opt_wrap", .type = t_opt_wrap },
+        { .name = "",         .type = { .data = AIN_VOID } },
+        { .name = "g_iface",  .type = t_iface },
+        { .name = "",         .type = { .data = AIN_VOID } },
+        { .name = "g_wrap",   .type = t_wrap_st },
+        { .name = "g_st",     .type = t_st },
+        { .name = "g_arr",    .type = t_arr_opt },
+    };
+    mock_ain.nr_globals = 11;
+    mock_ain.globals = mock_globals;
+
+    struct page *gpage = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * 11);
+    gpage->type = GLOBAL_PAGE;
+    gpage->nr_vars = 11;
+    /* Initialize runtime state: opt_int=None, opt_str=Some(slot), opt_wrap=Some(99), g_iface=(42,7), g_wrap=55 */
+    gpage->values[0].i = -1; gpage->values[1].i = 1;
+    gpage->values[2].i = 12; gpage->values[3].i = 0;
+    gpage->values[4].i = 99; gpage->values[5].i = 0;
+    gpage->values[6].i = 42; gpage->values[7].i = 7;
+    gpage->values[8].i = 55;
+    gpage->values[9].i = -1;
+    gpage->values[10].i = -1;
+    heap[0].type = VM_PAGE;
+    heap[0].page = gpage;
+
+    struct string *s0 = make_string("hello_opt", 9);
+    struct string *strs[1] = { s0 };
+    struct gsave_keyval kvs[4] = {
+        { .value = 88 }, { .value = 0 }, { .value = -1 }, { .value = 0 },
+    };
+    int32_t rec_idx[4] = { 0, 1, 2, 3 };
+    struct gsave_record recs[1] = {
+        { .struct_index = 0, .nr_indices = 4, .indices = rec_idx },
+    };
+    struct gsave_field_def fdefs[4] = {
+        { .type = AIN_OPTION, .name = "m_opt", .sub_type = AIN_INT },
+        { .type = AIN_VOID,   .name = "",      .sub_type = 0 },
+        { .type = AIN_IFACE,  .name = "m_if",  .sub_type = AIN_IFACE },
+        { .type = AIN_VOID,   .name = "",      .sub_type = 0 },
+    };
+    struct gsave_struct_def sdefs[1] = {
+        { .name = "TestOptStruct", .nr_fields = 4, .fields = fdefs },
+    };
+    struct gsave_array_value avals[4] = {
+        { .value = 99, .type = AIN_OPTION }, { .value = 0, .type = AIN_OPTION },
+        { .value = -1, .type = AIN_OPTION }, { .value = 1, .type = AIN_OPTION },
+    };
+    struct gsave_flat_array fa = { .nr_values = 4, .type = AIN_OPTION, .values = avals };
+    int32_t adims[1] = { 4 };
+    struct gsave_array arrs[1] = { { .rank = 1, .dimensions = adims, .nr_flat_arrays = 1, .flat_arrays = &fa } };
+
+    struct gsave_global gvals[7] = {
+        { .type = AIN_OPTION, .value = 77, .name = "opt_int",  .sub_type = AIN_INT,        .value2 = 0 },
+        { .type = AIN_OPTION, .value = 0,  .name = "opt_str",  .sub_type = AIN_STRING,     .value2 = 0 },
+        { .type = AIN_OPTION, .value = -1, .name = "opt_wrap", .sub_type = AIN_REF_STRUCT, .value2 = 1 },
+        { .type = AIN_IFACE,  .value = -1, .name = "g_iface",  .sub_type = AIN_IFACE,      .value2 = 0 },
+        { .type = AIN_WRAP,   .value = -1, .name = "g_wrap",   .sub_type = AIN_REF_STRUCT, .value2 = 0 },
+        { .type = AIN_STRUCT, .value = 0,  .name = "g_st",     .sub_type = AIN_STRUCT,     .value2 = 0 },
+        { .type = AIN_ARRAY,  .value = 0,  .name = "g_arr",    .sub_type = AIN_ARRAY,      .value2 = 0 },
+    };
+    struct gsave gs9 = {
+        .key = "DD", .version = 9, .group = "",
+        .nr_globals = 7, .globals = gvals,
+        .nr_strings = 1, .strings = strs,
+        .nr_records = 1, .records = recs,
+        .nr_keyvals = 4, .keyvals = kvs,
+        .nr_struct_defs = 1, .struct_defs = sdefs,
+        .nr_arrays = 1, .arrays = arrs,
+    };
+    int loaded_n = 0;
+    assert(load_globals_from_gsave(&gs9, "DD", "", &loaded_n) == 1);
+    assert(loaded_n == 7);
+    /* opt_int: None -> Some(77) */
+    assert(gpage->values[0].i == 77 && gpage->values[1].i == 0);
+    /* opt_str: Some(old) -> Some("hello_opt"), old slot finalized */
+    assert(mock_elem_fini_calls == 1);
+    assert(gpage->values[2].i > 0 && gpage->values[3].i == 0);
+    assert(strcmp(heap[gpage->values[2].i].s->text, "hello_opt") == 0);
+    /* opt_wrap, g_iface, g_wrap: unserialized NOOP preserves live runtime slots untouched! */
+    assert(gpage->values[4].i == 99 && gpage->values[5].i == 0);
+    assert(gpage->values[6].i == 42 && gpage->values[7].i == 7);
+    assert(gpage->values[8].i == 55);
+    /* struct with AIN_OPTION<int> member restores both payload & discriminator, keeps m_if=(-1,0) */
+    struct page *sp = heap[gpage->values[9].i].page;
+    assert(sp && sp->values[0].i == 88 && sp->values[1].i == 0 && sp->values[2].i == -1 && sp->values[3].i == 0);
+    /* array<option<int>> restores [Some(99), None] */
+    struct page *ap = heap[gpage->values[10].i].page;
+    assert(ap && ap->nr_vars == 4);
+    assert(ap->values[0].i == 99 && ap->values[1].i == 0);
+    assert(ap->values[2].i == -1 && ap->values[3].i == 1);
+
+    /* Now transition opt_int Some(77)->None and opt_str Some("hello_opt")->None */
+    gvals[0].value = -1; gvals[0].value2 = 1;
+    gvals[1].value = -1; gvals[1].value2 = 1;
+    assert(load_globals_from_gsave(&gs9, "DD", "", &loaded_n) == 1);
+    assert(gpage->values[0].i == -1 && gpage->values[1].i == 1);
+    assert(gpage->values[2].i == -1 && gpage->values[3].i == 1);
+    assert(mock_elem_fini_calls == 3);
+
+    /* Mismatched option sub_type must fail cleanly (return 0) instead of corrupting slots */
+    gvals[0].sub_type = AIN_STRING;
+    assert(load_globals_from_gsave(&gs9, "DD", "", &loaded_n) == 0);
+
+    free_string(s0);
+    free(gpage);
     printf("CODEX_FIXES_OK\\n");
     return 0;
 }

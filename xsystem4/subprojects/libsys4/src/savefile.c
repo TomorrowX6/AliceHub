@@ -324,8 +324,8 @@ static bool gsave_validate_value(int32_t val, enum ain_data_type type, struct gs
 		return true;
 	case AIN_WRAP:
 	case AIN_OPTION:
+	case AIN_REF_OPTION:
 	case AIN_IFACE:
-	case AIN_IFACE_WRAP:
 		return gs->version >= 9;
 	case AIN_STRING:
 		return (0 <= val && val < gs->nr_strings) || val == GSAVE7_EMPTY_STRING
@@ -472,8 +472,13 @@ enum savefile_error gsave_parse(uint8_t *buf, size_t len, struct gsave *gs)
 			if (!sf_read_i32(&r, &g->unknown))
 				return SAVEFILE_INVALID;
 		}
-		if (!gsave_validate_value(g->value, g->type, gs))
+		if (gs->version >= 9 && g->type == AIN_OPTION) {
+			if (g->sub_type == AIN_OPTION ||
+			    !gsave_validate_value(g->value2 != 0 ? -1 : g->value, (enum ain_data_type)g->sub_type, gs))
+				return SAVEFILE_INVALID;
+		} else if (!gsave_validate_value(g->value, g->type, gs)) {
 			return SAVEFILE_INVALID;
+		}
 	}
 
 	// strings
@@ -904,6 +909,7 @@ void rsave_free(struct rsave *rs)
 			free(rs->return_records[i].caller_func);
 		free(rs->return_records);
 	}
+	free(rs->uk4_pairs);
 	if (rs->heap) {
 		for (int i = 0; i < rs->nr_heap_objs; i++) {
 			enum rsave_heap_tag *tag = rs->heap[i];
@@ -1585,8 +1591,14 @@ enum savefile_error rsave_parse(uint8_t *buf, size_t len, enum rsave_read_mode m
 			return SAVEFILE_INVALID;
 		if (rs->uk4 < 0 || (size_t)rs->uk4 > buffer_remaining(&r) / 8)
 			return SAVEFILE_INVALID;
-		if (rs->uk4 > 0)
-			buffer_skip(&r, (size_t)rs->uk4 * 8);
+		if (rs->uk4 > 0) {
+			size_t n_uk4 = (size_t)rs->uk4 * 2;
+			rs->uk4_pairs = xcalloc(n_uk4, sizeof(int32_t));
+			for (size_t i = 0; i < n_uk4; i++) {
+				if (!sf_read_i32(&r, &rs->uk4_pairs[i]))
+					return SAVEFILE_INVALID;
+			}
+		}
 	}
 	if (rs->version >= 9 && rs->version < 14) {
 		if (!sf_read_i32(&r, &rs->next_seq))
@@ -1778,7 +1790,14 @@ enum savefile_error rsave_write(struct rsave *rs, FILE *out, bool encrypt, int c
 		buffer_write_int32(&w, rs->uk2);
 		if (rs->version < 14) {
 			buffer_write_int32(&w, rs->uk3);
-			buffer_write_int32(&w, rs->uk4);
+			if (rs->uk4 > 0 && rs->uk4_pairs) {
+				buffer_write_int32(&w, rs->uk4);
+				size_t n_uk4 = (size_t)rs->uk4 * 2;
+				for (size_t i = 0; i < n_uk4; i++)
+					buffer_write_int32(&w, rs->uk4_pairs[i]);
+			} else {
+				buffer_write_int32(&w, 0);
+			}
 		}
 		if (rs->version >= 9 && rs->version < 14)
 			buffer_write_int32(&w, rs->next_seq);
