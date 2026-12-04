@@ -1190,6 +1190,50 @@ static bool SystemService_Save(struct page **out)
 	return true;
 }
 
+static bool system_service_load_native_pc(const uint8_t *buf, size_t cap)
+{
+	/* Native System 4.3 (Dohna Dohna) SystemService.Save/Load format:
+	 *   i32 version(1), u8 flag(0/1), i32 nr_backup_files, cstr backup_files[nr_backup_files], 0..3 zero pad.
+	 */
+	if (cap < 9)
+		return false;
+	int32_t version = (int32_t)LittleEndian_getDW(buf, 0);
+	uint8_t flag = buf[4];
+	int32_t nr_files = (int32_t)LittleEndian_getDW(buf, 5);
+	if (version != 1 || flag > 1 || nr_files < 0 || nr_files > 100000)
+		return false;
+	size_t pos = 9;
+	for (int32_t i = 0; i < nr_files; i++) {
+		const uint8_t *nul = memchr(buf + pos, 0, cap - pos);
+		if (!nul)
+			return false;
+		pos = (size_t)(nul - buf) + 1;
+	}
+	if (cap - pos > 3)
+		return false;
+	for (size_t i = pos; i < cap; i++) {
+		if (buf[i] != 0)
+			return false;
+	}
+
+	for (int i = 0; i < nr_backup_save_files; i++)
+		free(backup_save_files[i]);
+	free(backup_save_files);
+	backup_save_files = NULL;
+	nr_backup_save_files = 0;
+	if (nr_files > 0) {
+		backup_save_files = xcalloc((size_t)nr_files, sizeof(*backup_save_files));
+		pos = 9;
+		for (int32_t i = 0; i < nr_files; i++) {
+			const char *s = (const char *)(buf + pos);
+			size_t slen = strlen(s);
+			backup_save_files[nr_backup_save_files++] = xstrdup(s);
+			pos += slen + 1;
+		}
+	}
+	return true;
+}
+
 static bool SystemService_Load(struct page **in)
 {
 	if (!in || !*in)
@@ -1200,6 +1244,10 @@ static bool SystemService_Load(struct page **in)
 	uint8_t *buf = xmalloc(cap);
 	for (int i = 0; i < (*in)->nr_vars; i++)
 		LittleEndian_putDW(buf, i * 4, (*in)->values[i].i);
+	if (system_service_load_native_pc(buf, cap)) {
+		free(buf);
+		return true;
+	}
 	int count = LittleEndian_getDW(buf, 0);
 	size_t pos = 4;
 	service_variable_clear(&game_variables);

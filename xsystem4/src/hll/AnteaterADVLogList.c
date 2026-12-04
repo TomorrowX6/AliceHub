@@ -27,6 +27,7 @@ struct history {
 };
 static struct history history;
 static bool enabled = true;
+static struct string *current_window = NULL;
 
 static void free_entry(struct history_entry *e)
 {
@@ -73,7 +74,15 @@ static void evict_first(void)
 	history.count--;
 }
 
-static void Clear(void) { clear_history(&history); enabled = true; }
+static void Clear(void)
+{
+	clear_history(&history);
+	enabled = true;
+	if (current_window) {
+		free_string(current_window);
+		current_window = NULL;
+	}
+}
 static void Init(void) { Clear(); enabled = true; }
 static void SetEnable(bool value) { enabled = value; }
 static bool IsEnable(void) { return enabled; }
@@ -116,6 +125,8 @@ static void AddText(struct string *text, struct string *window)
 		e = current();
 	}
 	if (!e->window) e->window = string_dup(window);
+	if (current_window) free_string(current_window);
+	current_window = string_dup(window);
 	string_append(&e->lines[e->nr_lines - 1], text);
 }
 
@@ -159,6 +170,11 @@ static struct string *GetADVLogVoiceFilter(int index, int voice)
 
 static bool Save(struct page **out)
 {
+	/* Write native System 4.3 (Dohna Dohna / Rance 10) "ADL\0" v1 format:
+	 *   "ADL\0", i32 1, i32 count,
+	 *   count * (i32 nr_lines, cstr[], i32 nr_voices, (cstr, cstr)[]),
+	 *   u8 enabled, cstr current_window, 0..3 zero pad bytes.
+	 */
 	struct buffer b;
 	buffer_init(&b, NULL, 0);
 	buffer_write_bytes(&b, (const uint8_t *)"ADL\0", 4);
@@ -175,9 +191,9 @@ static bool Save(struct page **out)
 			buffer_write_string(&b, e->voices[j].name);
 			buffer_write_string(&b, e->voices[j].filter);
 		}
-		buffer_write_int8(&b, e->window != NULL);
-		if (e->window) buffer_write_string(&b, e->window);
 	}
+	buffer_write_int8(&b, enabled ? 1 : 0);
+	buffer_write_string(&b, current_window ? current_window : &EMPTY_STRING);
 	while (b.index % 4) buffer_write_int8(&b, 0);
 	union vm_value dim = { .i = b.index / 4 };
 	struct page *page = alloc_array(1, &dim, AIN_ARRAY_INT, 0, false);
@@ -204,46 +220,99 @@ static struct string *read_string(struct buffer *b)
 	return s;
 }
 
-static bool Load(struct page **in)
+static bool load_adl_v1(const uint8_t *raw, size_t raw_size, bool native_pc,
+		struct history *loaded, bool *enabled_out, struct string **window_out)
 {
-	if (!*in || (*in)->nr_vars < 3 || (*in)->nr_vars > INT_MAX / 4) return false;
 	struct buffer b;
-	buffer_init(&b, NULL, 0);
-	for (int i = 0; i < (*in)->nr_vars; i++) buffer_write_int32(&b, (*in)->values[i].i);
-	b.size = b.index;
-	b.index = 0;
-	struct history *loaded = xcalloc(1, sizeof(*loaded));
-	bool valid = false;
-	if (!buffer_check_bytes(&b, "ADL\0", 4) || buffer_read_int32(&b) != 1) goto done;
+	buffer_init(&b, (uint8_t *)raw, raw_size);
+	if (!buffer_check_bytes(&b, "ADL\0", 4) || buffer_read_int32(&b) != 1)
+		return false;
 	int count;
-	if (!read_count(&b, &count) || count > HISTORY_LIMIT) goto done;
+	if (!read_count(&b, &count) || count > HISTORY_LIMIT)
+		return false;
 	loaded->count = count;
 	for (int i = 0; i < count; i++) {
 		struct history_entry *e = &loaded->entries[i];
 		int lines, voices;
-		if (!read_count(&b, &lines)) goto done;
-		e->lines = xcalloc(lines, sizeof(*e->lines));
+		if (!read_count(&b, &lines))
+			return false;
+		e->lines = lines ? xcalloc(lines, sizeof(*e->lines)) : NULL;
 		for (int j = 0; j < lines; j++) {
 			struct string *s = read_string(&b);
-			if (!s) goto done;
+			if (!s)
+				return false;
 			e->lines[e->nr_lines++] = s;
 		}
-		if (!read_count(&b, &voices)) goto done;
-		e->voices = xcalloc(voices, sizeof(*e->voices));
+		if (!read_count(&b, &voices))
+			return false;
+		e->voices = voices ? xcalloc(voices, sizeof(*e->voices)) : NULL;
 		for (int j = 0; j < voices; j++) {
 			struct history_voice *v = &e->voices[e->nr_voices++];
-			if (!(v->name = read_string(&b)) || !(v->filter = read_string(&b))) goto done;
+			if (!(v->name = read_string(&b)) || !(v->filter = read_string(&b)))
+				return false;
 		}
-		if (!buffer_remaining(&b)) goto done;
-		int have_window = buffer_read_u8(&b);
-		if (have_window > 1 || (have_window && !(e->window = read_string(&b)))) goto done;
+		if (!native_pc) {
+			if (!buffer_remaining(&b))
+				return false;
+			int have_window = buffer_read_u8(&b);
+			if (have_window > 1 || (have_window && !(e->window = read_string(&b))))
+				return false;
+		}
 	}
-	if (buffer_remaining(&b) > 3) goto done;
-	Clear();
-	history = *loaded;
-	memset(loaded, 0, sizeof(*loaded));
-	valid = true;
-done:
+	if (native_pc) {
+		if (!buffer_remaining(&b))
+			return false;
+		uint8_t en = buffer_read_u8(&b);
+		if (en > 1)
+			return false;
+		struct string *win = read_string(&b);
+		if (!win)
+			return false;
+		if (buffer_remaining(&b) > 3) {
+			free_string(win);
+			return false;
+		}
+		*enabled_out = (en != 0);
+		*window_out = win;
+	} else {
+		if (buffer_remaining(&b) > 3)
+			return false;
+		*enabled_out = true;
+		*window_out = NULL;
+	}
+	return true;
+}
+
+static bool Load(struct page **in)
+{
+	if (!in || !*in || (*in)->nr_vars < 3 || (*in)->nr_vars > INT_MAX / 4) return false;
+	struct buffer b;
+	buffer_init(&b, NULL, 0);
+	for (int i = 0; i < (*in)->nr_vars; i++) buffer_write_int32(&b, (*in)->values[i].i);
+	size_t raw_size = b.index;
+
+	struct history *loaded = xcalloc(1, sizeof(*loaded));
+	bool loaded_enabled = true;
+	struct string *loaded_window = NULL;
+	bool valid = load_adl_v1(b.buf, raw_size, true, loaded, &loaded_enabled, &loaded_window);
+	if (!valid) {
+		clear_history(loaded);
+		if (loaded_window) {
+			free_string(loaded_window);
+			loaded_window = NULL;
+		}
+		valid = load_adl_v1(b.buf, raw_size, false, loaded, &loaded_enabled, &loaded_window);
+	}
+	if (valid) {
+		Clear();
+		history = *loaded;
+		memset(loaded, 0, sizeof(*loaded));
+		enabled = loaded_enabled;
+		current_window = loaded_window;
+		loaded_window = NULL;
+	}
+	if (loaded_window)
+		free_string(loaded_window);
 	clear_history(loaded);
 	free(loaded);
 	free(b.buf);

@@ -1477,7 +1477,7 @@ static void load_rsave_array(int slot, struct rsave_heap_array *a, int32_t versi
 		data_type = normalize_v12_array_leaf_type(data_type);
 	struct page *page;
 	struct ain_type decoded_v14;
-	if (ain->version >= 14 && a->struct_type.name && decode_x4_type(a->struct_type.name, &decoded_v14)) {
+	if (ain->version >= 11 && a->struct_type.name && decode_x4_type(a->struct_type.name, &decoded_v14)) {
 		page = alloc_page(ARRAY_PAGE, AIN_ARRAY, a->nr_slots);
 		page->array.struct_type = decoded_v14.struc;
 		page->array.rank = 1;

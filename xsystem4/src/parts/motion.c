@@ -76,7 +76,7 @@ static void parts_motion_list_clear(struct parts_motion_list *motion_list)
 
 static void parts_motion_list_add(struct parts_motion_list *motion_list, struct parts_motion *motion)
 {
-	if (motion->end_time > motion_end_t)
+	if ((!parts_current || !parts_current->background) && motion->end_time > motion_end_t)
 		motion_end_t = motion->end_time;
 	struct parts_motion *p;
 	TAILQ_FOREACH(p, motion_list, entry) {

@@ -396,10 +396,10 @@ int main(void) {
     assert(ADVLogList_Save(&saved));
     ADVLogList_Clear();
     assert(ADVLogList_Load(&saved));
-    assert(ADVLogList_GetNumofADVLog() == 2); /* xsystem4 iarray format prepends blank page 0 */
-    s = ADVLogList_GetADVLogText_value(1, 0);
+    assert(ADVLogList_GetNumofADVLog() == 1); /* no bogus blank page 0 prepended */
+    s = ADVLogList_GetADVLogText_value(0, 0);
     assert(strcmp(s->text, "xsys4_ok") == 0); free_string(s);
-    s = ADVLogList_GetADVLogVoice_value(1, 0);
+    s = ADVLogList_GetADVLogVoice_value(0, 0);
     assert(strcmp(s->text, "vo_77") == 0); free_string(s);
 
     free_page(p1); free_page(p_bad); free_page(p_big); free_page(p_v0); free_page(saved);

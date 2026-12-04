@@ -19,7 +19,8 @@ struct native_pe_reader {
 	const uint8_t *data;
 	size_t size;
 	size_t pos;
-	int version;
+	int version;          /* 0 = Rance 09 unversioned; 1..7 = Evenicle / Rance 03 */
+	bool movie_legacy_21b; /* true = CMovieSprite is 21 bytes (bool + 5*i32, no fname) */
 	bool error;
 };
 
@@ -78,7 +79,7 @@ static struct string *npe_read_sound_name(struct native_pe_reader *r)
 	if (r->version >= 3)
 		return npe_read_cstr(r);
 	int32_t no = npe_read_i32(r);
-	if (r->error || no == 0)
+	if (r->error || no <= 0)
 		return string_ref(&EMPTY_STRING);
 	char buf[32];
 	int len = snprintf(buf, sizeof(buf), "%05d", no);
@@ -115,6 +116,7 @@ struct npe_motion_item {
 struct npe_motion_vec {
 	struct npe_motion_item *items;
 	int count;
+	int cap;
 };
 
 static void npe_motion_vec_free(struct npe_motion_vec *v)
@@ -128,6 +130,17 @@ static void npe_motion_vec_free(struct npe_motion_vec *v)
 	free(v->items);
 	v->items = NULL;
 	v->count = 0;
+	v->cap = 0;
+}
+
+static void npe_motion_vec_push(struct npe_motion_vec *v, struct npe_motion_item item)
+{
+	if (v->count >= v->cap) {
+		int ncap = v->cap ? v->cap * 2 : 8;
+		v->items = xrealloc(v->items, (size_t)ncap * sizeof(*v->items));
+		v->cap = ncap;
+	}
+	v->items[v->count++] = item;
 }
 
 static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val_kind kind,
@@ -136,6 +149,7 @@ static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val
 	if (out_cur) {
 		out_cur->items = NULL;
 		out_cur->count = 0;
+		out_cur->cap = 0;
 	}
 	int32_t cur_cnt = npe_read_i32(r);
 	if (r->error || cur_cnt < 0 || cur_cnt > NATIVE_PE_MAX_COUNT
@@ -146,6 +160,7 @@ static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val
 	if (out_cur && cur_cnt > 0) {
 		out_cur->items = xcalloc((size_t)cur_cnt, sizeof(*out_cur->items));
 		out_cur->count = cur_cnt;
+		out_cur->cap = cur_cnt;
 	}
 	for (int32_t i = 0; i < cur_cnt; i++) {
 		struct string *extra = npe_read_cstr(r);
@@ -360,8 +375,27 @@ static bool npe_read_cproc(struct native_pe_reader *r, struct parts *parts,
 		int32_t op_id = npe_read_i32(r);
 		if (r->error)
 			return false;
+		/* Rance 01 CConstructionSprite: ops 0..16 with 11=CopyCutCG, 12=DrawCutCG,
+		 * 13=GrayFilter, 14=AddFilter, 15=MulFilter, 16=DrawLine. */
+		if (r->version == -1 && (op_id < 0 || op_id > 16)) {
+			r->error = true;
+			return false;
+		}
+		if (r->version == 0 && (op_id < 0 || op_id > 18)) {
+			r->error = true;
+			return false;
+		}
+		int mapped_op = op_id;
+		if (r->version == -1) {
+			if (op_id == 11)
+				mapped_op = 12; /* CopyCutCG */
+			else if (op_id == 12)
+				mapped_op = 11; /* DrawCutCG */
+			else if (op_id >= 13 && op_id <= 16)
+				mapped_op = op_id + 2; /* 13->15 Gray, 14->16 Add, 15->17 Mul, 16->18 Line */
+		}
 		struct parts_cp_op *op = apply ? xcalloc(1, sizeof(*op)) : NULL;
-		switch (op_id) {
+		switch (mapped_op) {
 		case 0: /* Create */
 		case 1: /* CreatePixelOnly */ {
 			int32_t w = npe_read_i32(r);
@@ -491,11 +525,11 @@ static bool npe_read_cproc(struct native_pe_reader *r, struct parts *parts,
 			int32_t dw = npe_read_i32(r), dh = npe_read_i32(r);
 			int32_t interp = npe_read_i32(r);
 			if (op) {
-				bool scale = (op_id == 13 || op_id == 14 || op_id == 20 || op_id == 22);
+				bool scale = (mapped_op == 13 || mapped_op == 14 || mapped_op == 20 || mapped_op == 22);
 				enum parts_cp_op_type t = PARTS_CP_DRAW_CUT_CG;
-				if (op_id == 12 || op_id == 14) t = PARTS_CP_COPY_CUT_CG;
-				else if (op_id == 19 || op_id == 20) t = PARTS_CP_ALPHA_BLEND_CUT_CG;
-				else if (op_id == 21 || op_id == 22) t = PARTS_CP_ONLY_ALPHA_CUT_CG;
+				if (mapped_op == 12 || mapped_op == 14) t = PARTS_CP_COPY_CUT_CG;
+				else if (mapped_op == 19 || mapped_op == 20) t = PARTS_CP_ALPHA_BLEND_CUT_CG;
+				else if (mapped_op == 21 || mapped_op == 22) t = PARTS_CP_ONLY_ALPHA_CUT_CG;
 				op->type = t;
 				op->cut_cg = (struct parts_cp_cut_cg) {
 					.cg_name = cg,
@@ -526,7 +560,7 @@ static bool npe_read_cproc(struct native_pe_reader *r, struct parts *parts,
 			int32_t cr = npe_read_i32(r), cg = npe_read_i32(r), cb = npe_read_i32(r);
 			bool full = npe_read_bool(r);
 			if (op) {
-				op->type = op_id == 16 ? PARTS_CP_ADD_FILTER : PARTS_CP_MUL_FILTER;
+				op->type = mapped_op == 16 ? PARTS_CP_ADD_FILTER : PARTS_CP_MUL_FILTER;
 				op->filter = (struct parts_cp_filter) {
 					.x = x, .y = y, .w = w, .h = h,
 					.r = cr, .g = cg, .b = cb, .full_size = full
@@ -602,6 +636,60 @@ static bool npe_read_ll_sprite(struct native_pe_reader *r, struct parts *parts,
 		return true;
 	}
 	case 13: /* CTextSprite */ {
+		if (r->version == 0) {
+			/* Rance 09 CTextSprite: default text_deco_bgr, count_return,
+			 * nseg * (text_deco_bgr, cstr), surface_area[4], hl_cnt * 5*i32. */
+			struct text_style def_ts;
+			int def_cs = 0, def_ls = 0;
+			if (!npe_read_text_deco_bgr(r, &def_ts, &def_cs, &def_ls))
+				return false;
+			bool count_return = npe_read_bool(r);
+			int32_t nseg = npe_read_i32(r);
+			if (r->error || nseg < 0 || nseg > NATIVE_PE_MAX_COUNT
+					|| (size_t)nseg > (r->size - r->pos) / 49) {
+				r->error = true;
+				return false;
+			}
+			if (apply) {
+				parts_state_reset(state, PARTS_TEXT);
+				state->text.count_return = count_return;
+			}
+			for (int32_t i = 0; i < nseg; i++) {
+				struct text_style seg_ts;
+				int seg_cs = 0, seg_ls = 0;
+				if (!npe_read_text_deco_bgr(r, &seg_ts, &seg_cs, &seg_ls))
+					return false;
+				struct string *seg_txt = npe_read_cstr(r);
+				if (r->error) {
+					free_string(seg_txt);
+					return false;
+				}
+				if (apply && seg_txt->size > 0) {
+					seg_ts.font_spacing = (float)seg_cs;
+					state->text.ts = seg_ts;
+					state->text.line_space = seg_ls;
+					parts_text_append(parts, &state->text, seg_txt);
+				}
+				free_string(seg_txt);
+			}
+			Rectangle area;
+			if (!npe_read_surface_area(r, &area))
+				return false;
+			int32_t hl_cnt = npe_read_i32(r);
+			if (r->error || hl_cnt < 0 || hl_cnt > NATIVE_PE_MAX_COUNT
+					|| (size_t)hl_cnt > (r->size - r->pos) / 20) {
+				r->error = true;
+				return false;
+			}
+			r->pos += (size_t)hl_cnt * 20;
+			if (apply) {
+				def_ts.font_spacing = (float)def_cs;
+				state->text.ts = def_ts;
+				state->text.line_space = def_ls;
+				npe_apply_surface_area(parts, &state->text.common, area);
+			}
+			return true;
+		}
 		struct text_style ts, ruby_ts;
 		int char_space = 0, line_space = 0, ruby_char_space = 0, ruby_line_space = 0;
 		if (!npe_read_text_deco_bgr(r, &ts, &char_space, &line_space)
@@ -940,14 +1028,20 @@ static bool npe_read_ll_sprite(struct native_pe_reader *r, struct parts *parts,
 	}
 	case 22: /* CMovieSprite */ {
 		(void)npe_read_bool(r); /* is_playing */
-		struct string *fname = npe_read_cstr(r);
-		free_string(fname);
-		(void)npe_read_i32(r); /* sound_id */
-		(void)npe_read_i32(r); /* sound_group */
-		(void)npe_read_i32(r); /* r */
-		(void)npe_read_i32(r); /* g */
-		(void)npe_read_i32(r); /* b */
-		(void)npe_read_i32(r); /* play_pos */
+		if (r->version == 0 || r->movie_legacy_21b) {
+			/* Rance 09 and Evenicle v7: bool is_playing + 5 * i32 (no cstr fname) */
+			for (int i = 0; i < 5; i++)
+				(void)npe_read_i32(r);
+		} else {
+			struct string *fname = npe_read_cstr(r);
+			free_string(fname);
+			(void)npe_read_i32(r); /* sound_id */
+			(void)npe_read_i32(r); /* sound_group */
+			(void)npe_read_i32(r); /* r */
+			(void)npe_read_i32(r); /* g */
+			(void)npe_read_i32(r); /* b */
+			(void)npe_read_i32(r); /* play_pos */
+		}
 		if (r->error)
 			return false;
 		if (apply)
@@ -1055,15 +1149,19 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 
 	bool mok = npe_read_motion_list(r, NPE_MVAL_FLOAT, apply ? &m_pos_x : NULL)
 		&& npe_read_motion_list(r, NPE_MVAL_FLOAT, apply ? &m_pos_y : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_alpha : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_r : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_g : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_b : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_r : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_g : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_b : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_vib_w : NULL)
-		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_vib_h : NULL);
+		&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_alpha : NULL);
+	if (mok && r->version >= 1) {
+		mok = npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_r : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_g : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_add_b : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_r : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_g : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_mul_b : NULL);
+	}
+	if (mok) {
+		mok = npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_vib_w : NULL)
+			&& npe_read_motion_list(r, NPE_MVAL_INT, apply ? &m_vib_h : NULL);
+	}
 	if (mok) {
 		vib_off_x = npe_read_i32(r);
 		vib_off_y = npe_read_i32(r);
@@ -1086,7 +1184,7 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 	bool clickable = false, pass_cursor = false, draggable = false, pixel_decide = false;
 	bool pos_for_rate = false;
 	struct string *sound_names[4] = {0};
-	if (mok) {
+	if (mok && r->version >= 1) {
 		clickable = npe_read_bool(r);
 		pass_cursor = npe_read_bool(r);
 		draggable = npe_read_bool(r);
@@ -1172,9 +1270,11 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 		/* 1-based sound_names[1..3] -> xsystem4 sound_names[0..2] */
 		for (int i = 0; i < PARTS_NR_STATES; i++) {
 			free_string(parts->sound_names[i]);
-			parts->sound_names[i] = sound_names[i + 1];
+			parts->sound_names[i] = sound_names[i + 1] ? sound_names[i + 1] : string_ref(&EMPTY_STRING);
 			sound_names[i + 1] = NULL;
 		}
+		parts->on_cursor_sound = -1;
+		parts->on_click_sound = -1;
 
 		/* Attach active motions if any were present */
 		int npos = min(m_pos_x.count, m_pos_y.count);
@@ -1341,11 +1441,21 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 	case 0: /* CGUIButtonView */
 	case 1: /* CGUICheckBoxView */ {
 		int32_t w = npe_read_i32(r), h = npe_read_i32(r);
+		bool r9_drag = false, r9_pix = false;
+		if (r->version == 0)
+			r9_drag = npe_read_bool(r);
 		bool flag = npe_read_bool(r); /* enable (0) or checked (1) */
+		if (r->version == 0 && ctype == 0)
+			r9_pix = npe_read_bool(r);
 		int32_t cr = npe_read_i32(r), cg = npe_read_i32(r), cb = npe_read_i32(r);
 		struct text_style ts;
 		if (!npe_read_char_prop_bgr(r, &ts))
 			return false;
+		int32_t r9_hover_snd = -1, r9_click_snd = -1;
+		if (r->version == 0) {
+			r9_hover_snd = npe_read_i32(r);
+			r9_click_snd = npe_read_i32(r);
+		}
 		struct string *cg_name = npe_read_cstr(r);
 		struct string *flat_name = r->version >= 2 ? npe_read_cstr(r) : string_ref(&EMPTY_STRING);
 		struct string *text = npe_read_cstr(r);
@@ -1357,6 +1467,12 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 			return false;
 		}
 		if (apply) {
+			if (r->version == 0) {
+				parts->draggable = r9_drag;
+				parts->pixel_decide = r9_pix;
+				parts->on_cursor_sound = r9_hover_snd > 0 ? r9_hover_snd : -1;
+				parts->on_click_sound = r9_click_snd > 0 ? r9_click_snd : -1;
+			}
 			struct parts_widget *wg = parts->widget = xcalloc(1, sizeof(*wg));
 			wg->enabled = ctype == 0 ? flag : true;
 			wg->checked = ctype == 1 ? flag : false;
@@ -1383,6 +1499,11 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 	}
 	case 2: /* VScrollbar */
 	case 3: /* HScrollbar */ {
+		int32_t r9_hover_snd = -1, r9_click_snd = -1;
+		if (r->version == 0) {
+			r9_hover_snd = npe_read_i32(r);
+			r9_click_snd = npe_read_i32(r);
+		}
 		int32_t w = npe_read_i32(r), h = npe_read_i32(r);
 		int32_t before = npe_read_i32(r), after = npe_read_i32(r);
 		int32_t total = npe_read_i32(r), view = npe_read_i32(r);
@@ -1396,6 +1517,10 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 			return false;
 		}
 		if (apply) {
+			if (r->version == 0) {
+				parts->on_cursor_sound = r9_hover_snd > 0 ? r9_hover_snd : -1;
+				parts->on_click_sound = r9_click_snd > 0 ? r9_click_snd : -1;
+			}
 			struct parts_scrollbar *s = parts->scrollbar = xcalloc(1, sizeof(*s));
 			s->horizontal = (ctype == 3);
 			s->width = w; s->height = h;
@@ -1421,10 +1546,11 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 		(void)npe_read_i32(r); /* h */
 		if (!npe_read_char_prop_bgr(r, NULL))
 			return false;
-		bool read_only = npe_read_bool(r);
+		bool read_only = (r->version == 0 && ctype == 7) ? false : npe_read_bool(r);
 		struct string *text = npe_read_cstr(r);
 		int32_t max_len = npe_read_i32(r);
-		for (int i = 0; i < 12; i++) (void)npe_read_i32(r); /* 4 RGB colors */
+		int color_ints = (r->version == 0) ? 3 : 12;
+		for (int i = 0; i < color_ints; i++) (void)npe_read_i32(r);
 		if (ctype == 7) {
 			(void)npe_read_i32(r); /* scroll_pos_x */
 			(void)npe_read_i32(r); /* scroll_pos_y */
@@ -1547,6 +1673,32 @@ static bool npe_read_single_part(struct native_pe_reader *r, int parts_no, bool 
 			if (!npe_read_ll_sprite(r, parts, dst, map_state))
 				return false;
 		}
+		if (r->version == 0) {
+			/* Rance 09 CGUIPartsModel trailing fields:
+			 *   5 bools (clickable, b6, pass_cursor, draggable, pixel_decide),
+			 *   4 * i32 sound_numbers (1-based: [2]=on_cursor, [3]=on_click),
+			 *   4 * i32 reset_timer. */
+			bool r9_click = npe_read_bool(r);
+			(void)npe_read_bool(r); /* b6 (always 1) */
+			bool r9_pass = npe_read_bool(r);
+			bool r9_drag = npe_read_bool(r);
+			bool r9_pix = npe_read_bool(r);
+			int32_t snd_no[4];
+			for (int i = 0; i < 4; i++)
+				snd_no[i] = npe_read_i32(r);
+			for (int i = 0; i < 4; i++)
+				(void)npe_read_i32(r); /* reset_timer */
+			if (r->error)
+				return false;
+			if (apply) {
+				parts->clickable = r9_click;
+				parts->pass_cursor = r9_pass;
+				parts->draggable = r9_drag;
+				parts->pixel_decide = r9_pix;
+				parts->on_cursor_sound = snd_no[2] > 0 ? snd_no[2] : -1;
+				parts->on_click_sound = snd_no[3] > 0 ? snd_no[3] : -1;
+			}
+		}
 		break;
 	}
 	default:
@@ -1607,7 +1759,7 @@ static bool npe_read_controller(struct native_pe_reader *r, int32_t *input_root_
 	return true;
 }
 
-static uint8_t *npe_decompress_buffer(struct page *buf_page, size_t *uncomp_len_out, int *version_out)
+static uint8_t *npe_decompress_buffer(struct page *buf_page, size_t *uncomp_len_out)
 {
 	if (!buf_page || buf_page->type != ARRAY_PAGE || buf_page->array.rank != 1)
 		return NULL;
@@ -1644,13 +1796,7 @@ static uint8_t *npe_decompress_buffer(struct page *buf_page, size_t *uncomp_len_
 		return NULL;
 	}
 
-	int32_t ver = (int32_t)LittleEndian_getDW(raw, 0);
-	if (ver < 1 || ver > NATIVE_PE_MAX_VERSION) {
-		free(raw);
-		return NULL;
-	}
 	*uncomp_len_out = expected_len;
-	*version_out = ver;
 	return raw;
 }
 
@@ -1673,13 +1819,61 @@ static bool npe_would_create_cycle(struct parts *parent, struct parts *child)
 	return false;
 }
 
-static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version, bool apply)
+static bool npe_read_r9_controller_components(struct native_pe_reader *r, int ctrl_slot,
+		bool apply, struct npe_child_list **child_lists, int *nr_child_lists, int *cap_child_lists)
+{
+	(void)npe_read_bool(r); /* is_input_active */
+	(void)npe_read_bool(r); /* prev_cursor_in_window */
+	(void)npe_read_i32(r);  /* prev_mouse_x */
+	(void)npe_read_i32(r);  /* prev_mouse_y */
+	int32_t slot_cnt = npe_read_i32(r);
+	if (r->error || slot_cnt < 0 || slot_cnt > NATIVE_PE_MAX_COUNT
+			|| (size_t)slot_cnt > (r->size - r->pos) / 4) {
+		r->error = true;
+		return false;
+	}
+	for (int32_t i = 0; i < slot_cnt; i++) {
+		int32_t exists = npe_read_i32(r);
+		if (r->error)
+			return false;
+		if (!exists)
+			continue;
+		int32_t pno = npe_read_i32(r);
+		if (r->error)
+			return false;
+		struct npe_child_list cl = {0};
+		if (!npe_read_single_part(r, pno, apply, apply ? &cl : NULL)) {
+			free(cl.children);
+			return false;
+		}
+		if (apply) {
+			struct parts *p = parts_try_get(pno);
+			if (p)
+				p->controller_no = ctrl_slot;
+			if (cl.count > 0) {
+				if (*nr_child_lists >= *cap_child_lists) {
+					int ncap = *cap_child_lists ? (*cap_child_lists * 2) : 64;
+					*child_lists = xrealloc(*child_lists, (size_t)ncap * sizeof(**child_lists));
+					*cap_child_lists = ncap;
+				}
+				(*child_lists)[(*nr_child_lists)++] = cl;
+			} else {
+				free(cl.children);
+			}
+		}
+	}
+	return !r->error;
+}
+
+static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version,
+		bool movie_legacy_21b, bool apply)
 {
 	struct native_pe_reader r = {
 		.data = raw,
 		.size = raw_len,
-		.pos = 4, /* version already read */
+		.pos = version == 0 ? 0 : 4, /* Rance 09 has no 4-byte version prefix */
 		.version = version,
+		.movie_legacy_21b = movie_legacy_21b,
 		.error = false,
 	};
 
@@ -1689,7 +1883,7 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	int32_t motion_end_time = npe_read_i32(&r);
 	if (!npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
 			|| !npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
-			|| !npe_read_motion_list(&r, NPE_MVAL_SOUND, NULL))
+			|| !npe_read_motion_list(&r, version == 0 ? NPE_MVAL_INT : NPE_MVAL_SOUND, NULL))
 		return false;
 	if (version >= 7 && !npe_skip_i32_vec(&r))
 		return false;
@@ -1720,70 +1914,105 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 		return false;
 	r.pos += (size_t)clipper_cnt * 8;
 
-	/* CGUIComponentList */
-	int32_t slot_cnt = npe_read_i32(&r);
-	if (r.error || slot_cnt < 0 || slot_cnt > NATIVE_PE_MAX_COUNT
-			|| (size_t)slot_cnt > (r.size - r.pos) / 4)
-		return false;
-
 	struct npe_child_list *child_lists = NULL;
 	int nr_child_lists = 0;
 	int cap_child_lists = 0;
-	if (apply && slot_cnt > 0) {
-		cap_child_lists = slot_cnt;
-		child_lists = xcalloc((size_t)cap_child_lists, sizeof(*child_lists));
-	}
-
-	bool ok = true;
-	for (int32_t i = 0; i < slot_cnt; i++) {
-		int32_t exists = npe_read_i32(&r);
-		if (r.error) { ok = false; break; }
-		if (!exists)
-			continue;
-		int32_t pno = npe_read_i32(&r);
-		if (r.error) { ok = false; break; }
-		struct npe_child_list cl = {0};
-		if (!npe_read_single_part(&r, pno, apply, apply ? &cl : NULL)) {
-			free(cl.children);
-			ok = false;
-			break;
-		}
-		if (apply && cl.count > 0)
-			child_lists[nr_child_lists++] = cl;
-		else
-			free(cl.children);
-	}
-
 	int32_t active_ctrl_id = 0;
 	int32_t overlay_input_root = 0, overlay_id = 0;
 	int32_t ctrl_cnt = 0;
 	int32_t *ctrl_ids = NULL;
 	int32_t *ctrl_input_roots = NULL;
+	bool ok = true;
 
-	if (ok) {
+	if (version == 0) {
+		/* Rance 09: each controller owns its own CGUIComponentList inline */
 		active_ctrl_id = npe_read_i32(&r);
-		ok = !r.error && npe_read_controller(&r, &overlay_input_root, &overlay_id);
-	}
-	if (ok) {
-		ctrl_cnt = npe_read_i32(&r);
-		if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX
-				|| (size_t)ctrl_cnt > (r.size - r.pos) / 18)
+		overlay_id = npe_read_i32(&r);
+		if (r.error)
 			ok = false;
-	}
-	if (ok) {
-		if (apply) {
-			ctrl_ids = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
-			ctrl_input_roots = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
+		if (ok) {
+			ok = npe_read_r9_controller_components(&r, PARTS_CONTROLLER_SYSTEM_OVERLAY,
+					apply, &child_lists, &nr_child_lists, &cap_child_lists);
 		}
-		for (int32_t i = 0; i < ctrl_cnt; i++) {
-			int32_t ir = 0, cid = 0;
-			if (!npe_read_controller(&r, &ir, &cid)) {
+		if (ok) {
+			ctrl_cnt = npe_read_i32(&r);
+			if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX
+					|| (size_t)ctrl_cnt > (r.size - r.pos) / 18)
+				ok = false;
+		}
+		if (ok) {
+			if (apply) {
+				ctrl_ids = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
+				ctrl_input_roots = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
+			}
+			for (int32_t i = 0; i < ctrl_cnt; i++) {
+				int32_t cid = npe_read_i32(&r);
+				if (r.error) { ok = false; break; }
+				if (apply)
+					ctrl_ids[i] = cid;
+				if (!npe_read_r9_controller_components(&r, i,
+						apply, &child_lists, &nr_child_lists, &cap_child_lists)) {
+					ok = false;
+					break;
+				}
+			}
+		}
+	} else {
+		/* v1..v7: single scene-level CGUIComponentList followed by controller headers */
+		int32_t slot_cnt = npe_read_i32(&r);
+		if (r.error || slot_cnt < 0 || slot_cnt > NATIVE_PE_MAX_COUNT
+				|| (size_t)slot_cnt > (r.size - r.pos) / 4)
+			return false;
+
+		if (apply && slot_cnt > 0) {
+			cap_child_lists = slot_cnt;
+			child_lists = xcalloc((size_t)cap_child_lists, sizeof(*child_lists));
+		}
+
+		for (int32_t i = 0; i < slot_cnt; i++) {
+			int32_t exists = npe_read_i32(&r);
+			if (r.error) { ok = false; break; }
+			if (!exists)
+				continue;
+			int32_t pno = npe_read_i32(&r);
+			if (r.error) { ok = false; break; }
+			struct npe_child_list cl = {0};
+			if (!npe_read_single_part(&r, pno, apply, apply ? &cl : NULL)) {
+				free(cl.children);
 				ok = false;
 				break;
 			}
+			if (apply && cl.count > 0)
+				child_lists[nr_child_lists++] = cl;
+			else
+				free(cl.children);
+		}
+
+		if (ok) {
+			active_ctrl_id = npe_read_i32(&r);
+			ok = !r.error && npe_read_controller(&r, &overlay_input_root, &overlay_id);
+		}
+		if (ok) {
+			ctrl_cnt = npe_read_i32(&r);
+			if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX
+					|| (size_t)ctrl_cnt > (r.size - r.pos) / 18)
+				ok = false;
+		}
+		if (ok) {
 			if (apply) {
-				ctrl_input_roots[i] = ir;
-				ctrl_ids[i] = cid;
+				ctrl_ids = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
+				ctrl_input_roots = xcalloc((size_t)ctrl_cnt, sizeof(int32_t));
+			}
+			for (int32_t i = 0; i < ctrl_cnt; i++) {
+				int32_t ir = 0, cid = 0;
+				if (!npe_read_controller(&r, &ir, &cid)) {
+					ok = false;
+					break;
+				}
+				if (apply) {
+					ctrl_input_roots[i] = ir;
+					ctrl_ids[i] = cid;
+				}
 			}
 		}
 	}
@@ -1855,12 +2084,14 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 			}
 		}
 
-		/* Propagate controller ownership from controller roots and input roots */
-		npe_propagate_controller(parts_try_get(overlay_id), PARTS_CONTROLLER_SYSTEM_OVERLAY);
-		npe_propagate_controller(parts_try_get(overlay_input_root), PARTS_CONTROLLER_SYSTEM_OVERLAY);
-		for (int32_t i = 0; i < ctrl_cnt; i++) {
-			npe_propagate_controller(parts_try_get(ctrl_ids[i]), i);
-			npe_propagate_controller(parts_try_get(ctrl_input_roots[i]), i);
+		/* Propagate controller ownership from controller roots and input roots (v1..v7) */
+		if (version >= 1) {
+			npe_propagate_controller(parts_try_get(overlay_id), PARTS_CONTROLLER_SYSTEM_OVERLAY);
+			npe_propagate_controller(parts_try_get(overlay_input_root), PARTS_CONTROLLER_SYSTEM_OVERLAY);
+			for (int32_t i = 0; i < ctrl_cnt; i++) {
+				npe_propagate_controller(parts_try_get(ctrl_ids[i]), i);
+				npe_propagate_controller(parts_try_get(ctrl_input_roots[i]), i);
+			}
 		}
 
 		/* Mark dirty & recalculate hitboxes; PE_UpdateComponent updates global transforms & Z-order */
@@ -1893,18 +2124,1260 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	return ok;
 }
 
+/* ============================================================================
+ * Native PC Rance Quest (GoatGUIEngine) uncompressed "GES\0" v0 loader
+ * ============================================================================ */
+
+static bool goat_read_motion_list(struct iarray_reader *r, bool is_float, struct npe_motion_vec *out)
+{
+	int32_t cnt = iarray_read(r);
+	if (r->error || cnt < 0 || cnt > NATIVE_PE_MAX_COUNT) {
+		r->error = true;
+		return false;
+	}
+	for (int32_t i = 0; i < cnt; i++) {
+		struct string *name = iarray_read_string(r);
+		free_string(name);
+		struct npe_motion_item item = {0};
+		if (is_float) {
+			item.bf = iarray_read_float(r);
+			item.ef = iarray_read_float(r);
+		} else {
+			item.bi = iarray_read(r);
+			item.ei = iarray_read(r);
+		}
+		item.begin_time = iarray_read(r);
+		item.end_time = iarray_read(r);
+		if (r->error)
+			return false;
+		if (out)
+			npe_motion_vec_push(out, item);
+	}
+	return true;
+}
+
+static bool goat_read_text_deco_bgr(struct iarray_reader *r, struct text_style *ts,
+		int *char_space_out, int *line_space_out)
+{
+	int32_t face = iarray_read(r);
+	int32_t size = iarray_read(r);
+	int32_t b = iarray_read(r);
+	int32_t g = iarray_read(r);
+	int32_t red = iarray_read(r);
+	float bold = iarray_read_float(r);
+	float edge = iarray_read_float(r);
+	int32_t eb = iarray_read(r);
+	int32_t eg = iarray_read(r);
+	int32_t er = iarray_read(r);
+	int32_t cs = iarray_read(r);
+	int32_t ls = iarray_read(r);
+	if (r->error)
+		return false;
+	if (ts) {
+		memset(ts, 0, sizeof(*ts));
+		ts->face = (unsigned)max(0, face);
+		ts->size = (float)size;
+		ts->bold_width = isfinite(bold) ? bold : 0.0f;
+		ts->weight = (isfinite(bold) && bold > 0.0f)
+			? (unsigned)(min(bold, 1000.0f) * 1000.0f) : 0u;
+		ts->color = (SDL_Color) { npe_clamp_u8(red), npe_clamp_u8(g), npe_clamp_u8(b), 255 };
+		ts->edge_color = (SDL_Color) { npe_clamp_u8(er), npe_clamp_u8(eg), npe_clamp_u8(eb), 255 };
+		text_style_set_edge_width(ts, edge);
+		ts->scale_x = 1.0f;
+		ts->space_scale_x = 1.0f;
+		ts->font_spacing = (float)cs;
+	}
+	if (char_space_out) *char_space_out = cs;
+	if (line_space_out) *line_space_out = ls;
+	return true;
+}
+
+static bool goat_read_sprite(struct iarray_reader *r, struct parts *parts,
+		struct parts_state *state, bool apply)
+{
+	int32_t stype = iarray_read(r);
+	if (r->error)
+		return false;
+	switch (stype) {
+	case 1: /* CCGSprite */ {
+		struct string *cg = iarray_read_string(r);
+		int32_t deform = iarray_read(r);
+		if (r->error) { free_string(cg); return false; }
+		if (apply) {
+			if (cg->size > 0) {
+				parts_state_reset(state, PARTS_CG);
+				parts->sprite_deform = deform;
+				parts_cg_set(parts, &state->cg, cg);
+			} else {
+				parts_state_reset(state, PARTS_UNINITIALIZED);
+			}
+		}
+		free_string(cg);
+		return true;
+	}
+	case 2: /* CLoopCGSprite */ {
+		struct string *cg = iarray_read_string(r);
+		int32_t start_no = iarray_read(r);
+		int32_t nr_frames = iarray_read(r);
+		int32_t frame_time = iarray_read(r);
+		if (r->error) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_ANIMATION);
+			if (cg->size > 0)
+				parts_animation_set_cg(parts, &state->anim, cg, start_no, nr_frames, frame_time);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 3: /* CTextSprite */ {
+		struct text_style def_ts;
+		int def_cs = 0, def_ls = 0;
+		if (!goat_read_text_deco_bgr(r, &def_ts, &def_cs, &def_ls))
+			return false;
+		int32_t nseg = iarray_read(r);
+		if (r->error || nseg < 0 || nseg > NATIVE_PE_MAX_COUNT) {
+			r->error = true;
+			return false;
+		}
+		if (apply)
+			parts_state_reset(state, PARTS_TEXT);
+		for (int32_t i = 0; i < nseg; i++) {
+			struct text_style seg_ts;
+			int seg_cs = 0, seg_ls = 0;
+			if (!goat_read_text_deco_bgr(r, &seg_ts, &seg_cs, &seg_ls))
+				return false;
+			struct string *txt = iarray_read_string(r);
+			if (r->error) { free_string(txt); return false; }
+			if (apply && txt->size > 0) {
+				state->text.ts = seg_ts;
+				state->text.line_space = seg_ls;
+				parts_text_append(parts, &state->text, txt);
+			}
+			free_string(txt);
+		}
+		if (apply) {
+			state->text.ts = def_ts;
+			state->text.line_space = def_ls;
+		}
+		return true;
+	}
+	case 4: /* CHGaugeSprite */
+	case 5: /* CVGaugeSprite */ {
+		struct string *cg = iarray_read_string(r);
+		float num = iarray_read_float(r);
+		float den = iarray_read_float(r);
+		if (r->error) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, stype == 4 ? PARTS_HGAUGE : PARTS_VGAUGE);
+			if (cg->size > 0)
+				parts_gauge_set_cg(parts, &state->gauge, cg);
+			state->gauge.numerator = num;
+			state->gauge.denominator = den;
+			float rate = den != 0.0f ? num / den : 0.0f;
+			if (stype == 4)
+				parts_hgauge_set_rate(parts, &state->gauge, rate);
+			else
+				parts_vgauge_set_rate(parts, &state->gauge, rate);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 6: /* CNumeralSprite */ {
+		struct string *cg = iarray_read_string(r);
+		int32_t mode = iarray_read(r);
+		int32_t wcnt = iarray_read(r);
+		if (r->error || mode < 0 || mode > 2 || wcnt < 0 || wcnt > 1024) {
+			free_string(cg);
+			r->error = true;
+			return false;
+		}
+		int widths[12] = {0};
+		for (int32_t i = 0; i < wcnt; i++) {
+			int32_t w = iarray_read(r);
+			if (i < 12) widths[i] = w;
+		}
+		int32_t number = iarray_read(r);
+		bool show_comma = iarray_read(r) != 0;
+		int32_t space = iarray_read(r);
+		if (r->error) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_NUMERAL);
+			struct parts_numeral *n = &state->num;
+			n->show_type = mode;
+			n->show_comma = show_comma;
+			n->space = space;
+			if (n->cg_name)
+				free_string(n->cg_name);
+			n->cg_name = string_dup(cg);
+			if (mode == 1 && cg->size > 0) {
+				n->font_no = parts_load_numeral_font_combined_by_name(cg, widths);
+			} else if (mode == 0 && cg->size > 0) {
+				n->font_no = parts_load_numeral_font_separate_string(cg);
+			} else {
+				n->font_no = -1;
+			}
+			parts_numeral_set_number(parts, n, number);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 7: /* CRectangleDetectionSprite */ {
+		int32_t w = iarray_read(r);
+		int32_t h = iarray_read(r);
+		if (r->error) return false;
+		if (apply) {
+			parts_state_reset(state, PARTS_RECT_DETECTION);
+			state->rect.custom = false;
+			state->rect.is_cg_detection = false;
+			parts_set_dims(parts, &state->rect.common, w, h);
+		}
+		return true;
+	}
+	case 8: /* CFlashSprite */ {
+		struct string *fname = iarray_read_string(r);
+		if (r->error) { free_string(fname); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_FLASH);
+			if (fname->size > 0)
+				parts_flash_load(parts, &state->flash, fname);
+		}
+		free_string(fname);
+		return true;
+	}
+	case 9: /* CConstructionSprite (ops 0..8) */ {
+		int32_t op_cnt = iarray_read(r);
+		if (r->error || op_cnt < 0 || op_cnt > NATIVE_PE_MAX_COUNT) {
+			r->error = true;
+			return false;
+		}
+		struct parts_construction_process *cproc = NULL;
+		if (apply) {
+			parts_state_reset(state, PARTS_CONSTRUCTION_PROCESS);
+			cproc = &state->cproc;
+		}
+		for (int32_t i = 0; i < op_cnt; i++) {
+			int32_t op_id = iarray_read(r);
+			if (r->error) return false;
+			struct parts_cp_op *op = apply ? xcalloc(1, sizeof(*op)) : NULL;
+			switch (op_id) {
+			case 0: /* Create */
+			case 1: /* CreatePixelOnly */ {
+				int32_t w = iarray_read(r), h = iarray_read(r);
+				if (op) {
+					op->type = op_id == 0 ? PARTS_CP_CREATE : PARTS_CP_CREATE_PIXEL_ONLY;
+					op->create.w = w; op->create.h = h;
+				}
+				break;
+			}
+			case 2: /* Fill */
+			case 8: /* DrawRect */ {
+				int32_t x = iarray_read(r), y = iarray_read(r), w = iarray_read(r), h = iarray_read(r);
+				int32_t cr = iarray_read(r), cg_c = iarray_read(r), cb = iarray_read(r);
+				if (op) {
+					op->type = op_id == 2 ? PARTS_CP_FILL : PARTS_CP_DRAW_RECT;
+					op->fill = (struct parts_cp_fill){ .x = x, .y = y, .w = w, .h = h, .r = cr, .g = cg_c, .b = cb, .a = 255 };
+				}
+				break;
+			}
+			case 3: /* FillAlphaColor */
+			case 5: /* FillWithAlpha */ {
+				int32_t x = iarray_read(r), y = iarray_read(r), w = iarray_read(r), h = iarray_read(r);
+				int32_t cr = iarray_read(r), cg_c = iarray_read(r), cb = iarray_read(r), ca = iarray_read(r);
+				if (op) {
+					op->type = op_id == 3 ? PARTS_CP_FILL_ALPHA_COLOR : PARTS_CP_FILL_WITH_ALPHA;
+					op->fill = (struct parts_cp_fill){ .x = x, .y = y, .w = w, .h = h, .r = cr, .g = cg_c, .b = cb, .a = ca };
+				}
+				break;
+			}
+			case 4: /* FillAMap */ {
+				int32_t x = iarray_read(r), y = iarray_read(r), w = iarray_read(r), h = iarray_read(r), ca = iarray_read(r);
+				if (op) {
+					op->type = PARTS_CP_FILL_AMAP;
+					op->fill = (struct parts_cp_fill){ .x = x, .y = y, .w = w, .h = h, .a = ca };
+				}
+				break;
+			}
+			case 6: /* DrawText */ {
+				int32_t x = iarray_read(r), y = iarray_read(r);
+				struct string *txt = iarray_read_string(r);
+				int32_t face = iarray_read(r), size = iarray_read(r);
+				int32_t cr = iarray_read(r), cg_c = iarray_read(r), cb = iarray_read(r);
+				float bold = iarray_read_float(r);
+				int32_t er = iarray_read(r), eg = iarray_read(r), eb = iarray_read(r);
+				float edge = iarray_read_float(r);
+				int32_t cs = iarray_read(r), ls = iarray_read(r);
+				if (op) {
+					op->type = PARTS_CP_DRAW_TEXT;
+					op->text = (struct parts_cp_text){
+						.text = txt, .x = x, .y = y, .line_space = ls,
+						.style = {
+							.face = (unsigned)max(0, face), .size = (float)size,
+							.bold_width = isfinite(bold) ? bold : 0.0f,
+							.edge_left = edge, .edge_up = edge, .edge_right = edge, .edge_down = edge,
+							.color = { npe_clamp_u8(cr), npe_clamp_u8(cg_c), npe_clamp_u8(cb), 255 },
+							.edge_color = { npe_clamp_u8(er), npe_clamp_u8(eg), npe_clamp_u8(eb), 255 },
+							.scale_x = 1.0f, .space_scale_x = 1.0f, .font_spacing = (float)cs,
+						}
+					};
+				} else {
+					free_string(txt);
+				}
+				break;
+			}
+			case 7: /* FillGradationHorizon */ {
+				int32_t x = iarray_read(r), y = iarray_read(r), w = iarray_read(r), h = iarray_read(r);
+				int32_t r1 = iarray_read(r), g1 = iarray_read(r), b1 = iarray_read(r);
+				int32_t r2 = iarray_read(r), g2 = iarray_read(r), b2 = iarray_read(r);
+				if (op) {
+					op->type = PARTS_CP_FILL_GRADATION_HORIZON;
+					op->fill = (struct parts_cp_fill){ .x = x, .y = y, .w = w, .h = h, .r = r1, .g = g1, .b = b1, .a = 255, .r2 = r2, .g2 = g2, .b2 = b2, .a2 = 255 };
+				}
+				break;
+			}
+			default:
+				free(op);
+				r->error = true;
+				return false;
+			}
+			if (r->error) {
+				if (op) { npe_cp_op_free(op); free(op); }
+				return false;
+			}
+			if (op)
+				parts_add_cp_op(cproc, op);
+		}
+		if (apply && cproc)
+			parts_build_construction_process(parts, cproc);
+		return true;
+	}
+	default:
+		r->error = true;
+		return false;
+	}
+}
+
+static bool goat_parse_scene_pass(struct page *buffer, bool apply)
+{
+	struct iarray_reader r;
+	if (!iarray_init_reader(&r, buffer, "GES"))
+		return false;
+	if (iarray_read(&r) != 0 || r.error)
+		return false;
+	int32_t motion_time = iarray_read(&r);
+	int32_t motion_end_time = iarray_read(&r);
+	if (!goat_read_motion_list(&r, false, NULL) || !goat_read_motion_list(&r, false, NULL))
+		return false;
+
+	int32_t mw_cnt = iarray_read(&r);
+	if (r.error || mw_cnt < 0 || mw_cnt > NATIVE_PE_MAX_COUNT)
+		return false;
+	for (int32_t i = 0; i < mw_cnt; i++) {
+		(void)iarray_read(&r); (void)iarray_read(&r); (void)iarray_read(&r);
+		if (r.error) return false;
+	}
+
+	if (apply) {
+		if (!parts_current->background) {
+			PE_ReleaseMessage();
+			parts_motion_restore_state(false, 0, 0);
+		}
+		parts_release_all();
+	}
+
+	int32_t has_parts_list = iarray_read(&r);
+	if (r.error)
+		return false;
+	if (has_parts_list) {
+		int32_t parts_cnt = iarray_read(&r);
+		if (r.error || parts_cnt < 0 || parts_cnt > NATIVE_PE_MAX_COUNT)
+			return false;
+		for (int32_t pi = 0; pi < parts_cnt; pi++) {
+			int32_t parts_no = iarray_read(&r);
+			int32_t px = iarray_read(&r), py = iarray_read(&r), pz = iarray_read(&r);
+			bool show = iarray_read(&r) != 0;
+			int32_t alpha = iarray_read(&r);
+			int32_t ar = iarray_read(&r), ag = iarray_read(&r), ab = iarray_read(&r);
+			int32_t mr = iarray_read(&r), mg = iarray_read(&r), mb = iarray_read(&r);
+			int32_t draw_filter = iarray_read(&r);
+			int32_t origin_mode = iarray_read(&r);
+			bool clickable = iarray_read(&r) != 0;
+			int32_t parent_no = iarray_read(&r);
+			(void)iarray_read(&r); /* group_no */
+			int32_t on_cursor_link = iarray_read(&r);
+			bool msg_win = iarray_read(&r) != 0;
+			if (r.error) return false;
+
+			/* 16 motion lists: 9 Int, 5 Float, 2 Int */
+			struct npe_motion_vec mx = {0}, my = {0}, ma = {0}, mcg = {0};
+			struct npe_motion_vec mhgn = {0}, mhgd = {0}, mvgn = {0}, mvgd = {0}, mnum = {0};
+			struct npe_motion_vec mmx = {0}, mmy = {0}, mrx = {0}, mry = {0}, mrz = {0};
+			struct npe_motion_vec mvw = {0}, mvh = {0};
+			bool mok = goat_read_motion_list(&r, false, apply ? &mx : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &my : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &ma : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mcg : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mhgn : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mhgd : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mvgn : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mvgd : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mnum : NULL)
+				&& goat_read_motion_list(&r, true, apply ? &mmx : NULL)
+				&& goat_read_motion_list(&r, true, apply ? &mmy : NULL)
+				&& goat_read_motion_list(&r, true, apply ? &mrx : NULL)
+				&& goat_read_motion_list(&r, true, apply ? &mry : NULL)
+				&& goat_read_motion_list(&r, true, apply ? &mrz : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mvw : NULL)
+				&& goat_read_motion_list(&r, false, apply ? &mvh : NULL);
+
+			int32_t vib_x = iarray_read(&r), vib_y = iarray_read(&r);
+			int32_t hover_snd = iarray_read(&r), click_snd = iarray_read(&r);
+			float mag_x = iarray_read_float(&r), mag_y = iarray_read_float(&r);
+			float rot_x = iarray_read_float(&r), rot_y = iarray_read_float(&r), rot_z = iarray_read_float(&r);
+			(void)iarray_read(&r); (void)iarray_read(&r); /* proj w, h */
+			(void)iarray_read_float(&r); (void)iarray_read_float(&r); (void)iarray_read_float(&r); /* near, far, fov */
+			bool pixel_decide = iarray_read(&r) != 0;
+			int32_t sprite_cnt = iarray_read(&r);
+
+			if (!mok || r.error || sprite_cnt < 0 || sprite_cnt > 16) {
+				npe_motion_vec_free(&mx); npe_motion_vec_free(&my); npe_motion_vec_free(&ma);
+				npe_motion_vec_free(&mcg); npe_motion_vec_free(&mhgn); npe_motion_vec_free(&mhgd);
+				npe_motion_vec_free(&mvgn); npe_motion_vec_free(&mvgd); npe_motion_vec_free(&mnum);
+				npe_motion_vec_free(&mmx); npe_motion_vec_free(&mmy); npe_motion_vec_free(&mrx);
+				npe_motion_vec_free(&mry); npe_motion_vec_free(&mrz); npe_motion_vec_free(&mvw);
+				npe_motion_vec_free(&mvh);
+				return false;
+			}
+
+			struct parts *parts = NULL;
+			if (apply) {
+				parts = parts_get(parts_no);
+				parts->state = PARTS_STATE_DEFAULT;
+				parts->local.pos = (SDL_FPoint){ (float)(px + vib_x), (float)(py + vib_y) };
+				parts->local.z = pz;
+				parts->local.show = show;
+				parts->local.alpha = npe_clamp_u8(alpha);
+				parts->local.add_color = (SDL_Color){ npe_clamp_u8(ar), npe_clamp_u8(ag), npe_clamp_u8(ab), 0 };
+				parts->local.multiply_color = (SDL_Color){ npe_clamp_u8(mr), npe_clamp_u8(mg), npe_clamp_u8(mb), 255 };
+				parts->draw_filter = draw_filter;
+				parts->origin_mode = origin_mode;
+				parts->clickable = clickable;
+				parts->pending_parent = parent_no > 0 ? parent_no : -1;
+				parts->linked_to = on_cursor_link > 0 ? on_cursor_link : -1;
+				parts->message_window = msg_win;
+				parts->on_cursor_sound = hover_snd > 0 ? hover_snd : -1;
+				parts->on_click_sound = click_snd > 0 ? click_snd : -1;
+				parts->local.scale.x = isfinite(mag_x) ? mag_x : 1.0f;
+				parts->local.scale.y = isfinite(mag_y) ? mag_y : 1.0f;
+				parts->local.rotation.x = isfinite(rot_x) ? rot_x : 0.0f;
+				parts->local.rotation.y = isfinite(rot_y) ? rot_y : 0.0f;
+				parts->local.rotation.z = isfinite(rot_z) ? rot_z : 0.0f;
+				parts->global = parts->local;
+				parts->pixel_decide = pixel_decide;
+				int npos = min(mx.count, my.count);
+				for (int i = 0; i < npos; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_POS;
+					m->begin.x = mx.items[i].bi; m->begin.y = my.items[i].bi;
+					m->end.x = mx.items[i].ei; m->end.y = my.items[i].ei;
+					m->begin_time = mx.items[i].begin_time; m->end_time = mx.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < ma.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_ALPHA;
+					m->begin.i = ma.items[i].bi; m->end.i = ma.items[i].ei;
+					m->begin_time = ma.items[i].begin_time; m->end_time = ma.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < mmx.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_MAG_X;
+					m->begin.f = mmx.items[i].bf; m->end.f = mmx.items[i].ef;
+					m->begin_time = mmx.items[i].begin_time; m->end_time = mmx.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < mmy.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_MAG_Y;
+					m->begin.f = mmy.items[i].bf; m->end.f = mmy.items[i].ef;
+					m->begin_time = mmy.items[i].begin_time; m->end_time = mmy.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < mrx.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_ROTATE_X;
+					m->begin.f = mrx.items[i].bf; m->end.f = mrx.items[i].ef;
+					m->begin_time = mrx.items[i].begin_time; m->end_time = mrx.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < mry.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_ROTATE_Y;
+					m->begin.f = mry.items[i].bf; m->end.f = mry.items[i].ef;
+					m->begin_time = mry.items[i].begin_time; m->end_time = mry.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				for (int i = 0; i < mrz.count; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_ROTATE_Z;
+					m->begin.f = mrz.items[i].bf; m->end.f = mrz.items[i].ef;
+					m->begin_time = mrz.items[i].begin_time; m->end_time = mrz.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+				int nvib = min(mvw.count, mvh.count);
+				for (int i = 0; i < nvib; i++) {
+					struct parts_motion *m = xcalloc(1, sizeof(*m));
+					m->type = PARTS_MOTION_VIBRATION_SIZE;
+					m->begin.x = mvw.items[i].bi; m->begin.y = mvh.items[i].bi;
+					m->end.x = mvw.items[i].ei; m->end.y = mvh.items[i].ei;
+					m->begin_time = mvw.items[i].begin_time; m->end_time = mvw.items[i].end_time;
+					parts_add_motion(parts, m);
+				}
+			}
+			npe_motion_vec_free(&mx); npe_motion_vec_free(&my); npe_motion_vec_free(&ma);
+			npe_motion_vec_free(&mcg); npe_motion_vec_free(&mhgn); npe_motion_vec_free(&mhgd);
+			npe_motion_vec_free(&mvgn); npe_motion_vec_free(&mvgd); npe_motion_vec_free(&mnum);
+			npe_motion_vec_free(&mmx); npe_motion_vec_free(&mmy); npe_motion_vec_free(&mrx);
+			npe_motion_vec_free(&mry); npe_motion_vec_free(&mrz); npe_motion_vec_free(&mvw);
+			npe_motion_vec_free(&mvh);
+
+			for (int32_t si = 0; si < sprite_cnt; si++) {
+				bool has_sp = iarray_read(&r) != 0;
+				if (r.error) return false;
+				if (!has_sp) continue;
+				int dst_idx = (sprite_cnt >= 4) ? (si - 1) : si;
+				bool map_state = apply && dst_idx >= 0 && dst_idx < PARTS_NR_STATES;
+				struct parts_state *dst = map_state ? &parts->states[dst_idx] : NULL;
+				if (!goat_read_sprite(&r, parts, dst, map_state))
+					return false;
+			}
+			int32_t alpha_clipper = iarray_read(&r);
+			if (r.error) return false;
+			if (apply) {
+				parts->alpha_clipper_parts_no = alpha_clipper > 0 ? alpha_clipper : 0;
+				parts_list_resort(parts);
+			}
+		}
+	}
+
+	if (!iarray_end(&r) || r.error)
+		return false;
+
+	if (apply) {
+		struct parts *parts;
+		PARTS_LIST_FOREACH(parts) {
+			if (!parts->parent && parts->pending_parent > 0) {
+				struct parts *parent = parts_try_get(parts->pending_parent);
+				if (parent && !npe_would_create_cycle(parent, parts)) {
+					parts->parent = parent;
+					TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
+				}
+			}
+			parts->pending_parent = -1;
+			if (parts->linked_to > 0) {
+				struct parts *target = parts_try_get(parts->linked_to);
+				if (target) target->linked_from = parts->no;
+			}
+			parts_component_dirty(parts);
+			parts_recalculate_hitbox(parts);
+		}
+		PE_UpdateComponent(0);
+		if (!parts_current->background) {
+			bool active = motion_end_time > 0 && motion_time < motion_end_time;
+			parts_motion_restore_state(active, motion_time, motion_end_time);
+			parts_activities_reconcile_legacy();
+			parts_input_load_legacy_state();
+		}
+		parts_engine_clean();
+	}
+	return true;
+}
+
+static bool load_native_goat_scene(struct page *buffer)
+{
+	if (!buffer || buffer->type != ARRAY_PAGE || buffer->array.rank != 1 || buffer->nr_vars < 6)
+		return false;
+	if (buffer->values[0].i != 'G' || buffer->values[1].i != 'E' ||
+	    buffer->values[2].i != 'S' || buffer->values[3].i != 0 || buffer->values[4].i != 0)
+		return false;
+	if (!goat_parse_scene_pass(buffer, false))
+		return false;
+	return goat_parse_scene_pass(buffer, true);
+}
+
+/* ============================================================================
+ * Native PC Rance 01 (GUIEngine) unversioned zlib binary loader
+ * ============================================================================ */
+
+static bool r1_read_motion_list(struct native_pe_reader *r, bool is_float, struct npe_motion_vec *out)
+{
+	int32_t cnt = npe_read_i32(r);
+	if (r->error || cnt < 0 || cnt > NATIVE_PE_MAX_COUNT) {
+		r->error = true;
+		return false;
+	}
+	for (int32_t i = 0; i < cnt; i++) {
+		struct string *s1 = npe_read_cstr(r);
+		struct string *s2 = npe_read_cstr(r);
+		free_string(s1);
+		free_string(s2);
+		struct npe_motion_item item = {0};
+		if (is_float) {
+			item.bf = npe_read_f32(r);
+			item.ef = npe_read_f32(r);
+		} else {
+			item.bi = npe_read_i32(r);
+			item.ei = npe_read_i32(r);
+		}
+		item.begin_time = npe_read_i32(r);
+		item.end_time = npe_read_i32(r);
+		if (r->error)
+			return false;
+		if (out)
+			npe_motion_vec_push(out, item);
+	}
+	return true;
+}
+
+static bool r1_read_sprite(struct native_pe_reader *r, struct parts *parts,
+		struct parts_state *state, bool apply)
+{
+	int32_t stype = npe_read_i32(r);
+	if (r->error)
+		return false;
+	switch (stype) {
+	case 0:
+	case 1: /* CCGSprite */ {
+		struct string *cg = npe_read_cstr(r);
+		int32_t deform = npe_read_i32(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(cg); return false; }
+		if (apply) {
+			if (cg->size > 0) {
+				parts_state_reset(state, PARTS_CG);
+				parts->sprite_deform = deform;
+				parts_cg_set(parts, &state->cg, cg);
+				npe_apply_surface_area(parts, &state->cg.common, area);
+			} else {
+				parts_state_reset(state, PARTS_UNINITIALIZED);
+				npe_apply_surface_area(parts, &state->common, area);
+			}
+		}
+		free_string(cg);
+		return true;
+	}
+	case 2: /* CLoopCGSprite */ {
+		struct string *cg = npe_read_cstr(r);
+		int32_t start_no = npe_read_i32(r), nr_frames = npe_read_i32(r), frame_time = npe_read_i32(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_ANIMATION);
+			if (cg->size > 0)
+				parts_animation_set_cg(parts, &state->anim, cg, start_no, nr_frames, frame_time);
+			npe_apply_surface_area(parts, &state->anim.common, area);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 3: /* CTextSprite (byte-identical to Rance 09 CTextSprite) */ {
+		struct text_style def_ts;
+		int def_cs = 0, def_ls = 0;
+		if (!npe_read_text_deco_bgr(r, &def_ts, &def_cs, &def_ls))
+			return false;
+		bool count_return = npe_read_bool(r);
+		int32_t nseg = npe_read_i32(r);
+		if (r->error || nseg < 0 || nseg > NATIVE_PE_MAX_COUNT
+				|| (size_t)nseg > (r->size - r->pos) / 49) {
+			r->error = true;
+			return false;
+		}
+		if (apply) {
+			parts_state_reset(state, PARTS_TEXT);
+			state->text.count_return = count_return;
+		}
+		for (int32_t i = 0; i < nseg; i++) {
+			struct text_style seg_ts;
+			int seg_cs = 0, seg_ls = 0;
+			if (!npe_read_text_deco_bgr(r, &seg_ts, &seg_cs, &seg_ls))
+				return false;
+			struct string *txt = npe_read_cstr(r);
+			if (r->error) { free_string(txt); return false; }
+			if (apply && txt->size > 0) {
+				seg_ts.font_spacing = (float)seg_cs;
+				state->text.ts = seg_ts;
+				state->text.line_space = seg_ls;
+				parts_text_append(parts, &state->text, txt);
+			}
+			free_string(txt);
+		}
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area))
+			return false;
+		int32_t hl_cnt = npe_read_i32(r);
+		if (r->error || hl_cnt < 0 || hl_cnt > NATIVE_PE_MAX_COUNT
+				|| (size_t)hl_cnt > (r->size - r->pos) / 20) {
+			r->error = true;
+			return false;
+		}
+		r->pos += (size_t)hl_cnt * 20;
+		if (apply) {
+			def_ts.font_spacing = (float)def_cs;
+			state->text.ts = def_ts;
+			state->text.line_space = def_ls;
+			npe_apply_surface_area(parts, &state->text.common, area);
+		}
+		return true;
+	}
+	case 4: /* CHGaugeSprite */
+	case 5: /* CVGaugeSprite */ {
+		struct string *cg = npe_read_cstr(r);
+		float num = npe_read_f32(r), den = npe_read_f32(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, stype == 4 ? PARTS_HGAUGE : PARTS_VGAUGE);
+			if (cg->size > 0) parts_gauge_set_cg(parts, &state->gauge, cg);
+			state->gauge.numerator = num; state->gauge.denominator = den;
+			float rate = den != 0.0f ? num / den : 0.0f;
+			if (stype == 4) parts_hgauge_set_rate(parts, &state->gauge, rate);
+			else parts_vgauge_set_rate(parts, &state->gauge, rate);
+			npe_apply_surface_area(parts, &state->gauge.common, area);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 6: /* CNumeralSprite (Rance 01: no show_padding bool before surface_area) */ {
+		struct string *cg = npe_read_cstr(r);
+		int32_t show_type = npe_read_i32(r);
+		int32_t wcnt = npe_read_i32(r);
+		if (r->error || show_type < 0 || show_type > 2 || wcnt < 0 || wcnt > 1024
+				|| (size_t)wcnt > (r->size - r->pos) / 4) {
+			free_string(cg); r->error = true; return false;
+		}
+		int widths[12] = {0};
+		for (int32_t i = 0; i < wcnt; i++) {
+			int32_t w = npe_read_i32(r);
+			if (i < 12) widths[i] = w;
+		}
+		int32_t number = npe_read_i32(r);
+		bool show_comma = npe_read_bool(r);
+		int32_t space = npe_read_i32(r);
+		struct text_style ts;
+		if (!npe_read_char_prop_bgr(r, &ts)) { free_string(cg); return false; }
+		bool full_pitch = npe_read_bool(r);
+		int32_t length = npe_read_i32(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_NUMERAL);
+			struct parts_numeral *n = &state->num;
+			n->show_type = show_type;
+			n->show_comma = show_comma;
+			n->space = space;
+			n->ts = ts;
+			n->full_pitch = full_pitch;
+			n->length = max(0, length);
+			n->show_padding = false;
+			if (n->cg_name)
+				free_string(n->cg_name);
+			n->cg_name = string_dup(cg);
+			if (show_type == 1 && cg->size > 0) {
+				n->font_no = parts_load_numeral_font_combined_by_name(cg, widths);
+			} else if (show_type == 0 && cg->size > 0) {
+				n->font_no = parts_load_numeral_font_separate_string(cg);
+			} else {
+				n->font_no = -1;
+			}
+			parts_numeral_set_number(parts, n, number);
+			npe_apply_surface_area(parts, &n->common, area);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 7: /* CRectangleDetectionSprite: w, h, area[4] */ {
+		int32_t w = npe_read_i32(r), h = npe_read_i32(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) return false;
+		if (apply) {
+			parts_state_reset(state, PARTS_RECT_DETECTION);
+			state->rect.custom = false;
+			state->rect.is_cg_detection = false;
+			parts_set_dims(parts, &state->rect.common, w, h);
+			npe_apply_surface_area(parts, &state->rect.common, area);
+		}
+		return true;
+	}
+	case 8: /* CConstructionSprite (ops 0..16, version == -1 handles swapped 11/12 & shifted 13..16) */
+		return npe_read_cproc(r, parts, state, apply);
+	case 9: /* CCGDetectionSprite */ {
+		struct string *cg = npe_read_cstr(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(cg); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_RECT_DETECTION);
+			state->rect.custom = false;
+			state->rect.is_cg_detection = true;
+			if (state->rect.cg_name)
+				free_string(state->rect.cg_name);
+			state->rect.cg_name = string_dup(cg);
+			if (cg->size > 0) {
+				int cg_no = 0;
+				struct cg *loaded = asset_cg_load_by_name(cg->text, &cg_no);
+				if (loaded) {
+					parts_common_set_alpha_from_cg(&state->rect.common, loaded);
+					parts_set_dims(parts, &state->rect.common, loaded->metrics.w, loaded->metrics.h);
+					cg_free(loaded);
+				}
+			}
+			npe_apply_surface_area(parts, &state->rect.common, area);
+		}
+		free_string(cg);
+		return true;
+	}
+	case 10: /* CFlatSprite: flat_name, area[4] */ {
+		struct string *fname = npe_read_cstr(r);
+		Rectangle area;
+		if (!npe_read_surface_area(r, &area)) { free_string(fname); return false; }
+		if (apply) {
+			parts_state_reset(state, PARTS_FLAT);
+			if (fname->size > 0)
+				parts_flat_load(parts, &state->flat, fname);
+			state->flat.fps_rate = 1.0f;
+			state->flat.needs_advance = true;
+			npe_apply_surface_area(parts, &state->flat.common, area);
+		}
+		free_string(fname);
+		return true;
+	}
+	case 11: /* C3DLayerSprite */ {
+		bool has_3d = npe_read_bool(r);
+		if (r->error || has_3d) { r->error = true; return false; }
+		if (apply)
+			parts_state_reset(state, PARTS_3DLAYER);
+		return true;
+	}
+	default:
+		r->error = true;
+		return false;
+	}
+}
+
+static bool r1_skip_n_i32(struct native_pe_reader *r, int n)
+{
+	if (r->error || n < 0 || (size_t)n > (r->size - r->pos) / 4) {
+		r->error = true;
+		return false;
+	}
+	r->pos += (size_t)n * 4;
+	return true;
+}
+
+static bool r1_skip_n_bool(struct native_pe_reader *r, int n)
+{
+	if (r->error || n < 0 || (size_t)n > r->size - r->pos) {
+		r->error = true;
+		return false;
+	}
+	r->pos += (size_t)n;
+	return true;
+}
+
+static bool r1_skip_n_cstr(struct native_pe_reader *r, int n)
+{
+	for (int i = 0; i < n; i++) {
+		struct string *s = npe_read_cstr(r);
+		free_string(s);
+		if (r->error) return false;
+	}
+	return true;
+}
+
+static bool r1_read_component(struct native_pe_reader *r, int comp_no, int ctrl_slot, bool apply)
+{
+	bool has_model = npe_read_bool(r);
+	int32_t model_comp_no = npe_read_i32(r);
+	if (r->error)
+		return false;
+	if (!has_model)
+		return true;
+	int32_t ctype = npe_read_i32(r);
+	if (r->error)
+		return false;
+	int pno = model_comp_no > 0 ? model_comp_no : comp_no;
+
+	switch (ctype) {
+	case 0: /* CGUIButtonModel */
+		return r1_skip_n_i32(r, 5) && r1_skip_n_bool(r, 4) && r1_skip_n_i32(r, 15) && r1_skip_n_cstr(r, 2);
+	case 1: /* CGUICGBoxModel */
+		return r1_skip_n_i32(r, 7) && r1_skip_n_bool(r, 2) && r1_skip_n_cstr(r, 1) && r1_skip_n_i32(r, 6);
+	case 2: /* CGUICheckBoxModel */
+		return r1_skip_n_i32(r, 5) && r1_skip_n_bool(r, 3) && r1_skip_n_i32(r, 15) && r1_skip_n_cstr(r, 2);
+	case 3: /* CGUILabelModel */
+		return r1_skip_n_i32(r, 6) && r1_skip_n_bool(r, 3) && r1_skip_n_cstr(r, 1) && r1_skip_n_i32(r, 10);
+	case 4: /* CGUIVScrollbarModel */
+	case 5: /* CGUIHScrollbarModel */
+		return r1_skip_n_i32(r, 3) && r1_skip_n_bool(r, 1) && r1_skip_n_i32(r, 11) && r1_skip_n_cstr(r, 1);
+	case 6: /* CGUITextBoxModel */
+	case 9: /* CGUIMultiTextBoxModel */
+		return r1_skip_n_i32(r, 5) && r1_skip_n_bool(r, 1) && r1_skip_n_i32(r, 10)
+			&& r1_skip_n_cstr(r, 1) && r1_skip_n_i32(r, 4) && r1_skip_n_cstr(r, 1);
+	case 7: /* CGUIListBoxModel */ {
+		if (!r1_skip_n_i32(r, 8) || !r1_skip_n_bool(r, 1) || !r1_skip_n_cstr(r, 1) || !r1_skip_n_i32(r, 11))
+			return false;
+		int32_t nitems = npe_read_i32(r);
+		if (r->error || nitems < 0 || nitems > NATIVE_PE_MAX_COUNT) { r->error = true; return false; }
+		return r1_skip_n_cstr(r, nitems) && r1_skip_n_i32(r, 1);
+	}
+	case 8: /* CGUIComboBoxModel */
+		return r1_skip_n_i32(r, 7) && r1_skip_n_bool(r, 1) && r1_skip_n_cstr(r, 2) && r1_skip_n_i32(r, 10);
+	case 10: /* CGUILayoutBoxModel */
+		return r1_skip_n_i32(r, 5) && r1_skip_n_bool(r, 1) && npe_skip_i32_vec(r);
+	case 11: /* CGUIPartsModel */ {
+		int32_t parent_no = npe_read_i32(r);
+		int32_t on_cursor_link = npe_read_i32(r);
+		int32_t alpha_clipper = npe_read_i32(r);
+		/* CPartsModel::Load (0x434210) */
+		int32_t px = npe_read_i32(r), py = npe_read_i32(r), pz = npe_read_i32(r);
+		bool show = npe_read_bool(r);
+		int32_t alpha = npe_read_i32(r);
+		int32_t ar = npe_read_i32(r), ag = npe_read_i32(r), ab = npe_read_i32(r);
+		int32_t mr = npe_read_i32(r), mg = npe_read_i32(r), mb = npe_read_i32(r);
+		int32_t draw_filter = npe_read_i32(r);
+		int32_t origin_mode = npe_read_i32(r);
+		bool clickable = npe_read_bool(r), pass_cursor = npe_read_bool(r), draggable = npe_read_bool(r);
+		if (r->error) return false;
+
+		struct npe_motion_vec mx = {0}, my = {0}, ma = {0};
+		struct npe_motion_vec mmx = {0}, mmy = {0}, mrx = {0}, mry = {0}, mrz = {0};
+		struct npe_motion_vec mvw = {0}, mvh = {0};
+		bool mok = r1_read_motion_list(r, false, apply ? &mx : NULL)
+			&& r1_read_motion_list(r, false, apply ? &my : NULL)
+			&& r1_read_motion_list(r, false, apply ? &ma : NULL)
+			&& r1_read_motion_list(r, false, NULL) /* legacy cg */
+			&& r1_read_motion_list(r, true, NULL)  /* legacy hgn */
+			&& r1_read_motion_list(r, true, NULL)  /* legacy hgd */
+			&& r1_read_motion_list(r, true, NULL)  /* legacy vgn */
+			&& r1_read_motion_list(r, true, NULL)  /* legacy vgd */
+			&& r1_read_motion_list(r, false, NULL) /* legacy num */
+			&& r1_read_motion_list(r, true, apply ? &mmx : NULL)
+			&& r1_read_motion_list(r, true, apply ? &mmy : NULL)
+			&& r1_read_motion_list(r, true, apply ? &mrx : NULL)
+			&& r1_read_motion_list(r, true, apply ? &mry : NULL)
+			&& r1_read_motion_list(r, true, apply ? &mrz : NULL)
+			&& r1_read_motion_list(r, false, apply ? &mvw : NULL)
+			&& r1_read_motion_list(r, false, apply ? &mvh : NULL);
+
+		int32_t vib_x = npe_read_i32(r), vib_y = npe_read_i32(r);
+		(void)npe_read_i32(r); (void)npe_read_i32(r); /* motion_cur_t, motion_total_t */
+		int32_t hover_snd = npe_read_i32(r), click_snd = npe_read_i32(r);
+		float mag_x = npe_read_f32(r), mag_y = npe_read_f32(r);
+		float rot_x = npe_read_f32(r), rot_y = npe_read_f32(r), rot_z = npe_read_f32(r);
+		bool msg_win = npe_read_bool(r), pixel_decide = npe_read_bool(r);
+		(void)npe_read_i32(r); /* num_states (4) */
+
+		/* 6 sprite-level motion lists on CParts */
+		if (mok && !r->error) {
+			mok = r1_read_motion_list(r, false, NULL)
+				&& r1_read_motion_list(r, true, NULL)
+				&& r1_read_motion_list(r, true, NULL)
+				&& r1_read_motion_list(r, true, NULL)
+				&& r1_read_motion_list(r, true, NULL)
+				&& r1_read_motion_list(r, false, NULL);
+		}
+		(void)npe_read_i32(r); (void)npe_read_i32(r); /* sprite_motion cur/total */
+		int32_t sprite_cnt = npe_read_i32(r);
+		if (!mok || r->error || sprite_cnt < 0 || sprite_cnt > 16) {
+			npe_motion_vec_free(&mx); npe_motion_vec_free(&my); npe_motion_vec_free(&ma);
+			npe_motion_vec_free(&mmx); npe_motion_vec_free(&mmy); npe_motion_vec_free(&mrx);
+			npe_motion_vec_free(&mry); npe_motion_vec_free(&mrz); npe_motion_vec_free(&mvw);
+			npe_motion_vec_free(&mvh);
+			r->error = true;
+			return false;
+		}
+
+		struct parts *parts = NULL;
+		if (apply) {
+			parts = parts_get(pno);
+			parts->controller_no = ctrl_slot;
+			parts->state = PARTS_STATE_DEFAULT;
+			parts->local.pos = (SDL_FPoint){ (float)(px + vib_x), (float)(py + vib_y) };
+			parts->local.z = pz;
+			parts->local.show = show;
+			parts->local.alpha = npe_clamp_u8(alpha);
+			parts->local.add_color = (SDL_Color){ npe_clamp_u8(ar), npe_clamp_u8(ag), npe_clamp_u8(ab), 0 };
+			parts->local.multiply_color = (SDL_Color){ npe_clamp_u8(mr), npe_clamp_u8(mg), npe_clamp_u8(mb), 255 };
+			parts->draw_filter = draw_filter;
+			parts->origin_mode = origin_mode;
+			parts->clickable = clickable;
+			parts->pass_cursor = pass_cursor;
+			parts->draggable = draggable;
+			parts->pixel_decide = pixel_decide;
+			parts->message_window = msg_win;
+			parts->pending_parent = parent_no > 0 ? parent_no : -1;
+			parts->linked_to = on_cursor_link > 0 ? on_cursor_link : -1;
+			parts->alpha_clipper_parts_no = alpha_clipper > 0 ? alpha_clipper : 0;
+			parts->on_cursor_sound = hover_snd > 0 ? hover_snd : -1;
+			parts->on_click_sound = click_snd > 0 ? click_snd : -1;
+			parts->local.scale.x = isfinite(mag_x) ? mag_x : 1.0f;
+			parts->local.scale.y = isfinite(mag_y) ? mag_y : 1.0f;
+			parts->local.rotation.x = isfinite(rot_x) ? rot_x : 0.0f;
+			parts->local.rotation.y = isfinite(rot_y) ? rot_y : 0.0f;
+			parts->local.rotation.z = isfinite(rot_z) ? rot_z : 0.0f;
+			parts->global = parts->local;
+			int npos = min(mx.count, my.count);
+			for (int i = 0; i < npos; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_POS;
+				m->begin.x = mx.items[i].bi; m->begin.y = my.items[i].bi;
+				m->end.x = mx.items[i].ei; m->end.y = my.items[i].ei;
+				m->begin_time = mx.items[i].begin_time; m->end_time = mx.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < ma.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_ALPHA;
+				m->begin.i = ma.items[i].bi; m->end.i = ma.items[i].ei;
+				m->begin_time = ma.items[i].begin_time; m->end_time = ma.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < mmx.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_MAG_X;
+				m->begin.f = mmx.items[i].bf; m->end.f = mmx.items[i].ef;
+				m->begin_time = mmx.items[i].begin_time; m->end_time = mmx.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < mmy.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_MAG_Y;
+				m->begin.f = mmy.items[i].bf; m->end.f = mmy.items[i].ef;
+				m->begin_time = mmy.items[i].begin_time; m->end_time = mmy.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < mrx.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_ROTATE_X;
+				m->begin.f = mrx.items[i].bf; m->end.f = mrx.items[i].ef;
+				m->begin_time = mrx.items[i].begin_time; m->end_time = mrx.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < mry.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_ROTATE_Y;
+				m->begin.f = mry.items[i].bf; m->end.f = mry.items[i].ef;
+				m->begin_time = mry.items[i].begin_time; m->end_time = mry.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			for (int i = 0; i < mrz.count; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_ROTATE_Z;
+				m->begin.f = mrz.items[i].bf; m->end.f = mrz.items[i].ef;
+				m->begin_time = mrz.items[i].begin_time; m->end_time = mrz.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+			int nvib = min(mvw.count, mvh.count);
+			for (int i = 0; i < nvib; i++) {
+				struct parts_motion *m = xcalloc(1, sizeof(*m));
+				m->type = PARTS_MOTION_VIBRATION_SIZE;
+				m->begin.x = mvw.items[i].bi; m->begin.y = mvh.items[i].bi;
+				m->end.x = mvw.items[i].ei; m->end.y = mvh.items[i].ei;
+				m->begin_time = mvw.items[i].begin_time; m->end_time = mvw.items[i].end_time;
+				parts_add_motion(parts, m);
+			}
+		}
+		npe_motion_vec_free(&mx); npe_motion_vec_free(&my); npe_motion_vec_free(&ma);
+		npe_motion_vec_free(&mmx); npe_motion_vec_free(&mmy); npe_motion_vec_free(&mrx);
+		npe_motion_vec_free(&mry); npe_motion_vec_free(&mrz); npe_motion_vec_free(&mvw);
+		npe_motion_vec_free(&mvh);
+
+		for (int32_t si = 0; si < sprite_cnt; si++) {
+			int dst_idx = (sprite_cnt >= 4) ? (si - 1) : si;
+			bool map_state = apply && dst_idx >= 0 && dst_idx < PARTS_NR_STATES;
+			struct parts_state *dst = map_state ? &parts->states[dst_idx] : NULL;
+			if (!r1_read_sprite(r, parts, dst, map_state))
+				return false;
+		}
+		if (apply)
+			parts_list_resort(parts);
+		return !r->error;
+	}
+	default:
+		r->error = true;
+		return false;
+	}
+}
+
+static bool r1_skip_message_queue(struct native_pe_reader *r)
+{
+	int32_t cnt = npe_read_i32(r);
+	if (r->error || cnt < 0 || cnt > NATIVE_PE_MAX_COUNT) {
+		r->error = true;
+		return false;
+	}
+	for (int32_t i = 0; i < cnt; i++) {
+		(void)npe_read_i32(r); /* parts_no */
+		(void)npe_read_i32(r); /* msg_type */
+		int32_t nvars = npe_read_i32(r);
+		if (r->error || nvars < 0 || nvars > 1024) { r->error = true; return false; }
+		for (int32_t j = 0; j < nvars; j++) {
+			int32_t vt = npe_read_i32(r);
+			if (r->error) return false;
+			if (vt == 1) (void)npe_read_i32(r);
+			else if (vt == 2) (void)npe_read_f32(r);
+			else if (vt == 3) (void)npe_read_bool(r);
+			else if (vt == 4) { struct string *s = npe_read_cstr(r); free_string(s); }
+			else { r->error = true; return false; }
+			if (r->error) return false;
+		}
+	}
+	return true;
+}
+
+static bool npe_parse_r1_scene_pass(const uint8_t *raw, size_t raw_len, bool apply)
+{
+	struct native_pe_reader r = {
+		.data = raw, .size = raw_len, .pos = 0,
+		.version = -1, .movie_legacy_21b = true, .error = false
+	};
+	int32_t motion_state = npe_read_i32(&r);
+	int32_t motion_time = npe_read_i32(&r);
+	int32_t motion_end_time = npe_read_i32(&r);
+	if (r.error || motion_state < 0 || motion_state > 16)
+		return false;
+	if (!r1_read_motion_list(&r, false, NULL) ||
+	    !r1_read_motion_list(&r, false, NULL) ||
+	    !r1_read_motion_list(&r, false, NULL))
+		return false;
+
+	/* CGUIControllerStack */
+	struct string *click_miss = npe_read_sound_name(&r);
+	if (r.error) { free_string(click_miss); return false; }
+	if (apply) {
+		if (!parts_current->background) {
+			PE_ReleaseMessage();
+			parts_motion_restore_state(false, 0, 0);
+		}
+		parts_release_all();
+		if (!parts_current->background)
+			PE_SetClickMissSoundName(click_miss);
+	}
+	free_string(click_miss);
+
+	if (!npe_skip_i32_vec(&r))
+		return false;
+	int32_t ctrl_cnt = npe_read_i32(&r);
+	if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX)
+		return false;
+
+	int32_t *ctrl_ids = apply ? xcalloc((size_t)ctrl_cnt, sizeof(int32_t)) : NULL;
+	bool ok = true;
+	for (int32_t c = 0; c < ctrl_cnt; c++) {
+		int32_t cid = npe_read_i32(&r);
+		if (r.error) { ok = false; break; }
+		if (apply) ctrl_ids[c] = cid;
+		(void)npe_read_bool(&r); /* is_begin_input */
+		(void)npe_read_bool(&r); /* has_prev_mouse */
+		(void)npe_read_i32(&r);  /* prev_x */
+		(void)npe_read_i32(&r);  /* prev_y */
+		int32_t slot_cnt = npe_read_i32(&r);
+		if (r.error || slot_cnt < 0 || slot_cnt > NATIVE_PE_MAX_COUNT
+				|| (size_t)slot_cnt > (r.size - r.pos) / 4) {
+			ok = false;
+			break;
+		}
+		for (int32_t s = 0; s < slot_cnt; s++) {
+			int32_t present = npe_read_i32(&r);
+			if (r.error) { ok = false; break; }
+			if (!present) continue;
+			int32_t comp_no = npe_read_i32(&r);
+			if (r.error || !r1_read_component(&r, comp_no, c, apply)) {
+				ok = false;
+				break;
+			}
+		}
+		if (!ok) break;
+	}
+
+	if (ok)
+		ok = r1_skip_message_queue(&r);
+	if (ok && r.pos != r.size)
+		ok = false;
+
+	if (ok && apply) {
+		ctrl_stack.nr_controllers = ctrl_cnt;
+		ctrl_stack.active = ctrl_cnt - 1;
+		for (int32_t i = 0; i < ctrl_cnt; i++)
+			ctrl_stack.ids[i] = ctrl_ids[i];
+
+		struct parts *parts;
+		PARTS_LIST_FOREACH(parts) {
+			if (!parts->parent && parts->pending_parent > 0) {
+				struct parts *parent = parts_try_get(parts->pending_parent);
+				if (parent && !npe_would_create_cycle(parent, parts)) {
+					parts->parent = parent;
+					TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
+				}
+			}
+			parts->pending_parent = -1;
+			if (parts->linked_to > 0) {
+				struct parts *target = parts_try_get(parts->linked_to);
+				if (target) target->linked_from = parts->no;
+			}
+			parts_component_dirty(parts);
+			parts_recalculate_hitbox(parts);
+		}
+		PE_UpdateComponent(0);
+		if (!parts_current->background) {
+			parts_motion_restore_state(motion_state == 3, motion_time, motion_end_time);
+			parts_activities_reconcile_legacy();
+			parts_input_load_legacy_state();
+		}
+		parts_engine_clean();
+	}
+	free(ctrl_ids);
+	return ok;
+}
+
 static bool load_native_parts_scene(struct page *buffer)
 {
+	/* Check for native Rance Quest (GoatGUIEngine) uncompressed "GES\0" v0 int32 stream */
+	if (load_native_goat_scene(buffer))
+		return true;
+
 	size_t raw_len = 0;
-	int version = 0;
-	uint8_t *raw = npe_decompress_buffer(buffer, &raw_len, &version);
+	uint8_t *raw = npe_decompress_buffer(buffer, &raw_len);
 	if (!raw)
 		return false;
 
+	int matched_ver = -1;
+	bool matched_movie_21b = false;
+
 	/* Two-pass load: validate the full native stream BEFORE mutating live parts state! */
-	bool valid = npe_parse_scene_pass(raw, raw_len, version, false);
-	if (valid)
-		valid = npe_parse_scene_pass(raw, raw_len, version, true);
+	int32_t ver = (int32_t)LittleEndian_getDW(raw, 0);
+	if (ver >= 1 && ver <= NATIVE_PE_MAX_VERSION) {
+		if (npe_parse_scene_pass(raw, raw_len, ver, false, false)) {
+			matched_ver = ver;
+			matched_movie_21b = false;
+		} else if (ver == 7 && npe_parse_scene_pass(raw, raw_len, ver, true, false)) {
+			/* Evenicle v7 shares version=7 with Rance 03 but uses 21-byte CMovieSprite */
+			matched_ver = ver;
+			matched_movie_21b = true;
+		}
+	}
+	if (matched_ver < 0 && npe_parse_scene_pass(raw, raw_len, 0, true, false)) {
+		/* Rance 09 unversioned PartsEngine binary format */
+		matched_ver = 0;
+		matched_movie_21b = true;
+	}
+
+	bool valid = false;
+	if (matched_ver >= 0) {
+		valid = npe_parse_scene_pass(raw, raw_len, matched_ver, matched_movie_21b, true);
+	} else if (npe_parse_r1_scene_pass(raw, raw_len, false)) {
+		/* Rance 01 unversioned GUIEngine binary format */
+		valid = npe_parse_r1_scene_pass(raw, raw_len, true);
+	}
 	free(raw);
 	return valid;
 }
@@ -1914,26 +3387,54 @@ bool PE_LoadPartsNative(int parts_no, struct page **buffer)
 	if (parts_no <= 0 || !buffer || !*buffer)
 		return false;
 	size_t raw_len = 0;
-	int version = 0;
-	uint8_t *raw = npe_decompress_buffer(*buffer, &raw_len, &version);
+	uint8_t *raw = npe_decompress_buffer(*buffer, &raw_len);
 	if (!raw)
 		return false;
 
 	/* Validate first before releasing existing part */
-	struct native_pe_reader r_val = {
-		.data = raw, .size = raw_len, .pos = 4, .version = version, .error = false
-	};
-	bool valid = npe_read_single_part(&r_val, parts_no, false, NULL) && r_val.pos == r_val.size;
-	if (!valid) {
+	int matched_ver = -1;
+	bool matched_movie_21b = false;
+	int32_t ver = (int32_t)LittleEndian_getDW(raw, 0);
+	if (ver >= 1 && ver <= NATIVE_PE_MAX_VERSION) {
+		struct native_pe_reader r_val = {
+			.data = raw, .size = raw_len, .pos = 4, .version = ver,
+			.movie_legacy_21b = false, .error = false
+		};
+		if (npe_read_single_part(&r_val, parts_no, false, NULL) && r_val.pos == r_val.size) {
+			matched_ver = ver;
+			matched_movie_21b = false;
+		} else if (ver == 7) {
+			struct native_pe_reader r_ev = {
+				.data = raw, .size = raw_len, .pos = 4, .version = ver,
+				.movie_legacy_21b = true, .error = false
+			};
+			if (npe_read_single_part(&r_ev, parts_no, false, NULL) && r_ev.pos == r_ev.size) {
+				matched_ver = ver;
+				matched_movie_21b = true;
+			}
+		}
+	}
+	if (matched_ver < 0) {
+		struct native_pe_reader r_r9 = {
+			.data = raw, .size = raw_len, .pos = 0, .version = 0,
+			.movie_legacy_21b = true, .error = false
+		};
+		if (npe_read_single_part(&r_r9, parts_no, false, NULL) && r_r9.pos == r_r9.size) {
+			matched_ver = 0;
+			matched_movie_21b = true;
+		}
+	}
+	if (matched_ver < 0) {
 		free(raw);
 		return false;
 	}
 
 	parts_release(parts_no);
 	struct native_pe_reader r = {
-		.data = raw, .size = raw_len, .pos = 4, .version = version, .error = false
+		.data = raw, .size = raw_len, .pos = matched_ver == 0 ? 0 : 4,
+		.version = matched_ver, .movie_legacy_21b = matched_movie_21b, .error = false
 	};
-	valid = npe_read_single_part(&r, parts_no, true, NULL) && r.pos == r.size;
+	bool valid = npe_read_single_part(&r, parts_no, true, NULL) && r.pos == r.size;
 	free(raw);
 	if (!valid) {
 		parts_release(parts_no);
