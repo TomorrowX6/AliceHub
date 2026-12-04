@@ -72,9 +72,12 @@ class SettingsActivity : ThemedActivity() {
     private var clearingCache: Boolean = false
     private val trackedDialogs = mutableListOf<Dialog>()
 
-    private fun <T : Dialog> trackDialog(dlg: T): T {
+    private fun <T : Dialog> trackDialog(dlg: T, applyCustomTheme: Boolean = true): T {
         trackedDialogs.removeAll { !it.isShowing }
         trackedDialogs.add(dlg)
+        if (applyCustomTheme) {
+            CustomPalette.applyToDialog(dlg)
+        }
         return dlg
     }
 
@@ -142,8 +145,8 @@ class SettingsActivity : ThemedActivity() {
         findViewById<View>(R.id.row_settings_theme).setOnClickListener {
             showThemeDialog()
         }
-        findViewById<View>(R.id.row_settings_palette).setOnClickListener {
-            showColorPaletteDialog()
+        findViewById<View>(R.id.row_settings_palette).setOnClickListener { clickedView ->
+            showCustomPaletteDialog(clickedView)
         }
         findViewById<View>(R.id.row_settings_language).setOnClickListener {
             showLanguageDialog()
@@ -908,15 +911,16 @@ class SettingsActivity : ThemedActivity() {
         val canvasBg: Int
     )
 
-    private fun colorPaletteLabel(palette: String): String = getString(when (palette) {
-        AppSettings.PALETTE_MONET -> R.string.palette_monet
-        AppSettings.PALETTE_SAKURA -> R.string.palette_sakura
-        AppSettings.PALETTE_OCEAN -> R.string.palette_ocean
-        AppSettings.PALETTE_FOREST -> R.string.palette_forest
-        AppSettings.PALETTE_AMBER -> R.string.palette_amber
-        AppSettings.PALETTE_VIOLET -> R.string.palette_violet
-        else -> R.string.palette_indigo
-    })
+    private fun colorPaletteLabel(palette: String): String = when (palette) {
+        AppSettings.PALETTE_MONET -> getString(R.string.palette_monet)
+        AppSettings.PALETTE_SAKURA -> getString(R.string.palette_sakura)
+        AppSettings.PALETTE_OCEAN -> getString(R.string.palette_ocean)
+        AppSettings.PALETTE_FOREST -> getString(R.string.palette_forest)
+        AppSettings.PALETTE_AMBER -> getString(R.string.palette_amber)
+        AppSettings.PALETTE_VIOLET -> getString(R.string.palette_violet)
+        AppSettings.PALETTE_CUSTOM -> "${getString(R.string.palette_custom)} ${CustomPalette.formatHex(AppSettings.getCustomPaletteColor(this))}"
+        else -> getString(R.string.palette_indigo)
+    }
 
     private fun colorPaletteShortLabel(palette: String): String = getString(when (palette) {
         AppSettings.PALETTE_MONET -> R.string.palette_monet_short
@@ -925,6 +929,7 @@ class SettingsActivity : ThemedActivity() {
         AppSettings.PALETTE_FOREST -> R.string.palette_forest_short
         AppSettings.PALETTE_AMBER -> R.string.palette_amber_short
         AppSettings.PALETTE_VIOLET -> R.string.palette_violet_short
+        AppSettings.PALETTE_CUSTOM -> R.string.palette_custom_short
         else -> R.string.palette_indigo_short
     })
 
@@ -965,6 +970,15 @@ class SettingsActivity : ThemedActivity() {
             tonalBg = getColor(R.color.violet_tone_primary_bg),
             canvasBg = getColor(R.color.violet_bg)
         )
+        AppSettings.PALETTE_CUSTOM -> {
+            val tokens = CustomPalette.derive(AppSettings.getCustomPaletteColor(this), UiKit.isNight(this))
+            PalettePreview(
+                primary = tokens.primary,
+                onPrimary = tokens.onPrimary,
+                tonalBg = tokens.tonePrimaryBg,
+                canvasBg = tokens.bg
+            )
+        }
         else -> PalettePreview(
             primary = getColor(R.color.ui_primary),
             onPrimary = getColor(R.color.ui_on_primary),
@@ -1006,7 +1020,9 @@ class SettingsActivity : ThemedActivity() {
                 }
                 background = RippleDrawable(rippleColor, null, mask)
                 setOnClickListener { clickedView ->
-                    if (palette != AppSettings.getColorPalette(this@SettingsActivity)) {
+                    if (palette == AppSettings.PALETTE_CUSTOM) {
+                        showCustomPaletteDialog(clickedView)
+                    } else if (palette != AppSettings.getColorPalette(this@SettingsActivity)) {
                         recreateWithThemeTransition(clickedView, circularReveal = true) {
                             AppSettings.setColorPalette(this@SettingsActivity, palette)
                         }
@@ -1056,26 +1072,25 @@ class SettingsActivity : ThemedActivity() {
         }
     }
 
-    private fun showColorPaletteDialog() {
-        val palettes = AppSettings.availableColorPalettes()
-        val labels = palettes.map { colorPaletteLabel(it) }.toTypedArray()
-        val currentPalette = AppSettings.getColorPalette(this)
-        val checkedIdx = palettes.indexOf(currentPalette).coerceAtLeast(0)
-
+    private fun showCustomPaletteDialog(anchorView: View? = null) {
+        val initialSeed = if (AppSettings.getColorPalette(this) == AppSettings.PALETTE_CUSTOM) {
+            AppSettings.getCustomPaletteColor(this)
+        } else {
+            UiKit.primaryColor(this)
+        }
         trackDialog(
-            AlertDialog.Builder(this)
-                .setTitle(R.string.settings_color_palette)
-                .setSingleChoiceItems(labels, checkedIdx) { dlg, which ->
-                    val nextPalette = palettes.getOrElse(which) { currentPalette }
-                    dlg.dismiss()
-                    if (nextPalette != currentPalette) {
-                        recreateWithThemeTransition(findViewById(R.id.row_settings_palette), circularReveal = true) {
-                            AppSettings.setColorPalette(this, nextPalette)
-                        }
+            CustomPaletteDialog.show(this, initialSeed) { pickedColor ->
+                val currentPalette = AppSettings.getColorPalette(this)
+                val currentSeed = AppSettings.getCustomPaletteColor(this)
+                if (currentPalette != AppSettings.PALETTE_CUSTOM || pickedColor != currentSeed) {
+                    val anchor = anchorView ?: findViewById(R.id.row_settings_palette)
+                    recreateWithThemeTransition(anchor, circularReveal = true) {
+                        AppSettings.setCustomPaletteColor(this, pickedColor)
+                        AppSettings.setColorPalette(this, AppSettings.PALETTE_CUSTOM)
                     }
                 }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
+            },
+            applyCustomTheme = false
         )
     }
 

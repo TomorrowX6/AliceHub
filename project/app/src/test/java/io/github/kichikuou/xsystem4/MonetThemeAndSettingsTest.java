@@ -59,9 +59,10 @@ public class MonetThemeAndSettingsTest {
 
             LinearLayout strip = activity.findViewById(R.id.settings_palette_strip);
             List<String> palettes = AppSettings.INSTANCE.availableColorPalettes();
-            assertEquals(7, palettes.size());
-            assertEquals(7, strip.getChildCount());
+            assertEquals(8, palettes.size());
+            assertEquals(8, strip.getChildCount());
             assertEquals(AppSettings.PALETTE_MONET, strip.getChildAt(0).getTag());
+            assertEquals(AppSettings.PALETTE_CUSTOM, strip.getChildAt(7).getTag());
             assertTrue(strip.getChildAt(0).isSelected());
 
             // Switches are themed with custom tint lists
@@ -86,12 +87,14 @@ public class MonetThemeAndSettingsTest {
             assertEquals(AppSettings.PALETTE_INDIGO, AppSettings.INSTANCE.getColorPalette(activity));
 
             List<String> palettes = AppSettings.INSTANCE.availableColorPalettes();
-            assertEquals(6, palettes.size());
+            assertEquals(7, palettes.size());
             assertFalse(palettes.contains(AppSettings.PALETTE_MONET));
+            assertTrue(palettes.contains(AppSettings.PALETTE_CUSTOM));
 
             LinearLayout strip = activity.findViewById(R.id.settings_palette_strip);
-            assertEquals(6, strip.getChildCount());
+            assertEquals(7, strip.getChildCount());
             assertEquals(AppSettings.PALETTE_INDIGO, strip.getChildAt(0).getTag());
+            assertEquals(AppSettings.PALETTE_CUSTOM, strip.getChildAt(6).getTag());
             assertTrue(strip.getChildAt(0).isSelected());
         }
     }
@@ -116,19 +119,25 @@ public class MonetThemeAndSettingsTest {
             assertEquals(recreatedSakura.getColor(R.color.sakura_bg), UiKit.INSTANCE.bgColor(recreatedSakura));
             assertNotEquals(recreatedSakura.getColor(R.color.ui_primary), UiKit.INSTANCE.primaryColor(recreatedSakura));
 
-            // Also verify switching via the palette dialog works cleanly and recreates into Forest
+            // Clicking the theme palette row opens the custom color palette picker dialog.
             recreatedSakura.findViewById(R.id.row_settings_palette).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dialog);
             assertTrue(dialog.isShowing());
-            int forestIdx = AppSettings.INSTANCE.availableColorPalettes().indexOf(AppSettings.PALETTE_FOREST);
-            dialog.getListView().performItemClick(
-                    dialog.getListView().getChildAt(forestIdx), forestIdx, forestIdx);
+            EditText hexInput = dialog.findViewById(R.id.custom_palette_hex_input);
+            assertNotNull(hexInput);
+            hexInput.setText("#00897B");
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-            SettingsActivity recreatedForest = controller.get();
-            assertEquals(AppSettings.PALETTE_FOREST, AppSettings.INSTANCE.getColorPalette(recreatedForest));
-            assertEquals(recreatedForest.getColor(R.color.forest_primary), UiKit.INSTANCE.primaryColor(recreatedForest));
-            assertEquals(recreatedForest.getColor(R.color.forest_bg), UiKit.INSTANCE.bgColor(recreatedForest));
+            SettingsActivity recreatedCustom = controller.get();
+            assertEquals(AppSettings.PALETTE_CUSTOM, AppSettings.INSTANCE.getColorPalette(recreatedCustom));
+            assertEquals(0xFF00897B, AppSettings.INSTANCE.getCustomPaletteColor(recreatedCustom));
+            CustomPalette.Tokens expectedCustom = CustomPalette.derive(0xFF00897B, false);
+            assertEquals(expectedCustom.getPrimary(), UiKit.INSTANCE.primaryColor(recreatedCustom));
+            assertEquals(expectedCustom.getBg(), UiKit.INSTANCE.bgColor(recreatedCustom));
+            ThemeTransition.INSTANCE.clearPending();
         }
     }
 
