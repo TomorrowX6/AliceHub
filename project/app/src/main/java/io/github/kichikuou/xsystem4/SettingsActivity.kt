@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -15,7 +16,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -1005,10 +1005,11 @@ class SettingsActivity : ThemedActivity() {
                     setColor(Color.WHITE)
                 }
                 background = RippleDrawable(rippleColor, null, mask)
-                setOnClickListener {
+                setOnClickListener { clickedView ->
                     if (palette != AppSettings.getColorPalette(this@SettingsActivity)) {
-                        AppSettings.setColorPalette(this@SettingsActivity, palette)
-                        recreateWithFade()
+                        recreateWithThemeTransition(clickedView, circularReveal = true) {
+                            AppSettings.setColorPalette(this@SettingsActivity, palette)
+                        }
                     }
                 }
             }
@@ -1068,8 +1069,9 @@ class SettingsActivity : ThemedActivity() {
                     val nextPalette = palettes.getOrElse(which) { currentPalette }
                     dlg.dismiss()
                     if (nextPalette != currentPalette) {
-                        AppSettings.setColorPalette(this, nextPalette)
-                        recreateWithFade()
+                        recreateWithThemeTransition(findViewById(R.id.row_settings_palette), circularReveal = true) {
+                            AppSettings.setColorPalette(this, nextPalette)
+                        }
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -1077,12 +1079,17 @@ class SettingsActivity : ThemedActivity() {
         )
     }
 
-    @Suppress("DEPRECATION")
-    private fun recreateWithFade() {
-        recreate()
-        if (Build.VERSION.SDK_INT < 34) {
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }
+    private fun recreateWithThemeTransition(
+        anchorView: View?,
+        circularReveal: Boolean,
+        beforeRecreate: (() -> Unit)? = null,
+    ) {
+        ThemeTransition.recreateAnimated(
+            activity = this,
+            anchorView = anchorView,
+            circularReveal = circularReveal,
+            beforeRecreate = beforeRecreate,
+        )
     }
 
     private fun showThemeDialog() {
@@ -1106,8 +1113,19 @@ class SettingsActivity : ThemedActivity() {
                     val nextMode = modes.getOrElse(which) { AppSettings.THEME_AUTO }
                     dlg.dismiss()
                     if (nextMode != currentMode) {
-                        AppSettings.setThemeMode(this, nextMode)
-                        recreateWithFade()
+                        val prevEffectiveBits = AppSettings.effectiveNightBits(currentMode)
+                        val nextEffectiveBits = AppSettings.effectiveNightBits(nextMode)
+                        if (prevEffectiveBits != nextEffectiveBits ||
+                            nextEffectiveBits == Configuration.UI_MODE_NIGHT_UNDEFINED
+                        ) {
+                            recreateWithThemeTransition(findViewById(R.id.row_settings_theme), circularReveal = true) {
+                                AppSettings.setThemeMode(this, nextMode)
+                            }
+                        } else {
+                            AppSettings.setThemeMode(this, nextMode)
+                            syncAppliedThemeMode(nextMode)
+                            updateThemeValue()
+                        }
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -1138,8 +1156,9 @@ class SettingsActivity : ThemedActivity() {
                     val nextLang = codes.getOrElse(which) { AppSettings.LANG_AUTO }
                     dlg.dismiss()
                     if (nextLang != currentLang) {
-                        AppSettings.setLanguageMode(this, nextLang)
-                        recreate()
+                        recreateWithThemeTransition(anchorView = null, circularReveal = false) {
+                            AppSettings.setLanguageMode(this, nextLang)
+                        }
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)

@@ -766,6 +766,14 @@ object AppSettings {
     fun systemNightBits(): Int =
         Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
 
+    fun effectiveNightBits(mode: Int): Int = when (mode) {
+        THEME_LIGHT -> Configuration.UI_MODE_NIGHT_NO
+        THEME_DARK -> Configuration.UI_MODE_NIGHT_YES
+        else -> systemNightBits()
+    }
+
+    fun effectiveNightBits(context: Context): Int = effectiveNightBits(getThemeMode(context))
+
     fun wrapThemeContext(base: Context): Context {
         val mode = getThemeMode(base)
         val desiredNightBits = when (mode) {
@@ -829,6 +837,26 @@ open class ThemedActivity : Activity() {
         }
     }
 
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        ThemeTransition.attachIfPending(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isFinishing || isDestroyed || ThemeTransition.hasPendingFor(this)) return
+        val currentMode = AppSettings.getThemeMode(this)
+        if (currentMode != AppSettings.THEME_AUTO) return
+        val newNightBits = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (newNightBits != Configuration.UI_MODE_NIGHT_UNDEFINED && newNightBits != appliedNightBits) {
+            ThemeTransition.recreateAnimated(this, anchorView = null, circularReveal = false)
+        }
+    }
+
+    protected fun syncAppliedThemeMode(mode: Int) {
+        appliedThemeMode = mode
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         ErrorReportKit.handleActivityResult(this, requestCode, resultCode, data)
@@ -837,11 +865,7 @@ open class ThemedActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val currentMode = AppSettings.getThemeMode(this)
-        val expectedBits = when (currentMode) {
-            AppSettings.THEME_LIGHT -> Configuration.UI_MODE_NIGHT_NO
-            AppSettings.THEME_DARK -> Configuration.UI_MODE_NIGHT_YES
-            else -> AppSettings.systemNightBits()
-        }
+        val expectedBits = AppSettings.effectiveNightBits(currentMode)
         val currentPalette = AppSettings.getColorPalette(this)
         val currentLangMode = AppSettings.getLanguageMode(this)
         val currentEffectiveLang = AppSettings.resolveLocale(this).toLanguageTag()
@@ -852,7 +876,12 @@ open class ThemedActivity : Activity() {
             currentLangMode != appliedLanguageMode ||
             currentEffectiveLang != appliedEffectiveLang
         ) {
-            recreate()
+            ThemeTransition.recreateAnimated(this, anchorView = null, circularReveal = false)
         }
+    }
+
+    override fun onDestroy() {
+        ThemeTransition.cleanup(this)
+        super.onDestroy()
     }
 }

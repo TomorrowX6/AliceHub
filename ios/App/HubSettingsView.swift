@@ -5,7 +5,7 @@ struct HubSettingsView: View {
     let games: URL
     @Environment(\.dismiss) private var dismiss
     @HubLocalizedText private var localized
-    @AppStorage("hub.appearance") private var appearance = HubAppearance.system.rawValue
+    @AppStorage(HubAppearance.storageKey) private var appearance = HubAppearance.system.rawValue
     @AppStorage(HubLanguage.storageKey) private var language = HubLanguage.system.rawValue
     @AppStorage(DownloadConcurrency.storageKey) private var downloadConcurrency = DownloadConcurrency.defaultValue
     @AppStorage("hub.longPressCtrl") private var longPressCtrl = false
@@ -27,6 +27,19 @@ struct HubSettingsView: View {
         Binding(
             get: { DownloadConcurrency.clamped(downloadConcurrency) },
             set: { downloadConcurrency = DownloadConcurrency.clamped($0) }
+        )
+    }
+
+    private var appearanceBinding: Binding<String> {
+        Binding(
+            get: { appearance },
+            set: { nextRaw in
+                guard nextRaw != appearance else { return }
+                let next = HubAppearance(rawValue: nextRaw) ?? .system
+                HubAppearanceTransition.transition(to: next) {
+                    appearance = next.rawValue
+                }
+            }
         )
     }
 
@@ -54,7 +67,7 @@ struct HubSettingsView: View {
                     }
                 }.listRowBackground(HubTheme.surface)
                 Section("外观") {
-                    Picker("主题模式", selection: $appearance) {
+                    Picker("主题模式", selection: appearanceBinding) {
                         ForEach(HubAppearance.allCases) { Text(LocalizedStringKey($0.title)).tag($0.rawValue) }
                     }.pickerStyle(.segmented).padding(.vertical, 8)
                 }.listRowBackground(HubTheme.surface)

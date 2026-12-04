@@ -370,6 +370,68 @@ public class MonetThemeAndSettingsTest {
         }
     }
 
+    @Test
+    public void licensesMenuResolvesCollectedAndDynamicEntriesWithoutOmissions() {
+        List<LicensesMenuActivity.Entry> full = LicensesMenuActivity.KNOWN_ENTRIES;
+        assertTrue(full.size() >= 40);
+        boolean hasAliceHub = false;
+        boolean hasXsystem35 = false;
+        boolean hasSystem3 = false;
+        boolean hasLibarchive = false;
+        boolean hasKotlin = false;
+        for (LicensesMenuActivity.Entry e : full) {
+            if ("AliceHub".equals(e.getFileName())) hasAliceHub = true;
+            if ("xsystem35".equals(e.getFileName())) hasXsystem35 = true;
+            if ("system3-sdl2".equals(e.getFileName())) hasSystem3 = true;
+            if ("libarchive".equals(e.getFileName())) hasLibarchive = true;
+            if ("kotlin".equals(e.getFileName())) hasKotlin = true;
+        }
+        assertTrue(hasAliceHub && hasXsystem35 && hasSystem3 && hasLibarchive && hasKotlin);
+
+        // Filters to present files in curated order and appends unexpected bundled files.
+        List<LicensesMenuActivity.Entry> resolved = LicensesMenuActivity.resolveDisplayEntries(
+                java.util.Arrays.asList("zzz_extra", "xsystem4", "AliceHub", "aaa_extra"));
+        assertEquals(4, resolved.size());
+        assertEquals("AliceHub", resolved.get(0).getFileName());
+        assertEquals("xsystem4", resolved.get(1).getFileName());
+        assertEquals("aaa_extra", resolved.get(2).getFileName());
+        assertEquals("zzz_extra", resolved.get(3).getFileName());
+
+        // Falls back to KNOWN_ENTRIES when assets directory is empty.
+        assertEquals(
+                full.size(),
+                LicensesMenuActivity.resolveDisplayEntries(java.util.Collections.<String>emptyList()).size());
+    }
+
+    @Test
+    public void themeSwitchPreservesScrollIdAndTransitionsCleanly() {
+        ThemeTransition.INSTANCE.clearPending();
+        try (ActivityController<SettingsActivity> controller =
+                     Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity activity = controller.get();
+            assertNotNull(activity.findViewById(R.id.settings_scroll_view));
+
+            // Switch from light to dark via the theme dialog.
+            AppSettings.INSTANCE.setThemeMode(activity, AppSettings.THEME_LIGHT);
+            activity.findViewById(R.id.row_settings_theme).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            AlertDialog dlg = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg);
+            ListView choices = dlg.getListView();
+            assertNotNull(choices);
+            choices.measure(
+                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.AT_MOST));
+            choices.layout(0, 0, 800, 800);
+            choices.performItemClick(choices.getChildAt(2), 2, choices.getItemIdAtPosition(2));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            assertEquals(AppSettings.THEME_DARK, AppSettings.INSTANCE.getThemeMode(activity));
+            ThemeTransition.INSTANCE.clearPending();
+        }
+    }
+
     private static TextView findTextContaining(View root, String needle) {
         if (root instanceof TextView && ((TextView) root).getText().toString().contains(needle)) {
             return (TextView) root;

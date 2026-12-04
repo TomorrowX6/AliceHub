@@ -142,15 +142,120 @@ struct HubActionLabel: View {
 
 enum HubAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
+    static let storageKey = "hub.appearance"
     var id: String { rawValue }
     var title: String { self == .system ? "跟随系统" : self == .light ? "浅色" : "深色" }
     var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+    var interfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system: return .unspecified
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+@MainActor
+enum HubAppearanceTransition {
+    private static let overlayTag = 0x41485452
+    private static let duration: TimeInterval = 0.34
+    private static var generation: UInt64 = 0
+
+    private static var allWindows: [UIWindow] {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+    }
+
+    private static func effectiveStyle(for window: UIWindow, appearance: HubAppearance) -> UIUserInterfaceStyle {
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        case .system:
+            return (window.windowScene?.screen ?? window.screen).traitCollection.userInterfaceStyle
+        }
+    }
+
+    static func syncWindows(to appearance: HubAppearance) {
+        let style = appearance.interfaceStyle
+        for window in allWindows where window.overrideUserInterfaceStyle != style {
+            window.overrideUserInterfaceStyle = style
+        }
+    }
+
+    static func transition(to next: HubAppearance, commit: () -> Void) {
+        let windows = allWindows
+        let visibleWindows = windows.filter { !$0.isHidden && $0.alpha > 0 }
+        let styleChanges = visibleWindows.contains { window in
+            window.traitCollection.userInterfaceStyle != effectiveStyle(for: window, appearance: next)
+        }
+
+        guard styleChanges, !UIAccessibility.isReduceMotionEnabled else {
+            for window in windows {
+                if let existing = window.viewWithTag(overlayTag) {
+                    existing.layer.removeAllAnimations()
+                    existing.removeFromSuperview()
+                }
+                window.overrideUserInterfaceStyle = next.interfaceStyle
+            }
+            commit()
+            return
+        }
+
+        generation &+= 1
+        let currentGen = generation
+        var snapshots: [UIView] = []
+        for window in visibleWindows {
+            let captured = window.snapshotView(afterScreenUpdates: false)
+            if let existing = window.viewWithTag(overlayTag) {
+                existing.layer.removeAllAnimations()
+                existing.removeFromSuperview()
+            }
+            if let snapshot = captured {
+                snapshot.frame = window.bounds
+                snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                snapshot.isUserInteractionEnabled = false
+                snapshot.tag = overlayTag
+                window.addSubview(snapshot)
+                snapshots.append(snapshot)
+            }
+        }
+
+        for window in windows {
+            window.overrideUserInterfaceStyle = next.interfaceStyle
+        }
+        commit()
+        for window in visibleWindows {
+            window.layoutIfNeeded()
+        }
+
+        guard !snapshots.isEmpty else { return }
+        DispatchQueue.main.async {
+            guard currentGen == generation else { return }
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                options: [.curveEaseInOut, .allowUserInteraction]
+            ) {
+                for snapshot in snapshots {
+                    snapshot.alpha = 0
+                }
+            } completion: { _ in
+                for snapshot in snapshots {
+                    snapshot.removeFromSuperview()
+                }
+            }
+        }
+    }
 }
 
 struct HubAppearanceModifier: ViewModifier {
-    @AppStorage("hub.appearance") private var appearance = HubAppearance.system.rawValue
+    @AppStorage(HubAppearance.storageKey) private var appearance = HubAppearance.system.rawValue
+    private var resolved: HubAppearance { HubAppearance(rawValue: appearance) ?? .system }
+
     func body(content: Content) -> some View {
         content.tint(HubTheme.primary).accentColor(HubTheme.primary)
-            .preferredColorScheme(HubAppearance(rawValue: appearance)?.scheme)
+            .preferredColorScheme(resolved.scheme)
+            .onAppear { HubAppearanceTransition.syncWindows(to: resolved) }
     }
 }
