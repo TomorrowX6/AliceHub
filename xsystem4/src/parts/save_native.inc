@@ -1684,9 +1684,9 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	};
 
 	/* PartsScene::Load header */
-	(void)npe_read_bool(&r); /* is_motion */
-	(void)npe_read_i32(&r);  /* motion_time */
-	(void)npe_read_i32(&r);  /* motion_end_time */
+	bool is_motion = npe_read_bool(&r);
+	int32_t motion_time = npe_read_i32(&r);
+	int32_t motion_end_time = npe_read_i32(&r);
 	if (!npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
 			|| !npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
 			|| !npe_read_motion_list(&r, NPE_MVAL_SOUND, NULL))
@@ -1703,8 +1703,10 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 		return false;
 	}
 	if (apply) {
-		if (!parts_current->background)
+		if (!parts_current->background) {
 			PE_ReleaseMessage();
+			parts_motion_restore_state(false, 0, 0);
+		}
 		parts_release_all();
 		if (!parts_current->background)
 			PE_SetClickMissSoundName(click_miss);
@@ -1874,6 +1876,7 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 			}
 		}
 		if (!parts_current->background) {
+			parts_motion_restore_state(is_motion, motion_time, motion_end_time);
 			parts_activities_reconcile_legacy();
 			parts_input_load_legacy_state();
 		}

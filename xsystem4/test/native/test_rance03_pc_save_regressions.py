@@ -200,10 +200,11 @@ def pack_controller(input_root: int, ctrl_id: int) -> bytes:
 
 def pack_native_parts_scene(parts_entries, overlay=(1000010001, 1000010000),
                             ctrls=((1000010004, 1000010003),), active_ctrl=1000010003,
-                            click_miss=b"click_miss_se") -> bytes:
+                            click_miss=b"click_miss_se",
+                            is_motion=0, motion_time=0, motion_end_time=0) -> bytes:
     raw = bytearray()
     raw += struct.pack("<i", 7)                 # version 7
-    raw += struct.pack("<Bii", 0, 0, 0)         # is_motion, motion_time, motion_end_time
+    raw += struct.pack("<Bii", is_motion, motion_time, motion_end_time)
     raw += pack_motion_list_empty()
     raw += pack_motion_list_empty()
     raw += pack_motion_list_empty()
@@ -484,7 +485,7 @@ int main(void) {
             (1000010004, ctrl_in),
             (102, p102),  # intentionally out of order before 101 to verify children_parts_no ordering!
             (101, p101),
-        ])
+        ], is_motion=1, motion_time=250, motion_end_time=1000)
         corrupt_scene_buf = scene_buf[:-8]
         single_part_buf = pack_native_single_part(p101)
 
@@ -684,6 +685,10 @@ static struct string *captured_click_miss = NULL;
 static int captured_text_calls = 0;
 static struct text_style captured_text_style;
 static char captured_text_str[64];
+static bool captured_motion_active = false;
+static int captured_motion_t = -1;
+static int captured_motion_end_t = -1;
+static int captured_motion_restore_calls = 0;
 
 void parts_render_init(void) {}
 void parts_render_update(void) {}
@@ -716,6 +721,12 @@ void PE_SetSpecialComponentType(int no, int t) { (void)no;(void)t; }
 void parts_activity_end_session(void) {}
 void parts_scrollbar_end_session(void) {}
 void parts_motion_end_session(void) {}
+void parts_motion_restore_state(bool active, int t, int end_t) {
+    captured_motion_active = active;
+    captured_motion_t = t;
+    captured_motion_end_t = end_t;
+    captured_motion_restore_calls++;
+}
 void parts_text_end_session(void) {}
 void parts_clear_motion(struct parts *p) { (void)p; }
 void parts_add_motion(struct parts *p, struct parts_motion *m) { (void)p; free(m); }
@@ -793,6 +804,8 @@ int main(void) {
     struct page *p_scene = make_int_array(native_scene_buf, (int)(sizeof(native_scene_buf) / sizeof(native_scene_buf[0])));
     assert(PE_Load(&p_scene));
     assert(captured_click_miss && strcmp(captured_click_miss->text, "click_miss_se") == 0);
+    assert(captured_motion_active == true && captured_motion_t == 250 && captured_motion_end_t == 1000);
+    int motion_calls_after_fg = captured_motion_restore_calls;
 
     /* Controller stack */
     assert(ctrl_stack.nr_controllers == 1);
@@ -854,10 +867,11 @@ int main(void) {
     assert(parts_try_get(101) != NULL);
     assert(parts_try_get(102) != NULL);
 
-    /* 3. PE_LoadBackScene works on native PC buffer without mutating live scene */
+    /* 3. PE_LoadBackScene works on native PC buffer without mutating live scene or foreground motion state */
     assert(PE_LoadBackScene(&p_scene));
     assert(parts_get_back_scene() != NULL);
     assert(parts_try_get(101) != NULL);
+    assert(captured_motion_restore_calls == motion_calls_after_fg);
     PE_ClearBackScene();
 
     /* 4. PE_LoadPartsNative works on native PC single-part buffer & rolls back on corrupt */

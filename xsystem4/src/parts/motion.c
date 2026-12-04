@@ -703,6 +703,27 @@ void PE_PauseMotion(bool pause)
 		parts_set_global_pos((Point){ 0, 0 });
 }
 
+void parts_motion_restore_state(bool active, int t, int end_t)
+{
+	parts_motion_list_clear(&global_motion_list);
+	while (!TAILQ_EMPTY(&sound_motion_list)) {
+		struct sound_motion *sound = TAILQ_FIRST(&sound_motion_list);
+		TAILQ_REMOVE(&sound_motion_list, sound, entry);
+		if (sound->sound_name)
+			free_string(sound->sound_name);
+		free(sound);
+	}
+	is_motion = active;
+	is_motion_paused = false;
+	motion_t = active && t > 0 ? t : 0;
+	if (active) {
+		if (end_t > motion_end_t)
+			motion_end_t = end_t;
+	} else {
+		motion_end_t = 0;
+	}
+}
+
 void parts_motion_end_session(void)
 {
 	parts_motion_list_clear(&global_motion_list);

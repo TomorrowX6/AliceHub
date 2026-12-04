@@ -443,6 +443,7 @@ float parts_message_window_alpha_rate = 1.0f;
 void parts_text_end_session(void) {}
 void parts_activity_end_session(void) {}
 void parts_motion_end_session(void) {}
+void parts_motion_restore_state(bool a, int t, int e) { (void)a;(void)t;(void)e; }
 void parts_scrollbar_end_session(void) {}
 bool parts_is_dirty(void) { return false; }
 void parts_engine_dirty(void) {}
