@@ -89,7 +89,7 @@ target_sources(AliceHub PRIVATE mods_screen.c mods_catalog.c mods_install.c)
 target_include_directories(AliceHub PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 set(fonts "${CMAKE_CURRENT_LIST_DIR}/../../../xsystem4/fonts")
-set(support_repo "${CMAKE_CURRENT_LIST_DIR}/../../..")
+get_filename_component(support_repo "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(unlock_zip "${CMAKE_CURRENT_LIST_DIR}/../../../project/app/src/main/res/raw/full_unlock_saves.zip")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${unlock_zip}")
 include(../Artwork.cmake)

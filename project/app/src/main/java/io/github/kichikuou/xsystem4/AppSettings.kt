@@ -791,13 +791,14 @@ object AppSettings {
         val nightMatches = desiredNightBits == Configuration.UI_MODE_NIGHT_UNDEFINED || currentBits == desiredNightBits
         val localeMatches = currentLocale.language == desiredLocale.language &&
             (desiredLocale.country.isEmpty() || currentLocale.country == desiredLocale.country)
+        val forceExplicitNightContext = mode != THEME_AUTO && desiredNightBits != Configuration.UI_MODE_NIGHT_UNDEFINED
 
-        if (nightMatches && localeMatches) {
+        if (nightMatches && localeMatches && !forceExplicitNightContext) {
             return base
         }
 
         val overrideCfg = Configuration(currentCfg)
-        if (!nightMatches) {
+        if (!nightMatches || forceExplicitNightContext) {
             overrideCfg.uiMode = (overrideCfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or desiredNightBits
         }
         if (!localeMatches) {
@@ -846,9 +847,16 @@ open class ThemedActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         if (isFinishing || isDestroyed || ThemeTransition.hasPendingFor(this)) return
         val currentMode = AppSettings.getThemeMode(this)
-        if (currentMode != AppSettings.THEME_AUTO) return
+        val expectedBits = AppSettings.effectiveNightBits(currentMode)
+        val actualBits = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val newNightBits = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        if (newNightBits != Configuration.UI_MODE_NIGHT_UNDEFINED && newNightBits != appliedNightBits) {
+        val needsRecreate = if (currentMode == AppSettings.THEME_AUTO) {
+            newNightBits != Configuration.UI_MODE_NIGHT_UNDEFINED &&
+                (newNightBits != appliedNightBits || actualBits != newNightBits)
+        } else {
+            expectedBits != Configuration.UI_MODE_NIGHT_UNDEFINED && actualBits != expectedBits
+        }
+        if (needsRecreate) {
             ThemeTransition.recreateAnimated(this, anchorView = null, circularReveal = false)
         }
     }
@@ -866,12 +874,14 @@ open class ThemedActivity : Activity() {
         super.onResume()
         val currentMode = AppSettings.getThemeMode(this)
         val expectedBits = AppSettings.effectiveNightBits(currentMode)
+        val actualBits = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val currentPalette = AppSettings.getColorPalette(this)
         val currentLangMode = AppSettings.getLanguageMode(this)
         val currentEffectiveLang = AppSettings.resolveLocale(this).toLanguageTag()
 
         if (currentMode != appliedThemeMode ||
-            (expectedBits != Configuration.UI_MODE_NIGHT_UNDEFINED && expectedBits != appliedNightBits) ||
+            (expectedBits != Configuration.UI_MODE_NIGHT_UNDEFINED &&
+                (expectedBits != appliedNightBits || actualBits != expectedBits)) ||
             currentPalette != appliedColorPalette ||
             currentLangMode != appliedLanguageMode ||
             currentEffectiveLang != appliedEffectiveLang

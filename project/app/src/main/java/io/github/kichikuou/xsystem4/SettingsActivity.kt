@@ -1124,7 +1124,7 @@ class SettingsActivity : ThemedActivity() {
                         } else {
                             AppSettings.setThemeMode(this, nextMode)
                             syncAppliedThemeMode(nextMode)
-                            updateThemeValue()
+                            refreshSettingsUi()
                         }
                     }
                 }
