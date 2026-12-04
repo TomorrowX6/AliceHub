@@ -94,11 +94,11 @@ struct gsave_record {
 
 struct gsave_global {
 	enum ain_data_type type;
-	int32_t sub_type;  // version 9+
 	int32_t value;
-	int32_t value2;    // version 9+
 	char *name;
-	int32_t unknown;  // version <=5, always 1?
+	int32_t unknown;   // version <=5, always 1?
+	int32_t sub_type;  // version 9+
+	int32_t value2;    // version 9+
 };
 
 struct gsave_array {
@@ -133,8 +133,8 @@ struct gsave_struct_def {
 
 struct gsave_field_def {
 	enum ain_data_type type;
-	int32_t sub_type;  // version 9+
 	char *name;
+	int32_t sub_type;  // version 9+
 };
 
 struct gsave *gsave_create(int version, const char *key, int nr_ain_globals, const char *group);

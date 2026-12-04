@@ -310,6 +310,11 @@ static bool Load(struct page **in)
 		enabled = loaded_enabled;
 		current_window = loaded_window;
 		loaded_window = NULL;
+		if (history.count > 0 && current_window) {
+			struct history_entry *cur = &history.entries[history.count - 1];
+			if (!cur->window && text_count(cur) > 0)
+				cur->window = string_dup(current_window);
+		}
 	}
 	if (loaded_window)
 		free_string(loaded_window);

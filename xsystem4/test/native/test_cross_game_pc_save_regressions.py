@@ -805,6 +805,19 @@ int main(int argc, char **argv) {
     Clear();
     assert(Load(&saved_adl));
     assert(IsEnable() == false && current_window && strcmp(current_window->text, "win_main") == 0);
+    /* Codex P2 regression: restored current entry window splits page on window change! */
+    SetEnable(true);
+    struct string *w1 = cstr_to_string("win_main");
+    struct string *w2 = cstr_to_string("win_other");
+    struct string *tsame = cstr_to_string("_same");
+    struct string *tdiff = cstr_to_string("new_page_txt");
+    AddText(tsame, w1);
+    assert(GetNumofADVLog() == 1);
+    AddText(tdiff, w2);
+    assert(GetNumofADVLog() == 2);
+    s = GetADVLogText(1, 0);
+    assert(strcmp(s->text, "new_page_txt") == 0); free_string(s);
+    free_string(w1); free_string(w2); free_string(tsame); free_string(tdiff);
 
     struct page *p_leg = make_int_array(adl_leg_buf, (int)(sizeof(adl_leg_buf)/4));
     assert(Load(&p_leg));
@@ -1469,6 +1482,173 @@ int main(int argc, char **argv) {
                 args=[tmpdir],
             )
             self.assertIn("LIBSYS4_VM_OK", out)
+
+    def test_codex_gsave_v9_null_sentinels_and_gdss_multidim_export(self):
+        # 1. Verify Codex P1: gd_ss_repair_raw_nulls preserves rank=-1 and rank=2 (all rows)
+        #    through gd_ss_builder_write_file -> gd_ss_decompress_file -> gd_ss_parse.
+        # 2. Verify Codex P2: gsave_to_vm_value / gsave_to_vm_value_typed decode v9 value==-1
+        #    for AIN_STRING, AIN_STRUCT, AIN_ARRAY_TYPE, AIN_ARRAY, and AIN_WRAP without VM_ERROR.
+        c4 = bytearray()
+        c4 += struct.pack("<ii", -1, 0)                      # arr[0]: empty rank=-1
+        c4 += struct.pack("<iiii", 2, 3, 2, 2)               # arr[1]: rank=2, dims=[3,2], nr_flats=2
+        c4 += struct.pack("<iiiii", 3, 10, 1, 2, 3)          # row 0
+        c4 += struct.pack("<iiiii", 3, 10, 4, 5, 6)          # row 1
+        c5 = struct.pack("<I", 0)
+        hdr_len = 17 + 8 + 7 * 8
+        off = hdr_len
+        secs = [
+            (off, 0), (off, 0), (off, 0), (off, 0),
+            (off, 2), (off + len(c4), 0), (off + len(c4) + len(c5), 0),
+        ]
+        gdss = bytearray(b"serialize_struct\x00" + struct.pack("<II", 1000, 9))
+        for o, c in secs:
+            gdss += struct.pack("<II", o, c)
+        gdss += c4 + c5
+
+        sd_src = (ROOT / "src/savedata.c").read_text(encoding="utf-8")
+
+        def slice_between(start_marker: str, end_marker: str) -> str:
+            i = sd_src.index(start_marker)
+            j = sd_src.index(end_marker, i)
+            return sd_src[i:j]
+
+        gd_parse_blk = slice_between("static const uint8_t GDSS_OUTER_MAGIC[4]", "static bool gd_ss_detect_is_gbk(")
+        x4ss_buf_blk = slice_between("struct x4ss_buf {", "static void x4ss_put_cstr(")
+        builder_blk = slice_between("struct gd_ss_bschema_field {", "static int32_t gd_ss_wrap_to_ref(")
+        is_struct_blk = slice_between("static bool gd_ss_type_is_struct_or_iface(", "static const char *gd_ss_member_save_name(")
+        repair_blk = slice_between("static void gd_ss_barray_copy_from_parsed(", "static bool gd_ss_repair_raw_with_ain(")
+        gsave_vm_blk = slice_between("static union vm_value gsave_to_vm_value(struct gsave *save, enum ain_data_type type, int struct_type, int array_rank, int32_t value, const struct gsave_str_ctx *ctx)\n{", "static int *resolve_gsave_globals(")
+
+        harness = (
+            """
+#include <assert.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+#include "system4.h"
+#include "system4/ain.h"
+#include "system4/file.h"
+#include "system4/savefile.h"
+#include "system4/string.h"
+#include "vm/heap.h"
+#include "vm/page.h"
+
+struct ain *ain = NULL;
+static struct ain mock_ain = { .version = 14 };
+static struct vm_pointer mock_heap[64];
+static int mock_next_slot = 1;
+struct vm_pointer *heap = mock_heap;
+
+void _vm_error(const char *fmt, ...) { fprintf(stderr, "VM_ERROR: %s\\n", fmt); abort(); }
+const char *ain_strtype(struct ain *a, enum ain_data_type t, int s) { (void)a;(void)t;(void)s; return ""; }
+const char *display_sjis0(const char *s) { return s ? s : ""; }
+const char *display_sjis1(const char *s) { return s ? s : ""; }
+FILE *atomic_save_open(const char *path, const char *mode, char **tmp_out) { *tmp_out = xstrdup(path); return fopen(path, mode); }
+void atomic_save_abort(FILE *f, char *tmp) { if (f) fclose(f); free(tmp); }
+bool atomic_save_commit(FILE *f, const char *path, char *tmp, bool backup) { (void)path;(void)backup; if (f) fclose(f); free(tmp); return true; }
+
+struct gsave_str_ctx { bool src_is_gbk; bool dst_is_gbk; bool raw_lookup_keys; };
+static struct string *save_decode_gsave_string(const char *s, size_t n, const struct gsave_str_ctx *c) { (void)c; return make_string(s, n); }
+static bool gsave_struct_matches(struct ain_struct *st, const char *n, struct gsave_record *r, struct gsave *s, struct gsave_struct_def *sd) { (void)st;(void)n;(void)r;(void)s;(void)sd; return false; }
+static int struct_member_index(struct ain_struct *st, const char *n) { (void)st;(void)n; return -1; }
+static struct gsave_flat_array *gsave_load_array(struct gsave *s, struct page *p, struct gsave_flat_array *f, struct gsave_flat_array *e, const struct gsave_str_ctx *c) { (void)s;(void)p;(void)e;(void)c; return f; }
+static union vm_value gsave_to_vm_value_typed(struct gsave *save, const struct ain_type *type, int32_t value, const struct gsave_str_ctx *ctx);
+
+int heap_alloc_slot(enum vm_pointer_type t) { int s = mock_next_slot++; heap[s].type = t; heap[s].ref = 1; return s; }
+int heap_alloc_page(struct page *p) { int s = heap_alloc_slot(VM_PAGE); heap[s].page = p; return s; }
+void heap_set_page(int slot, struct page *p) { heap[slot].page = p; }
+void delete_page(int slot) { (void)slot; }
+int alloc_struct(int no) { (void)no; return -1; }
+struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init) { (void)rank;(void)dims;(void)dt;(void)st;(void)init; return NULL; }
+struct page *v12_array_new(const struct ain_type *et, int len, bool init) { (void)et;(void)len;(void)init; return NULL; }
+enum ain_data_type variable_type(struct page *p, int varno, int *st, int *rank) { (void)p;(void)varno;(void)st;(void)rank; return AIN_VOID; }
+void variable_fini(union vm_value v, enum ain_data_type t, bool d) { (void)v;(void)t;(void)d; }
+union vm_value variable_initval(enum ain_data_type t) { (void)t; return vm_int(-1); }
+union vm_value variable_initval_typed(const struct ain_type *t) {
+    (void)t;
+    int s = heap_alloc_slot(VM_PAGE);
+    heap[s].page = NULL;
+    return vm_int(s);
+}
+"""
+            + gsave_vm_blk
+            + gd_parse_blk
+            + x4ss_buf_blk
+            + builder_blk
+            + is_struct_blk
+            + repair_blk
+            + bytes_to_c_u8_array("gdss_buf", bytes(gdss))
+            + """
+int main(int argc, char **argv) {
+    assert(argc >= 2);
+    ain = &mock_ain;
+
+    /* 1. Codex P1: gd_ss_repair_raw_nulls preserves rank=-1 empty & rank=2 (all rows!) through PC export */
+    char exp_path[512];
+    snprintf(exp_path, sizeof(exp_path), "%s/exported_2d.dat", argv[1]);
+    uint8_t *raw_rep = xmalloc(sizeof(gdss_buf));
+    memcpy(raw_rep, gdss_buf, sizeof(gdss_buf));
+    assert(gd_ss_repair_raw_nulls(raw_rep, (uint32_t)sizeof(gdss_buf), exp_path));
+    uint8_t *rt_raw = NULL;
+    uint32_t rt_ulen = 0;
+    assert(gd_ss_decompress_file(exp_path, &rt_raw, &rt_ulen));
+    struct gd_ss_parsed rt;
+    assert(gd_ss_parse(rt_raw, rt_ulen, &rt));
+    assert(rt.nr_arrays == 2);
+    assert(rt.arrays[0].rank == -1 && rt.arrays[0].count == 0);
+    assert(rt.arrays[1].rank == 2 && rt.arrays[1].dims[0] == 3 && rt.arrays[1].dims[1] == 2);
+    assert(rt.arrays[1].nr_flats == 2 && rt.arrays[1].flats != NULL);
+    assert(gd_read_i32_le(rt.arrays[1].flats[0].elems_le + 0) == 1);
+    assert(gd_read_i32_le(rt.arrays[1].flats[0].elems_le + 8) == 3);
+    assert(gd_read_i32_le(rt.arrays[1].flats[1].elems_le + 0) == 4);
+    assert(gd_read_i32_le(rt.arrays[1].flats[1].elems_le + 8) == 6);
+    gd_ss_free_parsed(&rt);
+
+    /* 2. Codex P2: gsave v9 -1 null sentinels decode cleanly without VM_ERROR */
+    struct gsave gs = { .version = 9 };
+    struct gsave_str_ctx sctx = {0};
+    struct ain_type t_str = { .data = AIN_STRING };
+    struct ain_type t_st = { .data = AIN_STRUCT, .struc = 0 };
+    struct ain_type t_wrap_st = { .data = AIN_WRAP, .array_type = &t_st };
+    struct ain_type t_arr_old = { .data = AIN_ARRAY_INT, .rank = 1 };
+    struct ain_type t_int = { .data = AIN_INT };
+    struct ain_type t_arr_v12 = { .data = AIN_ARRAY, .rank = 1, .array_type = &t_int };
+
+    union vm_value vs = gsave_to_vm_value_typed(&gs, &t_str, -1, &sctx);
+    assert(vs.i > 0 && heap[vs.i].s == &EMPTY_STRING);
+    union vm_value vst = gsave_to_vm_value_typed(&gs, &t_st, -1, &sctx);
+    assert(vst.i == -1);
+    union vm_value vwst = gsave_to_vm_value_typed(&gs, &t_wrap_st, -1, &sctx);
+    assert(vwst.i == -1);
+    union vm_value va_old = gsave_to_vm_value_typed(&gs, &t_arr_old, -1, &sctx);
+    assert(va_old.i > 0 && heap[va_old.i].page == NULL);
+    union vm_value va_v12 = gsave_to_vm_value_typed(&gs, &t_arr_v12, -1, &sctx);
+    assert(va_v12.i > 0 && heap[va_v12.i].page == NULL);
+
+    printf("CODEX_FIXES_OK\\n");
+    return 0;
+}
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = compile_and_run(
+                harness,
+                extra_sources=[
+                    LIBSYS4_SRC / "buffer.c",
+                    LIBSYS4_SRC / "file.c",
+                    LIBSYS4_SRC / "string.c",
+                    LIBSYS4_SRC / "system.c",
+                    LIBSYS4_SRC / "utfsjis.c",
+                    LIBSYS4_SRC / "zlib.c",
+                ],
+                extra_flags=[f"-I{ROOT / 'include'}", f"-I{LIBSYS4_INC}"],
+                args=[tmpdir],
+            )
+            self.assertIn("CODEX_FIXES_OK", out)
 
 
 if __name__ == "__main__":
