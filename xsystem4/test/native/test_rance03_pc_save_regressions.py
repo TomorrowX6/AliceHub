@@ -4,7 +4,7 @@
 Compiles and exercises the real production C implementations in:
 1. xsystem4/src/hll/AnteaterADVEngine.c (ADVLogList_Load / load_native_adv_log)
 2. xsystem4/src/parts/save.c + save_native.inc (PE_Load / PE_LoadBackScene / PE_LoadPartsNative)
-3. xsystem4/src/resume.c (native_dg_match_at / search_native_dg_frames / normalize_native_dg_call_stack)
+3. xsystem4/src/resume.c + vm.c (record_resumed_dg_call_frames / vm_delegate_prepare_native_resumed_call)
 
 Run: python3 xsystem4/test/native/test_rance03_pc_save_regressions.py
 """
@@ -904,11 +904,13 @@ int main(void) {
         )
         self.assertIn("PARTS_NATIVE_OK", out)
 
-    def test_resume_normalize_native_dg_call_stack(self):
-        fn_struct = extract_struct("src/resume.c", "native_dg_frame_desc")
-        fn_match = extract_function("src/resume.c", "native_dg_match_at")
-        fn_search = extract_function("src/resume.c", "search_native_dg_frames")
-        fn_norm = extract_function("src/resume.c", "normalize_native_dg_call_stack")
+    def test_resume_lazy_native_dg_call_cursor_handling(self):
+        fn_rec_struct = extract_struct("src/vm.c", "resumed_dg_frame")
+        fn_record_vm = extract_function("src/vm.c", "vm_delegate_record_resumed_frame")
+        fn_entry_match = extract_function("src/vm.c", "dg_page_entry_matches")
+        fn_contains = extract_function("src/vm.c", "dg_page_contains_target")
+        fn_prepare = extract_function("src/vm.c", "vm_delegate_prepare_native_resumed_call")
+        fn_record_rsave = extract_function("src/resume.c", "record_resumed_dg_call_frames")
 
         harness = (
             """
@@ -923,10 +925,11 @@ int main(void) {
 
 #define DG_CALL 0x00f4
 #define CALLFUNC 0x0013
-#define max(a, b) ((a) > (b) ? (a) : (b))
 
+enum ain_data_type { AIN_VOID = 0, AIN_INT = 10 };
+struct ain_type { enum ain_data_type data; };
 struct ain_function { uint32_t address; };
-struct ain_function_type { int nr_arguments; };
+struct ain_function_type { struct ain_type return_type; int nr_arguments; };
 struct ain {
     int version;
     int nr_delegates;
@@ -940,6 +943,7 @@ union vm_value { int32_t i; };
 enum page_type { GLOBAL_PAGE, LOCAL_PAGE, STRUCT_PAGE, ARRAY_PAGE, DELEGATE_PAGE };
 struct page {
     enum page_type type;
+    struct { int cursor; int end; } delegate;
     int nr_vars;
     union vm_value values[];
 };
@@ -959,113 +963,148 @@ static union vm_value stack[64];
 static int32_t stack_ptr = 0;
 static struct function_call call_stack[32];
 static int32_t call_stack_ptr = 0;
+static size_t instr_ptr = 0;
+static bool dg_callbegin_pending = false;
 
 static void *xcalloc(size_t n, size_t sz) { void *p = calloc(n, sz); assert(p); return p; }
+static void *xrealloc(void *ptr, size_t sz) { void *p = realloc(ptr, sz); assert(p); return p; }
 static int instruction_width(int op) { return op == DG_CALL ? 10 : 6; }
 static uint16_t get_opcode(size_t ip) { return LittleEndian_getW(ain->code, ip); }
+static int delegate_stride(void) { return ain->version >= 11 ? 4 : 3; }
+static int delegate_return_width(const struct ain_function_type *dt) { return dt->return_type.data == AIN_VOID ? 0 : 1; }
 static uint32_t heap_get_seq(int slot) { return (slot >= 0 && (size_t)slot < heap_size && heap[slot].ref > 0) ? heap[slot].seq : 0; }
+static bool delegate_slot_valid(int slot) { return slot > 0 && (size_t)slot < heap_size && heap[slot].ref > 0 && heap[slot].type == VM_PAGE; }
 
 struct restored_rec { int slot, cursor, end, depth, sp; };
-static struct restored_rec restored[16];
-static int nr_restored = 0;
-
-static void vm_delegate_restore_call_frame(int dg_slot, int cursor, int end, int32_t call_depth, int32_t dg_sp) {
-    restored[nr_restored++] = (struct restored_rec){ dg_slot, cursor, end, call_depth, dg_sp };
+static struct restored_rec pushed_dg[16];
+static int nr_pushed_dg = 0;
+static void dg_call_stack_push(int dg_slot, int cursor, int end, int32_t call_depth, int32_t dg_sp) {
+    pushed_dg[nr_pushed_dg++] = (struct restored_rec){ dg_slot, cursor, end, call_depth, dg_sp };
 }
 
 static void make_dg(int slot, const int *triples, int count) {
-    struct page *p = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * (size_t)(count * 3));
+    free(heap[slot].page);
+    struct page *p = xcalloc(1, sizeof(struct page) + sizeof(union vm_value) * (size_t)(count > 0 ? count * 3 : 1));
     p->type = DELEGATE_PAGE;
     p->nr_vars = count * 3;
     for (int i = 0; i < count * 3; i++) p->values[i].i = triples[i];
     heap[slot].ref = 1; heap[slot].seq = (uint32_t)(100 + slot); heap[slot].type = VM_PAGE; heap[slot].page = p;
 }
 """
-            + fn_struct + "\n"
-            + fn_match + "\n"
-            + fn_search + "\n"
-            + fn_norm + "\n"
+            + fn_rec_struct + "\n"
+            + "static struct resumed_dg_frame *resumed_dg_stack = NULL;\n"
+            + "static int resumed_dg_stack_ptr = 0;\n"
+            + "static int resumed_dg_stack_cap = 0;\n"
+            + fn_record_vm + "\n"
+            + fn_entry_match + "\n"
+            + fn_contains + "\n"
+            + fn_prepare + "\n"
+            + fn_record_rsave + "\n"
             + """
 int main(void) {
     uint8_t code[128];
     memset(code, 0, sizeof(code));
-    /* func 0 @ 0x00: DG_CALL(0, 0x20) at 0x04 -> return_address = 0x0e */
+    /* func 0 @ 0x00: DG_CALL(0, 0x20) at 0x04 -> return_address = 0x0e (0 args, void) */
     LittleEndian_putW(code, 0x04, DG_CALL);
     LittleEndian_putDW(code, 0x06, 0);
-    /* func 1 @ 0x20: DG_CALL(1, 0x40) at 0x24 -> return_address = 0x2e */
+    /* func 1 @ 0x20: DG_CALL(1, 0x40) at 0x24 -> return_address = 0x2e (1 arg, int ret) */
     LittleEndian_putW(code, 0x24, DG_CALL);
     LittleEndian_putDW(code, 0x26, 1);
-    /* func 2 @ 0x40: DG_CALL(2, 0x60) at 0x44 -> return_address = 0x4e */
+    /* func 2 @ 0x40: DG_CALL(2, 0x60) at 0x44 -> return_address = 0x4e (1 arg, void) */
     LittleEndian_putW(code, 0x44, DG_CALL);
     LittleEndian_putDW(code, 0x46, 2);
-    /* func 3 @ 0x60: normal CALLFUNC at 0x64 -> return_address = 0x6a */
-    LittleEndian_putW(code, 0x64, CALLFUNC);
 
-    struct ain_function funcs[5] = { {0x00}, {0x20}, {0x40}, {0x60}, {0x70} };
-    struct ain_function_type dgs[3] = { {0}, {1}, {1} }; /* args: 0, 1, 1 */
+    struct ain_function funcs[4] = { {0x00}, {0x20}, {0x40}, {0x60} };
+    struct ain_function_type dgs[3] = {
+        { {AIN_VOID}, 0 },
+        { {AIN_INT},  1 },
+        { {AIN_VOID}, 1 },
+    };
     struct ain a = { .version = 6, .nr_delegates = 3, .functions = funcs, .delegates = dgs, .code = code, .code_size = sizeof(code) };
     ain = &a;
 
-    /* Struct objects in heap[20], heap[21] */
     heap[20].ref = 1; heap[20].seq = 500; heap[20].type = VM_PAGE;
     heap[21].ref = 1; heap[21].seq = 600; heap[21].type = VM_PAGE;
 
-    /* Delegates:
-     * slot 10: free function (obj=-1, fn=1, seq=0)
-     * slot 11: multicast 2 entries: [0]=(obj=20, fn=2, seq=500), [1]=(obj=21, fn=4, seq=600)
-     * slot 12: 1 entry: [0]=(obj=21, fn=3, seq=600)
-     */
     int t10[] = { -1, 1, 0 };
-    int t11[] = { 20, 2, 500, 21, 4, 600 };
+    int t11[] = { 20, 2, 500, 21, 3, 600 }; /* multicast: 2 entries */
     int t12[] = { 21, 3, 600 };
     make_dg(10, t10, 1);
     make_dg(11, t11, 2);
     make_dg(12, t12, 1);
 
-    /* Call stack: 0 ->(DG 0)-> 1(free) ->(DG 1)-> 2(obj=20) ->(DG 2)-> 3(obj=21) ->(CALLFUNC)-> 4 */
-    call_stack_ptr = 5;
+    /* Case 1 (Codex counterexample): xsystem4 v9 save with call_stack_ptr=2 and stack=[dg_slot(10), 1(temp)].
+     * Load MUST NOT modify stack! Then callee pops its temp 1 and returns, leaving [10]; DG_CALL leaves [10] untouched! */
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 2;
+    call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .struct_page = -1, .has_struct_page = false };
+    call_stack[1] = (struct function_call){ .fno = 1, .return_address = 0x0e, .struct_page = -1, .has_struct_page = false };
+    stack[0].i = 10; stack[1].i = 1; stack_ptr = 2;
+    struct rsave rs9 = { .version = 9 };
+    record_resumed_dg_call_frames(&rs9);
+    assert(stack_ptr == 2 && stack[0].i == 10 && stack[1].i == 1); /* load-time stack untouched! */
+    assert(resumed_dg_stack_ptr == 1);
+    /* Callee pops its expression temporary 1 and executes RETURN -> call_stack_ptr becomes 1, stack=[10] */
+    stack_ptr = 1; call_stack_ptr = 1; instr_ptr = 0x04;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 0 && resumed_dg_stack_ptr == 0);
+
+    /* Case 2: Mixed stack + non-void return + multicast continuation + native PC outer frames!
+     * Frame 0 (native, 0 args, void): [350(temp), 10, 1]
+     * Frame 1 (native, 1 arg, int ret, multicast 1/2): [arg=5, 11, 1] -> returns 777!
+     * Frame 2 (xsystem4, 1 arg, void, NO cursor): [arg=1, 12]
+     */
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 4;
     call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .struct_page = -1, .has_struct_page = false };
     call_stack[1] = (struct function_call){ .fno = 1, .return_address = 0x0e, .struct_page = -1, .has_struct_page = false };
     call_stack[2] = (struct function_call){ .fno = 2, .return_address = 0x2e, .struct_page = 20, .has_struct_page = true };
     call_stack[3] = (struct function_call){ .fno = 3, .return_address = 0x4e, .struct_page = 21, .has_struct_page = true };
-    call_stack[4] = (struct function_call){ .fno = 4, .return_address = 0x6a, .struct_page = -1, .has_struct_page = false };
-
-    /* 1. Native PC stack: [350(temp), 10, 1,  1(arg0), 11, 1,  7(arg0), 12, 1,  42, 99] */
-    int native_vals[] = { 350, 10, 1, 1, 11, 1, 7, 12, 1, 42, 99 };
-    stack_ptr = 11;
-    for (int i = 0; i < stack_ptr; i++) stack[i].i = native_vals[i];
-    nr_restored = 0;
-    struct rsave rs9 = { .version = 9 };
-    normalize_native_dg_call_stack(&rs9);
-
-    assert(stack_ptr == 8);
-    int expected_vals[] = { 350, 10, 1, 11, 7, 12, 42, 99 };
-    for (int i = 0; i < stack_ptr; i++) assert(stack[i].i == expected_vals[i]);
-    assert(nr_restored == 3);
-    assert(restored[0].slot == 10 && restored[0].cursor == 1 && restored[0].end == 1 && restored[0].depth == 1 && restored[0].sp == 1);
-    assert(restored[1].slot == 11 && restored[1].cursor == 1 && restored[1].end == 2 && restored[1].depth == 2 && restored[1].sp == 3);
-    assert(restored[2].slot == 12 && restored[2].cursor == 1 && restored[2].end == 1 && restored[2].depth == 3 && restored[2].sp == 5);
-
-    /* 2. xsystem4 stack (NO cursor slots, even with arg0==1 right after slot 10!): must be untouched! */
-    int xsys4_vals[] = { 350, 10, 1, 11, 7, 12, 42, 99 };
+    int mixed[] = { 350, 10, 1,  5, 11, 1,  1, 12 };
     stack_ptr = 8;
-    for (int i = 0; i < stack_ptr; i++) stack[i].i = xsys4_vals[i];
-    nr_restored = 0;
-    normalize_native_dg_call_stack(&rs9);
-    assert(stack_ptr == 8);
-    for (int i = 0; i < stack_ptr; i++) assert(stack[i].i == xsys4_vals[i]);
-    assert(nr_restored == 0);
+    for (int i = 0; i < stack_ptr; i++) stack[i].i = mixed[i];
+    record_resumed_dg_call_frames(&rs9);
+    assert(stack_ptr == 8 && resumed_dg_stack_ptr == 3);
 
-    /* 3. rsave v14: must be untouched! */
-    stack_ptr = 11;
-    for (int i = 0; i < stack_ptr; i++) stack[i].i = native_vals[i];
-    nr_restored = 0;
+    /* Unwind frame 2 (xsystem4, no cursor): stack=[..., 1, 12] -> must NOT strip! */
+    call_stack_ptr = 3; instr_ptr = 0x44;
+    vm_delegate_prepare_native_resumed_call(2);
+    assert(stack_ptr == 8 && stack[7].i == 12 && nr_pushed_dg == 0);
+    /* Frame 2 finishes (pops 12 and arg 1), then frame 2 returns int 777 to frame 1 */
+    stack_ptr = 6; stack[stack_ptr++].i = 777; /* stack: [350, 10, 1, 5, 11, 1, 777] */
+    call_stack_ptr = 2; instr_ptr = 0x24;
+    vm_delegate_prepare_native_resumed_call(1);
+    assert(stack_ptr == 6);
+    assert(stack[3].i == 5 && stack[4].i == 11 && stack[5].i == 777); /* cursor 1 stripped, return val 777 preserved! */
+    assert(nr_pushed_dg == 1);
+    assert(pushed_dg[0].slot == 11 && pushed_dg[0].cursor == 1 && pushed_dg[0].end == 2 && pushed_dg[0].depth == 2 && pushed_dg[0].sp == 4);
+
+    /* Frame 1 finishes (pops 777, 11, 5), returns void to frame 0: stack=[350, 10, 1] */
+    stack_ptr = 3; call_stack_ptr = 1; instr_ptr = 0x04;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 2 && stack[0].i == 350 && stack[1].i == 10);
+    assert(nr_pushed_dg == 2 && pushed_dg[1].slot == 10 && pushed_dg[1].cursor == 1 && pushed_dg[1].end == 1 && pushed_dg[1].sp == 1);
+
+    /* Case 3: Native PC callback clears its own delegate before returning ([10, 1] with empty dg 10) */
+    make_dg(10, NULL, 0);
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 2;
+    record_resumed_dg_call_frames(&rs9);
+    stack[0].i = 10; stack[1].i = 1; stack_ptr = 2;
+    call_stack_ptr = 1; instr_ptr = 0x04;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 1 && pushed_dg[0].end == 0);
+
+    /* Case 4: rsave v14 records 0 frames */
+    resumed_dg_stack_ptr = 0;
+    call_stack_ptr = 2;
     struct rsave rs14 = { .version = 14 };
-    normalize_native_dg_call_stack(&rs14);
-    assert(stack_ptr == 11 && nr_restored == 0);
+    record_resumed_dg_call_frames(&rs14);
+    assert(resumed_dg_stack_ptr == 0);
 
     free(heap[10].page); free(heap[11].page); free(heap[12].page);
-    printf("DG_NORM_OK\\n");
+    free(resumed_dg_stack);
+    printf("DG_LAZY_OK\\n");
     return 0;
 }
 """
@@ -1075,7 +1114,7 @@ int main(void) {
             harness,
             extra_flags=[f"-I{LIBSYS4_INC}"],
         )
-        self.assertIn("DG_NORM_OK", out)
+        self.assertIn("DG_LAZY_OK", out)
 
 
 if __name__ == "__main__":
