@@ -644,6 +644,10 @@ public class OnlineInstallerTest {
             "{\"fileName\":\"Rance10CG_uncensored.afa\",\"version\":\"1.0\"}".getBytes(StandardCharsets.UTF_8));
         write(new File(first, "Rance10CG_uncensored.afa"), "uncensored-overlay".getBytes(StandardCharsets.UTF_8));
         write(new File(first, "SubMix/user_note.txt"), "keep-me".getBytes(StandardCharsets.UTF_8));
+        // Simulate a user-placed custom font replaced by the MOD (backed up as .vanilla.bak),
+        // not present in the vanilla CDN download: reinstall must restore the user's original font.
+        write(new File(first, "fonts/custom.ttf"), "mod-font".getBytes(StandardCharsets.UTF_8));
+        write(new File(first, "fonts/custom.ttf.vanilla.bak"), "user-original-font".getBytes(StandardCharsets.UTF_8));
 
         registerSpace(storage, first, new File(storage, ".online_base_staging_TestGame"));
         File second = installFromCdn(storage);
@@ -662,7 +666,10 @@ public class OnlineInstallerTest {
         assertFalse(new File(second, "NSPicDSR").exists());
         assertFalse(new File(second, "SubMix/mod_only.dat").exists());
         assertFalse(new File(second, "AsraTest.ini").exists());
-        // User settings, saves, and standalone uncensored overlay must be preserved.
+        assertFalse(new File(second, "fonts/custom.ttf.vanilla.bak").exists());
+        // User settings, saves, restored non-base user backups, and standalone uncensored overlay must be preserved.
+        assertArrayEquals("user-original-font".getBytes(StandardCharsets.UTF_8),
+            Files.readAllBytes(new File(second, "fonts/custom.ttf").toPath()));
         assertArrayEquals("save-data".getBytes(StandardCharsets.UTF_8),
             Files.readAllBytes(new File(second, "SaveData/slot01.asd").toPath()));
         assertArrayEquals("font = custom.ttf\n".getBytes(StandardCharsets.UTF_8),

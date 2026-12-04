@@ -1049,11 +1049,6 @@ bool movie_draw(struct movie_context *mc, struct sact_sprite *sprite)
 			frame = next;
 			skipped++;
 		}
-		if (frame && skipped >= 8 && frame->time + 0.035 < now) {
-			double lag_ms = (now - frame->time) * 1000.0;
-			if (lag_ms > 0.0 && apeg->playing && !apeg->has_manual_time)
-				apeg->start_ticks_ms += (uint32_t)lag_ms;
-		}
 		apeg->has_rendered_frame = true;
 		SDL_UnlockMutex(mc->decoder_mutex);
 	} else {

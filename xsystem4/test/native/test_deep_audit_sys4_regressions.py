@@ -1270,6 +1270,8 @@ static void *xrealloc(void *p, size_t n) {{ void *r = realloc(p, n ? n : 1); ass
 #define VM_ERROR(...) do {{ abort(); }} while (0)
 static bool page_index_valid(int s) {{ return s > 0 && s < 64 && heap[s].ref > 0; }}
 static void heap_set_page(int s, struct page *p) {{ heap[s].page = p; }}
+static void heap_ref(int s) {{ assert(page_index_valid(s)); heap[s].ref++; }}
+static void heap_unref(int s) {{ assert(page_index_valid(s)); heap[s].ref--; if (heap[s].ref == 0 && heap[s].page) {{ free(heap[s].page); heap[s].page = NULL; }} }}
 static int heap_alloc_slot(enum vm_pointer_type t) {{ (void)t; for (int i = 1; i < 64; i++) if (!heap[i].ref) {{ heap[i].ref = 1; return i; }} abort(); }}
 static struct page *alloc_page(enum page_type t, int idx, int n) {{
     struct page *p = calloc(1, sizeof(*p) + sizeof(union vm_value) * (size_t)(n ? n : 1));
@@ -1282,22 +1284,53 @@ static enum ain_data_type array_type(enum ain_data_type t) {{ return t == AIN_AR
 static enum ain_data_type variable_type(struct page *p, int i, int *st, int *rk) {{ (void)i;(void)st;(void)rk; return array_type(p->a_type); }}
 static bool array_index_ok(struct page *p, int i) {{ return i >= 0 && i < p->nr_vars; }}
 static union vm_value variable_initval(enum ain_data_type t) {{ (void)t; return (union vm_value){{ .i = -1 }}; }}
-static void variable_init_typed(union vm_value *v, const struct ain_type *t, bool a, bool b) {{ (void)t;(void)a;(void)b; v->i = -1; }}
-static void page_var_fini(struct page *p, int i, bool d) {{ (void)p;(void)i;(void)d; }}
+static int ctor_calls = 0;
+static int ctor_slots[16];
+static int active_array_slot = -1;
+static int dtor_mode = 0;
+static int dtor_observed_len = -1;
+static int dtor_calls = 0;
+static int alloc_struct(int st) {{
+    int s = heap_alloc_slot(VM_PAGE);
+    heap_set_page(s, alloc_page(STRUCT_PAGE, st, 1));
+    return s;
+}}
+static void init_struct(int st, int sl) {{
+    assert(page_index_valid(sl));
+    assert(heap[sl].page && heap[sl].page->type == STRUCT_PAGE && heap[sl].page->index == st);
+    if (ctor_calls < 16) ctor_slots[ctor_calls] = sl;
+    ctor_calls++;
+}}
+static void variable_init_typed(union vm_value *v, const struct ain_type *t, bool alloc_s, bool init_s) {{
+    if (t->data == AIN_STRUCT) {{
+        if (alloc_s) {{
+            v->i = alloc_struct(t->struc);
+            if (init_s) init_struct(t->struc, v->i);
+        }} else {{
+            v->i = -1;
+        }}
+    }} else {{
+        v->i = 0;
+    }}
+}}
+extern void realloc_array_in_slot(int slot, int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init);
+static void page_var_fini(struct page *p, int i, bool d) {{
+    if (!d) return;
+    if (dtor_mode == 4 && p->a_type == AIN_ARRAY && p->values[i].i == 502) {{
+        /* Re-entrantly shrink the SAME typed AIN_ARRAY from 2 -> 1 inside removed element's dtor! */
+        dtor_calls++;
+        union vm_value d1 = {{ .i = 1 }};
+        realloc_array_in_slot(active_array_slot, 1, &d1, AIN_ARRAY, 0, true);
+    }}
+}}
 static struct page *alloc_array(int r, union vm_value *d, enum ain_data_type dt, int st, bool init) {{
     (void)r;(void)init;
     struct page *p = alloc_page(ARRAY_PAGE, dt, d->i);
     p->array.rank = 1; p->array.struct_type = st;
     return p;
 }}
-static int alloc_struct(int st) {{ (void)st; return 10; }}
-static void init_struct(int st, int sl) {{ (void)st;(void)sl; }}
 
 /* Re-entrant destructor simulation */
-static int active_array_slot = -1;
-static int dtor_mode = 0;
-static int dtor_observed_len = -1;
-static int dtor_calls = 0;
 
 static void array_erase_in_slot(int slot, int i, bool *success);
 static void variable_fini(union vm_value v, enum ain_data_type type, bool call_dtor) {{
@@ -1369,6 +1402,50 @@ int main(void) {{
     assert(heap[sl].page != NULL && heap[sl].page->nr_vars == 2);
     assert(heap[sl].page->values[0].i == 400 && heap[sl].page->values[1].i == 401);
     free_page(heap[sl].page);
+    heap_set_page(sl, NULL);
+
+    /* 4. AIN v11+ typed AIN_ARRAY struct growth allocates & constructs every newly grown struct element */
+    g_ain.version = 12;
+    struct page *v12a = alloc_page(ARRAY_PAGE, AIN_ARRAY, 1);
+    v12a->array.rank = 1;
+    v12a->array.element_type.data = AIN_STRUCT;
+    v12a->array.element_type.struc = 7;
+    int existing_s = alloc_struct(7);
+    v12a->values[0].i = existing_s;
+    heap_set_page(sl, v12a);
+    ctor_calls = 0;
+    dtor_mode = 0;
+    union vm_value d3 = {{ .i = 3 }};
+    realloc_array_in_slot(sl, 1, &d3, AIN_ARRAY, 7, true);
+    assert(heap[sl].page != NULL && heap[sl].page->nr_vars == 3);
+    assert(heap[sl].page->values[0].i == existing_s);
+    assert(page_index_valid(heap[sl].page->values[1].i));
+    assert(page_index_valid(heap[sl].page->values[2].i));
+    assert(heap[heap[sl].page->values[1].i].ref == 1);
+    assert(heap[heap[sl].page->values[2].i].ref == 1);
+    assert(ctor_calls == 2);
+    assert(ctor_slots[0] == heap[sl].page->values[1].i && ctor_slots[1] == heap[sl].page->values[2].i);
+    heap_unref(heap[sl].page->values[0].i);
+    heap_unref(heap[sl].page->values[1].i);
+    heap_unref(heap[sl].page->values[2].i);
+    free_page(heap[sl].page);
+    heap_set_page(sl, NULL);
+
+    /* 5. AIN v11+ typed AIN_ARRAY shrink where removed element's dtor shrinks the same array again (no UAF on freed 2-elem page) */
+    v12a = alloc_page(ARRAY_PAGE, AIN_ARRAY, 3);
+    v12a->array.rank = 1;
+    v12a->array.element_type.data = AIN_STRUCT;
+    v12a->array.element_type.struc = 7;
+    v12a->values[0].i = 500; v12a->values[1].i = 501; v12a->values[2].i = 502;
+    heap_set_page(sl, v12a);
+    dtor_mode = 4;
+    dtor_calls = 0;
+    union vm_value d2 = {{ .i = 2 }};
+    realloc_array_in_slot(sl, 1, &d2, AIN_ARRAY, 7, true);
+    assert(dtor_calls == 1);
+    assert(heap[sl].page != NULL && heap[sl].page->nr_vars == 1 && heap[sl].page->values[0].i == 500);
+    free_page(heap[sl].page);
+    heap_set_page(sl, NULL);
 
     puts("OK");
     return 0;

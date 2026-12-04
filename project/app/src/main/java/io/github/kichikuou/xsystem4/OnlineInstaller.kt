@@ -1823,6 +1823,7 @@ object OnlineInstaller {
     private class ReinstallExclusionPolicy(
         private val trackedModPathsLower: Set<String>,
         private val backedUpVanillaTargetsLower: Set<String>,
+        val backedUpFiles: Map<String, File>,
         private val dropUnbackedUpAsraTestIni: Boolean
     ) {
         fun isExcludedFile(relPath: String, fileName: String): Boolean {
@@ -1855,6 +1856,7 @@ object OnlineInstaller {
     private fun buildReinstallExclusionPolicy(dst: File): ReinstallExclusionPolicy {
         val trackedModPathsLower = HashSet<String>()
         val backedUpVanillaTargetsLower = HashSet<String>()
+        val backedUpFiles = LinkedHashMap<String, File>()
         val manifestFile = File(dst, ".mod_installed_files.txt")
         if (manifestFile.isFile) {
             runCatching {
@@ -1874,6 +1876,7 @@ object OnlineInstaller {
             val origRel = relBak.removeSuffix(".vanilla.bak")
             if (origRel.isNotEmpty()) {
                 backedUpVanillaTargetsLower.add(origRel.lowercase(Locale.ROOT))
+                backedUpFiles[origRel] = f
             }
         }
         val hasModMetadata = File(dst, InstalledModInfo.META_FILE_NAME).isFile ||
@@ -1886,6 +1889,7 @@ object OnlineInstaller {
         return ReinstallExclusionPolicy(
             trackedModPathsLower = trackedModPathsLower,
             backedUpVanillaTargetsLower = backedUpVanillaTargetsLower,
+            backedUpFiles = backedUpFiles,
             dropUnbackedUpAsraTestIni = hasModMetadata && !hasAsraTestBackup
         )
     }
@@ -1919,6 +1923,19 @@ object OnlineInstaller {
         try {
             if (!copyMissingInto(dst, staging, copied, exclusion)) {
                 throw IOException("Failed to carry existing files into $staging")
+            }
+            // Restore backed-up user files that are not part of the fresh vanilla download.
+            for ((origRel, bakFile) in exclusion.backedUpFiles) {
+                val target = File(staging, origRel)
+                if (target.exists()) continue
+                val parent = target.parentFile
+                if (parent != null && !ensureDirTracked(parent, copied)) {
+                    throw IOException("Failed to create parent dir for restored backup: $target")
+                }
+                copied.add(target)
+                if (!copyRecursivelyVerified(bakFile, target)) {
+                    throw IOException("Failed to restore backed-up user file: $origRel")
+                }
             }
             if (backup.exists() && !backup.deleteRecursively()) {
                 throw IOException("Cannot clear stale reinstall backup: $backup")

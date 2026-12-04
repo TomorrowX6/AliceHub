@@ -679,37 +679,46 @@ static struct page *realloc_array_impl(struct page *src, int slot, int rank, uni
 	if (rank < 1)
 		VM_ERROR("Tried to allocate 0-rank array");
 	if (src && src->type == ARRAY_PAGE && src->a_type == AIN_ARRAY && rank == 1) {
-		int width = ain_type_slot_width(&src->array.element_type);
+		struct ain_type elem_type = src->array.element_type;
+		int width = ain_type_slot_width(&elem_type);
 		int old_count = src->nr_vars / width;
 		int new_count = max(0, dimensions->i);
+		int keep_elems = min(new_count, old_count);
+		int keep = keep_elems * width;
+		int nr_new = new_count - keep_elems;
 		struct page *page = alloc_page(ARRAY_PAGE, AIN_ARRAY, new_count * width);
 		page->array = src->array;
-		int keep = min(new_count, old_count) * width;
 		memcpy(page->values, src->values, keep * sizeof(*page->values));
-		for (int i = keep / width; i < new_count; i++) {
-			variable_init_typed(&page->values[i * width], &page->array.element_type, false, false);
+		int stack_slots[16];
+		int *new_slots = NULL;
+		if (init_structs && elem_type.data == AIN_STRUCT && nr_new > 0)
+			new_slots = nr_new > 16 ? xmalloc(sizeof(int) * nr_new) : stack_slots;
+		for (int i = keep_elems; i < new_count; i++) {
+			bool alloc_new_struct = (init_structs && elem_type.data == AIN_STRUCT);
+			variable_init_typed(&page->values[i * width], &elem_type, alloc_new_struct, false);
+			if (new_slots) {
+				int s = page->values[i * width].i;
+				new_slots[i - keep_elems] = s;
+				if (page_index_valid(s))
+					heap_ref(s);
+			}
 		}
 		if (slot >= 0)
 			heap_set_page(slot, page);
 		for (int i = src->nr_vars - 1; i >= keep; i--)
 			page_var_fini(src, i, true);
 		free_page(src);
-		if (init_structs && page->array.element_type.data == AIN_STRUCT) {
-			int nr_new = new_count - keep / width;
-			if (nr_new > 0) {
-				int stack_slots[16];
-				int *new_slots = nr_new > 16 ? xmalloc(sizeof(int) * nr_new) : stack_slots;
-				for (int k = 0; k < nr_new; k++)
-					new_slots[k] = page->values[(keep / width + k) * width].i;
-				for (int k = 0; k < nr_new; k++) {
-					if (new_slots[k] >= 0)
-						init_struct(page->array.element_type.struc, new_slots[k]);
+		if (new_slots) {
+			for (int k = 0; k < nr_new; k++) {
+				if (page_index_valid(new_slots[k])) {
+					init_struct(elem_type.struc, new_slots[k]);
+					heap_unref(new_slots[k]);
 				}
-				if (new_slots != stack_slots)
-					free(new_slots);
 			}
+			if (new_slots != stack_slots)
+				free(new_slots);
 		}
-		return page;
+		return slot >= 0 ? (page_index_valid(slot) ? heap[slot].page : NULL) : page;
 	}
 	if (!src && (!ain || ain->version < 11 || rank > 1) && dimensions->i <= 0) {
 		if (slot >= 0)
@@ -767,6 +776,8 @@ static struct page *realloc_array_impl(struct page *src, int slot, int rank, uni
 					int s = alloc_struct(struct_type);
 					src->values[i].i = s;
 					new_struct_slots[i - old_nr_vars] = s;
+					if (page_index_valid(s))
+						heap_ref(s);
 				} else {
 					src->values[i] = variable_initval(type);
 				}
@@ -790,12 +801,15 @@ static struct page *realloc_array_impl(struct page *src, int slot, int rank, uni
 		free(orphans);
 
 	for (int i = 0; i < nr_new_structs; i++) {
-		init_struct(struct_type, new_struct_slots[i]);
+		if (page_index_valid(new_struct_slots[i])) {
+			init_struct(struct_type, new_struct_slots[i]);
+			heap_unref(new_struct_slots[i]);
+		}
 	}
 	if (new_struct_slots && new_struct_slots != new_slots_stack)
 		free(new_struct_slots);
 
-	return src;
+	return slot >= 0 ? (page_index_valid(slot) ? heap[slot].page : NULL) : src;
 }
 
 struct page *realloc_array(struct page *src, int rank, union vm_value *dimensions, enum ain_data_type data_type, int struct_type, bool init_structs)
