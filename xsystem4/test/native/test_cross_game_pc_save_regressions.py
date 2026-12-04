@@ -94,12 +94,14 @@ def pack_char_prop_bgr(face, size, r, g, b, bold, edge, er, eg, eb) -> bytes:
 
 
 def pack_motion_list_v7(items=()) -> bytes:
-    # items: list of (kind, bi_or_bf, ei_or_ef, bt, et)
+    # items: list of (kind, bi_or_bf_or_bs, ei_or_ef_or_es, bt, et)
     out = bytearray(struct.pack("<i", len(items)))
     for kind, b, e, bt, et in items:
         out += b"\x00\x00"  # extra, curve
         if kind == "f":
             out += struct.pack("<ffii", b, e, bt, et)
+        elif kind == "s":
+            out += pack_cstr(b) + pack_cstr(e) + struct.pack("<ii", bt, et)
         else:
             out += struct.pack("<iiii", b, e, bt, et)
     out += struct.pack("<i", 0)  # paused_depth
@@ -175,7 +177,7 @@ def pack_r9_scene():
     raw += struct.pack("<Bii", 1, 100, 500)
     raw += pack_motion_list_v7()
     raw += pack_motion_list_v7()
-    raw += pack_motion_list_v7()
+    raw += pack_motion_list_v7([("i", 55, 55, 50, 50), ("i", 77, 77, 300, 300)])  # past(50<=100) + future(300>100) int sounds
     raw += struct.pack("<ii", 0, 0)  # paused stacks (v0 has 2)
     raw += struct.pack("<i", 77)     # click_miss sound_no (int32 -> "00077")
     raw += struct.pack("<i", 0)      # clipper_cnt
@@ -191,7 +193,9 @@ def pack_r9_scene():
     return wrap_zlib_iarray(bytes(raw)), wrap_zlib_iarray(p201)
 
 
-def pack_v7_scene_with_motion_and_movie(movie_21b=False, part_motion_end=9000):
+def pack_v7_scene_with_motion_and_movie(movie_21b=False, part_motion_end=9000,
+                                        is_motion=1, motion_time=100, motion_end_time=500,
+                                        sound_items=()):
     empty_cg = struct.pack("<i", 11) + b"\x00" + struct.pack("<iiiii", 0, 0, 0, 0, 0)
     if movie_21b:
         mv = struct.pack("<iB5i", 22, 0, 1, 2, 3, 4, 5)
@@ -227,10 +231,10 @@ def pack_v7_scene_with_motion_and_movie(movie_21b=False, part_motion_end=9000):
     out += empty_cg + mv + empty_cg + empty_cg
 
     raw = bytearray()
-    raw += struct.pack("<iBii", 7, 1, 100, 500)
+    raw += struct.pack("<iBii", 7, is_motion, motion_time, motion_end_time)
     raw += pack_motion_list_v7()
     raw += pack_motion_list_v7()
-    raw += pack_motion_list_v7()
+    raw += pack_motion_list_v7(sound_items)
     raw += struct.pack("<iii", 0, 0, 0)
     raw += b"\x00"
     raw += struct.pack("<i", 0)
@@ -341,7 +345,16 @@ class CrossGamePcSaveRegressionTests(unittest.TestCase):
     def test_backscene_motion_isolation_and_multi_engine_parts(self):
         r9_scene, r9_single = pack_r9_scene()
         ev_scene = pack_v7_scene_with_motion_and_movie(movie_21b=True, part_motion_end=9000)
-        fg_scene = pack_v7_scene_with_motion_and_movie(movie_21b=False, part_motion_end=500)
+        fg_scene = pack_v7_scene_with_motion_and_movie(
+            movie_21b=False, part_motion_end=500,
+            is_motion=1, motion_time=250, motion_end_time=500,
+            sound_items=[("s", b"past_se", b"past_se", 100, 100), ("s", b"future_se", b"future_se", 400, 400)],
+        )
+        queued_inactive_scene = pack_v7_scene_with_motion_and_movie(
+            movie_21b=False, part_motion_end=600,
+            is_motion=0, motion_time=0, motion_end_time=0,
+            sound_items=[("s", b"queued_se", b"queued_se", 300, 300)],
+        )
         r1_scene = pack_r1_scene()
         goat_scene = pack_goat_scene()
 
@@ -355,18 +368,37 @@ class CrossGamePcSaveRegressionTests(unittest.TestCase):
         )
         assert m_hdr, "Could not extract parts stub header"
         parts_stubs = m_hdr.group(1)
-        # Drop the 4 motion stubs so we compile and test the REAL production parts/motion.c!
+        # Drop the motion stubs so we compile and test the REAL production parts/motion.c!
         parts_stubs = re.sub(r"void parts_motion_end_session\(void\) \{\}\n", "", parts_stubs)
         parts_stubs = re.sub(r"void parts_motion_restore_state\(.*?\n\}\n", "", parts_stubs, flags=re.DOTALL)
         parts_stubs = re.sub(r"void parts_clear_motion\(struct parts \*p\) \{ \(void\)p; \}\n", "", parts_stubs)
         parts_stubs = re.sub(r"void parts_add_motion\(struct parts \*p, struct parts_motion \*m\) \{ \(void\)p; free\(m\); \}\n", "", parts_stubs)
+        parts_stubs = re.sub(r"void PE_AddMotionSound\(int no, int bt\) \{ \(void\)no;\(void\)bt; \}\n", "", parts_stubs)
+        parts_stubs = re.sub(r"void PE_AddMotionSound_name\(struct string \*name, int bt\) \{ \(void\)name;\(void\)bt; \}\n", "", parts_stubs)
         # Also make captured_text_str append rather than overwrite so multi-segment Rance 09 text can be asserted
         parts_stubs = parts_stubs.replace(
             'snprintf(captured_text_str, sizeof(captured_text_str), "%s", txt->text);',
             'strncat(captured_text_str, txt->text, sizeof(captured_text_str) - strlen(captured_text_str) - 1);',
         )
-        # Add audio_play_sound / audio_play_sound_name needed by motion.c
-        parts_stubs += "\n#include <math.h>\nbool audio_play_sound(int no) { (void)no; return true; }\nvoid audio_play_sound_name(const char *n) { (void)n; }\nbool kiwi_play_system_sound(struct string *name) { (void)name; return true; }\n"
+        # Add audio_play_sound / kiwi_play_system_sound recorders needed by motion.c
+        parts_stubs += """
+#include <math.h>
+static int played_sound_nos[16];
+static int nr_played_sound_nos = 0;
+static char played_sound_names[16][64];
+static int nr_played_sound_names = 0;
+bool audio_play_sound(int no) {
+    if (nr_played_sound_nos < 16) played_sound_nos[nr_played_sound_nos++] = no;
+    return true;
+}
+void audio_play_sound_name(const char *n) { (void)n; }
+bool kiwi_play_system_sound(struct string *name) {
+    if (name && nr_played_sound_names < 16) {
+        snprintf(played_sound_names[nr_played_sound_names++], 64, "%s", name->text);
+    }
+    return true;
+}
+"""
 
         harness = (
             parts_stubs
@@ -389,6 +421,7 @@ static struct page *make_int_array(const int32_t *words, int count) {
             + bytes_to_c_i32_array("r9_single_buf", r9_single)
             + bytes_to_c_i32_array("fg_scene_buf", fg_scene)
             + bytes_to_c_i32_array("ev_scene_buf", ev_scene)
+            + bytes_to_c_i32_array("queued_scene_buf", queued_inactive_scene)
             + bytes_to_c_i32_array("r1_scene_buf", r1_scene)
             + ints_to_c_i32_array("goat_scene_buf", goat_scene)
             + """
@@ -408,13 +441,34 @@ int main(void) {
     assert(motion_end_t == 500);     /* MUST remain 500, NOT 9000! */
     assert(PE_IsMotion() == true);
     PE_ClearBackScene();
+    /* Codex P2: advancing active fg_scene (restored at t=250) fires future_se (t=400), NOT past_se (t=100) */
+    nr_played_sound_names = 0;
+    PE_UpdateMotionTime(200, false); /* 250 -> 450 */
+    assert(nr_played_sound_names == 1 && strcmp(played_sound_names[0], "future_se") == 0);
 
-    /* 2. Rance 09 unversioned PartsEngine scene + LoadParts */
+    /* 1b. Codex P2: queued-but-inactive scene preserves motion_end_t=600 & queued_se across PE_BeginMotion() */
+    struct page *p_q = make_int_array(queued_scene_buf, (int)(sizeof(queued_scene_buf)/4));
+    assert(PE_Load(&p_q));
+    assert(PE_IsMotion() == false && PE_GetMotionEndTime() == 600);
+    nr_played_sound_names = 0;
+    PE_BeginMotion();
+    assert(PE_IsMotion() == true && PE_GetMotionEndTime() == 600);
+    PE_SetMotionTime(350);
+    assert(PE_IsMotion() == true);
+    assert(nr_played_sound_names == 1 && strcmp(played_sound_names[0], "queued_se") == 0);
+    PE_SetMotionTime(600);
+    assert(PE_IsMotion() == false);
+    free_page(p_q);
+
+    /* 2. Rance 09 unversioned PartsEngine scene + LoadParts + integer motion sound */
     captured_text_str[0] = '\\0';
+    nr_played_sound_nos = 0;
     struct page *p_r9 = make_int_array(r9_scene_buf, (int)(sizeof(r9_scene_buf)/4));
     assert(PE_Load(&p_r9));
     assert(captured_click_miss && strcmp(captured_click_miss->text, "00077") == 0);
     assert(strcmp(captured_text_str, "R9_seg1_seg2") == 0);
+    PE_UpdateMotionTime(250, false); /* 100 -> 350: fires sound 77 (t=300), NOT past sound 55 (t=50) */
+    assert(nr_played_sound_nos == 1 && played_sound_nos[0] == 77);
     struct parts *p201 = parts_try_get(201);
     assert(p201 != NULL);
     assert(p201->clickable && p201->draggable && p201->pixel_decide);

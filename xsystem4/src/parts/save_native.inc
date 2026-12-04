@@ -107,6 +107,7 @@ enum npe_motion_val_kind {
 struct npe_motion_item {
 	struct string *extra;
 	struct string *curve;
+	struct string *bs;
 	int32_t bi, ei;
 	float bf, ef;
 	int32_t begin_time;
@@ -128,6 +129,8 @@ static void npe_motion_vec_free(struct npe_motion_vec *v)
 			free_string(v->items[i].extra);
 		if (v->items[i].curve)
 			free_string(v->items[i].curve);
+		if (v->items[i].bs)
+			free_string(v->items[i].bs);
 	}
 	free(v->items);
 	v->items = NULL;
@@ -167,6 +170,7 @@ static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val
 	for (int32_t i = 0; i < cur_cnt; i++) {
 		struct string *extra = npe_read_cstr(r);
 		struct string *curve = npe_read_cstr(r);
+		struct string *bs = NULL;
 		int32_t bi = 0, ei = 0;
 		float bf = 0.0f, ef = 0.0f;
 		if (kind == NPE_MVAL_INT) {
@@ -176,16 +180,28 @@ static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val
 			bf = npe_read_f32(r);
 			ef = npe_read_f32(r);
 		} else {
-			struct string *bs = npe_read_sound_name(r);
-			struct string *es = npe_read_sound_name(r);
-			free_string(bs);
-			free_string(es);
+			struct string *s_beg = npe_read_sound_name(r);
+			struct string *s_end = npe_read_sound_name(r);
+			if (out_cur) {
+				if (s_beg->size > 0) {
+					bs = s_beg;
+					free_string(s_end);
+				} else {
+					bs = s_end;
+					free_string(s_beg);
+				}
+			} else {
+				free_string(s_beg);
+				free_string(s_end);
+			}
 		}
 		int32_t bt = npe_read_i32(r);
 		int32_t et = npe_read_i32(r);
 		if (r->error) {
 			free_string(extra);
 			free_string(curve);
+			if (bs)
+				free_string(bs);
 			npe_motion_vec_free(out_cur);
 			return false;
 		}
@@ -193,6 +209,7 @@ static bool npe_read_motion_list(struct native_pe_reader *r, enum npe_motion_val
 			out_cur->items[i] = (struct npe_motion_item) {
 				.extra = extra,
 				.curve = curve,
+				.bs = bs,
 				.bi = bi, .ei = ei,
 				.bf = bf, .ef = ef,
 				.begin_time = bt,
@@ -1868,6 +1885,27 @@ static bool npe_read_r9_controller_components(struct native_pe_reader *r, int ct
 	return !r->error;
 }
 
+static void npe_restore_sound_motions(const struct npe_motion_vec *m_sound, bool is_named,
+		bool is_active, int32_t motion_time)
+{
+	if (!m_sound)
+		return;
+	for (int i = 0; i < m_sound->count; i++) {
+		const struct npe_motion_item *it = &m_sound->items[i];
+		/* Sounds at or before an active restored playback timestamp already fired before save. */
+		if (is_active && motion_time > 0 && it->begin_time <= motion_time)
+			continue;
+		if (is_named) {
+			if (it->bs && it->bs->size > 0)
+				PE_AddMotionSound_name(it->bs, it->begin_time);
+		} else {
+			int32_t sno = it->bi > 0 ? it->bi : it->ei;
+			if (sno > 0)
+				PE_AddMotionSound(sno, it->begin_time);
+		}
+	}
+}
+
 static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version,
 		bool movie_legacy_21b, bool apply)
 {
@@ -1884,25 +1922,34 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	bool is_motion = npe_read_bool(&r);
 	int32_t motion_time = npe_read_i32(&r);
 	int32_t motion_end_time = npe_read_i32(&r);
+	struct npe_motion_vec m_sound = {0};
 	if (!npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
 			|| !npe_read_motion_list(&r, NPE_MVAL_INT, NULL)
-			|| !npe_read_motion_list(&r, version == 0 ? NPE_MVAL_INT : NPE_MVAL_SOUND, NULL))
+			|| !npe_read_motion_list(&r, version >= 3 ? NPE_MVAL_SOUND : NPE_MVAL_INT,
+					(apply && !parts_current->background) ? &m_sound : NULL)) {
+		npe_motion_vec_free(&m_sound);
 		return false;
-	if (version >= 7 && !npe_skip_i32_vec(&r))
+	}
+	if (version >= 7 && !npe_skip_i32_vec(&r)) {
+		npe_motion_vec_free(&m_sound);
 		return false;
-	if (!npe_skip_i32_vec(&r) || !npe_skip_i32_vec(&r))
+	}
+	if (!npe_skip_i32_vec(&r) || !npe_skip_i32_vec(&r)) {
+		npe_motion_vec_free(&m_sound);
 		return false;
+	}
 
 	/* CGUIControllerStack */
 	struct string *click_miss = npe_read_sound_name(&r);
 	if (r.error) {
 		free_string(click_miss);
+		npe_motion_vec_free(&m_sound);
 		return false;
 	}
 	if (apply) {
 		if (!parts_current->background) {
 			PE_ReleaseMessage();
-			parts_motion_restore_state(false, 0, 0);
+			parts_motion_restore_state(false, 0, -1);
 		}
 		parts_release_all();
 		if (!parts_current->background)
@@ -1913,8 +1960,10 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	/* CAlphaClipperManager: count * (clipper_parts_no, refcount) */
 	int32_t clipper_cnt = npe_read_i32(&r);
 	if (r.error || clipper_cnt < 0 || clipper_cnt > NATIVE_PE_MAX_COUNT
-			|| (size_t)clipper_cnt > (r.size - r.pos) / 8)
+			|| (size_t)clipper_cnt > (r.size - r.pos) / 8) {
+		npe_motion_vec_free(&m_sound);
 		return false;
+	}
 	r.pos += (size_t)clipper_cnt * 8;
 
 	struct npe_child_list *child_lists = NULL;
@@ -2111,12 +2160,14 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 		}
 		if (!parts_current->background) {
 			parts_motion_restore_state(is_motion, motion_time, motion_end_time);
+			npe_restore_sound_motions(&m_sound, version >= 3, is_motion, motion_time);
 			parts_activities_reconcile_legacy();
 			parts_input_load_legacy_state();
 		}
 		parts_engine_clean();
 	}
 
+	npe_motion_vec_free(&m_sound);
 	if (child_lists) {
 		for (int i = 0; i < nr_child_lists; i++)
 			free(child_lists[i].children);
@@ -2482,7 +2533,7 @@ static bool goat_parse_scene_pass(struct page *buffer, bool apply)
 	if (apply) {
 		if (!parts_current->background) {
 			PE_ReleaseMessage();
-			parts_motion_restore_state(false, 0, 0);
+			parts_motion_restore_state(false, 0, -1);
 		}
 		parts_release_all();
 	}
@@ -3248,18 +3299,21 @@ static bool npe_parse_r1_scene_pass(const uint8_t *raw, size_t raw_len, bool app
 	int32_t motion_end_time = npe_read_i32(&r);
 	if (r.error || motion_state < 0 || motion_state > 16)
 		return false;
+	struct npe_motion_vec m_sound = {0};
 	if (!r1_read_motion_list(&r, false, NULL) ||
 	    !r1_read_motion_list(&r, false, NULL) ||
-	    !r1_read_motion_list(&r, false, NULL))
+	    !r1_read_motion_list(&r, false, (apply && !parts_current->background) ? &m_sound : NULL)) {
+		npe_motion_vec_free(&m_sound);
 		return false;
+	}
 
 	/* CGUIControllerStack */
 	struct string *click_miss = npe_read_sound_name(&r);
-	if (r.error) { free_string(click_miss); return false; }
+	if (r.error) { free_string(click_miss); npe_motion_vec_free(&m_sound); return false; }
 	if (apply) {
 		if (!parts_current->background) {
 			PE_ReleaseMessage();
-			parts_motion_restore_state(false, 0, 0);
+			parts_motion_restore_state(false, 0, -1);
 		}
 		parts_release_all();
 		if (!parts_current->background)
@@ -3267,11 +3321,15 @@ static bool npe_parse_r1_scene_pass(const uint8_t *raw, size_t raw_len, bool app
 	}
 	free_string(click_miss);
 
-	if (!npe_skip_i32_vec(&r))
+	if (!npe_skip_i32_vec(&r)) {
+		npe_motion_vec_free(&m_sound);
 		return false;
+	}
 	int32_t ctrl_cnt = npe_read_i32(&r);
-	if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX)
+	if (r.error || ctrl_cnt <= 0 || ctrl_cnt > PARTS_CONTROLLER_STACK_MAX) {
+		npe_motion_vec_free(&m_sound);
 		return false;
+	}
 
 	int32_t *ctrl_ids = apply ? xcalloc((size_t)ctrl_cnt, sizeof(int32_t)) : NULL;
 	bool ok = true;
@@ -3333,11 +3391,13 @@ static bool npe_parse_r1_scene_pass(const uint8_t *raw, size_t raw_len, bool app
 		PE_UpdateComponent(0);
 		if (!parts_current->background) {
 			parts_motion_restore_state(motion_state == 3, motion_time, motion_end_time);
+			npe_restore_sound_motions(&m_sound, false, motion_state == 3, motion_time);
 			parts_activities_reconcile_legacy();
 			parts_input_load_legacy_state();
 		}
 		parts_engine_clean();
 	}
+	npe_motion_vec_free(&m_sound);
 	free(ctrl_ids);
 	return ok;
 }

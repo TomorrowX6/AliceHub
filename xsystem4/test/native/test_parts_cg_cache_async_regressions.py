@@ -457,6 +457,8 @@ void parts_debug_init(void) {}
 cJSON *parts_sprite_to_json(struct sprite *sp, bool v) { (void)sp;(void)v; return NULL; }
 void parts_clear_motion(struct parts *p) { (void)p; }
 void parts_add_motion(struct parts *p, struct parts_motion *m) { (void)p;(void)m; }
+void PE_AddMotionSound(int no, int bt) { (void)no;(void)bt; }
+void PE_AddMotionSound_name(struct string *name, int bt) { (void)name;(void)bt; }
 void parts_input_reset_part(struct parts *p) { (void)p; }
 void parts_input_reset(void) {}
 bool parts_input_is_busy(void) { return false; }

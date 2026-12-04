@@ -716,12 +716,20 @@ void parts_motion_restore_state(bool active, int t, int end_t)
 	is_motion = active;
 	is_motion_paused = false;
 	motion_t = active && t > 0 ? t : 0;
-	if (active) {
-		if (end_t > motion_end_t)
-			motion_end_t = end_t;
-	} else {
+	if (end_t < 0) {
 		motion_end_t = 0;
+		return;
 	}
+	int max_end = end_t > 0 ? end_t : 0;
+	struct parts *parts;
+	PARTS_LIST_FOREACH(parts) {
+		struct parts_motion *m;
+		TAILQ_FOREACH(m, &parts->motion, entry) {
+			if (m->end_time > max_end)
+				max_end = m->end_time;
+		}
+	}
+	motion_end_t = max_end;
 }
 
 void parts_motion_end_session(void)

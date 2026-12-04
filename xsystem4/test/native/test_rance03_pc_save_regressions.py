@@ -730,6 +730,8 @@ void parts_motion_restore_state(bool active, int t, int end_t) {
 void parts_text_end_session(void) {}
 void parts_clear_motion(struct parts *p) { (void)p; }
 void parts_add_motion(struct parts *p, struct parts_motion *m) { (void)p; free(m); }
+void PE_AddMotionSound(int no, int bt) { (void)no;(void)bt; }
+void PE_AddMotionSound_name(struct string *name, int bt) { (void)name;(void)bt; }
 void PE_ReleaseMessage(void) {}
 void PE_SetClickMissSoundName(struct string *name) { if (captured_click_miss) free_string(captured_click_miss); captured_click_miss = string_dup(name); }
 struct string *PE_GetClickMissSoundName(void) { return captured_click_miss ? string_ref(captured_click_miss) : string_ref(&EMPTY_STRING); }
