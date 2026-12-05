@@ -21,6 +21,9 @@
 
 #define RELEASE_URL "https://github.com/TomorrowX6/AliceHub/releases/tag/"
 #define MAX_RESPONSE (256 * 1024)
+#ifndef ALICEHUB_GIT_TIMESTAMP
+#define ALICEHUB_GIT_TIMESTAMP 0LL
+#endif
 
 typedef enum {
     JOB_NONE = 0,
@@ -69,20 +72,6 @@ typedef struct {
     uint64_t written;
     bool io_error;
 } DownloadSink;
-
-static bool ci_prefix_match(const char *full, const char *prefix)
-{
-    if (!full || !prefix || !*prefix)
-        return false;
-    size_t n = strlen(prefix);
-    if (strlen(full) < n)
-        return false;
-    for (size_t i = 0; i < n; ++i) {
-        if (tolower((unsigned char)full[i]) != tolower((unsigned char)prefix[i]))
-            return false;
-    }
-    return true;
-}
 
 static bool ci_equals(const char *a, const char *b)
 {
@@ -265,7 +254,7 @@ static void run_check_worker(void)
 #endif
         if (parsed) {
             worker_ok = true;
-            if (!ci_prefix_match(ALICEHUB_GIT_COMMIT, mirror.tag)) {
+            if (hub_update_mirror_is_newer(&mirror, ALICEHUB_GIT_COMMIT, (int64_t)ALICEHUB_GIT_TIMESTAMP)) {
                 pending_release = mirror;
                 worker_found_update = true;
             }
@@ -365,47 +354,49 @@ static bool install_linux_update(const HubUpdateRelease *rel)
     }
 
     const char *urls[2] = {rel->primary_url, rel->fallback_url};
-    bool downloaded = false;
-    char sha_hex[65] = {0};
-    uint64_t written = 0;
+    bool verified = false;
+    const char *last_err = support_tr("下载更新失败", "ダウンロードに失敗しました", "Update download failed");
 
     for (int i = 0; i < 2; ++i) {
         if (!urls[i][0] || atomic_load(&worker_stop))
             continue;
-        if (download_file(urls[i], tmp_path, rel->size, sha_hex, &written)) {
-            downloaded = true;
-            break;
+        atomic_store(&progress_phase, 0);
+        char sha_hex[65] = {0};
+        uint64_t written = 0;
+        if (!download_file(urls[i], tmp_path, rel->size, sha_hex, &written)) {
+            last_err = support_tr("下载更新失败", "ダウンロードに失敗しました", "Update download failed");
+            continue;
         }
-    }
-    if (!downloaded) {
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("下载更新失败", "ダウンロードに失敗しました", "Update download failed"));
-        return false;
-    }
 
-    atomic_store(&progress_phase, 1);
-    if (rel->size > 0 && written != rel->size) {
-        unlink(tmp_path);
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("文件大小校验失败", "ファイルサイズ検証に失敗", "File size mismatch"));
-        return false;
-    }
-    if (rel->sha256[0] && !ci_equals(sha_hex, rel->sha256)) {
-        unlink(tmp_path);
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("SHA-256 校验失败", "SHA-256 検証に失敗", "SHA-256 checksum mismatch"));
-        return false;
-    }
+        atomic_store(&progress_phase, 1);
+        if (rel->size > 0 && written != rel->size) {
+            unlink(tmp_path);
+            last_err = support_tr("文件大小校验失败", "ファイルサイズ検証に失敗", "File size mismatch");
+            continue;
+        }
+        if (rel->sha256[0] && !ci_equals(sha_hex, rel->sha256)) {
+            unlink(tmp_path);
+            last_err = support_tr("SHA-256 校验失败", "SHA-256 検証に失敗", "SHA-256 checksum mismatch");
+            continue;
+        }
 
-    uint8_t header[16];
-    FILE *verify_fp = fopen(tmp_path, "rb");
-    size_t got = verify_fp ? fread(header, 1, sizeof(header), verify_fp) : 0;
-    if (verify_fp)
-        fclose(verify_fp);
-    if (!hub_update_valid_elf_header(header, got)) {
+        uint8_t header[16];
+        FILE *verify_fp = fopen(tmp_path, "rb");
+        size_t got = verify_fp ? fread(header, 1, sizeof(header), verify_fp) : 0;
+        if (verify_fp)
+            fclose(verify_fp);
+        if (!hub_update_valid_elf_header(header, got)) {
+            unlink(tmp_path);
+            last_err = support_tr("安装包格式无效", "無効な AppImage です", "Invalid AppImage binary");
+            continue;
+        }
+
+        verified = true;
+        break;
+    }
+    if (!verified) {
         unlink(tmp_path);
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("安装包格式无效", "無効な AppImage です", "Invalid AppImage binary"));
+        snprintf(worker_error, sizeof(worker_error), "%s", last_err);
         return false;
     }
 
@@ -448,25 +439,6 @@ static bool install_switch_update(const HubUpdateRelease *rel)
     }
 
     const char *urls[2] = {rel->primary_url, rel->fallback_url};
-    bool downloaded = false;
-    char sha_hex[65] = {0};
-    uint64_t written = 0;
-
-    for (int i = 0; i < 2; ++i) {
-        if (!urls[i][0] || atomic_load(&worker_stop))
-            continue;
-        if (download_file(urls[i], zip_path, rel->size, sha_hex, &written)) {
-            downloaded = true;
-            break;
-        }
-    }
-    if (!downloaded) {
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("下载更新包失败", "更新パッケージのダウンロードに失敗", "Update download failed"));
-        return false;
-    }
-
-    atomic_store(&progress_phase, 1);
     bool extracted[4] = {false, false, false, false};
     char tmp_paths[4][HUB_PATH_SIZE];
     char dst_paths[4][HUB_PATH_SIZE];
@@ -478,99 +450,133 @@ static bool install_switch_update(const HubUpdateRelease *rel)
         unlink(tmp_paths[i]);
     }
 
-    struct archive *a = archive_read_new();
+    bool verified = false;
+    const char *last_err = support_tr("下载更新包失败", "更新パッケージのダウンロードに失敗", "Update download failed");
     unsigned char *buf = malloc(64 * 1024);
-    bool extract_ok = a && buf;
-    if (extract_ok) {
-        archive_read_support_format_zip(a);
-        archive_read_support_filter_all(a);
-        if (archive_read_open_filename(a, zip_path, 32 * 1024) != ARCHIVE_OK)
-            extract_ok = false;
+    if (!buf) {
+        snprintf(worker_error, sizeof(worker_error), "Out of memory");
+        return false;
     }
 
-    struct archive_entry *entry = NULL;
-    while (extract_ok && !atomic_load(&worker_stop)) {
-        int r = archive_read_next_header(a, &entry);
-        if (r == ARCHIVE_EOF)
-            break;
-        if (r != ARCHIVE_OK) {
-            extract_ok = false;
-            break;
+    for (int src_idx = 0; src_idx < 2; ++src_idx) {
+        if (!urls[src_idx][0] || atomic_load(&worker_stop))
+            continue;
+        atomic_store(&progress_phase, 0);
+        char sha_hex[65] = {0};
+        uint64_t written = 0;
+        if (!download_file(urls[src_idx], zip_path, rel->size, sha_hex, &written)) {
+            last_err = support_tr("下载更新包失败", "更新パッケージのダウンロードに失敗", "Update download failed");
+            continue;
         }
-        if (archive_entry_filetype(entry) != AE_IFREG)
-            continue;
-        const char *pathname = archive_entry_pathname(entry);
-        if (!pathname)
-            continue;
-        const char *base = strrchr(pathname, '/');
-        base = base ? base + 1 : pathname;
-        const char *bslash = strrchr(base, '\\');
-        if (bslash)
-            base = bslash + 1;
 
-        int slot = -1;
+        atomic_store(&progress_phase, 1);
         for (int i = 0; i < 4; ++i) {
-            if (ci_equals(base, kAllowedNros[i])) {
-                slot = i;
+            extracted[i] = false;
+            unlink(tmp_paths[i]);
+        }
+
+        struct archive *a = archive_read_new();
+        bool extract_ok = a != NULL;
+        if (extract_ok) {
+            archive_read_support_format_zip(a);
+            archive_read_support_filter_all(a);
+            if (archive_read_open_filename(a, zip_path, 32 * 1024) != ARCHIVE_OK)
+                extract_ok = false;
+        }
+
+        struct archive_entry *entry = NULL;
+        while (extract_ok && !atomic_load(&worker_stop)) {
+            int r = archive_read_next_header(a, &entry);
+            if (r == ARCHIVE_EOF)
+                break;
+            if (r != ARCHIVE_OK) {
+                extract_ok = false;
                 break;
             }
-        }
-        if (slot < 0)
-            continue;
+            if (archive_entry_filetype(entry) != AE_IFREG)
+                continue;
+            const char *pathname = archive_entry_pathname(entry);
+            if (!pathname)
+                continue;
+            const char *base = strrchr(pathname, '/');
+            base = base ? base + 1 : pathname;
+            const char *bslash = strrchr(base, '\\');
+            if (bslash)
+                base = bslash + 1;
 
-        FILE *out = fopen(tmp_paths[slot], "wb");
-        if (!out) {
-            extract_ok = false;
+            int slot = -1;
+            for (int i = 0; i < 4; ++i) {
+                if (ci_equals(base, kAllowedNros[i])) {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0)
+                continue;
+
+            FILE *out = fopen(tmp_paths[slot], "wb");
+            if (!out) {
+                extract_ok = false;
+                break;
+            }
+            uint8_t header[0x20];
+            size_t header_len = 0;
+            size_t total = 0;
+            for (;;) {
+                if (atomic_load(&worker_stop)) {
+                    extract_ok = false;
+                    break;
+                }
+                la_ssize_t got = archive_read_data(a, buf, 64 * 1024);
+                if (got < 0) {
+                    extract_ok = false;
+                    break;
+                }
+                if (got == 0)
+                    break;
+                if (header_len < sizeof(header)) {
+                    size_t take = sizeof(header) - header_len;
+                    if ((size_t)got < take)
+                        take = (size_t)got;
+                    memcpy(header + header_len, buf, take);
+                    header_len += take;
+                }
+                if (fwrite(buf, 1, (size_t)got, out) != (size_t)got) {
+                    extract_ok = false;
+                    break;
+                }
+                total += (size_t)got;
+            }
+            if (fflush(out) != 0 || fclose(out) != 0)
+                extract_ok = false;
+            if (extract_ok && total >= 4096 && hub_update_valid_nro_header(header, header_len)) {
+                extracted[slot] = true;
+            } else {
+                unlink(tmp_paths[slot]);
+                extract_ok = false;
+            }
+        }
+
+        if (a)
+            archive_read_free(a);
+        unlink(zip_path);
+
+        if (extract_ok && extracted[3]) {
+            verified = true;
             break;
         }
-        uint8_t header[0x20];
-        size_t header_len = 0;
-        size_t total = 0;
-        for (;;) {
-            if (atomic_load(&worker_stop)) {
-                extract_ok = false;
-                break;
-            }
-            la_ssize_t got = archive_read_data(a, buf, 64 * 1024);
-            if (got < 0) {
-                extract_ok = false;
-                break;
-            }
-            if (got == 0)
-                break;
-            if (header_len < sizeof(header)) {
-                size_t take = sizeof(header) - header_len;
-                if ((size_t)got < take)
-                    take = (size_t)got;
-                memcpy(header + header_len, buf, take);
-                header_len += take;
-            }
-            if (fwrite(buf, 1, (size_t)got, out) != (size_t)got) {
-                extract_ok = false;
-                break;
-            }
-            total += (size_t)got;
+        for (int i = 0; i < 4; ++i) {
+            extracted[i] = false;
+            unlink(tmp_paths[i]);
         }
-        if (fflush(out) != 0 || fclose(out) != 0)
-            extract_ok = false;
-        if (extract_ok && total >= 4096 && hub_update_valid_nro_header(header, header_len)) {
-            extracted[slot] = true;
-        } else {
-            unlink(tmp_paths[slot]);
-            extract_ok = false;
-        }
+        last_err = support_tr("更新包校验失败", "更新パッケージの検証に失敗", "Update archive verification failed");
     }
 
-    if (a)
-        archive_read_free(a);
     free(buf);
-    unlink(zip_path);
-
-    if (!extract_ok || !extracted[3]) {
+    if (!verified) {
         for (int i = 0; i < 4; ++i)
             unlink(tmp_paths[i]);
-        snprintf(worker_error, sizeof(worker_error), "%s",
-                 support_tr("更新包校验失败", "更新パッケージの検証に失敗", "Update archive verification failed"));
+        snprintf(worker_error, sizeof(worker_error), "%s", last_err);
         return false;
     }
 

@@ -156,10 +156,10 @@ enum UpdateCheck {
         if currentCommit.lowercased().hasPrefix(tag.lowercased()) {
             return nil
         }
-        if let remoteBuildStr = latest?.buildVersion,
-           let remoteBuild = Int(remoteBuildStr),
-           currentBuild > 1,
-           remoteBuild <= currentBuild {
+        guard let remoteBuildStr = latest?.buildVersion,
+              let remoteBuild = Int(remoteBuildStr),
+              currentBuild > 1,
+              remoteBuild > currentBuild else {
             return nil
         }
 

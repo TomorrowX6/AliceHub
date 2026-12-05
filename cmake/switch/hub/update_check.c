@@ -67,6 +67,75 @@ static bool ends_with_ci(const char *str, const char *suffix)
     return true;
 }
 
+static bool parse_uint_fixed(const char *s, size_t digits, int *out)
+{
+    int val = 0;
+    for (size_t i = 0; i < digits; ++i) {
+        if (s[i] < '0' || s[i] > '9')
+            return false;
+        val = val * 10 + (s[i] - '0');
+    }
+    *out = val;
+    return true;
+}
+
+/* Howard Hinnant's civil-from-days inverse: UTC calendar date to Unix epoch seconds. */
+static int64_t utc_to_epoch(int y, int m, int d, int hh, int mm, int ss)
+{
+    if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 60)
+        return -1;
+    int64_t yr = (int64_t)y - (m <= 2 ? 1 : 0);
+    int64_t era = (yr >= 0 ? yr : yr - 399) / 400;
+    int64_t yoe = yr - era * 400;
+    int64_t mp = m + (m > 2 ? -3 : 9);
+    int64_t doy = (153 * mp + 2) / 5 + d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t days = era * 146097 + doe - 719468;
+    return days * 86400 + (int64_t)hh * 3600 + (int64_t)mm * 60 + ss;
+}
+
+static bool parse_iso8601_utc(const char *s, int64_t *epoch_out)
+{
+    if (!s || strlen(s) < 20)
+        return false;
+    int y, m, d, hh, mm, ss;
+    if (s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') ||
+        s[13] != ':' || s[16] != ':')
+        return false;
+    if (!parse_uint_fixed(s, 4, &y) || !parse_uint_fixed(s + 5, 2, &m) ||
+        !parse_uint_fixed(s + 8, 2, &d) || !parse_uint_fixed(s + 11, 2, &hh) ||
+        !parse_uint_fixed(s + 14, 2, &mm) || !parse_uint_fixed(s + 17, 2, &ss))
+        return false;
+    const char *tail = s + 19;
+    if (*tail == '.') {
+        ++tail;
+        while (*tail >= '0' && *tail <= '9')
+            ++tail;
+    }
+    if (*tail != 'Z' && *tail != 'z')
+        return false;
+    int64_t epoch = utc_to_epoch(y, m, d, hh, mm, ss);
+    if (epoch <= 0)
+        return false;
+    *epoch_out = epoch;
+    return true;
+}
+
+static bool parse_dmy_utc(const char *s, int64_t *epoch_out)
+{
+    if (!s || strlen(s) != 10 || s[2] != '/' || s[5] != '/')
+        return false;
+    int d, m, y;
+    if (!parse_uint_fixed(s, 2, &d) || !parse_uint_fixed(s + 3, 2, &m) ||
+        !parse_uint_fixed(s + 6, 4, &y))
+        return false;
+    int64_t epoch = utc_to_epoch(y, m, d, 0, 0, 0);
+    if (epoch <= 0)
+        return false;
+    *epoch_out = epoch;
+    return true;
+}
+
 bool hub_update_valid_commit(const char *commit)
 {
     return is_sha(commit, HUB_UPDATE_TAG_SIZE - 1);
@@ -150,6 +219,7 @@ bool hub_update_parse_linux_mirror(const char *json, HubUpdateRelease *out)
     if (!root)
         return false;
     const cJSON *ver = cJSON_GetObjectItemCaseSensitive(root, "version");
+    const cJSON *pub = cJSON_GetObjectItemCaseSensitive(root, "published");
     const cJSON *dl = cJSON_GetObjectItemCaseSensitive(root, "downloadUrl");
     const cJSON *gh = cJSON_GetObjectItemCaseSensitive(root, "githubUrl");
     const cJSON *sha = cJSON_GetObjectItemCaseSensitive(root, "sha256");
@@ -168,6 +238,8 @@ bool hub_update_parse_linux_mirror(const char *json, HubUpdateRelease *out)
         strcpy(out->sha256, sha->valuestring);
     if (cJSON_IsNumber(sz) && sz->valuedouble > 0)
         out->size = (uint64_t)sz->valuedouble;
+    if (cJSON_IsString(pub))
+        parse_iso8601_utc(pub->valuestring, &out->published_epoch);
     cJSON_Delete(root);
     return true;
 }
@@ -187,6 +259,8 @@ bool hub_update_parse_hbas_mirror(const char *json, HubUpdateRelease *out)
         cJSON_ArrayForEach(pkg, pkgs) {
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(pkg, "name");
             const cJSON *ver = cJSON_GetObjectItemCaseSensitive(pkg, "version");
+            const cJSON *pub = cJSON_GetObjectItemCaseSensitive(pkg, "published");
+            const cJSON *upd = cJSON_GetObjectItemCaseSensitive(pkg, "updated");
             if (cJSON_IsString(name) && !strcmp(name->valuestring, "alicehub") &&
                 cJSON_IsString(ver) && is_sha(ver->valuestring, 7)) {
                 strcpy(out->tag, ver->valuestring);
@@ -194,6 +268,10 @@ bool hub_update_parse_hbas_mirror(const char *json, HubUpdateRelease *out)
                 snprintf(out->fallback_url, sizeof(out->fallback_url),
                          "https://github.com/TomorrowX6/AliceHub/releases/download/%s/AliceHub-%s-switch.zip",
                          out->tag, out->tag);
+                if (cJSON_IsString(pub))
+                    parse_iso8601_utc(pub->valuestring, &out->published_epoch);
+                else if (cJSON_IsString(upd))
+                    parse_dmy_utc(upd->valuestring, &out->published_epoch);
                 ok = true;
                 break;
             }
@@ -201,6 +279,27 @@ bool hub_update_parse_hbas_mirror(const char *json, HubUpdateRelease *out)
     }
     cJSON_Delete(root);
     return ok;
+}
+
+bool hub_update_mirror_is_newer(const HubUpdateRelease *mirror, const char *current_commit,
+                                int64_t build_epoch)
+{
+    if (!mirror || !mirror->tag[0] || !current_commit || !*current_commit)
+        return false;
+    size_t tlen = strlen(mirror->tag);
+    if (strlen(current_commit) >= tlen) {
+        bool same_prefix = true;
+        for (size_t i = 0; i < tlen; ++i) {
+            if (tolower((unsigned char)current_commit[i]) != tolower((unsigned char)mirror->tag[i])) {
+                same_prefix = false;
+                break;
+            }
+        }
+        if (same_prefix)
+            return false;
+    }
+    /* Require positive proof that the mirror release was published strictly after this build's commit. */
+    return build_epoch > 0 && mirror->published_epoch > build_epoch;
 }
 
 bool hub_update_valid_elf_header(const uint8_t *buf, size_t len)

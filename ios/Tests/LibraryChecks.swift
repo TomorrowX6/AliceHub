@@ -79,6 +79,8 @@ struct LibraryChecks {
         precondition(fromAlt?.tag == "c351b0c" && fromAlt?.sha256 == altSha)
         precondition(UpdateCheck.parseAltStoreSource(altData, currentCommit: "c351b0c8aa2dc093969bff51696a12cc8edd5eb8", currentBuild: 400) == nil)
         precondition(UpdateCheck.parseAltStoreSource(altData, currentCommit: commit, currentBuild: 500) == nil)
+        let altNoBuild = Data("{\"apps\":[{\"bundleIdentifier\":\"io.github.alicehub\",\"versions\":[{\"downloadURL\":\"https://store.000.moe/altstore/AliceHub-c351b0c-ios-unsigned.ipa\"}]}]}".utf8)
+        precondition(UpdateCheck.parseAltStoreSource(altNoBuild, currentCommit: commit, currentBuild: 400) == nil)
         try ArchiveChecks.run()
         OnboardingChecks.run()
         checkGamepadProfiles()

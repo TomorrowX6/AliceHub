@@ -20,6 +20,7 @@ typedef struct {
     char fallback_url[HUB_UPDATE_URL_SIZE];
     char sha256[HUB_UPDATE_SHA256_SIZE];
     uint64_t size;
+    int64_t published_epoch;
 } HubUpdateRelease;
 
 bool hub_update_enabled(const char *root);
@@ -34,6 +35,8 @@ bool hub_update_parse_github_release(const char *json, const char *asset_suffix,
                                      HubUpdateRelease *out);
 bool hub_update_parse_linux_mirror(const char *json, HubUpdateRelease *out);
 bool hub_update_parse_hbas_mirror(const char *json, HubUpdateRelease *out);
+bool hub_update_mirror_is_newer(const HubUpdateRelease *mirror, const char *current_commit,
+                                int64_t build_epoch);
 bool hub_update_valid_elf_header(const uint8_t *buf, size_t len);
 bool hub_update_valid_nro_header(const uint8_t *buf, size_t len);
 
