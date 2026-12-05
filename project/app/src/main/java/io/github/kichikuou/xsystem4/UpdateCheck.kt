@@ -12,7 +12,7 @@ object UpdateCheck {
     private const val STORE_FDROID_REPO_BASE = "https://store.000.moe/fdroid/repo/"
     private val releaseTag = Regex("[0-9a-fA-F]{7,40}")
     private val fdroidVersionTag = Regex("^(?:main-)?([0-9a-fA-F]{7,40})$", RegexOption.IGNORE_CASE)
-    private val fdroidApkTag = Regex("^AliceHub-([0-9a-fA-F]{7,40})(?:-.+)?\\.apk$", RegexOption.IGNORE_CASE)
+    private val fdroidApkTag = Regex("""^AliceHub-([0-9a-fA-F]{7,40})(?:-.+)?\.apk$""", RegexOption.IGNORE_CASE)
     private val buildCommit = Regex("[0-9a-fA-F]{40}")
     private val sha256Pattern = Regex("[0-9a-fA-F]{64}")
 
