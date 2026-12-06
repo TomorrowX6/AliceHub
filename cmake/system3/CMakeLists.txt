@@ -2708,6 +2708,8 @@ alicehub_patch_replace(patched_ags_h
   [=[	std::vector<uint32_t> get_screen_palette() const;
 	// Copies program palette entries to the screen palette.
 	void apply_palette(int first, int count) {
+		if (first < 0 || count <= 0 || first + count > 256)
+			return;
 		SDL_SetPaletteColors(screen_palette, program_palette->colors + first, first, count);
 		dirty_rect = {0, 0, screen_width, screen_height};
 	}

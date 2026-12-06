@@ -192,6 +192,8 @@ private:
 		if (fio->seek(ICON_DIGIT_FONT_OFFSET, SEEK_SET) ||
 			!fio->read(icon_digit_font, sizeof(icon_digit_font))) {
 			WARNING("%s: too short", EXECUTABLE_NAME);
+		} else {
+			icon_digit_font_loaded = true;
 		}
 		uint8_t cursor_data[MOUSE_CURSOR_BYTES];
 		if (fio->seek(MOUSE_CURSOR_OFFSET, SEEK_SET) ||
@@ -387,7 +389,7 @@ private:
 			D01 = (cell >> 14) & 1;
 			D02 = (cell >> 13) & 1;
 			D03 = cell & 0xff;
-			D04 = cell & 0x1f;
+			D04 = (cell >> 8) & 0x1f;
 		}
 	}
 
@@ -580,6 +582,8 @@ private:
 
 	// Composes the 11x9 cells centered on (map_view_x, map_view_y).
 	void draw_map_cells() {
+		if (!composed_map)
+			return;
 		int cell_x0 = map_view_x - VIEW_COLS / 2;
 		int cell_y0 = map_view_y - VIEW_ROWS / 2;
 		for (int row = 0; row < VIEW_ROWS; row++) {
@@ -667,6 +671,8 @@ private:
 			// stores the whole bank, so keep the third bank at full size.
 			map_tile_cg[bank] = ags->create_offscreen(
 				SHEET_COLS * TILE_SIZE, SHEET_COLS * TILE_SIZE);
+			if (!map_tile_cg[bank])
+				return;
 			SDL_FillRect(map_tile_cg[bank].surface(), nullptr, 0);
 			blit_sheet(map_tile_cg[bank], cg, 0, 0,
 					   std::min(cg.width(), SHEET_COLS * TILE_SIZE),
@@ -681,6 +687,8 @@ private:
 		if (!map_tile_cg[bank]) {
 			map_tile_cg[bank] = ags->create_offscreen(
 				SHEET_COLS * TILE_SIZE, SHEET_COLS * TILE_SIZE);
+			if (!map_tile_cg[bank])
+				return;
 			SDL_FillRect(map_tile_cg[bank].surface(), nullptr, 0);
 		}
 
@@ -818,9 +826,10 @@ private:
 	void run_move_input() {
 		reset_hover();
 		while (!terminate) {
-			if (uint8_t hover = hover_direction(true))
-				resolve_direction(hover);
+			// Read the key first so a touch tap moves the pointer before the
+			// hover and click hit-tests below.
 			uint8_t key = get_key();
+			bool from_pointer = system3_last_key_from_pointer();
 			// Direction keys return at once.
 			if (key & 0x0f) {
 				take_step(key);
@@ -835,18 +844,23 @@ private:
 				key_menu_from_click = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_RMASK) != 0;
 				return;
 			}
-			// A left click inside the map view returns the direction toward
-			// the clicked cell. Enter and clicks elsewhere return the highlight.
+			if (uint8_t hover = hover_direction(true))
+				resolve_direction(hover);
+			// A left click inside the direction panel or map view returns that
+			// direction; Enter and clicks elsewhere return the highlight.
 			if (key & 0x10) {
 				int x, y;
-				bool from_pointer = system3_last_key_from_pointer();
 				get_cursor(&x, &y);
 				uint8_t dir = key_facing;
 				// A touch tap leaves no button state, but get_key() saw it.
 				uint32_t buttons = SDL_GetMouseState(NULL, NULL);
 				bool left = buttons ? (buttons & SDL_BUTTON_LMASK) != 0 : from_pointer;
-				if (left && in_map_view(x, y))
-					dir = map_view_direction(x, y);
+				if (left) {
+					if (uint8_t panel_dir = key_panel_direction_at(x, y))
+						dir = panel_dir;
+					else if (in_map_view(x, y))
+						dir = map_view_direction(x, y);
+				}
 				if (dir) {
 					take_step(dir);
 					return;
@@ -873,14 +887,28 @@ private:
 		}
 		reset_hover();
 		while (!terminate) {
-			if (uint8_t hover = hover_direction(false))
-				resolve_direction(hover);
-			uint8_t key = resolve_direction(get_key());
+			// Read the key first so a touch tap moves the pointer before the
+			// hover and click hit-tests below.
+			uint8_t raw_key = get_key();
+			bool from_pointer = system3_last_key_from_pointer();
+			uint8_t key = resolve_direction(raw_key);
 			if (key & 0x20) {
 				D01 = 0x20;
 				break;
 			}
+			if (!(raw_key & 0x0f)) {
+				if (uint8_t hover = hover_direction(false))
+					resolve_direction(hover);
+			}
 			if (key & 0x10) {
+				int x, y;
+				get_cursor(&x, &y);
+				uint32_t buttons = SDL_GetMouseState(NULL, NULL);
+				bool left = buttons ? (buttons & SDL_BUTTON_LMASK) != 0 : from_pointer;
+				if (left) {
+					if (uint8_t panel_dir = key_panel_direction_at(x, y))
+						resolve_direction(panel_dir);
+				}
 				D01 = key_facing;
 				break;
 			}
@@ -1364,19 +1392,37 @@ private:
 		return next ? next : from;
 	}
 
-	// Item quantities use an 8x8 font stored in ADVT2.COM.
+	// Item quantities use an 8x8 font stored in ADVT2.COM, with a built-in
+	// fallback when ADVT2.COM is absent.
 	static constexpr int ICON_DIGIT_SIZE = 8;
 	static constexpr int ICON_DIGIT_FONT_OFFSET = 0x7f32;
 
 	uint8_t icon_digit_font[10][ICON_DIGIT_SIZE] = {};
+	bool icon_digit_font_loaded = false;
 
 	void draw_icon_quantity(int value, int right, int bottom) {
+		static constexpr uint8_t FALLBACK_ICON_DIGIT_FONT[10][ICON_DIGIT_SIZE] = {
+			{0x7c, 0xc6, 0xc6, 0xc6, 0xc6, 0xc6, 0x7c, 0x00}, // 0
+			{0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7e, 0x00}, // 1
+			{0x7c, 0xc6, 0x06, 0x3c, 0x60, 0xc0, 0xfe, 0x00}, // 2
+			{0x7c, 0xc6, 0x06, 0x3c, 0x06, 0xc6, 0x7c, 0x00}, // 3
+			{0x1c, 0x3c, 0x6c, 0xcc, 0xfe, 0x0c, 0x0c, 0x00}, // 4
+			{0xfe, 0xc0, 0xfc, 0x06, 0x06, 0xc6, 0x7c, 0x00}, // 5
+			{0x3c, 0x60, 0xfc, 0xc6, 0xc6, 0xc6, 0x7c, 0x00}, // 6
+			{0xfe, 0xc6, 0x06, 0x0c, 0x18, 0x18, 0x18, 0x00}, // 7
+			{0x7c, 0xc6, 0xc6, 0x7c, 0xc6, 0xc6, 0x7c, 0x00}, // 8
+			{0x7c, 0xc6, 0xc6, 0x7e, 0x06, 0x0c, 0x78, 0x00}, // 9
+		};
 		// The number ends at the item's right edge, without leading zeroes.
 		std::string number = std::to_string(value);
 		int x = right - static_cast<int>(number.size()) * ICON_DIGIT_SIZE;
 		int y = bottom - 7;
 		for (char ch : number) {
-			const uint8_t* glyph = icon_digit_font[ch - '0'];
+			if (ch < '0' || ch > '9')
+				continue;
+			const uint8_t* glyph = icon_digit_font_loaded
+				? icon_digit_font[ch - '0']
+				: FALLBACK_ICON_DIGIT_FONT[ch - '0'];
 			for (int row = 0; row < ICON_DIGIT_SIZE; row++) {
 				for (int col = 0; col < ICON_DIGIT_SIZE; col++) {
 					if (glyph[row] & (0x80 >> col))
@@ -1496,12 +1542,14 @@ private:
 			// Read the key first, so a touch tap has moved the pointer
 			// before the hover check below.
 			uint8_t key = get_key();
+			bool from_pointer = system3_last_key_from_pointer();
 			int mx, my;
 			get_cursor(&mx, &my);
-			if (cursor_drawn && (mx != seen_x || my != seen_y) &&
+			bool pointer_moved = mx != seen_x || my != seen_y;
+			if (cursor_drawn && pointer_moved &&
 			    (abs(mx - cursor_x) > 1 || abs(my - cursor_y) > 1))
 				hide_cursor();
-			if (mx != seen_x || my != seen_y) {
+			if (pointer_moved || ((key & 0x10) && from_pointer)) {
 				int hovered = icon_cell_at(cells, mx, my);
 				if (hovered)
 					cursor_cell = hovered;
@@ -1669,6 +1717,47 @@ private:
 		}
 		fio.reset();
 
+		if (memcmp(data.data(), save_header, SAVE_HEADER_BYTES) != 0) {
+			WARNING("PSLEEP.DAT has invalid header");
+			return false;
+		}
+		int page = get_le16(data, SAVE_OFF_PAGE);
+		int addr = get_le16(data, SAVE_OFF_ADDR);
+		if (page < 1 || page > 256 || addr < 2) {
+			WARNING("PSLEEP.DAT has invalid scenario address %d:%04x", page - 1, addr);
+			return false;
+		}
+		int page_depth = data[SAVE_OFF_PAGE_DEPTH];
+		int label_depth = data[SAVE_OFF_LABEL_DEPTH];
+		if (page_depth > NR_PAGE_FRAMES || label_depth > NR_LABEL_FRAMES) {
+			WARNING("PSLEEP.DAT has invalid call stack depth (%d, %d)", page_depth, label_depth);
+			return false;
+		}
+		for (int i = 0; i < page_depth; i++) {
+			int off = SAVE_OFF_PAGE_FRAMES + i * PAGE_FRAME_BYTES;
+			int fpage = get_le16(data, off);
+			int faddr = get_le16(data, off + 2);
+			if (fpage < 1 || fpage > 256 || faddr < 2) {
+				WARNING("PSLEEP.DAT has invalid page stack frame %d:%04x", fpage - 1, faddr);
+				return false;
+			}
+		}
+		for (int i = 0; i < label_depth; i++) {
+			int faddr = get_le16(data, SAVE_OFF_LABEL_FRAMES + i * LABEL_FRAME_BYTES);
+			if (faddr < 2) {
+				WARNING("PSLEEP.DAT has invalid label stack frame %04x", faddr);
+				return false;
+			}
+		}
+		int prev_page = sco.page();
+		int prev_addr = sco.current_addr();
+		sco.page_jump(page - 1, addr);
+		if (sco.eof()) {
+			WARNING("PSLEEP.DAT scenario target %d:%04x is out of range", page - 1, addr);
+			sco.page_jump(prev_page, prev_addr);
+			return false;
+		}
+
 		for (int i = 0; i < NR_SAVED_VARS; i++)
 			var[i] = get_le16(data, SAVE_OFF_VAR + i * 2);
 		map_current_area = get_le16(data, SAVE_OFF_MAP_AREA);
@@ -1689,8 +1778,6 @@ private:
 		memcpy(map_layer_w.data(), &data[map_off + MAP_CELLS * 3], MAP_CELLS);
 		decode_tile_bank(&data[SAVE_BLOCK_BYTES + SAVE_MAP_BYTES]);
 
-		int page = get_le16(data, SAVE_OFF_PAGE);
-		sco.page_jump(page - 1, get_le16(data, SAVE_OFF_ADDR));
 		load_call_stack(data);
 		mako->play_music(get_le16(data, SAVE_OFF_MUSIC));
 
@@ -1755,8 +1842,11 @@ private:
 	}
 
 	void decode_tile_bank(const uint8_t* image) {
-		if (!map_tile_cg[2])
+		if (!map_tile_cg[2]) {
 			map_tile_cg[2] = ags->create_offscreen(SHEET_COLS * TILE_SIZE, SHEET_COLS * TILE_SIZE);
+			if (!map_tile_cg[2])
+				return;
+		}
 		SDL_Surface* surface = map_tile_cg[2].surface();
 		for (int tile = 0; tile < TILES_PER_BANK; tile++) {
 			int tx = tile % SHEET_COLS * TILE_SIZE;
