@@ -3917,6 +3917,12 @@ int main(void)
         self.assertIn("libsystemd.so*", text)
         self.assertIn("scrub_forbidden_host_libs", text)
         self.assertIn("verify_no_forbidden_host_libs", text)
+        self.assertIn("--exclude-library", text)
+        self.assertGreaterEqual(text.count('"${LINUXDEPLOY_EXCLUDE_ARGS[@]}"'), 2)
+
+        cmake_text = (REPO / "xsystem4/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("CGLM_ALL_UNALIGNED", cmake_text)
+        self.assertNotIn("CGLM_ALL_UNALIGNED_ACCESS", cmake_text)
 
         # Extract the shell helper block and run it against a mock AppDir/usr/lib
         m = re.search(

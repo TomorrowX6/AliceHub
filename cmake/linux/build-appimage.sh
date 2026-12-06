@@ -350,6 +350,11 @@ rm -f "${WORK_APPDIR}/alicehub.desktop" "${WORK_APPDIR}/alicehub.png" "${WORK_AP
 OUT_STAGE="${TMPDIR_WORK}/out"
 mkdir -p "${OUT_STAGE}"
 
+LINUXDEPLOY_EXCLUDE_ARGS=()
+for pat in "${FORBIDDEN_HOST_LIB_PATTERNS[@]}"; do
+  LINUXDEPLOY_EXCLUDE_ARGS+=(--exclude-library "${pat}")
+done
+
 echo "==> Deploying portable dependencies into AppDir (${ARCH})"
 (
   cd "${OUT_STAGE}"
@@ -362,7 +367,8 @@ echo "==> Deploying portable dependencies into AppDir (${ARCH})"
     -e "${WORK_APPDIR}/usr/bin/xsystem35" \
     -e "${WORK_APPDIR}/usr/bin/system3" \
     --desktop-file "${ABS_DESKTOP}" \
-    --icon-file "${ABS_ICON}"
+    --icon-file "${ABS_ICON}" \
+    "${LINUXDEPLOY_EXCLUDE_ARGS[@]}"
 )
 
 scrub_forbidden_host_libs "${WORK_APPDIR}/usr/lib"
@@ -377,6 +383,7 @@ echo "==> Packaging AppImage (${ARCH}) -> ${ABS_OUTPUT}"
   export LDAI_OUTPUT="${ABS_OUTPUT}"
   "${LINUXDEPLOY}" \
     --appdir "${WORK_APPDIR}" \
+    "${LINUXDEPLOY_EXCLUDE_ARGS[@]}" \
     --output appimage
 )
 
