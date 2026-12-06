@@ -157,6 +157,12 @@ void vm_delegate_on_remove(struct page *page, int index);
 void vm_delegate_reset_call_stack(void);
 void vm_delegate_record_resumed_frame(int32_t call_depth, uint32_t dg_ip, int callee_fno, int callee_obj);
 
+struct vm_native_dg_cursor {
+	int32_t dg_sp;
+	int32_t cursor;
+};
+int vm_delegate_collect_native_cursors(struct vm_native_dg_cursor *out, int cap);
+
 extern bool vm_reset_once;
 
 #if defined(__ANDROID__) || defined(RELEASE)

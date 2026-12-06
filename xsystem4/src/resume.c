@@ -1012,12 +1012,24 @@ static void save_call_stack_to_rsave(struct rsave *rs)
 
 static void save_stack_to_rsave(struct rsave *rs)
 {
-	rs->stack_size = stack_ptr;
+	struct vm_native_dg_cursor cursors[128];
+	int nr_cursors = 0;
+	if (rs->version < 14 && ain && ain->nr_delegates > 0)
+		nr_cursors = vm_delegate_collect_native_cursors(cursors,
+			(int)(sizeof(cursors) / sizeof(cursors[0])));
 
-	rs->stack = xcalloc(rs->stack_size, sizeof(int32_t));
-	for (int i = 0; i < rs->stack_size; i++) {
-		rs->stack[i] = stack[i].i;
+	rs->stack_size = stack_ptr + nr_cursors;
+	rs->stack = xcalloc(rs->stack_size > 0 ? (size_t)rs->stack_size : 1, sizeof(int32_t));
+	int out_i = 0;
+	int cur_i = 0;
+	for (int i = 0; i < stack_ptr; i++) {
+		rs->stack[out_i++] = stack[i].i;
+		if (cur_i < nr_cursors && cursors[cur_i].dg_sp == i) {
+			rs->stack[out_i++] = cursors[cur_i].cursor;
+			cur_i++;
+		}
 	}
+	rs->stack_size = out_i;
 }
 
 static void save_func_names_to_rsave(struct rsave *rs)

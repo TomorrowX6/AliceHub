@@ -965,7 +965,7 @@ static void vm_delegate_prepare_native_resumed_call(int dg_no)
 	bool s0_matches_xsys4 = (s0_is_dg
 		&& dg_page_contains_target(heap[s0].page, rf.callee_obj, rf.callee_fno));
 
-	bool is_native = (s1_matches_native && !s0_matches_xsys4) || (!s0_is_dg && s0 > 0);
+	bool is_native = (s1_matches_native && !s0_matches_xsys4) || (!s0_is_dg && s0 >= 0);
 	if (!is_native)
 		return;
 
@@ -979,6 +979,150 @@ static void vm_delegate_prepare_native_resumed_call(int dg_no)
 	dg_call_stack_push(s1, s0, numof, call_stack_ptr, dg_sp);
 	p1->delegate.cursor = s0;
 	p1->delegate.end = numof;
+}
+
+static int dg_page_find_target(const struct page *page, int obj, int fun)
+{
+	int width = delegate_stride();
+	if (!page || page->type != DELEGATE_PAGE)
+		return -1;
+	int n = page->nr_vars / width;
+	for (int i = 0; i < n; i++) {
+		if (dg_page_entry_matches(page, i, obj, fun))
+			return i;
+	}
+	return -1;
+}
+
+static bool vm_value_is_active_frame_page(int32_t val, int32_t min_depth)
+{
+	if (val <= 0)
+		return false;
+	for (int i = min_depth; i < call_stack_ptr; i++) {
+		if (call_stack[i].page_slot == val)
+			return true;
+		if (call_stack[i].has_struct_page && call_stack[i].struct_page == val)
+			return true;
+	}
+	return false;
+}
+
+/* Collect (dg_sp, cursor) pairs that need a native Windows Sys42/Sys43
+ * iteration cursor slot inserted right after stack[dg_sp] when saving
+ * rsave < v14. Already-present native cursors on resumed frames are skipped.
+ */
+int vm_delegate_collect_native_cursors(struct vm_native_dg_cursor *out, int cap)
+{
+	if (!out || cap <= 0 || !ain || ain->nr_delegates <= 0 || stack_ptr <= 0)
+		return 0;
+
+	int count = 0;
+	int32_t first_live_sp = stack_ptr;
+	int32_t first_live_nargs = 0;
+
+	for (int i = 0; i < dg_call_stack_ptr; i++) {
+		const struct dg_call_frame *f = &dg_call_stack[i];
+		if (f->call_depth <= 0 || f->call_depth >= call_stack_ptr)
+			continue;
+		if (f->dg_sp < 0 || f->dg_sp >= stack_ptr)
+			continue;
+		if (stack[f->dg_sp].i != f->dg_slot)
+			continue;
+		if (f->dg_sp < first_live_sp) {
+			first_live_sp = f->dg_sp;
+			int dg_w = instruction_width(DG_CALL);
+			uint32_t ret = call_stack[f->call_depth].return_address;
+			if (dg_w > 0 && ret >= (uint32_t)dg_w && ret <= ain->code_size
+					&& get_opcode(ret - (uint32_t)dg_w) == DG_CALL) {
+				int32_t dg_no = LittleEndian_getDW(ain->code, ret - (uint32_t)dg_w + 2);
+				if (dg_no >= 0 && dg_no < ain->nr_delegates)
+					first_live_nargs = max(0, ain->delegates[dg_no].nr_arguments);
+			}
+		}
+		if (count < cap) {
+			out[count++] = (struct vm_native_dg_cursor) {
+				.dg_sp = f->dg_sp,
+				.cursor = f->cursor,
+			};
+		}
+	}
+
+	/* Handle still-unreturned frames from an older xsystem4 rsave that lacked cursors. */
+	if (resumed_dg_stack_ptr > 0) {
+		struct {
+			int32_t dg_sp;
+			int32_t cursor;
+			int32_t nargs;
+			int32_t call_depth;
+		} res[128];
+		int nr_res = 0;
+		int32_t scan_pos = 0;
+		for (int i = 0; i < resumed_dg_stack_ptr && nr_res < 128; i++) {
+			const struct resumed_dg_frame *rf = &resumed_dg_stack[i];
+			if (rf->call_depth <= 0 || rf->call_depth >= call_stack_ptr)
+				continue;
+			if (rf->dg_ip + 6 > ain->code_size || get_opcode(rf->dg_ip) != DG_CALL)
+				continue;
+			int32_t dg_no = LittleEndian_getDW(ain->code, rf->dg_ip + 2);
+			if (dg_no < 0 || dg_no >= ain->nr_delegates)
+				continue;
+			int32_t nargs = max(0, ain->delegates[dg_no].nr_arguments);
+			int32_t start = max(scan_pos, nargs);
+			for (int32_t pos = start; pos < first_live_sp; pos++) {
+				int32_t slot = stack[pos].i;
+				if (!delegate_slot_valid(slot) || !heap[slot].page
+						|| heap[slot].page->type != DELEGATE_PAGE)
+					continue;
+				int idx = dg_page_find_target(heap[slot].page, rf->callee_obj, rf->callee_fno);
+				if (idx >= 0) {
+					res[nr_res].dg_sp = pos;
+					res[nr_res].cursor = idx + 1;
+					res[nr_res].nargs = nargs;
+					res[nr_res].call_depth = rf->call_depth;
+					nr_res++;
+					scan_pos = pos + 1;
+					break;
+				}
+			}
+		}
+		for (int k = 0; k < nr_res; k++) {
+			bool already_has = false;
+			if (k + 1 < nr_res) {
+				already_has = (res[k + 1].dg_sp - res[k].dg_sp >= 2 + res[k + 1].nargs)
+					&& (stack[res[k].dg_sp + 1].i == res[k].cursor);
+			} else if (first_live_sp < stack_ptr) {
+				already_has = (first_live_sp - res[k].dg_sp >= 2 + first_live_nargs)
+					&& (stack[res[k].dg_sp + 1].i == res[k].cursor);
+			} else {
+				already_has = (res[k].dg_sp + 1 < stack_ptr)
+					&& (stack[res[k].dg_sp + 1].i == res[k].cursor)
+					&& !vm_value_is_active_frame_page(res[k].cursor, res[k].call_depth);
+			}
+			if (!already_has && count < cap) {
+				out[count++] = (struct vm_native_dg_cursor) {
+					.dg_sp = res[k].dg_sp,
+					.cursor = res[k].cursor,
+				};
+			}
+		}
+	}
+
+	/* Sort ascending by dg_sp and deduplicate */
+	for (int i = 1; i < count; i++) {
+		struct vm_native_dg_cursor key = out[i];
+		int j = i - 1;
+		while (j >= 0 && out[j].dg_sp > key.dg_sp) {
+			out[j + 1] = out[j];
+			j--;
+		}
+		out[j + 1] = key;
+	}
+	int unique = 0;
+	for (int i = 0; i < count; i++) {
+		if (unique == 0 || out[i].dg_sp != out[unique - 1].dg_sp)
+			out[unique++] = out[i];
+	}
+	return unique;
 }
 
 static void dg_call_sync_page(int dg_slot, struct page *page)

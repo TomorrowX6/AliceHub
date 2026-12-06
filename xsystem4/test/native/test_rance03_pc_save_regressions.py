@@ -383,26 +383,58 @@ int main(void) {
     assert(ADVLogList_GetADVLogVoice(0, 0) == 42);
     assert(ADVLogList_GetADVLogVoice(0, 1) == 99);
 
-    /* 5. Existing xsystem4 iarray save/load round-trip still works */
+    /* 5. Native PC packed ADL v1 save/load round-trip (Rance 03 / Evenicle) */
     adv_string_voices = true;
+    adv_has_window = true;
     ADVLogList_Clear();
     struct string *hello = make_string("xsys4_ok", 8);
-    ADVLogList_AddText(&hello);
+    AnteaterADVEngine_ADVLogList_AddText_val_with_window(hello, 7);
     free_string(hello);
     struct string *vstr = make_string("vo_77", 5);
     ADVLogList_AddVoice_str(vstr);
     free_string(vstr);
     struct page *saved = NULL;
     assert(ADVLogList_Save(&saved));
+    /* Must emit native packed "ADL\0" v1 (NOT unpacked v2)! */
+    assert(saved && saved->nr_vars >= 4);
+    assert((uint32_t)saved->values[0].i == 0x004c4441u);
+    assert(saved->values[1].i == 1);
+    assert(saved->values[2].i == 1);
     ADVLogList_Clear();
     assert(ADVLogList_Load(&saved));
     assert(ADVLogList_GetNumofADVLog() == 1); /* no bogus blank page 0 prepended */
+    assert(current_window == 7);
     s = ADVLogList_GetADVLogText_value(0, 0);
     assert(strcmp(s->text, "xsys4_ok") == 0); free_string(s);
     s = ADVLogList_GetADVLogVoice_value(0, 0);
     assert(strcmp(s->text, "vo_77") == 0); free_string(s);
 
-    free_page(p1); free_page(p_bad); free_page(p_big); free_page(p_v0); free_page(saved);
+    /* 6. Native PC unpacked ADL v0 save uses 1 sign-extended byte per int32 + trailing m_nCurrentWindow */
+    adv_string_voices = false;
+    adv_has_window = true;
+    ADVLogList_Clear();
+    const char sjis_hi[4] = { (char)0x82, (char)0xa0, 'Z', 0 };
+    struct string *s_cjk = make_string(sjis_hi, 3);
+    AnteaterADVEngine_ADVLogList_AddText_with_window(&s_cjk, 3);
+    free_string(s_cjk);
+    ADVLogList_AddVoice(555);
+    struct page *saved_v0 = NULL;
+    assert(ADVLogList_Save(&saved_v0));
+    assert(saved_v0 && saved_v0->nr_vars >= 14);
+    assert(saved_v0->values[0].i == 'A' && saved_v0->values[1].i == 'D' && saved_v0->values[2].i == 'L' && saved_v0->values[3].i == 0);
+    assert(saved_v0->values[4].i == 0); /* version 0 */
+    assert(saved_v0->values[7].i == (int32_t)(int8_t)0x82);
+    assert(saved_v0->values[8].i == (int32_t)(int8_t)0xa0);
+    assert(saved_v0->values[9].i == 'Z' && saved_v0->values[10].i == 0);
+    assert(saved_v0->values[saved_v0->nr_vars - 1].i == 3); /* m_nCurrentWindow */
+    ADVLogList_Clear();
+    assert(ADVLogList_Load(&saved_v0));
+    assert(current_window == 3);
+    s = ADVLogList_GetADVLogText_value(0, 0);
+    assert(s->size == 3 && memcmp(s->text, sjis_hi, 3) == 0); free_string(s);
+    assert(ADVLogList_GetADVLogVoice(0, 0) == 555);
+
+    free_page(p1); free_page(p_bad); free_page(p_big); free_page(p_v0); free_page(saved); free_page(saved_v0);
     ADVLogList_Clear();
     printf("ADL_OK\\n");
     return 0;
@@ -884,15 +916,75 @@ int main(void) {
     assert(!PE_LoadPartsNative(555, &p_bad));
     assert(parts_try_get(555) != NULL); /* preserved! */
 
-    /* 5. Existing xsystem4 XPE save/load round-trip unaffected */
+    /* 5. Existing xsystem4 XPE save/load round-trip unaffected when ain has no PartsEngine HLL */
     struct page *xpe = NULL;
     assert(PE_Save(&xpe));
+    assert(xpe->values[0].i == 'X' && xpe->values[1].i == 'P' && xpe->values[2].i == 'E' && xpe->values[3].i == 0);
     parts_release_all();
     assert(parts_try_get(101) == NULL);
     assert(PE_Load(&xpe));
     assert(parts_try_get(101) != NULL && parts_try_get(102) != NULL);
 
+    /* 6. Native PC v7 (Rance 03 / Evenicle) & v0 (Rance 09) runtime PE_Save + PE_SavePartsNative round-trip */
+    struct ain_hll_function pe_r03_fns[2] = { { .name = "SaveBackScene" }, { .name = "SetWantSaveBackScene" } };
+    struct ain_library pe_r03_lib = { .name = "PartsEngine", .nr_functions = 2, .functions = pe_r03_fns };
+    struct ain r03_ain = { .version = 6, .nr_libraries = 1, .libraries = &pe_r03_lib };
+    ain = &r03_ain;
+    assert(npe_detect_write_profile() == NPE_WRITE_V7_RANCE03);
+
+    /* Reload native scene first so input_roots are populated, then verify zero part growth across Save->Load->Save */
+    assert(PE_Load(&p_scene));
+    int ir0 = ctrl_stack.input_roots[0];
+    int ov_ir0 = ctrl_stack.overlay_input_root;
+    assert(ir0 == 1000010004 && ov_ir0 == 1000010001);
+    int nparts_before = 0;
+    struct parts *pit;
+    PARTS_LIST_FOREACH(pit) nparts_before++;
+
+    struct page *nat_v7 = NULL;
+    assert(PE_Save(&nat_v7));
+    assert(nat_v7 && nat_v7->nr_vars >= 3);
+    assert(((uint32_t)nat_v7->values[1].i & 0xffu) == 0x78u); /* native zlib, NOT XPE! */
+    parts_release_all();
+    assert(PE_Load(&nat_v7));
+    assert(ctrl_stack.input_roots[0] == ir0 && ctrl_stack.overlay_input_root == ov_ir0);
+    int nparts_after = 0;
+    PARTS_LIST_FOREACH(pit) nparts_after++;
+    assert(nparts_after == nparts_before);
+    assert(parts_try_get(101) != NULL && parts_try_get(102) != NULL);
+
+    /* Single-part native save/load round-trip */
+    struct page *nat_one = NULL;
+    assert(PE_SavePartsNative(101, &nat_one));
+    assert(nat_one && ((uint32_t)nat_one->values[1].i & 0xffu) == 0x78u);
+    assert(PE_LoadPartsNative(556, &nat_one));
+    assert(parts_try_get(556) != NULL);
+
+    /* Fallback to XPE when a part has an active 3DLayer (plugin >= 0) */
+    struct parts *p3d = parts_get(777);
+    parts_state_reset(&p3d->states[0], PARTS_3DLAYER);
+    p3d->states[0].layer3d.plugin = 3;
+    struct page *fallback_xpe = NULL;
+    assert(PE_Save(&fallback_xpe));
+    assert(fallback_xpe->values[0].i == 'X' && fallback_xpe->values[1].i == 'P' && fallback_xpe->values[2].i == 'E');
+    parts_release(777);
+
+    /* Rance 09 v0 native save/load round-trip */
+    struct ain_hll_function pe_r09_fns[1] = { { .name = "SaveWithoutHideParts" } };
+    struct ain_library pe_r09_lib = { .name = "PartsEngine", .nr_functions = 1, .functions = pe_r09_fns };
+    struct ain r09_ain = { .version = 6, .nr_libraries = 1, .libraries = &pe_r09_lib };
+    ain = &r09_ain;
+    assert(npe_detect_write_profile() == NPE_WRITE_V0_RANCE09);
+    struct page *nat_v0 = NULL;
+    assert(PE_Save(&nat_v0));
+    assert(nat_v0 && ((uint32_t)nat_v0->values[1].i & 0xffu) == 0x78u);
+    parts_release_all();
+    assert(PE_Load(&nat_v0));
+    assert(parts_try_get(101) != NULL && parts_try_get(102) != NULL);
+
+    ain = &mock_ain;
     free_page(p_scene); free_page(p_bad); free_page(p_one); free_page(xpe);
+    free_page(nat_v7); free_page(nat_one); free_page(fallback_xpe); free_page(nat_v0);
     if (captured_click_miss) free_string(captured_click_miss);
     parts_release_all();
     printf("PARTS_NATIVE_OK\\n");
@@ -922,9 +1014,13 @@ int main(void) {
 
     def test_resume_lazy_native_dg_call_cursor_handling(self):
         fn_rec_struct = extract_struct("src/vm.c", "resumed_dg_frame")
+        fn_dg_struct = extract_struct("src/vm.c", "dg_call_frame")
         fn_record_vm = extract_function("src/vm.c", "vm_delegate_record_resumed_frame")
         fn_entry_match = extract_function("src/vm.c", "dg_page_entry_matches")
         fn_contains = extract_function("src/vm.c", "dg_page_contains_target")
+        fn_find_target = extract_function("src/vm.c", "dg_page_find_target")
+        fn_is_frame_page = extract_function("src/vm.c", "vm_value_is_active_frame_page")
+        fn_collect = extract_function("src/vm.c", "vm_delegate_collect_native_cursors")
         fn_prepare = extract_function("src/vm.c", "vm_delegate_prepare_native_resumed_call")
         fn_record_rsave = extract_function("src/resume.c", "record_resumed_dg_call_frames")
 
@@ -968,9 +1064,12 @@ struct vm_pointer { int ref; uint32_t seq; enum vm_pointer_type type; struct pag
 struct function_call {
     int32_t fno;
     uint32_t return_address;
+    int32_t page_slot;
     int32_t struct_page;
     bool has_struct_page;
 };
+struct vm_native_dg_cursor { int32_t dg_sp; int32_t cursor; };
+#define max(a, b) ((a) > (b) ? (a) : (b))
 
 static struct ain *ain;
 static struct vm_pointer heap[64];
@@ -1008,13 +1107,19 @@ static void make_dg(int slot, const int *triples, int count) {
 }
 """
             + fn_rec_struct + "\n"
+            + fn_dg_struct + "\n"
             + "static struct resumed_dg_frame *resumed_dg_stack = NULL;\n"
             + "static int resumed_dg_stack_ptr = 0;\n"
             + "static int resumed_dg_stack_cap = 0;\n"
+            + "static struct dg_call_frame dg_call_stack[16];\n"
+            + "static int dg_call_stack_ptr = 0;\n"
             + fn_record_vm + "\n"
             + fn_entry_match + "\n"
             + fn_contains + "\n"
             + fn_prepare + "\n"
+            + fn_find_target + "\n"
+            + fn_is_frame_page + "\n"
+            + fn_collect + "\n"
             + fn_record_rsave + "\n"
             + """
 int main(void) {
@@ -1110,6 +1215,51 @@ int main(void) {
     call_stack_ptr = 1; instr_ptr = 0x04;
     vm_delegate_prepare_native_resumed_call(0);
     assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 1 && pushed_dg[0].end == 0);
+
+    /* Case 3b: Self-removing callback leaves cursor == 0 ([10, 0] with empty dg 10) */
+    make_dg(10, NULL, 0);
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 2;
+    record_resumed_dg_call_frames(&rs9);
+    stack[0].i = 10; stack[1].i = 0; stack_ptr = 2;
+    call_stack_ptr = 1; instr_ptr = 0x04;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 0);
+
+    /* Case 5: vm_delegate_collect_native_cursors handles live frames, legacy resumed frames, and avoids double-insert on native resumed frames */
+    make_dg(10, t10, 1);
+    make_dg(11, t11, 2);
+    make_dg(12, t12, 1);
+    call_stack_ptr = 4;
+    call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .page_slot = 50, .struct_page = -1, .has_struct_page = false };
+    call_stack[1] = (struct function_call){ .fno = 1, .return_address = 0x0e, .page_slot = 51, .struct_page = -1, .has_struct_page = false };
+    call_stack[2] = (struct function_call){ .fno = 2, .return_address = 0x2e, .page_slot = 52, .struct_page = 20, .has_struct_page = true };
+    call_stack[3] = (struct function_call){ .fno = 3, .return_address = 0x4e, .page_slot = 53, .struct_page = 21, .has_struct_page = true };
+    /* Native resumed outer frames 0 & 1 already have cursors; live inner frame 2 does not */
+    int live_mix[] = { 10, 1,  5, 11, 1,  7, 12, 53 };
+    stack_ptr = 8;
+    for (int i = 0; i < stack_ptr; i++) stack[i].i = live_mix[i];
+    resumed_dg_stack_ptr = 0;
+    vm_delegate_record_resumed_frame(1, 0x04, 1, -1);
+    vm_delegate_record_resumed_frame(2, 0x24, 2, 20);
+    dg_call_stack_ptr = 1;
+    dg_call_stack[0] = (struct dg_call_frame){ .dg_slot = 12, .cursor = 1, .end = 1, .call_depth = 3, .dg_sp = 6 };
+    struct vm_native_dg_cursor cols[16];
+    int ncols = vm_delegate_collect_native_cursors(cols, 16);
+    assert(ncols == 1 && cols[0].dg_sp == 6 && cols[0].cursor == 1);
+
+    /* Legacy xsystem4 resumed frames (no cursors on stack) get cursors collected for ALL missing frames */
+    int leg_stack[] = { 10, 5, 11, 7, 12, 53 };
+    stack_ptr = 6;
+    for (int i = 0; i < stack_ptr; i++) stack[i].i = leg_stack[i];
+    dg_call_stack_ptr = 0;
+    resumed_dg_stack_ptr = 0;
+    record_resumed_dg_call_frames(&rs9);
+    ncols = vm_delegate_collect_native_cursors(cols, 16);
+    assert(ncols == 3);
+    assert(cols[0].dg_sp == 0 && cols[0].cursor == 1);
+    assert(cols[1].dg_sp == 2 && cols[1].cursor == 1);
+    assert(cols[2].dg_sp == 4 && cols[2].cursor == 1);
 
     /* Case 4: rsave v14 records 0 frames */
     resumed_dg_stack_ptr = 0;

@@ -2402,6 +2402,442 @@ int main(int argc, char **argv) {
             )
             self.assertEqual(out.strip(), "OK")
 
+    def test_rsm_v9_pc_export_conversion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            harness = SAVEDATA_VM_STUBS + r"""
+#include <zlib.h>
+#include "system4/instructions.h"
+#include "system4/little_endian.h"
+
+struct raw_buf {
+    uint8_t *data;
+    size_t len, cap;
+};
+static void rb_bytes(struct raw_buf *b, const void *p, size_t n) {
+    if (b->len + n > b->cap) {
+        b->cap = b->cap ? b->cap * 2 : 512;
+        while (b->cap < b->len + n) b->cap *= 2;
+        b->data = realloc(b->data, b->cap);
+        assert(b->data);
+    }
+    memcpy(b->data + b->len, p, n);
+    b->len += n;
+}
+static void rb_u32(struct raw_buf *b, uint32_t v) {
+    uint8_t tmp[4];
+    LittleEndian_putDW(tmp, 0, v);
+    rb_bytes(b, tmp, 4);
+}
+static void rb_cstr(struct raw_buf *b, const char *s) {
+    rb_bytes(b, s, strlen(s) + 1);
+}
+static void write_mock_r03_ain(const char *path) {
+    struct raw_buf b = {0};
+    rb_bytes(&b, "VERS", 4); rb_u32(&b, 6);
+    rb_bytes(&b, "KEYC", 4); rb_u32(&b, 0);
+    uint8_t code[64];
+    memset(code, 0, sizeof(code));
+    LittleEndian_putW(code, 0x04, DG_CALL);
+    LittleEndian_putDW(code, 0x06, 0);
+    rb_bytes(&b, "CODE", 4); rb_u32(&b, sizeof(code)); rb_bytes(&b, code, sizeof(code));
+    /* FUNC: 2 functions ("main" @ 0x00 crc 111, "on_click" @ 0x20 crc 222) */
+    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 2);
+    const char *fnames[2] = { "main", "on_click" };
+    uint32_t faddrs[2] = { 0x00, 0x20 };
+    uint32_t fcrcs[2] = { 111, 222 };
+    for (int i = 0; i < 2; i++) {
+        rb_u32(&b, faddrs[i]);
+        rb_cstr(&b, fnames[i]);
+        rb_u32(&b, 0); /* is_label (version < 7) */
+        rb_u32(&b, AIN_VOID); rb_u32(&b, (uint32_t)-1); /* return type */
+        rb_u32(&b, 0); rb_u32(&b, 0); /* nr_args, nr_vars */
+        rb_u32(&b, fcrcs[i]); /* crc */
+    }
+    rb_bytes(&b, "GLOB", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "GSET", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "STRT", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MSG0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MAIN", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MSGF", 4); rb_u32(&b, (uint32_t)-1);
+    /* HLL0: PartsEngine (SaveBackScene, SetWantSaveBackScene) + AnteaterADVEngine (ADVLogList_AddVoice(string)) */
+    rb_bytes(&b, "HLL0", 4); rb_u32(&b, 2);
+    rb_cstr(&b, "PartsEngine"); rb_u32(&b, 2);
+    rb_cstr(&b, "SaveBackScene"); rb_u32(&b, AIN_BOOL); rb_u32(&b, 0);
+    rb_cstr(&b, "SetWantSaveBackScene"); rb_u32(&b, AIN_VOID); rb_u32(&b, 0);
+    rb_cstr(&b, "AnteaterADVEngine"); rb_u32(&b, 1);
+    rb_cstr(&b, "ADVLogList_AddVoice"); rb_u32(&b, AIN_VOID); rb_u32(&b, 1);
+    rb_cstr(&b, "v"); rb_u32(&b, AIN_STRING);
+    rb_bytes(&b, "SWI0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "GVER", 4); rb_u32(&b, 100);
+    rb_bytes(&b, "STR0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "FNAM", 4); rb_u32(&b, 0);
+    /* DELG: 1 delegate ("dg_click", 1 arg) */
+    rb_bytes(&b, "DELG", 4);
+    rb_u32(&b, 4 + 9 + 8 + 8 + 5 + 12); /* delg_size */
+    rb_u32(&b, 1); /* nr_delegates */
+    rb_cstr(&b, "dg_click");
+    rb_u32(&b, AIN_VOID); rb_u32(&b, (uint32_t)-1);
+    rb_u32(&b, 1); /* nr_arguments */
+    rb_u32(&b, 1); /* nr_variables */
+    rb_cstr(&b, "arg0");
+    rb_u32(&b, AIN_INT); rb_u32(&b, (uint32_t)-1); rb_u32(&b, 0);
+
+    uLongf clen = compressBound((uLong)b.len);
+    uint8_t *comp = malloc(clen);
+    assert(comp && compress(comp, &clen, b.data, (uLong)b.len) == Z_OK);
+    FILE *fp = fopen(path, "wb");
+    assert(fp);
+    uint8_t hdr[16] = { 'A', 'I', '2', 0, 0, 0, 0, 0 };
+    LittleEndian_putDW(hdr, 8, (uint32_t)b.len);
+    LittleEndian_putDW(hdr, 12, (uint32_t)clen);
+    assert(fwrite(hdr, 1, 16, fp) == 16);
+    assert(fwrite(comp, 1, clen, fp) == clen);
+    fclose(fp);
+    free(comp);
+    free(b.data);
+}
+
+static void append_i32(int32_t **buf, int *len, int *cap, int32_t v) {
+    if (*len >= *cap) {
+        *cap = *cap ? (*cap * 2) : 256;
+        *buf = realloc(*buf, (size_t)*cap * sizeof(int32_t));
+        assert(*buf);
+    }
+    (*buf)[(*len)++] = v;
+}
+static void append_f32(int32_t **buf, int *len, int *cap, float f) {
+    union { float f; int32_t i; } u = { .f = f };
+    append_i32(buf, len, cap, u.i);
+}
+static void append_cstr_unpacked(int32_t **buf, int *len, int *cap, const char *s) {
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+        append_i32(buf, len, cap, (int32_t)*p);
+    append_i32(buf, len, cap, 0);
+}
+static void append_ts(int32_t **buf, int *len, int *cap, int r, int g, int b, float sz) {
+    append_i32(buf, len, cap, 0);    /* face */
+    append_f32(buf, len, cap, sz);   /* size */
+    append_f32(buf, len, cap, 0.0f); /* bold */
+    append_i32(buf, len, cap, 0);    /* weight */
+    append_f32(buf, len, cap, 1.0f); append_f32(buf, len, cap, 1.0f);
+    append_f32(buf, len, cap, 1.0f); append_f32(buf, len, cap, 1.0f);
+    append_i32(buf, len, cap, r); append_i32(buf, len, cap, g); append_i32(buf, len, cap, b); append_i32(buf, len, cap, 255);
+    append_i32(buf, len, cap, 10); append_i32(buf, len, cap, 20); append_i32(buf, len, cap, 30); append_i32(buf, len, cap, 255);
+    append_f32(buf, len, cap, 1.0f); append_f32(buf, len, cap, 1.0f); append_f32(buf, len, cap, 2.0f);
+}
+static void append_params(int32_t **buf, int *len, int *cap) {
+    append_i32(buf, len, cap, 5);      /* z */
+    append_f32(buf, len, cap, 12.0f);  /* x */
+    append_f32(buf, len, cap, 34.0f);  /* y */
+    append_i32(buf, len, cap, 1);      /* show */
+    append_i32(buf, len, cap, 255);    /* alpha */
+    append_f32(buf, len, cap, 1.0f); append_f32(buf, len, cap, 1.0f);
+    append_f32(buf, len, cap, 0.0f); append_f32(buf, len, cap, 0.0f); append_f32(buf, len, cap, 0.0f);
+    append_i32(buf, len, cap, 0); append_i32(buf, len, cap, 0); append_i32(buf, len, cap, 0); append_i32(buf, len, cap, 0);
+    append_i32(buf, len, cap, 255); append_i32(buf, len, cap, 255); append_i32(buf, len, cap, 255); append_i32(buf, len, cap, 255);
+}
+
+static struct rsave_heap_array *make_iarray(const int32_t *data, int n, int seq) {
+    struct rsave_heap_array *a = xcalloc(1, sizeof(*a) + (size_t)n * sizeof(int32_t));
+    a->tag = RSAVE_ARRAY;
+    a->ref = 1;
+    a->seq = seq;
+    a->rank_minus_1 = 0;
+    a->data_type = AIN_ARRAY_INT;
+    a->struct_type.name = xstrdup("");
+    a->root_rank = 1;
+    a->is_not_empty = 1;
+    a->nr_slots = n;
+    memcpy(a->slots, data, (size_t)n * sizeof(int32_t));
+    return a;
+}
+
+static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
+    int32_t *b = NULL; int len = 0, cap = 0;
+    append_i32(&b, &len, &cap, 'X'); append_i32(&b, &len, &cap, 'P');
+    append_i32(&b, &len, &cap, 'E'); append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 37);
+    /* 1 numeral font */
+    append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, 1); /* COMBINED */
+    append_i32(&b, &len, &cap, 0);
+    for (int i = 0; i < 12; i++) append_i32(&b, &len, &cap, 10 + i);
+    append_cstr_unpacked(&b, &len, &cap, "num_cg");
+    /* ctrl stack: active=0, nr=1, overlay=1000010000, ids=[1000010001] */
+    append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, 1000010000);
+    append_i32(&b, &len, &cap, 1000010001);
+    append_cstr_unpacked(&b, &len, &cap, "miss_se");
+
+    /* 2 parts: controller root 1000010001 (LAYOUT_BOX free) + child part 101 (TEXT + CPROC/3D) */
+    append_i32(&b, &len, &cap, 2);
+    /* Part 0: controller root 1000010001 */
+    append_i32(&b, &len, &cap, 1000010001);
+    append_i32(&b, &len, &cap, 0);
+    for (int s = 0; s < 3; s++) {
+        append_i32(&b, &len, &cap, s == 0 ? 12 : 0); /* LAYOUT_BOX in state 0 */
+        for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+        if (s == 0) {
+            append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
+            append_f32(&b, &len, &cap, 0.0f);
+            for (int k = 0; k < 5; k++) append_i32(&b, &len, &cap, 0);
+        }
+    }
+    append_params(&b, &len, &cap); append_params(&b, &len, &cap);
+    append_i32(&b, &len, &cap, -1); /* parent */
+    for (int k = 0; k < 7; k++) append_i32(&b, &len, &cap, 0);
+    for (int k = 0; k < 3; k++) append_cstr_unpacked(&b, &len, &cap, "");
+    append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
+    for (int k = 0; k < 11; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0); append_cstr_unpacked(&b, &len, &cap, ""); append_i32(&b, &len, &cap, 0);
+    for (int k = 0; k < 10; k++) append_i32(&b, &len, &cap, 0); /* widget..radio */
+    append_cstr_unpacked(&b, &len, &cap, "");
+    for (int k = 0; k < 11; k++) append_i32(&b, &len, &cap, 0); /* speed..nmot=0 */
+
+    /* Part 1: part 101, parent=1000010001, state 0 = TEXT, state 1 = CPROC (or active 3DLayer) */
+    append_i32(&b, &len, &cap, 101);
+    append_i32(&b, &len, &cap, 0);
+    /* state 0: PARTS_TEXT */
+    append_i32(&b, &len, &cap, 2);
+    for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 4); /* line_space */
+    append_ts(&b, &len, &cap, 11, 22, 33, 24.0f);
+    append_i32(&b, &len, &cap, 2); /* 2 lines */
+    append_cstr_unpacked(&b, &len, &cap, "hello");
+    append_cstr_unpacked(&b, &len, &cap, "world");
+    /* state 1: PARTS_CONSTRUCTION_PROCESS or active PARTS_3DLAYER */
+    if (with_active_3d) {
+        append_i32(&b, &len, &cap, 13);
+        for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+        append_i32(&b, &len, &cap, 1); /* has_plugin = 1 -> non-convertible! */
+    } else {
+        append_i32(&b, &len, &cap, 7);
+        for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+        append_i32(&b, &len, &cap, 2); /* 2 ops: Create + CopyCutCG */
+        append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 64); append_i32(&b, &len, &cap, 32);
+        append_i32(&b, &len, &cap, 8); /* COPY_CUT_CG */
+        append_cstr_unpacked(&b, &len, &cap, "cut_cg");
+        append_i32(&b, &len, &cap, 5); append_i32(&b, &len, &cap, 6); append_i32(&b, &len, &cap, 16); append_i32(&b, &len, &cap, 16);
+        append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 2); append_i32(&b, &len, &cap, 16); append_i32(&b, &len, &cap, 16);
+        append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
+        append_i32(&b, &len, &cap, 0x43505031); append_i32(&b, &len, &cap, 0); /* no pixel snapshot */
+    }
+    /* state 2: PARTS_NUMERAL referencing font 0 */
+    append_i32(&b, &len, &cap, 4);
+    for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 42); append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 3); append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1);
+    append_ts(&b, &len, &cap, 255, 255, 255, 16.0f);
+    append_cstr_unpacked(&b, &len, &cap, "num_cg");
+
+    append_params(&b, &len, &cap); append_params(&b, &len, &cap);
+    append_i32(&b, &len, &cap, 1000010001); /* parent */
+    for (int k = 0; k < 7; k++) append_i32(&b, &len, &cap, 0);
+    for (int k = 0; k < 3; k++) append_cstr_unpacked(&b, &len, &cap, "");
+    append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
+    append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 101); /* alpha_clipper */
+    for (int k = 0; k < 8; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0); append_cstr_unpacked(&b, &len, &cap, ""); append_i32(&b, &len, &cap, 0);
+    for (int k = 0; k < 10; k++) append_i32(&b, &len, &cap, 0);
+    append_cstr_unpacked(&b, &len, &cap, "");
+    for (int k = 0; k < 11; k++) append_i32(&b, &len, &cap, 0);
+
+    /* live tail: not_back=1, nr_activities=0, input_depth=0, began_click=0, input_enabled=1 */
+    append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 1);
+
+    struct rsave_heap_array *arr = make_iarray(b, len, 20);
+    free(b);
+    return arr;
+}
+
+static struct rsave_heap_array *build_adl_v2(void) {
+    /* Legacy 2-byte-packed GBK char (0xa1 | (0xbe << 8)) + string voice "12241" */
+    int32_t data[] = {
+        'A', 'D', 'L', 0,
+        2, /* xsystem4 unpacked v2 */
+        1, /* 1 page */
+        1, /* 1 line */
+        0xbea1, 'O', 'K', 0,
+        1, /* 1 voice */
+        '1', '2', '2', '4', '1', 0,
+        1  /* enabled */
+    };
+    return make_iarray(data, (int)(sizeof(data) / sizeof(data[0])), 10);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    const char *dir = argv[1];
+    snprintf(g_test_savedir, sizeof(g_test_savedir), "%s", dir);
+
+    /* Build a Rance 03-like AIN v6 with PartsEngine (SaveBackScene + SetWantSaveBackScene),
+     * AnteaterADVEngine (string AddVoice), and a DG_CALL instruction at 0x04 -> ret 0x0e! */
+    char *ain_path = savedir_path("r03_mock.ain");
+    write_mock_r03_ain(ain_path);
+
+    /* Build RSM v9 containing ADL v2 (heap[1]), XPE v37 (heap[2]), DELEGATE (heap[3]),
+     * active DG_CALL call frame, and stack=[99(arg0), 3(dg_slot), 555(tail)] missing cursor 1! */
+    struct rsave *rs = xcalloc(1, sizeof(*rs));
+    rs->version = 9;
+    rs->key = xstrdup("R03");
+    rs->next_seq = 100;
+    rs->nr_heap_objs = 4;
+    rs->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *g = xcalloc(1, sizeof(*g));
+    g->tag = RSAVE_GLOBALS; g->ref = 1; g->seq = 1;
+    g->func.id = -1;
+    rs->heap[0] = g;
+    rs->heap[1] = build_adl_v2();
+    rs->heap[2] = build_xpe_v37(false);
+    struct rsave_heap_delegate *dg = xcalloc(1, sizeof(*dg) + 3 * sizeof(int32_t));
+    dg->tag = RSAVE_DELEGATE; dg->ref = 1; dg->seq = 30;
+    dg->nr_slots = 3;
+    dg->slots[0] = -1; dg->slots[1] = 1; dg->slots[2] = 0; /* (-1, on_click, seq=0) */
+    rs->heap[3] = dg;
+
+    rs->nr_call_frames = 3;
+    rs->call_frames = xcalloc(3, sizeof(*rs->call_frames));
+    rs->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs->call_frames[0].local_ptr = -1;
+    rs->call_frames[1].type = RSAVE_ENTRY_POINT; rs->call_frames[1].local_ptr = 0; rs->call_frames[1].struct_ptr = -1;
+    rs->call_frames[2].type = RSAVE_FUNCTION_CALL; rs->call_frames[2].local_ptr = 0; rs->call_frames[2].struct_ptr = -1;
+    rs->nr_return_records = 2;
+    rs->return_records = xcalloc(2, sizeof(*rs->return_records));
+    rs->return_records[0].return_addr = -1;
+    rs->return_records[1].caller_func = xstrdup("main");
+    rs->return_records[1].crc = 111;
+    rs->return_records[1].return_addr = 0x0e;
+    rs->return_records[1].local_addr = 0x0e;
+    rs->ip.caller_func = xstrdup("on_click");
+    rs->ip.crc = 222;
+    rs->ip.return_addr = 0x24;
+    rs->ip.local_addr = 0x04;
+    rs->stack_size = 3;
+    rs->stack = xcalloc(3, sizeof(int32_t));
+    rs->stack[0] = 99; rs->stack[1] = 3; rs->stack[2] = 555;
+    rs->nr_func_names = 2;
+    rs->func_names = xcalloc(2, sizeof(char *));
+    rs->func_names[0] = xstrdup("main");
+    rs->func_names[1] = xstrdup("on_click");
+
+    char *src_path = savedir_path("r03_src.asd");
+    char *dst_path = savedir_path("r03_dst.asd");
+    char *dst2_path = savedir_path("r03_dst2.asd");
+    FILE *fp = fopen(src_path, "wb");
+    assert(fp && rsave_write(rs, fp, false, 1) == SAVEFILE_SUCCESS);
+    fclose(fp);
+    rsave_free(rs);
+
+    assert(savedata_file_has_xsystem4_only_state(src_path) == true);
+    assert(savedata_export_pc_file_with_ain(src_path, dst_path, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_path) == false);
+
+    /* Verify converted RSM payload */
+    enum savefile_error err = SAVEFILE_SUCCESS;
+    struct rsave *out = rsave_read(dst_path, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    /* 1. ADL converted to packed "ADL\0" v1 with decoded 2-byte GBK bytes (0xa1, 0xbe) */
+    struct rsave_heap_array *out_adl = out->heap[1];
+    assert(out_adl->tag == RSAVE_ARRAY && out_adl->nr_slots >= 6);
+    assert((uint32_t)out_adl->slots[0] == 0x004c4441u);
+    assert(out_adl->slots[1] == 1 && out_adl->slots[2] == 1);
+    uint8_t adl_raw[128];
+    for (int i = 0; i < out_adl->nr_slots; i++)
+        LittleEndian_putDW(adl_raw, (size_t)i * 4, (uint32_t)out_adl->slots[i]);
+    assert(adl_raw[16] == 0xa1 && adl_raw[17] == 0xbe && adl_raw[18] == 'O' && adl_raw[19] == 'K' && adl_raw[20] == 0);
+    /* 2. XPE converted to native zlib PartsEngine v7 */
+    struct rsave_heap_array *out_pe = out->heap[2];
+    assert(out_pe->tag == RSAVE_ARRAY && out_pe->nr_slots >= 3);
+    assert(((uint32_t)out_pe->slots[1] & 0xffu) == 0x78u);
+    uLongf ulen = (uLongf)(uint32_t)out_pe->slots[0];
+    size_t clen = (size_t)(out_pe->nr_slots - 1) * 4;
+    uint8_t *comp = malloc(clen), *raw = malloc(ulen);
+    for (int i = 1; i < out_pe->nr_slots; i++)
+        LittleEndian_putDW(comp, (size_t)(i - 1) * 4, (uint32_t)out_pe->slots[i]);
+    assert(uncompress(raw, &ulen, comp, (uLong)clen) == Z_OK);
+    assert(LittleEndian_getDW(raw, 0) == 7);
+    free(comp); free(raw);
+    /* 3. Missing DG_CALL cursor (1) inserted right after dg_slot (3)! */
+    assert(out->stack_size == 4);
+    assert(out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 1 && out->stack[3] == 555);
+    rsave_free(out);
+
+    /* 4. Idempotency: 2nd pass must produce byte-identical output (zero duplicate cursor!) */
+    assert(savedata_export_pc_file_with_ain(dst_path, dst2_path, ain_path));
+    size_t l1 = 0, l2 = 0;
+    uint8_t *b1 = file_read(dst_path, &l1);
+    uint8_t *b2 = file_read(dst2_path, &l2);
+    assert(b1 && b2 && l1 == l2 && memcmp(b1, b2, l1) == 0);
+    free(b1); free(b2);
+
+    /* 5. Standalone unpacked ADL v2 is flagged as xsystem4-only before conversion */
+    struct rsave *rs_adl_only = xcalloc(1, sizeof(*rs_adl_only));
+    rs_adl_only->version = 9;
+    rs_adl_only->key = xstrdup("R03");
+    rs_adl_only->ip.return_addr = -1;
+    rs_adl_only->nr_call_frames = 1;
+    rs_adl_only->call_frames = xcalloc(1, sizeof(*rs_adl_only->call_frames));
+    rs_adl_only->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM;
+    rs_adl_only->call_frames[0].local_ptr = -1;
+    rs_adl_only->call_frames[0].struct_ptr = -1;
+    rs_adl_only->nr_heap_objs = 2;
+    rs_adl_only->heap = xcalloc(2, sizeof(void *));
+    struct rsave_heap_frame *g2 = xcalloc(1, sizeof(*g2));
+    g2->tag = RSAVE_GLOBALS; g2->ref = 1; g2->seq = 1;
+    g2->func.id = -1;
+    rs_adl_only->heap[0] = g2;
+    rs_adl_only->heap[1] = build_adl_v2();
+    char *adl_only_path = savedir_path("adl_v2_only.asd");
+    fp = fopen(adl_only_path, "wb");
+    assert(fp && rsave_write(rs_adl_only, fp, false, 1) == SAVEFILE_SUCCESS);
+    fclose(fp);
+    rsave_free(rs_adl_only);
+    assert(savedata_file_has_xsystem4_only_state(adl_only_path) == true);
+
+    /* 6. Unconvertible XPE (active 3DLayer) stays unconverted and remains flagged xsystem4-only */
+    struct rsave *rs_3d = xcalloc(1, sizeof(*rs_3d));
+    rs_3d->version = 9;
+    rs_3d->key = xstrdup("R03");
+    rs_3d->ip.return_addr = -1;
+    rs_3d->nr_call_frames = 1;
+    rs_3d->call_frames = xcalloc(1, sizeof(*rs_3d->call_frames));
+    rs_3d->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM;
+    rs_3d->call_frames[0].local_ptr = -1;
+    rs_3d->call_frames[0].struct_ptr = -1;
+    rs_3d->nr_heap_objs = 2;
+    rs_3d->heap = xcalloc(2, sizeof(void *));
+    struct rsave_heap_frame *g3 = xcalloc(1, sizeof(*g3));
+    g3->tag = RSAVE_GLOBALS; g3->ref = 1; g3->seq = 1;
+    g3->func.id = -1;
+    rs_3d->heap[0] = g3;
+    rs_3d->heap[1] = build_xpe_v37(true);
+    char *src_3d = savedir_path("xpe_3d_src.asd");
+    char *dst_3d = savedir_path("xpe_3d_dst.asd");
+    fp = fopen(src_3d, "wb");
+    assert(fp && rsave_write(rs_3d, fp, false, 1) == SAVEFILE_SUCCESS);
+    fclose(fp);
+    rsave_free(rs_3d);
+    assert(savedata_export_pc_file_with_ain(src_3d, dst_3d, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_3d) == true);
+
+    free(ain_path); free(src_path); free(dst_path); free(dst2_path);
+    free(adl_only_path); free(src_3d); free(dst_3d);
+    puts("RSM_PC_EXPORT_OK");
+    return 0;
+}
+"""
+            out = self.run_harness(harness, args=[str(tmp_path)])
+            self.assertEqual(out.strip(), "RSM_PC_EXPORT_OK")
+
 
 if __name__ == "__main__":
     unittest.main()
