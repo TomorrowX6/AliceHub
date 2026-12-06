@@ -30,6 +30,9 @@
 
 #include "gfx/gfx.h"
 #include "gfx/font.h"
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #ifdef ALICEHUB_IOS
 #include "sact.h"
 #endif
@@ -58,6 +61,11 @@ struct font *font_fnl[MAX_FNL_FONTS] = {0};
 
 // Controls whether edge widths are taken into account during text layout.
 bool gfx_text_advance_edges = false;
+
+// Set when a font picked by the user (--font-gothic/--font-mincho) could not be loaded
+// and the engine fell back to its built-in font. Queried by the Android UI so it can
+// tell the player whether the chosen font is actually in use.
+static bool user_font_failed = false;
 
 #ifdef __SWITCH__
 extern struct font *ft_font_load_switch_shared(bool prefer_sc);
@@ -136,8 +144,28 @@ static struct font *load_font(enum font_face type)
 	struct font *font;
 	bool use_sc_fonts = sys4_text_is_gbk || sys4_has_mai_word_table();
 	// user specified font
-	if (config.font_paths[type] && (font = ft_font_load(config.font_paths[type])))
+	if (config.font_paths[type] && (font = ft_font_load(config.font_paths[type]))) {
+#ifdef __ANDROID__
+		// The picked font may not cover every glyph the game uses (kana, CJK
+		// punctuation, symbols); fall back to a system CJK face for those instead of
+		// rendering blanks.
+		for (size_t i = 0; i < sizeof(gbk_gothic_paths) / sizeof(gbk_gothic_paths[0]); i++) {
+			if (!strcmp(gbk_gothic_paths[i], config.font_paths[type]))
+				continue;
+			struct font *fallback = ft_font_load(gbk_gothic_paths[i]);
+			if (fallback) {
+				ft_font_set_fallback(font, fallback);
+				break;
+			}
+		}
+#endif
 		return font;
+	}
+	if (config.font_paths[type]) {
+		// The user picked this font but FreeType could not open it; the engine keeps
+		// going with its built-in font instead of showing no text at all.
+		user_font_failed = true;
+	}
 #if defined(ALICEHUB_IOS) || defined(ALICEHUB_LINUX)
 	// platform default set by the launcher
 	const char *env_font = getenv(default_font_env[use_sc_fonts][type]);
@@ -211,7 +239,9 @@ static uint32_t read_le32(const uint8_t *p)
 
 static bool fnl_uses_ttf_substitute(void)
 {
-	return sys4_text_is_gbk || sys4_has_mai_word_table() || !config.fnl_path;
+	// A font picked by the user always wins over the game's .fnl bitmap faces.
+	return sys4_text_is_gbk || sys4_has_mai_word_table() || !config.fnl_path
+		|| config.font_paths[FONT_GOTHIC] || config.font_paths[FONT_MINCHO];
 }
 
 static void set_fnl_substitute_scales(const float *scales, unsigned count)
@@ -1000,3 +1030,28 @@ const char *gfx_get_font_name(void)
 		return sys4_text_is_gbk ? gbk_ms_mincho_name : mincho_name;
 	return sys4_text_is_gbk ? gbk_ms_gothic_name : gothic_name;
 }
+
+/*
+ * Status of the font picked in the Android font settings. The UI polls this after the
+ * game starts to tell the player whether their font is really in use.
+ * 0 = no custom font requested, 1 = loading, 2 = custom font loaded,
+ * 3 = custom font could not be loaded, built-in font is used instead.
+ */
+int gfx_user_font_status(void)
+{
+	if (!config.font_paths[FONT_GOTHIC] && !config.font_paths[FONT_MINCHO])
+		return 0;
+	if (!font_initialized)
+		return 1;
+	return user_font_failed ? 3 : 2;
+}
+
+#ifdef __ANDROID__
+JNIEXPORT jint JNICALL
+Java_io_github_kichikuou_xsystem4_FontStatusBridge_nativeGetFontStatus(JNIEnv *env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)gfx_user_font_status();
+}
+#endif

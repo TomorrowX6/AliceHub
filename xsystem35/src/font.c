@@ -100,6 +100,30 @@ static struct {
 	size_t size;
 } gz_font_cache[GZ_FONT_CACHE_MAX];
 
+// Font picked in the Android font settings (-ttfont_gothic/-ttfont_mincho). The UI
+// polls font_user_font_status() after launch to tell the player whether it loaded.
+static const char *user_font_name[FONTTYPEMAX];
+static bool user_font_requested;
+static bool user_font_loaded;
+static bool user_font_failed;
+
+void font_note_user_font(FontType type, const char *path) {
+	if (type >= FONTTYPEMAX || !path || !path[0])
+		return;
+	user_font_requested = true;
+	user_font_name[type] = path;
+}
+
+int font_user_font_status(void) {
+	if (!user_font_requested)
+		return 0;
+	if (user_font_failed)
+		return 3;
+	if (user_font_loaded)
+		return 2;
+	return 1;
+}
+
 static bool has_gz_suffix(const char *path) {
 	size_t len = path ? strlen(path) : 0;
 	return len > 3 && strcmp(path + len - 3, ".gz") == 0;
@@ -466,6 +490,13 @@ static bool font_select(FontSpec spec, Font *font) {
 		this.face[spec.type] = open_face(this.name[spec.type], this.index[spec.type]);
 		this.face_is_fallback[spec.type] = false;
 		this.face_has_chs[spec.type] = 0;
+		if (user_font_name[spec.type] && this.name[spec.type] &&
+		    !strcmp(this.name[spec.type], user_font_name[spec.type])) {
+			if (this.face[spec.type])
+				user_font_loaded = true;
+			else
+				user_font_failed = true;
+		}
 		if (!this.face[spec.type]) {
 			const char *fallback_name = spec.type == FONT_MINCHO ? DEFAULT_MINCHO_TTF : DEFAULT_GOTHIC_TTF;
 			FT_Face fallback = get_fallback_face(spec.type);
