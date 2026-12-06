@@ -11825,6 +11825,9 @@ object GameCatalog {
         val launchTarget = System4BootEntry.resolveLaunchTarget(item.path, selectedBootEntry)
         val effectiveBootEntry = selectedBootEntry.takeIf { it.isNotBlank() && it in System4BootEntry.listEntries(item.path) }.orEmpty()
         val selectedEncoding = if (isLegacySys3) GameTextEncoding.AUTO else GameTextEncoding.get(activity, item.path)
+        // Resolve the font in the UI process: the engine runs in ":game" and reads the
+        // selection from this intent instead of the shared preferences.
+        val selectedFont = if (isLegacySys3) null else GameFontSettings.resolveFontPath(activity, item.path)
         val saveDir = Item.resolveSaveDirForTarget(activity, item.path, launchTarget).also { it.mkdirs() }
         val targetRoot = item.path.path
         val running = isGameProcessRunning(activity)
@@ -11847,7 +11850,7 @@ object GameCatalog {
                     waitForGameProcessExit(
                         activity = activity,
                         onExited = {
-                            startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding)
+                            startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
                         }
                     )
                 }
@@ -11861,13 +11864,13 @@ object GameCatalog {
             waitForGameProcessExit(
                 activity = activity,
                 onExited = {
-                    startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding)
+                    startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
                 }
             )
             return
         }
 
-        startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding)
+        startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
     }
 
     fun killRunningGameProcess(context: Context) {
@@ -11927,7 +11930,8 @@ object GameCatalog {
         gameRoot: String,
         saveDir: String,
         bootEntry: String = "",
-        textEncoding: String = GameTextEncoding.AUTO
+        textEncoding: String = GameTextEncoding.AUTO,
+        gameFont: String? = null
     ) {
         val normalizedEncoding = GameTextEncoding.normalize(textEncoding)
         val i = Intent().apply {
@@ -11941,6 +11945,8 @@ object GameCatalog {
             if (normalizedEncoding.isNotEmpty()) {
                 putExtra(XSystem4Activity.EXTRA_TEXT_ENCODING, normalizedEncoding)
             }
+            // Always present so a running game can tell "default font" from "no change".
+            putExtra(XSystem4Activity.EXTRA_GAME_FONT, gameFont.orEmpty())
         }
         context.startActivity(i)
     }
