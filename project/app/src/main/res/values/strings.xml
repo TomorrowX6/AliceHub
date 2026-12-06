@@ -72,7 +72,7 @@
     <string name="font_settings_empty">No fonts yet. Tap "Import Font" to add a .ttf/.otf file.</string>
     <string name="font_settings_applied">Now using %1$s for this game</string>
     <string name="font_settings_reset_done">Switched back to the system default font</string>
-    <string name="font_settings_restart_hint">The game is running. Restart the game to apply the font.</string>
+    <string name="font_settings_restart_hint">The game is running. Quit the game and relaunch it from the hub to apply the font.</string>
     <string name="font_settings_import_done">Imported font: %1$s</string>
     <string name="font_settings_import_failed">Import failed: %1$s</string>
     <string name="font_import_unsupported">Please choose a .ttf, .otf, .ttc or .otc font file</string>

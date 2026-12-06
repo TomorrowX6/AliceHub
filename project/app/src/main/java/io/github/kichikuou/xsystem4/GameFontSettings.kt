@@ -27,6 +27,10 @@ object GameFontSettings {
     /** Key used to store one game's selection: the game directory name. */
     fun gameKey(gameDir: File?): String? = gameDir?.name?.takeIf { it.isNotBlank() }
 
+    /** Non-empty marker persisted for the running `:game` process so relaunch detection distinguishes default from absent. */
+    fun runningMarkerValue(fontPath: String?): String =
+        fontPath?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
+
     fun isSupportedFontName(fileName: String?): Boolean {
         val name = fileName?.trim().orEmpty()
         val dot = name.lastIndexOf('.')
@@ -140,7 +144,7 @@ object GameFontSettings {
                 throw IOException("The selected font file is empty")
             }
             val existing = File(root, safeName)
-            if (existing.isFile && existing.length() == temp.length()) {
+            if (existing.isFile && filesHaveSameContent(existing, temp)) {
                 return existing
             }
             val target = if (existing.exists()) nextAvailableTarget(root, safeName) else existing
@@ -153,6 +157,35 @@ object GameFontSettings {
                 temp.delete()
             }
         }
+    }
+
+    private fun filesHaveSameContent(first: File, second: File): Boolean {
+        if (first.length() != second.length()) return false
+        first.inputStream().buffered().use { a ->
+            second.inputStream().buffered().use { b ->
+                val bufA = ByteArray(64 * 1024)
+                val bufB = ByteArray(64 * 1024)
+                while (true) {
+                    val nA = readChunk(a, bufA)
+                    val nB = readChunk(b, bufB)
+                    if (nA != nB) return false
+                    if (nA == 0) return true
+                    for (i in 0 until nA) {
+                        if (bufA[i] != bufB[i]) return false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readChunk(input: java.io.InputStream, buf: ByteArray): Int {
+        var total = 0
+        while (total < buf.size) {
+            val n = input.read(buf, total, buf.size - total)
+            if (n < 0) break
+            total += n
+        }
+        return total
     }
 
     private fun nextAvailableTarget(root: File, name: String): File {
@@ -186,7 +219,7 @@ object GameFontSettings {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             return uri.lastPathSegment
         }
-        return try {
+        val queried = try {
             context.contentResolver.query(
                 uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
             )?.use { cursor ->
@@ -199,5 +232,6 @@ object GameFontSettings {
         } catch (_: Throwable) {
             null
         }
+        return queried ?: uri.lastPathSegment?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
     }
 }

@@ -115,13 +115,31 @@ public class GameFontSettingsTest {
         assertEquals(first.getAbsolutePath(), second.getAbsolutePath());
         assertEquals(1, GameFontSettings.INSTANCE.listFonts(context).size());
 
-        // A different file with the same name is stored under a new name.
+        // A different file with the same name and exact same length is NOT deduplicated.
+        File sameLenDir = tmp.newFolder("sameLen");
+        File sameLen = new File(sameLenDir, "My Font.ttf");
+        write(sameLen, "FAKE-FONT-DATA");
+        assertEquals(source.length(), sameLen.length());
+        File sameLenImported = GameFontSettings.INSTANCE.importFont(context, Uri.fromFile(sameLen));
+        assertEquals("My Font (1).ttf", sameLenImported.getName());
+        assertEquals("FAKE-FONT-DATA", new String(Files.readAllBytes(sameLenImported.toPath()), StandardCharsets.UTF_8));
+        assertEquals("fake-font-data", new String(Files.readAllBytes(first.toPath()), StandardCharsets.UTF_8));
+        assertEquals(2, GameFontSettings.INSTANCE.listFonts(context).size());
+
+        // A different file with the same name and different length is also stored under a new name.
         File otherDir = tmp.newFolder("other");
         File other = new File(otherDir, "My Font.ttf");
         write(other, "different-font-data-longer");
         File renamed = GameFontSettings.INSTANCE.importFont(context, Uri.fromFile(other));
-        assertEquals("My Font (1).ttf", renamed.getName());
-        assertEquals(2, GameFontSettings.INSTANCE.listFonts(context).size());
+        assertEquals("My Font (2).ttf", renamed.getName());
+        assertEquals(3, GameFontSettings.INSTANCE.listFonts(context).size());
+    }
+
+    @Test
+    public void runningFontMarkerTracksDefaultAndCustomPaths() {
+        assertEquals("default", GameFontSettings.INSTANCE.runningMarkerValue(null));
+        assertEquals("default", GameFontSettings.INSTANCE.runningMarkerValue("   "));
+        assertEquals("/fonts/a.ttf", GameFontSettings.INSTANCE.runningMarkerValue("/fonts/a.ttf"));
     }
 
     @Test(expected = IllegalArgumentException.class)

@@ -71,7 +71,7 @@
     <string name="font_settings_empty">フォントがありません。「フォントを追加」から .ttf/.otf ファイルを追加してください</string>
     <string name="font_settings_applied">%1$s をこのゲームのフォントに設定しました</string>
     <string name="font_settings_reset_done">システム標準フォントに戻しました</string>
-    <string name="font_settings_restart_hint">ゲーム起動中です。再起動後にフォントが反映されます</string>
+    <string name="font_settings_restart_hint">ゲーム起動中です。ゲームを終了し、ランチャーから起動し直すとフォントが反映されます</string>
     <string name="font_settings_import_done">フォントを追加しました：%1$s</string>
     <string name="font_settings_import_failed">追加に失敗しました：%1$s</string>
     <string name="font_import_unsupported">.ttf、.otf、.ttc、.otc 形式のフォントファイルを選択してください</string>

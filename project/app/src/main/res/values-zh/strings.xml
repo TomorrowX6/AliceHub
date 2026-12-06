@@ -71,7 +71,7 @@
     <string name="font_settings_empty">字体目录为空，点击「导入字体」添加字体文件</string>
     <string name="font_settings_applied">已将 %1$s 设为该游戏的字体</string>
     <string name="font_settings_reset_done">已恢复为系统默认字体</string>
-    <string name="font_settings_restart_hint">游戏正在运行，重新启动游戏后字体才会生效</string>
+    <string name="font_settings_restart_hint">游戏正在运行，请退出游戏并从启动器重新进入以应用新字体</string>
     <string name="font_settings_import_done">已导入字体：%1$s</string>
     <string name="font_settings_import_failed">导入失败：%1$s</string>
     <string name="font_import_unsupported">请选择 .ttf、.otf、.ttc 或 .otc 格式的字体文件</string>

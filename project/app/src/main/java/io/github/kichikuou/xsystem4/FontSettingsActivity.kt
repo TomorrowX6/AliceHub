@@ -210,9 +210,16 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
             getString(R.string.font_settings_applied, file.name)
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        if (isGameProcessRunning(this)) {
+        if (isCurrentGameRunning()) {
             Toast.makeText(this, R.string.font_settings_restart_hint, Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun isCurrentGameRunning(): Boolean {
+        if (!isGameProcessRunning(this)) return false
+        val key = gameKey ?: return true
+        val runningRoot = GameCatalog.getRunningGameRoot(this) ?: return true
+        return File(runningRoot).name.equals(key, ignoreCase = true)
     }
 
     /**
@@ -293,7 +300,7 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
                         getString(R.string.font_settings_import_done, chosen.name),
                         Toast.LENGTH_SHORT
                     ).show()
-                    if (isGameProcessRunning(this)) {
+                    if (isCurrentGameRunning()) {
                         Toast.makeText(this, R.string.font_settings_restart_hint, Toast.LENGTH_LONG).show()
                     }
                 } else {
@@ -327,7 +334,7 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
         if (wasSelected) {
             GameFontSettings.setSelectedFont(this, gameKey, null)
             Toast.makeText(this, R.string.font_delete_in_use, Toast.LENGTH_SHORT).show()
-            if (isGameProcessRunning(this)) {
+            if (isCurrentGameRunning()) {
                 Toast.makeText(this, R.string.font_settings_restart_hint, Toast.LENGTH_LONG).show()
             }
         }

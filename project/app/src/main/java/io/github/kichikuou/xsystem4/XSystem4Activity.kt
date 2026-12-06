@@ -462,6 +462,7 @@ class XSystem4Activity : SDLActivity() {
         GameCatalog.writeRunningGameRoot(this, root)
         if (!isLegacySystem3Game) {
             GameCatalog.writeRunningTextEncoding(this, textEncoding)
+            GameCatalog.writeRunningGameFont(this, launchedGameFont)
             if (!isSystem3xGame()) {
                 GameCatalog.writeRunningLaunchTarget(this, resolveSystem4LaunchArg(root, bootEntry))
             }
@@ -1695,6 +1696,7 @@ class XSystem4Activity : SDLActivity() {
                     )
             } == true
             GameCatalog.writeRunningTextEncoding(this, launchedTextEncoding)
+            GameCatalog.writeRunningGameFont(this, launchedGameFont)
             val baseArgs = if (isSys39) {
                 mutableListOf("-gamedir", gameRoot, "-savedir", saveFolder, "-saveformat", "system39")
             } else {
@@ -1706,6 +1708,7 @@ class XSystem4Activity : SDLActivity() {
         val launchTarget = resolveSystem4LaunchArg(gameRoot, launchedBootEntry)
         GameCatalog.writeRunningLaunchTarget(this, launchTarget)
         GameCatalog.writeRunningTextEncoding(this, launchedTextEncoding)
+        GameCatalog.writeRunningGameFont(this, launchedGameFont)
         val baseArgs = mutableListOf("--save-folder", saveFolder, "--save-format=rsm")
         appendGameFontArgs(baseArgs, launchedGameFont, system35 = false)
         baseArgs.add(launchTarget)

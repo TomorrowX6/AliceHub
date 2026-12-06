@@ -1504,6 +1504,7 @@ object GameCatalog {
     private const val RUNNING_GAME_FILE = ".running_game_root"
     private const val RUNNING_LAUNCH_TARGET_FILE = ".running_launch_target"
     private const val RUNNING_TEXT_ENCODING_FILE = ".running_text_encoding"
+    private const val RUNNING_GAME_FONT_FILE = ".running_game_font"
     private val RANCE01_CN_ALIAS_REGEX = Regex("(?<![0-9０-９])兰斯0?1(?![0-9０-９])")
     private val RANCE02_CN_ALIAS_REGEX = Regex("(?<![0-9０-９])兰斯0?2(?![0-9０-９])")
     private val RANCE03_CN_ALIAS_REGEX = Regex("(?<![0-9０-９])兰斯0?3(?![0-9０-９])")
@@ -11703,6 +11704,14 @@ object GameCatalog {
         }
     }
 
+    fun writeRunningGameFont(context: Context, fontPath: String?) {
+        try {
+            File(context.filesDir, RUNNING_GAME_FONT_FILE)
+                .writeText(GameFontSettings.runningMarkerValue(fontPath), Charsets.UTF_8)
+        } catch (_: Throwable) {
+        }
+    }
+
     fun clearRunningGameRoot(context: Context) {
         try {
             File(context.filesDir, RUNNING_GAME_FILE).delete()
@@ -11714,6 +11723,10 @@ object GameCatalog {
         }
         try {
             File(context.filesDir, RUNNING_TEXT_ENCODING_FILE).delete()
+        } catch (_: Throwable) {
+        }
+        try {
+            File(context.filesDir, RUNNING_GAME_FONT_FILE).delete()
         } catch (_: Throwable) {
         }
     }
@@ -11738,6 +11751,19 @@ object GameCatalog {
         }
         return try {
             val f = File(context.filesDir, RUNNING_TEXT_ENCODING_FILE)
+            if (f.isFile) f.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() } else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun getRunningGameFont(context: Context): String? {
+        if (!isGameProcessRunning(context)) {
+            clearRunningGameRoot(context)
+            return null
+        }
+        return try {
+            val f = File(context.filesDir, RUNNING_GAME_FONT_FILE)
             if (f.isFile) f.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() } else null
         } catch (_: Throwable) {
             null
@@ -11834,10 +11860,12 @@ object GameCatalog {
         val runningRoot = if (running) getRunningGameRoot(activity) else null
         val runningTarget = if (running) getRunningLaunchTarget(activity) else null
         val runningEncoding = if (running) getRunningTextEncoding(activity) else null
+        val runningFont = if (running) getRunningGameFont(activity) else null
         val targetMismatch = runningRoot != null && (
             runningRoot != targetRoot ||
                 (!isSystem3xGameDir(item.path) && !isLegacySys3 && runningTarget != null && runningTarget != launchTarget.path) ||
-                (!isLegacySys3 && runningEncoding != null && runningEncoding != GameTextEncoding.runningMarkerValue(selectedEncoding))
+                (!isLegacySys3 && runningEncoding != null && runningEncoding != GameTextEncoding.runningMarkerValue(selectedEncoding)) ||
+                (!isLegacySys3 && runningFont != null && runningFont != GameFontSettings.runningMarkerValue(selectedFont))
             )
 
         if (running && targetMismatch) {

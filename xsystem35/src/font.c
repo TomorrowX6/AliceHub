@@ -81,6 +81,7 @@ static struct {
 	int index[FONTTYPEMAX];
 	FT_Face face[FONTTYPEMAX];  // opened on first use, shared between all sizes
 	bool face_is_fallback[FONTTYPEMAX];
+	bool face_is_user[FONTTYPEMAX];
 	int8_t face_has_chs[FONTTYPEMAX];  // 0 = unchecked, 1 = has 0x8fd9, -1 = missing
 	FT_Face fallback_face[FONTTYPEMAX][2];  // [0] default/SJIS, [1] GBK/UTF8 (SC)
 	bool fallback_checked[FONTTYPEMAX][2];
@@ -102,7 +103,7 @@ static struct {
 
 // Font picked in the Android font settings (-ttfont_gothic/-ttfont_mincho). The UI
 // polls font_user_font_status() after launch to tell the player whether it loaded.
-static const char *user_font_name[FONTTYPEMAX];
+static char *user_font_name[FONTTYPEMAX];
 static bool user_font_requested;
 static bool user_font_loaded;
 static bool user_font_failed;
@@ -110,16 +111,18 @@ static bool user_font_failed;
 void font_note_user_font(FontType type, const char *path) {
 	if (type >= FONTTYPEMAX || !path || !path[0])
 		return;
-	user_font_requested = true;
-	user_font_name[type] = path;
+	free(user_font_name[type]);
+	user_font_name[type] = strdup(path);
+	if (user_font_name[type])
+		__atomic_store_n(&user_font_requested, true, __ATOMIC_RELEASE);
 }
 
 int font_user_font_status(void) {
-	if (!user_font_requested)
+	if (!__atomic_load_n(&user_font_requested, __ATOMIC_ACQUIRE))
 		return 0;
-	if (user_font_failed)
+	if (__atomic_load_n(&user_font_failed, __ATOMIC_ACQUIRE))
 		return 3;
-	if (user_font_loaded)
+	if (__atomic_load_n(&user_font_loaded, __ATOMIC_ACQUIRE))
 		return 2;
 	return 1;
 }
@@ -489,13 +492,16 @@ static bool font_select(FontSpec spec, Font *font) {
 	if (!this.face[spec.type]) {
 		this.face[spec.type] = open_face(this.name[spec.type], this.index[spec.type]);
 		this.face_is_fallback[spec.type] = false;
+		this.face_is_user[spec.type] = false;
 		this.face_has_chs[spec.type] = 0;
 		if (user_font_name[spec.type] && this.name[spec.type] &&
 		    !strcmp(this.name[spec.type], user_font_name[spec.type])) {
-			if (this.face[spec.type])
-				user_font_loaded = true;
-			else
-				user_font_failed = true;
+			if (this.face[spec.type]) {
+				this.face_is_user[spec.type] = true;
+				__atomic_store_n(&user_font_loaded, true, __ATOMIC_RELEASE);
+			} else {
+				__atomic_store_n(&user_font_failed, true, __ATOMIC_RELEASE);
+			}
 		}
 		if (!this.face[spec.type]) {
 			const char *fallback_name = spec.type == FONT_MINCHO ? DEFAULT_MINCHO_TTF : DEFAULT_GOTHIC_TTF;
@@ -512,11 +518,11 @@ static bool font_select(FontSpec spec, Font *font) {
 		}
 	}
 	FT_Face face = this.face[spec.type];
-	// GBK always denotes Simplified Chinese, so replace an incomplete primary
-	// face with the SC fallback font. UTF-8 is encoding-only (used by Japanese,
-	// Latin, and Chinese games alike), so preserve the configured primary face
-	// here and fall back per-glyph in get_glyph().
-	if (this.encoding == GBK || chs_tbl_is_loaded()) {
+	// GBK always denotes Simplified Chinese, so replace an incomplete default
+	// primary face with the SC fallback font. Keep an explicitly selected user
+	// override as primary so its covered glyphs render directly and only missing
+	// codepoints fall back per-glyph in get_glyph().
+	if (!this.face_is_user[spec.type] && (this.encoding == GBK || chs_tbl_is_loaded())) {
 		if (this.face_has_chs[spec.type] == 0)
 			this.face_has_chs[spec.type] = FT_Get_Char_Index(face, 0x8fd9) != 0 ? 1 : -1;
 		if (this.face_has_chs[spec.type] < 0) {
@@ -808,6 +814,7 @@ static void clear_primary_face(FontType type) {
 	}
 	this.face[type] = NULL;
 	this.face_is_fallback[type] = false;
+	this.face_is_user[type] = false;
 	this.face_has_chs[type] = 0;
 }
 
@@ -827,6 +834,13 @@ void font_fini(void) {
 		gz_font_cache[i].data = NULL;
 		gz_font_cache[i].size = 0;
 	}
+	for (int i = 0; i < FONTTYPEMAX; i++) {
+		free(user_font_name[i]);
+		user_font_name[i] = NULL;
+	}
+	__atomic_store_n(&user_font_requested, false, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_font_loaded, false, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_font_failed, false, __ATOMIC_RELEASE);
 	memset(&this, 0, sizeof(this));
 	this.encoding = SHIFT_JIS;
 }
