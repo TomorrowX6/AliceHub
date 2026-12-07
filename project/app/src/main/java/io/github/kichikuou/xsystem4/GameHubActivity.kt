@@ -422,18 +422,23 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         ) { result ->
             if (isFinishing || isDestroyed) return@linkDirectoryAsync
             if (result.error == null) {
-                result.addedGames.firstOrNull()?.path?.let { linkedPath ->
-                    if (descriptor.id.startsWith(GameCatalog.PREFIX_CUSTOM)) {
-                        val linkedNorm = LinkedGameStorage.normalizePathString(linkedPath)
-                        val linkedItem = (0 until gameList.size)
-                            .map { gameList[it] }
-                            .firstOrNull { LinkedGameStorage.normalizePath(it.path) == linkedNorm }
-                        if (linkedItem != null) {
-                            gameId = GameCatalog.classifyItem(linkedItem)
-                        }
+                val isCustomHub = descriptor.id.startsWith(GameCatalog.PREFIX_CUSTOM)
+                if (!isCustomHub) {
+                    result.addedGames.firstOrNull()?.path?.let { linkedPath ->
+                        selectedPath = linkedPath
+                        persistSelectedInstancePath(gameId, selectedPath)
                     }
-                    selectedPath = linkedPath
-                    persistSelectedInstancePath(gameId, selectedPath)
+                } else if (result.addedGames.size == 1) {
+                    val linkedPath = result.addedGames[0].path
+                    val linkedNorm = LinkedGameStorage.normalizePathString(linkedPath)
+                    val linkedItem = (0 until gameList.size)
+                        .map { gameList[it] }
+                        .firstOrNull { LinkedGameStorage.normalizePath(it.path) == linkedNorm }
+                    if (linkedItem != null) {
+                        gameId = GameCatalog.classifyItem(linkedItem)
+                        selectedPath = linkedPath
+                        persistSelectedInstancePath(gameId, selectedPath)
+                    }
                 }
                 rebindGameState()
                 refreshUi()

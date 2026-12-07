@@ -417,6 +417,21 @@ public class LinkedGameStorageTest {
             assertEquals(backupDir.getCanonicalPath(), linkedVal.getText().toString());
             TextView title = hub.findViewById(R.id.hub_title);
             assertEquals("Backup Custom", title.getText().toString());
+
+            // Linking an ambiguous folder with multiple games from a custom hub keeps the current hub intact.
+            File multiFolder = tmp.newFolder("multi_from_custom");
+            createFakeSystem4Game(new File(multiFolder, "Evenicle"), "Evenicle", "Evenicle.ain");
+            createFakeSystem4Game(new File(multiFolder, "OtherCustom"), "Other Custom", "OtherCustom.ain");
+            int countBefore = gameList.getSize();
+            hub.linkExternalDirectory$app_debug(multiFolder);
+            long multiDeadline = System.currentTimeMillis() + 5000L;
+            while (System.currentTimeMillis() < multiDeadline && gameList.getSize() < countBefore + 2) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                Thread.sleep(25);
+            }
+            assertEquals(countBefore + 2, gameList.getSize());
+            assertEquals(backupDir.getCanonicalPath(), linkedVal.getText().toString());
+            assertEquals("Backup Custom", title.getText().toString());
         }
     }
 
