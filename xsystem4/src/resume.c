@@ -2015,22 +2015,11 @@ static void record_resumed_dg_call_frames(const struct rsave *save)
 {
 	if (save->version >= 14 || ain->nr_delegates <= 0 || call_stack_ptr < 2)
 		return;
-	int dg_width = instruction_width(DG_CALL);
-	if (dg_width <= 0)
+	int top_fno = call_stack[call_stack_ptr - 1].fno;
+	int32_t top_pause_ip = (int32_t)ain->functions[top_fno].address + save->ip.local_addr;
+	if (top_pause_ip < 0 || (uint32_t)top_pause_ip > ain->code_size)
 		return;
-	for (int i = 0; i < call_stack_ptr - 1; i++) {
-		uint32_t ret = call_stack[i + 1].return_address;
-		uint32_t caller_addr = ain->functions[call_stack[i].fno].address;
-		if (ret >= (uint32_t)dg_width && ret <= ain->code_size
-				&& ret - (uint32_t)dg_width >= caller_addr
-				&& get_opcode(ret - (uint32_t)dg_width) == DG_CALL) {
-			int callee_obj = call_stack[i + 1].has_struct_page
-				? call_stack[i + 1].struct_page : -1;
-			vm_delegate_record_resumed_frame(
-				i + 1, ret - (uint32_t)dg_width,
-				call_stack[i + 1].fno, callee_obj);
-		}
-	}
+	vm_delegate_analyze_resumed_frames((uint32_t)top_pause_ip);
 }
 
 static enum savefile_error load_rsave_image(const char *key, const char *path)

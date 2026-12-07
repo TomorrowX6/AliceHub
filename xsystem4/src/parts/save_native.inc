@@ -1954,6 +1954,7 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 			parts_motion_restore_state(false, 0, -1);
 		}
 		parts_release_all();
+		ctrl_stack.active = 0;
 		if (!parts_current->background)
 			PE_SetClickMissSoundName(click_miss);
 	}
@@ -3320,6 +3321,7 @@ static bool npe_parse_r1_scene_pass(const uint8_t *raw, size_t raw_len, bool app
 			parts_motion_restore_state(false, 0, -1);
 		}
 		parts_release_all();
+		ctrl_stack.active = 0;
 		if (!parts_current->background)
 			PE_SetClickMissSoundName(click_miss);
 	}
@@ -3778,11 +3780,14 @@ static bool npe_state_is_native_supported(const struct parts_state *state, int m
 	case PARTS_NUMERAL:
 	case PARTS_HGAUGE:
 	case PARTS_VGAUGE:
-	case PARTS_FLAT:
 	case PARTS_MOVIE:
 	case PARTS_RECT_DETECTION:
 	case PARTS_LAYOUT_BOX:
 		return true;
+	case PARTS_FLAT:
+		return !state->flat.stopped
+			&& state->flat.begin_seek_frame == 0
+			&& state->flat.pending_seek_delta == 0;
 	case PARTS_3DLAYER:
 		return state->layer3d.plugin < 0;
 	case PARTS_CONSTRUCTION_PROCESS: {
@@ -3804,6 +3809,8 @@ static bool npe_state_is_native_supported(const struct parts_state *state, int m
 static bool npe_part_is_native_supported(const struct parts *p, int max_cproc_op)
 {
 	if (!p)
+		return false;
+	if (!p->enable_input)
 		return false;
 	if (p->panel || p->message_box)
 		return false;
@@ -4670,6 +4677,10 @@ static bool save_native_parts_scene(struct page **buffer, bool save_hidden, bool
 	enum npe_write_profile prof = npe_detect_write_profile();
 	if (prof == NPE_WRITE_NONE)
 		return false;
+	/* Native foreground scenes do not store global PE_SetEnableInput(false);
+	 * fall back to XPE so disabled global input round-trips losslessly. */
+	if (!backscene && !parts_current->background && !PE_IsEnableInput())
+		return false;
 
 	struct native_pe_writer w;
 	npe_writer_init(&w, prof);
@@ -4723,12 +4734,12 @@ static bool save_native_parts_scene(struct page **buffer, bool save_hidden, bool
 
 	/* Force-include live controller root / input_root parts in v7 so CGUIController refs stay valid */
 	if (w.version >= 1) {
-		int wanted[2 + PARTS_CONTROLLER_STACK_MAX];
+		int wanted[2 + 2 * PARTS_CONTROLLER_STACK_MAX];
 		int nr_wanted = 0;
 		wanted[nr_wanted++] = overlay_id;
 		if (ctrl_stack.overlay_input_root > 0)
 			wanted[nr_wanted++] = ctrl_stack.overlay_input_root;
-		for (int i = 0; i < ctrl_cnt && nr_wanted < (int)(sizeof(wanted) / sizeof(wanted[0])) - 2; i++) {
+		for (int i = 0; i < ctrl_cnt && nr_wanted <= (int)(sizeof(wanted) / sizeof(wanted[0])) - 2; i++) {
 			wanted[nr_wanted++] = ctrl_ids[i];
 			if (i < ctrl_stack.nr_controllers && ctrl_stack.input_roots[i] > 0)
 				wanted[nr_wanted++] = ctrl_stack.input_roots[i];
@@ -4783,6 +4794,33 @@ static bool save_native_parts_scene(struct page **buffer, bool save_hidden, bool
 			} else {
 				ctrl_input_roots[i] = next_synth++;
 				synth_ctrl_input[i] = true;
+			}
+		}
+
+		/* In v7, controller ownership is restored solely via root-descendant
+		 * traversal on reload. If a non-root part has no serialized parent
+		 * (e.g. pre-v2 detached parts or detached multi-controller parts),
+		 * fall back to XPE rather than dropping ownership or injecting
+		 * synthetic roots into pre-v2 parts_list. */
+		for (int i = 0; i < nr_ser; i++) {
+			const struct parts *p = ser_parts[i];
+			bool is_root = (p->no == overlay_id || p->no == overlay_input_root);
+			for (int c = 0; c < ctrl_cnt && !is_root; c++) {
+				if (p->no == ctrl_ids[c] || p->no == ctrl_input_roots[c])
+					is_root = true;
+			}
+			if (is_root)
+				continue;
+			bool has_ser_parent = p->parent && npe_int_set_contains(ser_nos, nr_ser, p->parent->no);
+			if (!has_ser_parent && (!parts_v2 || ctrl_cnt > 1 || p->controller_no != 0)) {
+				free(ser_parts);
+				free(ser_nos);
+				free(ctrl_ids);
+				free(ctrl_input_roots);
+				free(synth_ctrl_root);
+				free(synth_ctrl_input);
+				npe_writer_free(&w);
+				return false;
 			}
 		}
 	}

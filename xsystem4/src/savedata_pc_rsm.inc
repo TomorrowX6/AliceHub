@@ -20,6 +20,7 @@
 
 #include "system4/instructions.h"
 #include "system4/little_endian.h"
+#include "ain_stack_analysis.inc"
 
 #define RSM_PC_MAX_COUNT 1000000
 #define RSM_PC_MAX_UNCOMP (64u * 1024u * 1024u)
@@ -34,6 +35,7 @@ enum rsm_pc_pe_profile {
 
 struct rsm_pc_profile {
 	enum rsm_pc_pe_profile pe;
+	bool pe_verified;
 	bool adl_has_window;
 	bool adl_str_voices;
 };
@@ -290,8 +292,10 @@ static struct rsm_pc_profile rsm_detect_pc_profile(const struct rsave *rs, const
 					prof.pe = RSM_PE_PROF_V7_RANCE03;
 				else
 					prof.pe = RSM_PE_PROF_V7_EVENICLE;
+				prof.pe_verified = true;
 			} else if (rsm_lib_find_func(pe, "SaveWithoutHideParts") && !gui) {
 				prof.pe = RSM_PE_PROF_V0_RANCE09;
+				prof.pe_verified = true;
 			}
 		}
 		if (ant) {
@@ -679,7 +683,7 @@ static void rsm_xpe_part_free(struct rsm_xpe_part *p)
 }
 
 static bool rsm_read_xpe_state(struct rsm_ir *r, struct rsm_xpe_state *st,
-		int version, int max_cproc_op)
+		int version, int max_cproc_op, bool allow_movie)
 {
 	memset(st, 0, sizeof(*st));
 	st->type = rsm_ir_i32(r);
@@ -692,8 +696,9 @@ static bool rsm_read_xpe_state(struct rsm_ir *r, struct rsm_xpe_state *st,
 
 	switch (st->type) {
 	case 0: /* UNINIT */
-	case 10: /* MOVIE */
 		return true;
+	case 10: /* MOVIE */
+		return allow_movie;
 	case 1: /* CG */
 		st->i0 = rsm_ir_i32(r); /* cg_no */
 		st->str0 = rsm_ir_str(r, NULL);
@@ -852,12 +857,14 @@ static bool rsm_read_xpe_state(struct rsm_ir *r, struct rsm_xpe_state *st,
 		st->str0 = rsm_ir_str(r, NULL);
 		st->f0 = version >= 14 ? rsm_ir_f32(r) : 1.0f; /* fps_rate */
 		if (version >= 26) {
-			(void)rsm_ir_i32(r); /* stopped */
+			int32_t stopped = rsm_ir_i32(r);
 			(void)rsm_ir_i32(r); /* needs_advance */
 			(void)rsm_ir_f32(r); /* elapsed */
-			(void)rsm_ir_i32(r); /* begin_seek_frame */
-			(void)rsm_ir_i32(r); /* pending_seek_delta */
+			int32_t begin_seek_frame = rsm_ir_i32(r);
+			int32_t pending_seek_delta = rsm_ir_i32(r);
 			rsm_skip_flat_layer(r, 0);
+			if (stopped || begin_seek_frame != 0 || pending_seek_delta != 0)
+				return false;
 		}
 		return !r->err;
 	case 11: /* RECT_DETECTION */
@@ -888,7 +895,7 @@ static bool rsm_read_xpe_state(struct rsm_ir *r, struct rsm_xpe_state *st,
 }
 
 static bool rsm_read_xpe_part(struct rsm_ir *r, struct rsm_xpe_part *p,
-		int version, int max_cproc_op)
+		int version, int max_cproc_op, bool allow_movie)
 {
 	memset(p, 0, sizeof(*p));
 	p->parent_no = -1;
@@ -901,7 +908,7 @@ static bool rsm_read_xpe_part(struct rsm_ir *r, struct rsm_xpe_part *p,
 	p->no = rsm_ir_i32(r);
 	(void)rsm_ir_i32(r); /* active state */
 	for (int s = 0; s < 3; s++) {
-		if (!rsm_read_xpe_state(r, &p->states[s], version, max_cproc_op))
+		if (!rsm_read_xpe_state(r, &p->states[s], version, max_cproc_op, allow_movie))
 			return false;
 	}
 
@@ -927,7 +934,10 @@ static bool rsm_read_xpe_part(struct rsm_ir *r, struct rsm_xpe_part *p,
 	p->sprite_deform = rsm_ir_i32(r);
 	p->clickable = rsm_ir_i32(r);
 	if (version >= 11) (void)rsm_ir_i32(r); /* wheelable */
-	if (version >= 7)  (void)rsm_ir_i32(r); /* enable_input */
+	if (version >= 7) {
+		if (!rsm_ir_i32(r)) /* enable_input == false cannot round-trip natively */
+			return false;
+	}
 	p->on_cursor_sound = rsm_ir_i32(r);
 	p->on_click_sound = rsm_ir_i32(r);
 	if (version >= 8) {
@@ -1772,18 +1782,19 @@ static int32_t rsm_lookup_part(const struct rsm_pno_idx *tab, int32_t n, int32_t
 }
 
 static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
-		enum rsm_pc_pe_profile prof)
+		const struct rsm_pc_profile *prof)
 {
-	if (prof == RSM_PE_PROF_NONE)
+	if (!prof || prof->pe == RSM_PE_PROF_NONE)
 		return false;
 	const struct rsave_heap_array *a = rs->heap[heap_idx];
 	if (a->nr_slots < 10 || a->slots[0] != 'X' || a->slots[1] != 'P'
 			|| a->slots[2] != 'E' || a->slots[3] != 0)
 		return false;
 
-	int pe_ver = (prof == RSM_PE_PROF_V0_RANCE09) ? 0 : 7;
-	bool movie_21b = (prof != RSM_PE_PROF_V7_RANCE03);
-	int max_cproc_op = (prof == RSM_PE_PROF_V7_RANCE03) ? 22 : 18;
+	int pe_ver = (prof->pe == RSM_PE_PROF_V0_RANCE09) ? 0 : 7;
+	bool movie_21b = (prof->pe != RSM_PE_PROF_V7_RANCE03);
+	bool allow_movie = prof->pe_verified;
+	int max_cproc_op = (prof->pe_verified && prof->pe == RSM_PE_PROF_V7_RANCE03) ? 22 : 18;
 
 	struct rsm_ir r = { .slots = a->slots, .n = a->nr_slots, .pos = 4, .err = false };
 	int32_t version = rsm_ir_i32(&r);
@@ -1835,7 +1846,7 @@ static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
 	int32_t parsed_parts = 0;
 	int32_t max_pno = 1000010000;
 	for (int32_t i = 0; i < nr_parts; i++) {
-		if (!rsm_read_xpe_part(&r, &parts[i], version, max_cproc_op)) {
+		if (!rsm_read_xpe_part(&r, &parts[i], version, max_cproc_op, allow_movie)) {
 			parsed_parts = i + 1;
 			goto fail_parts;
 		}
@@ -1871,7 +1882,10 @@ static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
 			}
 			(void)rsm_ir_i32(&r); /* input_depth */
 			(void)rsm_ir_i32(&r); /* began_click */
-			if (version >= 34) (void)rsm_ir_i32(&r); /* input_enabled */
+			if (version >= 34) {
+				if (!rsm_ir_i32(&r)) /* disabled global input cannot round-trip natively */
+					goto fail_parts;
+			}
 		}
 	}
 	if (r.err || r.pos != r.n)
@@ -1938,6 +1952,22 @@ static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
 			synth_ctrl_root[i] = (rsm_lookup_part(ptab, nr_parts, ctrl_ids[i]) < 0);
 			ctrl_input_roots[i] = next_synth++;
 		}
+		/* In v7, controller ownership is restored only via root descendants.
+		 * Retain XPE when detached non-root parts would lose controller ownership. */
+		for (int32_t i = 0; i < nr_parts; i++) {
+			bool is_root = (parts[i].no == overlay_id);
+			for (int32_t c = 0; c < eff_ctrl_nr && !is_root; c++) {
+				if (parts[i].no == ctrl_ids[c])
+					is_root = true;
+			}
+			if (is_root)
+				continue;
+			if (parts[i].parent_no <= 0
+					&& (synth_ctrl_root[0] || eff_ctrl_nr > 1 || parts[i].controller_no != 0)) {
+				free(ctrl_input_roots); free(synth_ctrl_root); free(ptab);
+				goto fail_parts;
+			}
+		}
 	}
 
 	/* Serialize native PartsEngine stream */
@@ -1974,7 +2004,7 @@ static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
 			if (nclip >= cap_clip) {
 				cap_clip = cap_clip ? cap_clip * 2 : 16;
 				void *nc = realloc(clippers, (size_t)cap_clip * sizeof(*clippers));
-				if (!nc) { free(clippers); w.error = true; break; }
+				if (!nc) { w.error = true; break; }
 				clippers = nc;
 			}
 			clippers[nclip].pno = cno;
@@ -2098,18 +2128,19 @@ fail_fonts:
 }
 
 static bool rsm_convert_xpp2_array(struct rsave *rs, int32_t heap_idx,
-		enum rsm_pc_pe_profile prof)
+		const struct rsm_pc_profile *prof)
 {
-	if (prof == RSM_PE_PROF_NONE)
+	if (!prof || prof->pe == RSM_PE_PROF_NONE)
 		return false;
 	const struct rsave_heap_array *a = rs->heap[heap_idx];
 	if (a->nr_slots < 8 || a->slots[0] != 'X' || a->slots[1] != 'P'
 			|| a->slots[2] != 'P' || a->slots[3] != '2' || a->slots[4] != 0)
 		return false;
 
-	int pe_ver = (prof == RSM_PE_PROF_V0_RANCE09) ? 0 : 7;
-	bool movie_21b = (prof != RSM_PE_PROF_V7_RANCE03);
-	int max_cproc_op = (prof == RSM_PE_PROF_V7_RANCE03) ? 22 : 18;
+	int pe_ver = (prof->pe == RSM_PE_PROF_V0_RANCE09) ? 0 : 7;
+	bool movie_21b = (prof->pe != RSM_PE_PROF_V7_RANCE03);
+	bool allow_movie = prof->pe_verified;
+	int max_cproc_op = (prof->pe_verified && prof->pe == RSM_PE_PROF_V7_RANCE03) ? 22 : 18;
 
 	struct rsm_ir r = { .slots = a->slots, .n = a->nr_slots, .pos = 5, .err = false };
 	int32_t version = rsm_ir_i32(&r);
@@ -2132,7 +2163,7 @@ static bool rsm_convert_xpp2_array(struct rsave *rs, int32_t heap_idx,
 	}
 
 	struct rsm_xpe_part part;
-	if (!rsm_read_xpe_part(&r, &part, version, max_cproc_op)) {
+	if (!rsm_read_xpe_part(&r, &part, version, max_cproc_op, allow_movie)) {
 		rsm_xpe_part_free(&part);
 		goto fail_xpp2_fonts;
 	}
@@ -2195,9 +2226,12 @@ static uint32_t rsm_heap_obj_seq(const struct rsave *rs, int32_t slot)
 	}
 }
 
-static int rsm_dg_find_target(const struct rsave *rs, int32_t dg_slot,
-		int32_t callee_obj, int32_t callee_fno)
+static int rsm_dg_match_cb(void *ctx, int32_t dg_slot,
+		int32_t callee_obj, int32_t callee_fno,
+		int32_t *out_numof, int32_t check_idx)
 {
+	const struct rsave *rs = (const struct rsave *)ctx;
+	if (out_numof) *out_numof = 0;
 	if (dg_slot <= 0 || dg_slot >= rs->nr_heap_objs || !rs->heap[dg_slot])
 		return -1;
 	if (*(enum rsave_heap_tag *)rs->heap[dg_slot] != RSAVE_DELEGATE)
@@ -2205,6 +2239,15 @@ static int rsm_dg_find_target(const struct rsave *rs, int32_t dg_slot,
 	const struct rsave_heap_delegate *dg = rs->heap[dg_slot];
 	uint32_t expected_seq = rsm_heap_obj_seq(rs, callee_obj);
 	int n = dg->nr_slots / 3;
+	if (out_numof) *out_numof = n;
+	if (check_idx >= 0) {
+		if (check_idx >= n)
+			return -1;
+		return (dg->slots[check_idx * 3 + 0] == callee_obj
+				&& dg->slots[check_idx * 3 + 1] == callee_fno
+				&& (uint32_t)dg->slots[check_idx * 3 + 2] == expected_seq)
+			? check_idx : -1;
+	}
 	for (int i = 0; i < n; i++) {
 		if (dg->slots[i * 3 + 0] == callee_obj
 				&& dg->slots[i * 3 + 1] == callee_fno
@@ -2214,138 +2257,93 @@ static int rsm_dg_find_target(const struct rsave *rs, int32_t dg_slot,
 	return -1;
 }
 
-static bool rsm_fix_native_dg_call_stack(struct rsave *rs, const struct ain *ext_ain)
+enum rsm_dg_fix_status {
+	RSM_DG_NO_ACTIVE = 0,
+	RSM_DG_OK_UNCHANGED,
+	RSM_DG_OK_MODIFIED,
+	RSM_DG_AMBIGUOUS,
+};
+
+static enum rsm_dg_fix_status rsm_fix_native_dg_call_stack(struct rsave *rs, const struct ain *ext_ain)
 {
 	if (!rs || !ext_ain || rs->version >= 14 || rs->comments_only)
-		return false;
-	if (ext_ain->nr_delegates <= 0 || rs->nr_call_frames < 2 || rs->stack_size <= 0 || !rs->stack)
-		return false;
+		return RSM_DG_NO_ACTIVE;
+	if (ext_ain->version >= 11 || ext_ain->nr_delegates <= 0 || rs->nr_call_frames < 2
+			|| rs->stack_size <= 0 || !rs->stack)
+		return RSM_DG_NO_ACTIVE;
 
 	const struct rsave_return_record *rr = rs->return_records;
 	if (rs->nr_return_records == rs->nr_call_frames)
 		rr++;
 	else if (rs->nr_return_records != rs->nr_call_frames - 1)
-		return false;
+		return RSM_DG_NO_ACTIVE;
 
-	struct rsm_cf {
-		int32_t fno;
-		uint32_t ret_addr;
-		int32_t local_ptr;
-		int32_t struct_ptr;
-		bool has_struct_page;
-	};
-	struct rsm_cf *frames = calloc((size_t)rs->nr_call_frames, sizeof(*frames));
+	struct ain_sa_frame *frames = calloc((size_t)rs->nr_call_frames, sizeof(*frames));
 	if (!frames)
-		return false;
+		return RSM_DG_AMBIGUOUS;
 	int nr_f = 0;
-	int32_t ret_addr = -1;
+	bool has_any_dg_call = false;
+	const uint32_t dg_width = 10;
 	for (int32_t i = 0; i < rs->nr_call_frames; i++) {
 		if (rs->call_frames[i].type != RSAVE_CALL_STACK_BOTTOM) {
 			int fno = rsm_resolve_ain_func(ext_ain, rr->caller_func, rr->crc);
 			if (fno < 0) {
 				free(frames);
-				return false;
+				return RSM_DG_NO_ACTIVE;
+			}
+			uint32_t caller_addr = ext_ain->functions[fno].address;
+			int32_t pause_ip = (int32_t)caller_addr + rr->local_addr;
+			if (pause_ip < 0 || (uint32_t)pause_ip > ext_ain->code_size) {
+				free(frames);
+				return RSM_DG_NO_ACTIVE;
 			}
 			frames[nr_f].fno = fno;
-			frames[nr_f].ret_addr = (uint32_t)ret_addr;
-			frames[nr_f].local_ptr = rs->call_frames[i].local_ptr;
-			frames[nr_f].struct_ptr = rs->call_frames[i].struct_ptr;
-			frames[nr_f].has_struct_page = (rs->call_frames[i].type == RSAVE_METHOD_CALL
-					|| rs->call_frames[i].struct_ptr >= 0);
+			frames[nr_f].pause_ip = (uint32_t)pause_ip;
+			frames[nr_f].callee_obj = (rs->call_frames[i].type == RSAVE_METHOD_CALL
+					|| rs->call_frames[i].struct_ptr >= 0)
+				? rs->call_frames[i].struct_ptr : -1;
+			if (i + 1 < rs->nr_call_frames && (uint32_t)pause_ip >= dg_width
+					&& (uint32_t)pause_ip - dg_width >= caller_addr
+					&& LittleEndian_getW(ext_ain->code, (uint32_t)pause_ip - dg_width) == DG_CALL) {
+				has_any_dg_call = true;
+			}
 			nr_f++;
-			ret_addr = (int32_t)ext_ain->functions[fno].address + rr->local_addr;
 		}
 		if (++rr == rs->return_records + rs->nr_return_records)
 			rr = &rs->ip;
 	}
 
-	if (nr_f < 2) {
+	if (nr_f < 2 || !has_any_dg_call) {
 		free(frames);
-		return false;
+		return RSM_DG_NO_ACTIVE;
 	}
 
-	struct {
-		int32_t frame_idx;
-		int32_t dg_sp;
-		int32_t cursor;
-		int32_t nargs;
-	} active[128];
-	int nr_active = 0;
-	int32_t scan_pos = 0;
+	struct ain_sa_dg_result resolved[128];
+	int nr_resolved = 0;
+	bool verified = ain_sa_resolve_dg_cursors(ext_ain, frames, nr_f,
+		rs->stack, rs->stack_size, rsm_dg_match_cb, rs,
+		resolved, 128, &nr_resolved);
+	free(frames);
+	if (!verified)
+		return RSM_DG_AMBIGUOUS;
 
-	/* DG_CALL instruction is opcode(2B) + dg_no(4B) + end_addr(4B) = 10 bytes. */
-	const uint32_t dg_width = 10;
-	for (int k = 0; k < nr_f - 1 && nr_active < 128; k++) {
-		uint32_t ret = frames[k + 1].ret_addr;
-		uint32_t caller_addr = ext_ain->functions[frames[k].fno].address;
-		if (ret < dg_width || ret > ext_ain->code_size || ret - dg_width < caller_addr)
-			continue;
-		if (LittleEndian_getW(ext_ain->code, ret - dg_width) != DG_CALL)
-			continue;
-		int32_t dg_no = (int32_t)LittleEndian_getDW(ext_ain->code, ret - dg_width + 2);
-		if (dg_no < 0 || dg_no >= ext_ain->nr_delegates)
-			continue;
-		int32_t nargs = ext_ain->delegates[dg_no].nr_arguments > 0
-			? ext_ain->delegates[dg_no].nr_arguments : 0;
-		int32_t callee_obj = frames[k + 1].has_struct_page ? frames[k + 1].struct_ptr : -1;
-		int32_t callee_fno = frames[k + 1].fno;
-		int32_t start = scan_pos > nargs ? scan_pos : nargs;
-		for (int32_t pos = start; pos < rs->stack_size; pos++) {
-			int idx = rsm_dg_find_target(rs, rs->stack[pos], callee_obj, callee_fno);
-			if (idx >= 0) {
-				active[nr_active].frame_idx = k + 1;
-				active[nr_active].dg_sp = pos;
-				active[nr_active].cursor = idx + 1;
-				active[nr_active].nargs = nargs;
-				nr_active++;
-				scan_pos = pos + 1;
-				break;
-			}
-		}
-	}
-
-	if (nr_active == 0) {
-		free(frames);
-		return false;
-	}
-
-	/* Determine which active DG_CALL slots are missing their native cursor */
 	int32_t insert_sp[128];
 	int32_t insert_cur[128];
 	int nr_ins = 0;
-	for (int m = 0; m < nr_active; m++) {
-		bool already_has = false;
-		int32_t sp = active[m].dg_sp;
-		int32_t cur = active[m].cursor;
-		if (m + 1 < nr_active) {
-			already_has = (active[m + 1].dg_sp - sp >= 2 + active[m + 1].nargs)
-				&& (rs->stack[sp + 1] == cur);
-		} else if (sp + 1 < rs->stack_size && rs->stack[sp + 1] == cur) {
-			bool is_frame_page = false;
-			for (int f = active[m].frame_idx; f < nr_f; f++) {
-				if (frames[f].local_ptr == cur
-						|| (frames[f].has_struct_page && frames[f].struct_ptr == cur)) {
-					is_frame_page = true;
-					break;
-				}
-			}
-			already_has = !is_frame_page;
-		}
-		if (!already_has) {
-			insert_sp[nr_ins] = sp;
-			insert_cur[nr_ins] = cur;
+	for (int m = 0; m < nr_resolved; m++) {
+		if (!resolved[m].has_native_cursor) {
+			insert_sp[nr_ins] = resolved[m].dg_sp;
+			insert_cur[nr_ins] = resolved[m].cursor;
 			nr_ins++;
 		}
 	}
-	free(frames);
-
 	if (nr_ins == 0)
-		return false;
+		return RSM_DG_OK_UNCHANGED;
 
 	int32_t new_size = rs->stack_size + nr_ins;
 	int32_t *new_stack = malloc((size_t)new_size * sizeof(int32_t));
 	if (!new_stack)
-		return false;
+		return RSM_DG_AMBIGUOUS;
 	int32_t out_i = 0;
 	int ins_i = 0;
 	for (int32_t i = 0; i < rs->stack_size; i++) {
@@ -2358,7 +2356,7 @@ static bool rsm_fix_native_dg_call_stack(struct rsave *rs, const struct ain *ext
 	free(rs->stack);
 	rs->stack = new_stack;
 	rs->stack_size = out_i;
-	return true;
+	return RSM_DG_OK_MODIFIED;
 }
 
 /* ============================================================================
@@ -2369,8 +2367,12 @@ static bool rsm_convert_for_pc_export(struct rsave *rs, const struct ain *ext_ai
 {
 	if (!rs || rs->version >= 14 || rs->comments_only)
 		return false;
+	enum rsm_dg_fix_status dg_st = rsm_fix_native_dg_call_stack(rs, ext_ain);
+	if (dg_st == RSM_DG_AMBIGUOUS)
+		return false;
+
 	struct rsm_pc_profile prof = rsm_detect_pc_profile(rs, ext_ain);
-	bool modified = false;
+	bool modified = (dg_st == RSM_DG_OK_MODIFIED);
 
 	for (int32_t i = 0; i < rs->nr_heap_objs; i++) {
 		enum rsave_heap_tag *tag = rs->heap[i];
@@ -2386,18 +2388,15 @@ static bool rsm_convert_for_pc_export(struct rsave *rs, const struct ain *ext_ai
 		} else if (prof.pe != RSM_PE_PROF_NONE && a->nr_slots >= 10
 				&& a->slots[0] == 'X' && a->slots[1] == 'P'
 				&& a->slots[2] == 'E' && a->slots[3] == 0) {
-			if (rsm_convert_xpe_array(rs, i, prof.pe))
+			if (rsm_convert_xpe_array(rs, i, &prof))
 				modified = true;
 		} else if (prof.pe != RSM_PE_PROF_NONE && a->nr_slots >= 8
 				&& a->slots[0] == 'X' && a->slots[1] == 'P'
 				&& a->slots[2] == 'P' && a->slots[3] == '2' && a->slots[4] == 0) {
-			if (rsm_convert_xpp2_array(rs, i, prof.pe))
+			if (rsm_convert_xpp2_array(rs, i, &prof))
 				modified = true;
 		}
 	}
-
-	if (rsm_fix_native_dg_call_stack(rs, ext_ain))
-		modified = true;
 
 	return modified;
 }

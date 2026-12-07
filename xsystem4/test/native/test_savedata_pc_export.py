@@ -2432,21 +2432,55 @@ static void rb_u32(struct raw_buf *b, uint32_t v) {
 static void rb_cstr(struct raw_buf *b, const char *s) {
     rb_bytes(b, s, strlen(s) + 1);
 }
+static uint32_t emit_i0(uint8_t *c, uint32_t ip, uint16_t op) {
+    LittleEndian_putW(c, ip, op); return ip + 2;
+}
+static uint32_t emit_i1(uint8_t *c, uint32_t ip, uint16_t op, uint32_t a0) {
+    LittleEndian_putW(c, ip, op); LittleEndian_putDW(c, ip + 2, a0); return ip + 6;
+}
+static uint32_t emit_i2(uint8_t *c, uint32_t ip, uint16_t op, uint32_t a0, uint32_t a1) {
+    LittleEndian_putW(c, ip, op); LittleEndian_putDW(c, ip + 2, a0); LittleEndian_putDW(c, ip + 6, a1); return ip + 10;
+}
 static void write_mock_r03_ain(const char *path) {
     struct raw_buf b = {0};
     rb_bytes(&b, "VERS", 4); rb_u32(&b, 6);
     rb_bytes(&b, "KEYC", 4); rb_u32(&b, 0);
-    uint8_t code[64];
+    uint8_t code[256];
     memset(code, 0, sizeof(code));
-    LittleEndian_putW(code, 0x04, DG_CALL);
-    LittleEndian_putDW(code, 0x06, 0);
+    /* main @ 0x00: PUSH 99; PUSH 3; DG_CALLBEGIN 0; DG_CALL 0, end; JUMP dg; RETURN; ENDFUNC */
+    uint32_t p = 0x00;
+    p = emit_i1(code, p, PUSH, 99);
+    p = emit_i1(code, p, PUSH, 3);
+    p = emit_i1(code, p, DG_CALLBEGIN, 0);
+    uint32_t dg_ip = p;
+    p = emit_i2(code, p, DG_CALL, 0, dg_ip + 16); /* ret = 0x1c */
+    p = emit_i1(code, p, JUMP, dg_ip);
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 0);
+    /* on_click @ 0x40: PUSH 555 (1 expr temp); 4 args; CALLSYS SYS_RESUME_SAVE; POP; POP; RETURN; ENDFUNC */
+    p = 0x40;
+    p = emit_i1(code, p, PUSH, 555);
+    for (int i = 0; i < 4; i++) p = emit_i1(code, p, PUSH, 0);
+    p = emit_i1(code, p, CALLSYS, SYS_RESUME_SAVE); /* pause = 0x64 (local 0x24) */
+    p = emit_i0(code, p, POP);
+    p = emit_i0(code, p, POP);
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 1);
+    /* on_click_notemp @ 0x80: 0 expr temps; 4 args; CALLSYS SYS_RESUME_SAVE; POP; RETURN; ENDFUNC */
+    p = 0x80;
+    for (int i = 0; i < 4; i++) p = emit_i1(code, p, PUSH, 0);
+    p = emit_i1(code, p, CALLSYS, SYS_RESUME_SAVE); /* pause = 0x9e (local 0x1e) */
+    p = emit_i0(code, p, POP);
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 2);
+
     rb_bytes(&b, "CODE", 4); rb_u32(&b, sizeof(code)); rb_bytes(&b, code, sizeof(code));
-    /* FUNC: 2 functions ("main" @ 0x00 crc 111, "on_click" @ 0x20 crc 222) */
-    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 2);
-    const char *fnames[2] = { "main", "on_click" };
-    uint32_t faddrs[2] = { 0x00, 0x20 };
-    uint32_t fcrcs[2] = { 111, 222 };
-    for (int i = 0; i < 2; i++) {
+    /* FUNC: 3 functions */
+    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 3);
+    const char *fnames[3] = { "main", "on_click", "on_click_notemp" };
+    uint32_t faddrs[3] = { 0x00, 0x40, 0x80 };
+    uint32_t fcrcs[3] = { 111, 222, 333 };
+    for (int i = 0; i < 3; i++) {
         rb_u32(&b, faddrs[i]);
         rb_cstr(&b, fnames[i]);
         rb_u32(&b, 0); /* is_label (version < 7) */
@@ -2553,7 +2587,8 @@ static struct rsave_heap_array *make_iarray(const int32_t *data, int n, int seq)
     return a;
 }
 
-static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
+static struct rsave_heap_array *build_xpe_v37_ex(int state1_mode, bool enable_input,
+        bool global_input_enabled, bool detached_multi_ctrl) {
     int32_t *b = NULL; int len = 0, cap = 0;
     append_i32(&b, &len, &cap, 'X'); append_i32(&b, &len, &cap, 'P');
     append_i32(&b, &len, &cap, 'E'); append_i32(&b, &len, &cap, 0);
@@ -2564,14 +2599,15 @@ static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
     append_i32(&b, &len, &cap, 0);
     for (int i = 0; i < 12; i++) append_i32(&b, &len, &cap, 10 + i);
     append_cstr_unpacked(&b, &len, &cap, "num_cg");
-    /* ctrl stack: active=0, nr=1, overlay=1000010000, ids=[1000010001] */
+    /* ctrl stack: active=0, nr=1(or 2), overlay=1000010000, ids=[1000010001(,1000010002)] */
     append_i32(&b, &len, &cap, 0);
-    append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, detached_multi_ctrl ? 2 : 1);
     append_i32(&b, &len, &cap, 1000010000);
     append_i32(&b, &len, &cap, 1000010001);
+    if (detached_multi_ctrl) append_i32(&b, &len, &cap, 1000010002);
     append_cstr_unpacked(&b, &len, &cap, "miss_se");
 
-    /* 2 parts: controller root 1000010001 (LAYOUT_BOX free) + child part 101 (TEXT + CPROC/3D) */
+    /* 2 parts: controller root 1000010001 (LAYOUT_BOX free) + child part 101 */
     append_i32(&b, &len, &cap, 2);
     /* Part 0: controller root 1000010001 */
     append_i32(&b, &len, &cap, 1000010001);
@@ -2587,7 +2623,9 @@ static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
     }
     append_params(&b, &len, &cap); append_params(&b, &len, &cap);
     append_i32(&b, &len, &cap, -1); /* parent */
-    for (int k = 0; k < 7; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1); /* enable_input=1 */
+    append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
     for (int k = 0; k < 3; k++) append_cstr_unpacked(&b, &len, &cap, "");
     append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1);
     append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
@@ -2597,7 +2635,7 @@ static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
     append_cstr_unpacked(&b, &len, &cap, "");
     for (int k = 0; k < 11; k++) append_i32(&b, &len, &cap, 0); /* speed..nmot=0 */
 
-    /* Part 1: part 101, parent=1000010001, state 0 = TEXT, state 1 = CPROC (or active 3DLayer) */
+    /* Part 1: part 101 */
     append_i32(&b, &len, &cap, 101);
     append_i32(&b, &len, &cap, 0);
     /* state 0: PARTS_TEXT */
@@ -2608,11 +2646,25 @@ static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
     append_i32(&b, &len, &cap, 2); /* 2 lines */
     append_cstr_unpacked(&b, &len, &cap, "hello");
     append_cstr_unpacked(&b, &len, &cap, "world");
-    /* state 1: PARTS_CONSTRUCTION_PROCESS or active PARTS_3DLAYER */
-    if (with_active_3d) {
+    /* state 1: 0=CPROC, 1=active 3DLayer, 2=MOVIE, 3=stopped FLAT */
+    if (state1_mode == 1) {
         append_i32(&b, &len, &cap, 13);
         for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
         append_i32(&b, &len, &cap, 1); /* has_plugin = 1 -> non-convertible! */
+    } else if (state1_mode == 2) {
+        append_i32(&b, &len, &cap, 10); /* MOVIE */
+        for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+    } else if (state1_mode == 3) {
+        append_i32(&b, &len, &cap, 9); /* FLAT (stopped=1) */
+        for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
+        append_cstr_unpacked(&b, &len, &cap, "anim.flat");
+        append_f32(&b, &len, &cap, 1.0f);
+        append_i32(&b, &len, &cap, 1); /* stopped = 1 */
+        append_i32(&b, &len, &cap, 0); /* needs_advance */
+        append_f32(&b, &len, &cap, 5.0f); /* elapsed */
+        append_i32(&b, &len, &cap, 0); /* begin_seek_frame */
+        append_i32(&b, &len, &cap, 0); /* pending_seek_delta */
+        append_i32(&b, &len, &cap, 0); /* root_state absent */
     } else {
         append_i32(&b, &len, &cap, 7);
         for (int k = 0; k < 12; k++) append_i32(&b, &len, &cap, 0);
@@ -2635,29 +2687,35 @@ static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
     append_cstr_unpacked(&b, &len, &cap, "num_cg");
 
     append_params(&b, &len, &cap); append_params(&b, &len, &cap);
-    append_i32(&b, &len, &cap, 1000010001); /* parent */
-    for (int k = 0; k < 7; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, detached_multi_ctrl ? -1 : 1000010001); /* parent */
+    append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, enable_input ? 1 : 0);
+    append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
     for (int k = 0; k < 3; k++) append_cstr_unpacked(&b, &len, &cap, "");
     append_i32(&b, &len, &cap, 1); append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 1);
     append_i32(&b, &len, &cap, -1); append_i32(&b, &len, &cap, -1);
     append_i32(&b, &len, &cap, 0); append_i32(&b, &len, &cap, 0);
     append_i32(&b, &len, &cap, 101); /* alpha_clipper */
-    for (int k = 0; k < 8; k++) append_i32(&b, &len, &cap, 0);
+    for (int k = 0; k < 7; k++) append_i32(&b, &len, &cap, 0);
+    append_i32(&b, &len, &cap, detached_multi_ctrl ? 1 : 0); /* controller_no */
     append_i32(&b, &len, &cap, 0); append_cstr_unpacked(&b, &len, &cap, ""); append_i32(&b, &len, &cap, 0);
     for (int k = 0; k < 10; k++) append_i32(&b, &len, &cap, 0);
     append_cstr_unpacked(&b, &len, &cap, "");
     for (int k = 0; k < 11; k++) append_i32(&b, &len, &cap, 0);
 
-    /* live tail: not_back=1, nr_activities=0, input_depth=0, began_click=0, input_enabled=1 */
+    /* live tail: not_back=1, nr_activities=0, input_depth=0, began_click=0, input_enabled */
     append_i32(&b, &len, &cap, 1);
     append_i32(&b, &len, &cap, 0);
     append_i32(&b, &len, &cap, 0);
     append_i32(&b, &len, &cap, 0);
-    append_i32(&b, &len, &cap, 1);
+    append_i32(&b, &len, &cap, global_input_enabled ? 1 : 0);
 
     struct rsave_heap_array *arr = make_iarray(b, len, 20);
     free(b);
     return arr;
+}
+static struct rsave_heap_array *build_xpe_v37(bool with_active_3d) {
+    return build_xpe_v37_ex(with_active_3d ? 1 : 0, true, true, false);
 }
 
 static struct rsave_heap_array *build_adl_v2(void) {
@@ -2715,12 +2773,12 @@ int main(int argc, char **argv) {
     rs->return_records[0].return_addr = -1;
     rs->return_records[1].caller_func = xstrdup("main");
     rs->return_records[1].crc = 111;
-    rs->return_records[1].return_addr = 0x0e;
-    rs->return_records[1].local_addr = 0x0e;
+    rs->return_records[1].return_addr = 0x1c;
+    rs->return_records[1].local_addr = 0x1c;
     rs->ip.caller_func = xstrdup("on_click");
     rs->ip.crc = 222;
-    rs->ip.return_addr = 0x24;
-    rs->ip.local_addr = 0x04;
+    rs->ip.return_addr = 0x64;
+    rs->ip.local_addr = 0x24;
     rs->stack_size = 3;
     rs->stack = xcalloc(3, sizeof(int32_t));
     rs->stack[0] = 99; rs->stack[1] = 3; rs->stack[2] = 555;
@@ -2828,6 +2886,129 @@ int main(int argc, char **argv) {
     rsave_free(rs_3d);
     assert(savedata_export_pc_file_with_ain(src_3d, dst_3d, ain_path));
     assert(savedata_file_has_xsystem4_only_state(dst_3d) == true);
+
+    /* 7. PR #218 Devin/Codex regressions:
+     * (a) Legacy DG_CALL with expression temporary equal to cursor value (1): MUST insert cursor! */
+    struct rsave *rs_tmp1 = xcalloc(1, sizeof(*rs_tmp1));
+    rs_tmp1->version = 9; rs_tmp1->key = xstrdup("R03"); rs_tmp1->next_seq = 100;
+    rs_tmp1->nr_heap_objs = 4; rs_tmp1->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *g4 = xcalloc(1, sizeof(*g4));
+    g4->tag = RSAVE_GLOBALS; g4->ref = 1; g4->seq = 1; g4->func.id = -1;
+    rs_tmp1->heap[0] = g4;
+    rs_tmp1->heap[1] = build_adl_v2();
+    rs_tmp1->heap[2] = build_xpe_v37(false);
+    struct rsave_heap_delegate *dg4 = xcalloc(1, sizeof(*dg4) + 3 * sizeof(int32_t));
+    dg4->tag = RSAVE_DELEGATE; dg4->ref = 1; dg4->seq = 30; dg4->nr_slots = 3;
+    dg4->slots[0] = -1; dg4->slots[1] = 1; dg4->slots[2] = 0;
+    rs_tmp1->heap[3] = dg4;
+    rs_tmp1->nr_call_frames = 3; rs_tmp1->call_frames = xcalloc(3, sizeof(*rs_tmp1->call_frames));
+    rs_tmp1->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_tmp1->call_frames[0].local_ptr = -1;
+    rs_tmp1->call_frames[1].type = RSAVE_ENTRY_POINT; rs_tmp1->call_frames[1].local_ptr = 0; rs_tmp1->call_frames[1].struct_ptr = -1;
+    rs_tmp1->call_frames[2].type = RSAVE_FUNCTION_CALL; rs_tmp1->call_frames[2].local_ptr = 0; rs_tmp1->call_frames[2].struct_ptr = -1;
+    rs_tmp1->nr_return_records = 2; rs_tmp1->return_records = xcalloc(2, sizeof(*rs_tmp1->return_records));
+    rs_tmp1->return_records[0].return_addr = -1;
+    rs_tmp1->return_records[1].caller_func = xstrdup("main"); rs_tmp1->return_records[1].crc = 111;
+    rs_tmp1->return_records[1].return_addr = 0x1c; rs_tmp1->return_records[1].local_addr = 0x1c;
+    rs_tmp1->ip.caller_func = xstrdup("on_click"); rs_tmp1->ip.crc = 222;
+    rs_tmp1->ip.return_addr = 0x64; rs_tmp1->ip.local_addr = 0x24;
+    rs_tmp1->stack_size = 3; rs_tmp1->stack = xcalloc(3, sizeof(int32_t));
+    rs_tmp1->stack[0] = 99; rs_tmp1->stack[1] = 3; rs_tmp1->stack[2] = 1; /* expr temp == cursor 1! */
+    rs_tmp1->nr_func_names = 2; rs_tmp1->func_names = xcalloc(2, sizeof(char *));
+    rs_tmp1->func_names[0] = xstrdup("main"); rs_tmp1->func_names[1] = xstrdup("on_click");
+    char *src_tmp1 = savedir_path("tmp1_src.asd"), *dst_tmp1 = savedir_path("tmp1_dst.asd");
+    fp = fopen(src_tmp1, "wb"); assert(fp && rsave_write(rs_tmp1, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_tmp1);
+    assert(savedata_export_pc_file_with_ain(src_tmp1, dst_tmp1, ain_path));
+    out = rsave_read(dst_tmp1, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(out->stack_size == 4 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 1 && out->stack[3] == 1);
+    rsave_free(out);
+
+    /* (b) Native DG_CALL cursor value (1) colliding with frame local_ptr == 1: MUST NOT duplicate! */
+    struct rsave *rs_col = xcalloc(1, sizeof(*rs_col));
+    rs_col->version = 9; rs_col->key = xstrdup("R03"); rs_col->next_seq = 100;
+    rs_col->nr_heap_objs = 4; rs_col->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *g5 = xcalloc(1, sizeof(*g5));
+    g5->tag = RSAVE_GLOBALS; g5->ref = 1; g5->seq = 1; g5->func.id = -1;
+    rs_col->heap[0] = g5;
+    rs_col->heap[1] = build_adl_v2();
+    rs_col->heap[2] = build_xpe_v37(false);
+    struct rsave_heap_delegate *dg5 = xcalloc(1, sizeof(*dg5) + 3 * sizeof(int32_t));
+    dg5->tag = RSAVE_DELEGATE; dg5->ref = 1; dg5->seq = 30; dg5->nr_slots = 3;
+    dg5->slots[0] = -1; dg5->slots[1] = 2; dg5->slots[2] = 0; /* on_click_notemp (fno=2) */
+    rs_col->heap[3] = dg5;
+    rs_col->nr_call_frames = 3; rs_col->call_frames = xcalloc(3, sizeof(*rs_col->call_frames));
+    rs_col->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_col->call_frames[0].local_ptr = -1;
+    rs_col->call_frames[1].type = RSAVE_ENTRY_POINT; rs_col->call_frames[1].local_ptr = 0; rs_col->call_frames[1].struct_ptr = -1;
+    rs_col->call_frames[2].type = RSAVE_FUNCTION_CALL; rs_col->call_frames[2].local_ptr = 1; rs_col->call_frames[2].struct_ptr = -1;
+    rs_col->nr_return_records = 2; rs_col->return_records = xcalloc(2, sizeof(*rs_col->return_records));
+    rs_col->return_records[0].return_addr = -1;
+    rs_col->return_records[1].caller_func = xstrdup("main"); rs_col->return_records[1].crc = 111;
+    rs_col->return_records[1].return_addr = 0x1c; rs_col->return_records[1].local_addr = 0x1c;
+    rs_col->ip.caller_func = xstrdup("on_click_notemp"); rs_col->ip.crc = 333;
+    rs_col->ip.return_addr = 0x9e; rs_col->ip.local_addr = 0x1e;
+    rs_col->stack_size = 3; rs_col->stack = xcalloc(3, sizeof(int32_t));
+    rs_col->stack[0] = 99; rs_col->stack[1] = 3; rs_col->stack[2] = 1; /* native cursor == local_ptr(1) */
+    rs_col->nr_func_names = 2; rs_col->func_names = xcalloc(2, sizeof(char *));
+    rs_col->func_names[0] = xstrdup("main"); rs_col->func_names[1] = xstrdup("on_click_notemp");
+    char *src_col = savedir_path("col_src.asd"), *dst_col = savedir_path("col_dst.asd");
+    fp = fopen(src_col, "wb"); assert(fp && rsave_write(rs_col, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_col);
+    assert(savedata_export_pc_file_with_ain(src_col, dst_col, ain_path));
+    out = rsave_read(dst_col, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(out->stack_size == 3 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 1);
+    rsave_free(out);
+
+    /* (c) Unverified ADL v2 profile without AIN: MOVIE part MUST keep XPE (Evenicle/R03 movie ambiguity) */
+    struct rsave *rs_mv = xcalloc(1, sizeof(*rs_mv));
+    rs_mv->version = 9; rs_mv->key = xstrdup("EV"); rs_mv->ip.return_addr = -1;
+    rs_mv->nr_call_frames = 1; rs_mv->call_frames = xcalloc(1, sizeof(*rs_mv->call_frames));
+    rs_mv->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_mv->call_frames[0].local_ptr = -1; rs_mv->call_frames[0].struct_ptr = -1;
+    rs_mv->nr_heap_objs = 3; rs_mv->heap = xcalloc(3, sizeof(void *));
+    struct rsave_heap_frame *g6 = xcalloc(1, sizeof(*g6));
+    g6->tag = RSAVE_GLOBALS; g6->ref = 1; g6->seq = 1; g6->func.id = -1;
+    rs_mv->heap[0] = g6;
+    rs_mv->heap[1] = build_adl_v2();
+    rs_mv->heap[2] = build_xpe_v37_ex(2, true, true, false); /* MOVIE */
+    char *src_mv = savedir_path("mv_src.asd"), *dst_mv_noain = savedir_path("mv_noain.asd"), *dst_mv_ain = savedir_path("mv_ain.asd");
+    fp = fopen(src_mv, "wb"); assert(fp && rsave_write(rs_mv, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_mv);
+    assert(savedata_export_pc_file_with_ain(src_mv, dst_mv_noain, NULL));
+    assert(savedata_file_has_xsystem4_only_state(dst_mv_noain) == true); /* XPE retained without AIN */
+    assert(savedata_export_pc_file_with_ain(src_mv, dst_mv_ain, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_mv_ain) == false); /* converted cleanly WITH verified AIN */
+
+    /* (d) Disabled part enable_input, stopped FLAT, disabled global input, detached multi-controller -> keep XPE */
+    struct { const char *name; struct rsave_heap_array *arr; } reject_cases[4] = {
+        { "rej_part_in",  build_xpe_v37_ex(0, false, true,  false) },
+        { "rej_flat_stp", build_xpe_v37_ex(3, true,  true,  false) },
+        { "rej_glob_in",  build_xpe_v37_ex(0, true,  false, false) },
+        { "rej_det_ctrl", build_xpe_v37_ex(0, true,  true,  true)  },
+    };
+    for (int rc = 0; rc < 4; rc++) {
+        struct rsave *rs_r = xcalloc(1, sizeof(*rs_r));
+        rs_r->version = 9; rs_r->key = xstrdup("R03"); rs_r->ip.return_addr = -1;
+        rs_r->nr_call_frames = 1; rs_r->call_frames = xcalloc(1, sizeof(*rs_r->call_frames));
+        rs_r->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_r->call_frames[0].local_ptr = -1; rs_r->call_frames[0].struct_ptr = -1;
+        rs_r->nr_heap_objs = 2; rs_r->heap = xcalloc(2, sizeof(void *));
+        struct rsave_heap_frame *gr = xcalloc(1, sizeof(*gr));
+        gr->tag = RSAVE_GLOBALS; gr->ref = 1; gr->seq = 1; gr->func.id = -1;
+        rs_r->heap[0] = gr;
+        rs_r->heap[1] = reject_cases[rc].arr;
+        char sname[64], dname[64];
+        snprintf(sname, sizeof(sname), "%s_src.asd", reject_cases[rc].name);
+        snprintf(dname, sizeof(dname), "%s_dst.asd", reject_cases[rc].name);
+        char *sp = savedir_path(sname), *dp = savedir_path(dname);
+        fp = fopen(sp, "wb"); assert(fp && rsave_write(rs_r, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+        rsave_free(rs_r);
+        assert(savedata_export_pc_file_with_ain(sp, dp, ain_path));
+        assert(savedata_file_has_xsystem4_only_state(dp) == true);
+        free(sp); free(dp);
+    }
+
+    free(src_tmp1); free(dst_tmp1); free(src_col); free(dst_col);
+    free(src_mv); free(dst_mv_noain); free(dst_mv_ain);
 
     free(ain_path); free(src_path); free(dst_path); free(dst2_path);
     free(adl_only_path); free(src_3d); free(dst_3d);
