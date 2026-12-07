@@ -337,6 +337,13 @@ static bool transient_failure(const Payload *p)
     case CURLE_GOT_NOTHING:
     case CURLE_SEND_ERROR:
     case CURLE_RECV_ERROR:
+    case CURLE_SSL_CONNECT_ERROR:
+#if LIBCURL_VERSION_NUM >= 0x072600
+    case CURLE_HTTP2:
+#endif
+#if LIBCURL_VERSION_NUM >= 0x073100
+    case CURLE_HTTP2_STREAM:
+#endif
         return true;
     default:
         return false;
@@ -361,6 +368,7 @@ static bool wait_before_retry(OnlineTransfer *transfer, unsigned attempt)
 
 static bool fetch_payload(Payload *p)
 {
+    p->transfer->error[0] = 0;
     CURL *curl = connect_to(p->url, p->transfer);
     if (!curl)
         return false;
@@ -385,6 +393,8 @@ static bool fetch_payload(Payload *p)
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     p->result = result;
+    if (!p->status)
+        p->status = status;
     if (p->output) {
         if (fflush(p->output) || fsync(fileno(p->output)))
             p->storage_error = true;
@@ -412,17 +422,24 @@ bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cac
     char meta[HUB_PATH_SIZE], url[ONLINE_URL_SIZE];
     if (!cache_paths(cache, entry, path, meta) || !online_payload_url(id, entry->key, url))
         return false;
+    uint64_t received = 0;
     for (unsigned attempt = 1;; ++attempt) {
         uint64_t offset = present_bytes(path, entry->size);
-        if (offset == entry->size && online_verified_file(path, entry, transfer))
+        if (offset == entry->size && online_verified_file(path, entry, transfer)) {
+            transfer->error[0] = 0;
             return true;
+        }
         if (stop(transfer))
             return false;
-        Payload p = {.entry = entry, .path = path, .meta = meta, .url = url, .transfer = transfer};
+        Payload p = {
+            .entry = entry, .path = path, .meta = meta, .url = url,
+            .transfer = transfer, .received = received
+        };
         if (offset && offset < entry->size && read_resume(meta, url, entry, p.previous_tag))
             p.offset = offset;
         if (fetch_payload(&p))
             break;
+        received = p.received;
         if (stop(transfer))
             return false;
         bool resume_rejected = p.offset && (p.status == 416 || (p.status == 206 && p.rejected));
