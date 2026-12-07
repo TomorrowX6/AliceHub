@@ -218,14 +218,14 @@ static void message(int c0) {
 		sl_ungetc();
 	if (len > 0) {
 		buf[len] = '\0';
-		if (nact->encoding == UTF8 && token_enc != UTF8) {
-			const char *src_for_utf8 = buf;
+		if (token_enc != nact->encoding) {
+			const char *src_for_conv = buf;
 			uint8_t *zen = NULL;
 			if (token_enc == SHIFT_JIS && sys_getHankakuMode() == 0) {
 				zen = han2zen((const uint8_t *)buf, SHIFT_JIS);
-				src_for_utf8 = (const char *)zen;
+				src_for_conv = (const char *)zen;
 			}
-			char *converted = codeconv(UTF8, token_enc, src_for_utf8);
+			char *converted = codeconv(nact->encoding, token_enc, src_for_conv);
 			if (zen && (const char *)zen != buf)
 				free(zen);
 			if (converted) {

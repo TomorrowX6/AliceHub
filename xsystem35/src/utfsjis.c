@@ -432,7 +432,7 @@ bool cjk_looks_like_gbk(const uint8_t *src) {
 	if (gbk_valid <= 0)
 		return false;
 
-	int sjis_kana = 0, gb2312_valid = 0, gbk_non_gb2312 = 0;
+	int sjis_kana = 0, gb2312_valid = 0, gbk_low_trail = 0;
 	int hankaku_voiced = 0, hankaku_kata_marks = 0, gb2312_punct = 0;
 	const uint8_t *p = src;
 	uint8_t prev = 0;
@@ -479,8 +479,8 @@ bool cjk_looks_like_gbk(const uint8_t *src) {
 						(*p == 0xa3 && (b2 == 0xa1 || b2 == 0xac || b2 == 0xba || b2 == 0xbf))) {
 						gb2312_punct++;
 					}
-				} else {
-					gbk_non_gb2312++;
+				} else if (*p >= 0xa1 && b2 >= 0x40 && b2 <= 0x7e) {
+					gbk_low_trail++;
 				}
 				p += 2;
 			}
@@ -488,7 +488,7 @@ bool cjk_looks_like_gbk(const uint8_t *src) {
 			p++;
 		}
 	}
-	if (gbk_non_gb2312 > gb2312_valid)
+	if (gbk_low_trail > gb2312_valid)
 		return false;
 	if (sjis_err <= gbk_err) {
 		// Pure GB2312 sentences whose bytes fall in 0xA1..0xDF parse as 1-byte halfwidth katakana in SJIS
@@ -693,10 +693,8 @@ CharacterEncoding cjk_detect_sco_message_encoding(CharacterEncoding active_enc,
 	}
 
 	if (active_enc == GBK) {
-		uint8_t gbk_probe[512];
-		uint8_t sjis_probe[512];
-		int gbk_end = sco_scan_message_end(sco, start, page_size, GBK, gbk_probe, sizeof(gbk_probe));
-		int sjis_end = sco_scan_message_end(sco, start, page_size, SHIFT_JIS, sjis_probe, sizeof(sjis_probe));
+		int gbk_end = sco_scan_message_end(sco, start, page_size, GBK, NULL, 0);
+		int sjis_end = sco_scan_message_end(sco, start, page_size, SHIFT_JIS, NULL, 0);
 		if (gbk_end == sjis_end)
 			return GBK;
 
@@ -704,40 +702,17 @@ CharacterEncoding cjk_detect_sco_message_encoding(CharacterEncoding active_enc,
 		bool sjis_ok = sco_is_valid_cmd_at(sco, sjis_end, page_size);
 		if (!gbk_ok && sjis_ok)
 			return SHIFT_JIS;
-		if (gbk_ok && sjis_ok) {
-			int sjis_err_s = 0, gbk_err_s = 0, gbk_valid_s = 0;
-			cjk_score_sample(sjis_probe, &sjis_err_s, &gbk_err_s, &gbk_valid_s);
-			int sjis_err_g = 0, gbk_err_g = 0, gbk_valid_g = 0;
-			cjk_score_sample(gbk_probe, &sjis_err_g, &gbk_err_g, &gbk_valid_g);
-			int gb2312_valid = 0;
-			for (const uint8_t *p = gbk_probe; *p;) {
-				if (*p < 0x80) {
-					p++;
-				} else if (*p >= 0x81 && *p <= 0xfe && p[1] >= 0x40 && p[1] <= 0xfe &&
-				           p[1] != 0x7f && gbk_to_unicode[*p - 0x81][p[1] - 0x40] != 0) {
-					if (*p >= 0xa1 && *p <= 0xf7 && p[1] >= 0xa1 && p[1] <= 0xfe)
-						gb2312_valid++;
-					p += 2;
-				} else {
-					p++;
-				}
-			}
-			int sjis_kana = 0;
-			for (const uint8_t *p = sjis_probe; *p;) {
-				if (*p < 0x80) {
-					p++;
-				} else if ((*p >= 0x81 && *p <= 0x9f) || (*p >= 0xe0 && *p <= 0xfc)) {
-					uint8_t b2 = p[1];
-					if ((p[0] == 0x82 && b2 >= 0x9f && b2 <= 0xf1) ||
-					    (p[0] == 0x83 && b2 >= 0x40 && b2 <= 0x96)) {
-						sjis_kana++;
-					}
-					p += b2 ? 2 : 1;
-				} else {
-					p++;
-				}
-			}
-			if (gb2312_valid == 0 && sjis_err_s == 0 && (sjis_kana > 0 || gbk_err_g > 0))
+
+		// If GBK stops early inside a longer Shift-JIS run on a single-byte command
+		// ('R'/'A' — e.g. trail byte 0x52 of Shift-JIS 'コ' after odd halfwidth katakana),
+		// check whether continuing in GBK right after that byte immediately hits an
+		// invalid command inside the same Shift-JIS run.
+		if (gbk_ok && sjis_ok && gbk_end < sjis_end &&
+		    (sco[gbk_end] == 'R' || sco[gbk_end] == 'A') &&
+		    gbk_end + 1 < sjis_end &&
+		    (sco[gbk_end + 1] == 0x20 || sco[gbk_end + 1] >= 0x80)) {
+			int next_gbk_end = sco_scan_message_end(sco, gbk_end + 1, page_size, GBK, NULL, 0);
+			if (!sco_is_valid_cmd_at(sco, next_gbk_end, page_size))
 				return SHIFT_JIS;
 		}
 	}

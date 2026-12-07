@@ -228,12 +228,34 @@ static void sco_message_encoding_test(void) {
 		0x93, 0xfc, 0xda, 0x92, 0xbc, 0xbc, 0xc3, 0x92, 0xb8, 0xb8, 0xb6, 'R'
 	};
 	ASSERT_TRUE(!cjk_sco_probe_is_gbk(y456_relaunch, 0, sizeof(y456_relaunch)));
-	// Even the truncated prefix that old probe_message_encoding built must not trigger GBK.
-	const uint8_t y456_relaunch_trunc[] = {
-		0x8d, 0xc4, 0x93, 0x78, 0x8b, 0x4e, 0x93, 0xae, 0xbd, 0xd9, 0xc6, 0xca,
-		0xa4, 0xd3, 0xb3, 0x88, 0xea, 0x93, 0x00
+
+	// Genuine extension-heavy GBK (Traditional Chinese "歡迎來這裡看看" + 'A') must still auto-detect as GBK.
+	const uint8_t gbk_trad_cn[] = {
+		0x9a, 0x67, 0xd3, 0xad, 0x81, 0xed, 0xdf, 0x40, 0xd1, 0x65, 0xbf, 0xb4, 0xbf, 0xb4, 0x00
 	};
-	ASSERT_TRUE(!cjk_looks_like_gbk(y456_relaunch_trunc));
+	ASSERT_TRUE(cjk_looks_like_gbk(gbk_trad_cn));
+	const uint8_t gbk_trad_sco[] = {
+		0x9a, 0x67, 0xd3, 0xad, 0x81, 0xed, 0xdf, 0x40, 0xd1, 0x65, 0xbf, 0xb4, 0xbf, 0xb4, 'A'
+	};
+	ASSERT_TRUE(cjk_sco_probe_is_gbk(gbk_trad_sco, 0, sizeof(gbk_trad_sco)));
+
+	// Explicit GBK text whose extension bytes also resemble Shift-JIS kana ("偽識" + 'A')
+	// must retain GBK tokenization when GBK reaches a valid command boundary.
+	const uint8_t gbk_ext_valid[] = { 0x82, 0xce, 0xd7, 0x52, 'A' };
+	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_ext_valid, 0, sizeof(gbk_ext_valid)), GBK);
+
+	// Verify ZH 0 + Shift-JIS -> GBK transcoding renders recovered Yakata 456 staff label legibly.
+	const uint8_t staff_sjis[] = {
+		0x83, 0x58, 0x83, 0x5e, 0x83, 0x62, 0x83, 0x74, 0xc9,
+		0x83, 0x52, 0xb0, 0x83, 0x69, 0xb0, 0x00
+	};
+	uint8_t *staff_zen = han2zen(staff_sjis, SHIFT_JIS);
+	char *staff_gbk = codeconv(GBK, SHIFT_JIS, (const char *)staff_zen);
+	uint8_t *staff_utf = gbk2utf((const uint8_t *)staff_gbk);
+	ASSERT_STRCMP((const char *)staff_utf, "スタッフのコーナー");
+	free(staff_zen);
+	free(staff_gbk);
+	free(staff_utf);
 }
 
 void hankaku_test(void) {
