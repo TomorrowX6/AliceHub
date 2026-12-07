@@ -620,9 +620,13 @@ public class AppStorageTest {
         ShadowEnvironment.setExternalStorageState(externalFilesRoot, Environment.MEDIA_MOUNTED);
         File externalGame = new File(externalFilesRoot, "ExternalGame");
         File internalGame = new File(context.getFilesDir(), "games/InternalGame");
+        File picturesDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        File nonGameDir = new File(externalFilesRoot, "NotAGame");
         for (File dir : new File[] {publicGame, externalGame, internalGame}) {
             write(new File(dir, "System40.ini"), "GameName=Test");
         }
+        write(new File(picturesDir, "screenshot_1.png"), "png");
+        write(new File(nonGameDir, "photo.png"), "png");
         // Remove root .nomedia markers to verify GameList startup also repairs existing installs.
         assertTrue(new File(publicRoot, AppStorage.NOMEDIA).delete());
         assertTrue(new File(publicGames, AppStorage.NOMEDIA).delete());
@@ -647,14 +651,26 @@ public class AppStorageTest {
         assertTrue(new File(externalGame, AppStorage.NOMEDIA).isFile());
         // Internal app-private storage is never scanned by MediaStore.
         assertFalse(new File(internalGame, AppStorage.NOMEDIA).exists());
-        // App-private external root must not get .nomedia so Pictures/ screenshots and dummy.txt stay unaffected.
+        // App-private external root, Pictures screenshot folder, and non-game directories must remain unmarked.
         assertFalse(new File(externalFilesRoot, AppStorage.NOMEDIA).exists());
+        assertFalse(new File(picturesDir, AppStorage.NOMEDIA).exists());
+        assertFalse(new File(nonGameDir, AppStorage.NOMEDIA).exists());
+        assertFalse(storage.ensureNoMediaForGameDirectory(context, picturesDir));
+        assertFalse(new File(picturesDir, AppStorage.NOMEDIA).exists());
     }
 
     @Test
     public void ensureNoMediaHandlesEdgeCasesSafely() throws IOException {
         Context context = RuntimeEnvironment.getApplication();
         AppStorage storage = AppStorage.INSTANCE;
+
+        // Android 10+ scans the directory so ModernMediaScanner drops already-indexed siblings;
+        // Android 8-9 scans the .nomedia marker path.
+        File sampleDir = tmp.newFolder("scan-target");
+        assertEquals(sampleDir.getAbsolutePath(), storage.noMediaScanPath(sampleDir, 29));
+        assertEquals(sampleDir.getAbsolutePath(), storage.noMediaScanPath(sampleDir, 34));
+        assertEquals(new File(sampleDir, AppStorage.NOMEDIA).getAbsolutePath(),
+                storage.noMediaScanPath(sampleDir, 28));
 
         // Non-existent directory returns false without throwing.
         File missing = new File(tmp.getRoot(), "does-not-exist");

@@ -132,6 +132,10 @@ object AppStorage {
             .mapTo(mutableSetOf()) { gameDirectoryKey(it) }
     }
 
+    @JvmOverloads
+    fun noMediaScanPath(directory: File, sdkInt: Int = Build.VERSION.SDK_INT): String =
+        if (sdkInt >= Build.VERSION_CODES.Q) directory.absolutePath else File(directory, NOMEDIA).absolutePath
+
     /**
      * Ensures a `.nomedia` marker exists inside [directory] so Android MediaStore / Gallery
      * skips indexing game resources under this directory. Returns `true` if a new `.nomedia`
@@ -158,7 +162,7 @@ object AppStorage {
             try {
                 MediaScannerConnection.scanFile(
                     context.applicationContext ?: context,
-                    arrayOf(nomedia.absolutePath),
+                    arrayOf(noMediaScanPath(directory)),
                     null,
                     null
                 )
@@ -186,15 +190,17 @@ object AppStorage {
     /**
      * Ensures a `.nomedia` marker exists inside an installed game directory on external/shared
      * storage. Skips internal app-private storage under [Context.getFilesDir] (not scanned by
-     * MediaStore) and read-only volumes.
+     * MediaStore), app-external `Pictures` screenshot directories, and read-only volumes.
      */
     fun ensureNoMediaForGameDirectory(context: Context, gameDir: File): Boolean {
         if (!gameDir.isDirectory) return false
-        val internalRoot = runCatching { context.filesDir.canonicalPath }.getOrNull()
-        val gamePath = runCatching { gameDir.canonicalPath }.getOrNull()
-        if (internalRoot != null && gamePath != null &&
-            (gamePath == internalRoot || gamePath.startsWith(internalRoot + File.separator))
-        ) {
+        val gamePath = runCatching { gameDir.canonicalPath }.getOrNull() ?: return false
+        val excludedRoots = ArrayList<String>(4)
+        runCatching { context.filesDir.canonicalPath }.getOrNull()?.let { excludedRoots.add(it) }
+        context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES)?.filterNotNull()?.forEach { dir ->
+            runCatching { dir.canonicalPath }.getOrNull()?.let { excludedRoots.add(it) }
+        }
+        if (excludedRoots.any { root -> gamePath == root || gamePath.startsWith(root + File.separator) }) {
             return false
         }
         val state = runCatching { Environment.getExternalStorageState(gameDir) }.getOrNull()

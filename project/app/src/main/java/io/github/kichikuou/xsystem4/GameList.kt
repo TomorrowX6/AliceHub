@@ -712,6 +712,9 @@ class GameList(activity: Activity) {
         return result
     }
 
+    private fun isDetectedGameDirectory(dir: File): Boolean =
+        GameCatalog.isSystem3xGameDir(dir) || resolveLaunchIniFile(dir).exists()
+
     private fun resolveSaveDirFor(dir: File): File = Item.resolveSaveDir(appContext, dir)
 
     private fun recordItemSignature(item: Item) {
@@ -758,7 +761,9 @@ class GameList(activity: Activity) {
             Rance10InstanceManager.cleanupStaleCloneStaging(storagePath)
         }
         for ((path, homedir) in scanInstalledDirectories(storageDirs)) {
-            AppStorage.ensureNoMediaForGameDirectory(appContext, path)
+            if (isDetectedGameDirectory(path)) {
+                AppStorage.ensureNoMediaForGameDirectory(appContext, path)
+            }
             items.add(Item.fromDirectory(path, homedir, context))
         }
         val initialSnap = HashMap<String, DirSignature>(items.size)
@@ -787,7 +792,9 @@ class GameList(activity: Activity) {
                 val scannedEntries = scanInstalledDirectories(newStorageDirs)
                 val newSnap = HashMap<String, DirSignature>()
                 for ((path, _) in scannedEntries) {
-                    AppStorage.ensureNoMediaForGameDirectory(appContext, path)
+                    if (isDetectedGameDirectory(path)) {
+                        AppStorage.ensureNoMediaForGameDirectory(appContext, path)
+                    }
                     val saveDir = existingByPath[path.absolutePath]?.savedir ?: resolveSaveDirFor(path)
                     newSnap[path.absolutePath] = computeDirSignature(path, saveDir)
                 }
