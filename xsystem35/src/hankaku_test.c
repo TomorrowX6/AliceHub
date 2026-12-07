@@ -253,6 +253,16 @@ static void sco_message_encoding_test(void) {
 	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_then_sjis, 0, sizeof(gbk_then_sjis)), GBK);
 	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_then_sjis, 7, sizeof(gbk_then_sjis)), SHIFT_JIS);
 
+	// Shift-JIS "ﾊﾞｰｼﾞｮﾝ、女ﾉ子図鑑" + '{': GBK stops inside '、' (0x81 0x41) on 'A'
+	// with a non-GB2312 trailing pair (0xdd 0x81) and fails continuation on 'q' (0x71).
+	// Must recover as Shift-JIS in both GBK mode and Auto-mode GBK probing.
+	const uint8_t sjis_voiced_comma[] = {
+		0xca, 0xde, 0xb0, 0xbc, 0xde, 0xae, 0xdd, 0x81, 0x41,
+		0x8f, 0x97, 0xc9, 0x8e, 0x71, 0x90, 0x7d, 0x8a, 0xd3, '{'
+	};
+	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, sjis_voiced_comma, 0, sizeof(sjis_voiced_comma)), SHIFT_JIS);
+	ASSERT_TRUE(!cjk_sco_probe_is_gbk(sjis_voiced_comma, 0, sizeof(sjis_voiced_comma)));
+
 	// Verify ZH 0 + Shift-JIS -> GBK transcoding renders recovered Yakata 456 staff label legibly.
 	const uint8_t staff_sjis[] = {
 		0x83, 0x58, 0x83, 0x5e, 0x83, 0x62, 0x83, 0x74, 0xc9,

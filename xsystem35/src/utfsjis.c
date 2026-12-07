@@ -705,17 +705,22 @@ CharacterEncoding cjk_detect_sco_message_encoding(CharacterEncoding active_enc,
 			return SHIFT_JIS;
 
 		// If GBK stops early inside a longer Shift-JIS run on a single-byte command
-		// ('R'/'A' — e.g. trail byte 0x52 of Shift-JIS 'コ' after odd halfwidth katakana),
-		// only override when the current run is NOT strong GBK and continuing in GBK right
-		// after that byte immediately hits an invalid command inside the same Shift-JIS run.
+		// ('R'/'A' — e.g. trail byte 0x52 of Shift-JIS 'コ' or 0x41 of Shift-JIS '、'
+		// after odd halfwidth katakana), only keep GBK when the current run is strong GBK
+		// ending on a real GB2312 character; otherwise if GBK continuation immediately
+		// hits an invalid command inside the same Shift-JIS run, recover as Shift-JIS.
 		if (gbk_ok && sjis_ok && gbk_end < sjis_end &&
-		    !cjk_looks_like_gbk(gbk_probe) &&
 		    (sco[gbk_end] == 'R' || sco[gbk_end] == 'A') &&
 		    gbk_end + 1 < sjis_end &&
 		    (sco[gbk_end + 1] == 0x20 || sco[gbk_end + 1] >= 0x80)) {
-			int next_gbk_end = sco_scan_message_end(sco, gbk_end + 1, page_size, GBK, NULL, 0);
-			if (!sco_is_valid_cmd_at(sco, next_gbk_end, page_size))
-				return SHIFT_JIS;
+			bool ends_with_gb2312 = (gbk_end - start >= 2 &&
+			                         sco[gbk_end - 2] >= 0xa1 && sco[gbk_end - 2] <= 0xf7 &&
+			                         sco[gbk_end - 1] >= 0xa1 && sco[gbk_end - 1] <= 0xfe);
+			if (!(ends_with_gb2312 && cjk_looks_like_gbk(gbk_probe))) {
+				int next_gbk_end = sco_scan_message_end(sco, gbk_end + 1, page_size, GBK, NULL, 0);
+				if (!sco_is_valid_cmd_at(sco, next_gbk_end, page_size))
+					return SHIFT_JIS;
+			}
 		}
 	}
 
