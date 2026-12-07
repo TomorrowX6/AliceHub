@@ -11846,6 +11846,14 @@ object GameCatalog {
             return
         }
         if (item.savedir == null) return
+        if (item.isLinked && (!item.path.isDirectory || item.path.listFiles() == null)) {
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.error)
+                .setMessage(R.string.link_error_not_readable)
+                .setPositiveButton(R.string.ok, null)
+                .show()
+            return
+        }
         val isLegacySys3 = isLegacySystem3GameDir(item.path)
         val selectedBootEntry = System4BootEntry.getSelectedEntry(activity, item.path)
         val launchTarget = System4BootEntry.resolveLaunchTarget(item.path, selectedBootEntry)
@@ -11913,17 +11921,27 @@ object GameCatalog {
         clearRunningGameRoot(context)
     }
 
-    /** Shows the standard local-game import chooser for an archive/image or a directory. */
+    /** Shows the standard local-game import chooser for an archive/image, directory copy, or direct path link. */
+    @JvmOverloads
     fun showLocalGameImportDialog(
         activity: Activity,
         titleRes: Int,
         archiveReqCode: Int,
-        dirReqCode: Int
+        dirReqCode: Int,
+        onLinkDirectPath: (() -> Unit)? = null
     ) {
-        val options = arrayOf(
-            activity.getString(R.string.game_opt_zip),
-            activity.getString(R.string.game_opt_dir)
-        )
+        val options = if (onLinkDirectPath != null) {
+            arrayOf(
+                activity.getString(R.string.game_opt_zip),
+                activity.getString(R.string.game_opt_dir),
+                activity.getString(R.string.game_opt_link_path)
+            )
+        } else {
+            arrayOf(
+                activity.getString(R.string.game_opt_zip),
+                activity.getString(R.string.game_opt_dir)
+            )
+        }
         AlertDialog.Builder(activity)
             .setTitle(titleRes)
             .setItems(options) { _, which ->
@@ -11947,6 +11965,7 @@ object GameCatalog {
                             dirReqCode
                         )
                     }
+                    2 -> onLinkDirectPath?.invoke()
                 }
             }
             .setNegativeButton(R.string.cancel, null)

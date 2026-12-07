@@ -1,0 +1,444 @@
+package io.github.kichikuou.xsystem4;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.view.View;
+import android.widget.TextView;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+public class LinkedGameStorageTest {
+    @Rule
+    public final TemporaryFolder tmp = new TemporaryFolder();
+
+    private Context context;
+
+    @Before
+    public void setUp() {
+        context = RuntimeEnvironment.getApplication();
+        LinkedGameStorage.clearAllForTest(context);
+    }
+
+    @After
+    public void tearDown() {
+        LinkedGameStorage.clearAllForTest(context);
+    }
+
+    private static void writeFile(File file, String content) throws Exception {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) {
+            assertTrue(parent.mkdirs());
+        }
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static File createFakeSystem4Game(File dir, String gameName, String ainName) throws Exception {
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        writeFile(
+            new File(dir, "System40.ini"),
+            "GameName = \"" + gameName + "\"\nCodeName = \"" + ainName + "\"\n"
+        );
+        writeFile(new File(dir, ainName), "FAKE_AIN_DATA");
+        return dir;
+    }
+
+    @Test
+    public void resolvesPrimaryHomeRawAndExternalTfCardTreeUris() throws Exception {
+        File primaryRoot = tmp.newFolder("primary");
+        File tfRoot = tmp.newFolder("1234-5678");
+        Map<String, File> volumes = new HashMap<>();
+        volumes.put("1234-5678", tfRoot);
+
+        Uri primaryUri = DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents", "primary:Games/Rance10"
+        );
+        File resolvedPrimary = LinkedGameStorage.resolveTreeUriToFile(context, primaryUri, primaryRoot, volumes);
+        assertEquals(new File(primaryRoot, "Games/Rance10").getCanonicalFile(), resolvedPrimary.getCanonicalFile());
+
+        Uri homeUri = DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents", "home:AliceGames/Evenicle"
+        );
+        File resolvedHome = LinkedGameStorage.resolveTreeUriToFile(context, homeUri, primaryRoot, volumes);
+        assertEquals(
+            new File(primaryRoot, "Documents/AliceGames/Evenicle").getCanonicalFile(),
+            resolvedHome.getCanonicalFile()
+        );
+
+        // Case-insensitive UUID lookup for external TF / microSD card.
+        Uri tfUri = DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents", "1234-5678:AliceGames/Rance10"
+        );
+        File resolvedTf = LinkedGameStorage.resolveTreeUriToFile(context, tfUri, primaryRoot, volumes);
+        assertEquals(new File(tfRoot, "AliceGames/Rance10").getCanonicalFile(), resolvedTf.getCanonicalFile());
+
+        Uri tfRootOnly = DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents", "1234-5678:"
+        );
+        assertEquals(
+            tfRoot.getCanonicalFile(),
+            LinkedGameStorage.resolveTreeUriToFile(context, tfRootOnly, primaryRoot, volumes).getCanonicalFile()
+        );
+
+        File rawResolved = LinkedGameStorage.resolveDocumentIdToFile(
+            context,
+            "com.android.providers.downloads.documents",
+            "raw:/storage/ABCD-EF01/Games/Rance09",
+            primaryRoot,
+            volumes
+        );
+        assertEquals(new File("/storage/ABCD-EF01/Games/Rance09"), rawResolved);
+
+        File fileSchemeResolved = LinkedGameStorage.resolveTreeUriToFile(
+            context,
+            Uri.fromFile(new File(tfRoot, "Rance10")),
+            primaryRoot,
+            volumes
+        );
+        assertEquals(new File(tfRoot, "Rance10"), fileSchemeResolved);
+    }
+
+    @Test
+    public void rejectsPathTraversalAndUnsupportedAuthorities() throws Exception {
+        File primaryRoot = tmp.newFolder("primary");
+        File tfRoot = tmp.newFolder("ABCD-1234");
+        Map<String, File> volumes = Collections.singletonMap("ABCD-1234", tfRoot);
+
+        assertNull(LinkedGameStorage.resolveDocumentIdToFile(
+            context, "com.android.externalstorage.documents", "primary:../secret", primaryRoot, volumes
+        ));
+        assertNull(LinkedGameStorage.resolveDocumentIdToFile(
+            context, "com.android.externalstorage.documents", "ABCD-1234:Games/../../etc", primaryRoot, volumes
+        ));
+        assertNull(LinkedGameStorage.resolveDocumentIdToFile(
+            context, "com.google.android.apps.docs.storage", "acc=1;doc=123", primaryRoot, volumes
+        ));
+        assertNull(LinkedGameStorage.resolveDocumentIdToFile(
+            context, "com.android.externalstorage.documents", "../evil:Games", primaryRoot, volumes
+        ));
+    }
+
+    @Test
+    public void extractsVolumeRootFromAppExternalFilesDirAndParsesManualPaths() {
+        File extracted = LinkedGameStorage.extractVolumeRootFromAppExternalDir(
+            new File("/storage/6A3F-91C2/Android/data/io.github.kichikuou.xsystem4/files")
+        );
+        assertEquals(new File("/storage/6A3F-91C2"), extracted);
+        assertNull(LinkedGameStorage.extractVolumeRootFromAppExternalDir(new File("/data/user/0/pkg/files")));
+
+        assertEquals(new File("/storage/1234-5678/Rance10"), LinkedGameStorage.resolveManualPath("  \"/storage/1234-5678/Rance10\"  "));
+        assertEquals(new File("/sdcard/Games/Rance10"), LinkedGameStorage.resolveManualPath("sdcard/Games/Rance10"));
+        assertNull(LinkedGameStorage.resolveManualPath("Games/Rance10"));
+        assertNull(LinkedGameStorage.resolveManualPath("   "));
+        assertNull(LinkedGameStorage.resolveManualPath("/storage/bad\u0000path"));
+    }
+
+    @Test
+    public void inspectsSingleWrapperLibraryAndScopedTargets() throws Exception {
+        File managedRoot = tmp.newFolder("managed");
+        List<File> managedRoots = Collections.singletonList(managedRoot);
+
+        // 1. Inside managed root -> ALREADY_MANAGED
+        File managedGame = createFakeSystem4Game(new File(managedRoot, "Rance10"), "Rance10", "Rance10.ain");
+        LinkInspectResult managedRes = LinkedGameStorage.inspectLinkTarget(context, managedGame, null, null, managedRoots);
+        assertTrue(managedRes instanceof LinkInspectResult.Failure);
+        assertEquals(LinkError.ALREADY_MANAGED, ((LinkInspectResult.Failure) managedRes).getReason());
+
+        // 2. Single game on TF card
+        File tfCard = tmp.newFolder("tf_card");
+        File rance10 = createFakeSystem4Game(new File(tfCard, "Rance10"), "Rance10", "Rance10.ain");
+        LinkInspectResult singleRes = LinkedGameStorage.inspectLinkTarget(context, rance10, null, null, managedRoots);
+        assertTrue(singleRes instanceof LinkInspectResult.SingleGame);
+        assertEquals(rance10, ((LinkInspectResult.SingleGame) singleRes).getGameDir());
+
+        // 3. 1-level wrapper folder -> unwraps to inner game dir
+        File wrapper = tmp.newFolder("wrapper_pack");
+        File innerGame = createFakeSystem4Game(new File(wrapper, "Evenicle"), "Evenicle", "Evenicle.ain");
+        LinkInspectResult wrapRes = LinkedGameStorage.inspectLinkTarget(context, wrapper, null, null, managedRoots);
+        assertTrue(wrapRes instanceof LinkInspectResult.SingleGame);
+        assertEquals(innerGame, ((LinkInspectResult.SingleGame) wrapRes).getGameDir());
+
+        // 4. Multi-game library folder on TF card -> LibraryFolder
+        File library = tmp.newFolder("tf_library");
+        File libRance10 = createFakeSystem4Game(new File(library, "Rance10"), "Rance10", "Rance10.ain");
+        File libEvenicle = createFakeSystem4Game(new File(library, "Evenicle"), "Evenicle", "Evenicle.ain");
+        LinkInspectResult libRes = LinkedGameStorage.inspectLinkTarget(context, library, null, null, managedRoots);
+        assertTrue(libRes instanceof LinkInspectResult.LibraryFolder);
+        assertEquals(2, ((LinkInspectResult.LibraryFolder) libRes).getDetectedGames().size());
+
+        // 5. Scoped Hub check: picking Evenicle for Rance10 fails with WRONG_GAME
+        LinkInspectResult wrongRes = LinkedGameStorage.inspectLinkTarget(
+            context, libEvenicle, "Rance10.ain", GameCatalog.ID_RANCE10, managedRoots
+        );
+        assertTrue(wrongRes instanceof LinkInspectResult.Failure);
+        assertEquals(LinkError.WRONG_GAME, ((LinkInspectResult.Failure) wrongRes).getReason());
+
+        // 6. Scoped Hub check: picking multi-game library folder for Rance10 selects only Rance10
+        LinkInspectResult scopedPick = LinkedGameStorage.inspectLinkTarget(
+            context, library, "Rance10.ain", GameCatalog.ID_RANCE10, managedRoots
+        );
+        assertTrue(scopedPick instanceof LinkInspectResult.SingleGame);
+        assertEquals(libRance10, ((LinkInspectResult.SingleGame) scopedPick).getGameDir());
+    }
+
+    @Test
+    public void allocatesStableCollisionFreeSaveDirBaseNames() throws Exception {
+        File managedRoot = tmp.newFolder("managed_games");
+        createFakeSystem4Game(new File(managedRoot, "Rance10"), "Rance10", "Rance10.ain");
+        List<File> managedRoots = Collections.singletonList(managedRoot);
+
+        // Managed game always keeps its folder name
+        assertEquals("Rance10", LinkedGameStorage.resolveSaveDirBaseName(context, new File(managedRoot, "Rance10"), managedRoots));
+
+        // External game with unique folder name reuses its readable name
+        File tfCard = tmp.newFolder("tf");
+        File extEvenicle = createFakeSystem4Game(new File(tfCard, "Evenicle"), "Evenicle", "Evenicle.ain");
+        assertEquals("Evenicle", LinkedGameStorage.resolveSaveDirBaseName(context, extEvenicle, managedRoots));
+
+        // External game colliding with managed "Rance10" gets a stable hash suffix
+        File extRance10 = createFakeSystem4Game(new File(tfCard, "Rance10"), "Rance10", "Rance10.ain");
+        String extRance10Save = LinkedGameStorage.resolveSaveDirBaseName(context, extRance10, managedRoots);
+        assertTrue(extRance10Save.startsWith("Rance10_"));
+        assertNotEquals("Rance10", extRance10Save);
+        // Repeated lookup returns the exact same persisted name
+        assertEquals(extRance10Save, LinkedGameStorage.resolveSaveDirBaseName(context, extRance10, managedRoots));
+
+        // Two external games both residing in folders named "game" get distinct stable save names
+        File gameA = createFakeSystem4Game(new File(tfCard, "TitleA/game"), "TitleA", "TitleA.ain");
+        File gameB = createFakeSystem4Game(new File(tfCard, "TitleB/game"), "TitleB", "TitleB.ain");
+        String saveA = LinkedGameStorage.resolveSaveDirBaseName(context, gameA, managedRoots);
+        String saveB = LinkedGameStorage.resolveSaveDirBaseName(context, gameB, managedRoots);
+        assertEquals("game", saveA);
+        assertTrue(saveB.startsWith("game_"));
+        assertNotEquals(saveA, saveB);
+    }
+
+    @Test
+    public void gameListLoadsLinkedGameWithoutModifyingDirAndUnlinkNeverDeletesUserFiles() throws Exception {
+        File tfRoot = tmp.newFolder("tf_direct");
+        File tfGame = createFakeSystem4Game(new File(tfRoot, "CustomTfGame"), "CustomTfGame", "CustomTfGame.ain");
+        File sentinelData = new File(tfGame, "ImportantData.afa");
+        writeFile(sentinelData, "USER_GAME_ARCHIVE_CONTENT");
+
+        LinkApplyResult linked = LinkedGameStorage.linkDirectory(context, tfGame);
+        assertNull(linked.getError());
+        assertFalse(linked.getAlreadyLinked());
+        assertEquals(1, linked.getAddedGames().size());
+
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        GameList gameList = new GameList(activity);
+        try {
+            Item found = null;
+            for (int i = 0; i < gameList.getSize(); i++) {
+                Item item = gameList.get(i);
+                if (item.getPath().getCanonicalFile().equals(tfGame.getCanonicalFile())) {
+                    found = item;
+                    break;
+                }
+            }
+            assertNotNull("Linked game should be discovered by GameList", found);
+            assertTrue("Linked item must have isLinked=true", found.isLinked());
+            assertNull("Linked item should load cleanly without error", found.getError());
+            assertNotNull("Linked item should have writable savedir", found.getSavedir());
+            assertEquals(new File(context.getFilesDir(), ".xsystem4"), found.getHomedir());
+
+            // Must NOT pollute user's external TF card folder with .nomedia or .xsystem4.ico
+            assertFalse(new File(tfGame, AppStorage.NOMEDIA).exists());
+            assertFalse(new File(tfGame, ".xsystem4.ico").exists());
+
+            // Cloning from a linked game must target managed storage, NEVER the TF card parent
+            File cloneRoot = gameList.cloneInstallRoot$app_debug(found);
+            assertNotEquals(tfRoot.getCanonicalFile(), cloneRoot.getCanonicalFile());
+
+            // CRITICAL SAFETY: uninstallAsync on a linked item must ONLY unlink and NEVER delete files!
+            CountDownLatch latch = new CountDownLatch(1);
+            AtomicBoolean unlinkedOk = new AtomicBoolean(false);
+            assertTrue(gameList.uninstallAsync(found, ok -> {
+                unlinkedOk.set(ok);
+                latch.countDown();
+                return kotlin.Unit.INSTANCE;
+            }));
+            long deadline = System.currentTimeMillis() + 5000L;
+            while (latch.getCount() > 0 && System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                latch.await(25, TimeUnit.MILLISECONDS);
+            }
+            assertEquals("Unlink callback timed out", 0L, latch.getCount());
+            assertTrue("Unlink should report success", unlinkedOk.get());
+
+            // Every user file on the TF card MUST still exist untouched!
+            assertTrue("Linked game directory MUST NOT be deleted", tfGame.isDirectory());
+            assertTrue("System40.ini MUST NOT be deleted", new File(tfGame, "System40.ini").isFile());
+            assertTrue("User game data file MUST NOT be deleted", sentinelData.isFile());
+            assertTrue("Linked entry should be removed from registry", LinkedGameStorage.getEntries(context).isEmpty());
+        } finally {
+            gameList.close();
+        }
+    }
+
+    @Test
+    public void libraryUnlinkExcludesSingleChildAndUnmountedTfCardIsHandledGracefully() throws Exception {
+        File tfLib = tmp.newFolder("tf_lib");
+        File game1 = createFakeSystem4Game(new File(tfLib, "GameOne"), "GameOne", "GameOne.ain");
+        File game2 = createFakeSystem4Game(new File(tfLib, "GameTwo"), "GameTwo", "GameTwo.ain");
+
+        LinkApplyResult libRes = LinkedGameStorage.linkDirectory(context, tfLib);
+        assertNull(libRes.getError());
+        assertTrue(libRes.getLibraryAdded());
+        assertEquals(2, LinkedGameStorage.resolveLinkedGameDirs(context).size());
+
+        // Unlinking GameOne excludes ONLY GameOne; GameTwo remains linked and GameOne files stay intact
+        assertTrue(LinkedGameStorage.unlinkGamePath(context, game1));
+        List<File> remaining = LinkedGameStorage.resolveLinkedGameDirs(context);
+        assertEquals(1, remaining.size());
+        assertEquals(game2.getCanonicalFile(), remaining.get(0).getCanonicalFile());
+        assertTrue(game1.isDirectory());
+        assertTrue(new File(game1, "GameOne.ain").isFile());
+
+        // Re-linking GameOne removes it from the exclusion list cleanly
+        assertTrue(LinkedGameStorage.addGameEntry(context, game1));
+        assertEquals(2, LinkedGameStorage.resolveLinkedGameDirs(context).size());
+
+        // Simulate unmounted TF card (non-existent path): must not crash and keeps entry persisted
+        File unmountedDir = new File(tmp.getRoot(), "unmounted_sd/Rance10");
+        assertTrue(LinkedGameStorage.addGameEntry(context, unmountedDir));
+        assertEquals(2, LinkedGameStorage.getEntries(context).size());
+        assertEquals(2, LinkedGameStorage.resolveLinkedGameDirs(context).size());
+
+        // Removing the library entry through GameList updates in-memory list & dataVersion immediately
+        // without touching any files on disk.
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        GameList gameList = new GameList(host);
+        try {
+            long versionBefore = gameList.getDataVersion();
+            assertTrue(gameList.removeLinkedEntry(LinkedGameStorage.normalizePath(tfLib), LinkedEntryType.LIBRARY));
+            assertTrue(gameList.getDataVersion() > versionBefore);
+            for (int i = 0; i < gameList.getSize(); i++) {
+                assertFalse(gameList.get(i).getPath().getCanonicalPath().startsWith(tfLib.getCanonicalPath()));
+            }
+            assertTrue(game1.isDirectory());
+            assertTrue(game2.isDirectory());
+        } finally {
+            gameList.close();
+        }
+    }
+
+    @Test
+    public void saveScreenLoaderPreservesExactSelectionWhenManagedAndLinkedShareBasename() throws Exception {
+        File managedRoot = AppStorage.INSTANCE.gameRoots(context).get(0);
+        File managedRance10 = createFakeSystem4Game(new File(managedRoot, "Rance10"), "Rance10", "Rance10.ain");
+        File tfCard = tmp.newFolder("tf_save_collision");
+        File linkedRance10 = createFakeSystem4Game(new File(tfCard, "Rance10"), "Rance10", "Rance10.ain");
+
+        try {
+            LinkApplyResult linkRes = LinkedGameStorage.linkDirectory(context, linkedRance10);
+            assertNull(linkRes.getError());
+
+            String linkedSaveName = LinkedGameStorage.resolveSaveDirBaseName(context, linkedRance10);
+            assertTrue(linkedSaveName.startsWith("Rance10_"));
+
+            Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+            SaveTargets managedTargets = SaveScreenLoaderKt.discoverSaveTargets(
+                activity, GameCatalog.ID_RANCE10, "Rance10", true
+            );
+            assertEquals("Rance10", managedTargets.getSelected().getDirName());
+
+            SaveTargets linkedTargets = SaveScreenLoaderKt.discoverSaveTargets(
+                activity, GameCatalog.ID_RANCE10, linkedSaveName, true
+            );
+            assertEquals(linkedSaveName, linkedTargets.getSelected().getDirName());
+            assertEquals(
+                linkedRance10.getCanonicalFile(),
+                linkedTargets.getSelected().getExternalGameDir().getCanonicalFile()
+            );
+        } finally {
+            // Clean up managed test dir so other tests stay isolated.
+            deleteRecursively(managedRance10);
+        }
+    }
+
+    @Test
+    public void settingsAndGameHubShowLinkedExternalPathUi() throws Exception {
+        File tfCard = tmp.newFolder("tf_ui");
+        File tfRance10 = createFakeSystem4Game(new File(tfCard, "Rance10"), "Rance10", "Rance10.ain");
+
+        try (ActivityController<SettingsActivity> controller =
+                 Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity settings = controller.get();
+            TextView value = settings.findViewById(R.id.value_settings_linked_paths);
+            assertNotNull(value);
+            assertEquals(settings.getString(R.string.settings_linked_paths_none), value.getText().toString());
+        }
+
+        LinkApplyResult linked = LinkedGameStorage.linkDirectory(context, tfRance10);
+        assertNull(linked.getError());
+
+        try (ActivityController<SettingsActivity> controller =
+                 Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity settings = controller.get();
+            TextView value = settings.findViewById(R.id.value_settings_linked_paths);
+            assertEquals(settings.getString(R.string.settings_linked_paths_count, 1), value.getText().toString());
+        }
+
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        LauncherActivity.Companion.obtainGameList(host, true);
+        Intent hubIntent = new Intent(context, GameHubActivity.class)
+            .putExtra(GameHubActivity.EXTRA_GAME_ID, GameCatalog.ID_RANCE10)
+            .putExtra(GameHubActivity.EXTRA_GAME_PATH, tfRance10.getPath());
+        try (ActivityController<GameHubActivity> controller =
+                 Robolectric.buildActivity(GameHubActivity.class, hubIntent).setup()) {
+            GameHubActivity hub = controller.get();
+            View linkedRow = hub.findViewById(R.id.hub_linked_path_row);
+            TextView linkedVal = hub.findViewById(R.id.hub_linked_path_value);
+            assertEquals(View.VISIBLE, linkedRow.getVisibility());
+            assertEquals(tfRance10.getCanonicalPath(), new File(linkedVal.getText().toString()).getCanonicalPath());
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File c : children) {
+                    deleteRecursively(c);
+                }
+            }
+        }
+        file.delete();
+    }
+}
