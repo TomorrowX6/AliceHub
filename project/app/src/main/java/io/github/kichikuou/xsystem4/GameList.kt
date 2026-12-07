@@ -661,6 +661,10 @@ class GameList(activity: Activity) {
         createDummyIfEmpty: Boolean = false
     ): List<Pair<File, Boolean>> {
         val result = ArrayList<Pair<File, Boolean>>()
+        val publicRoot = AppStorage.publicRoot(appContext)
+        if (publicRoot != null && Environment.getExternalStorageState(publicRoot) != Environment.MEDIA_MOUNTED_READ_ONLY) {
+            AppStorage.ensureNoMediaForPublicStorage(appContext)
+        }
         for (storagePath in AppStorage.gameRoots(appContext)) {
             val state = Environment.getExternalStorageState(storagePath)
             val writable = state != Environment.MEDIA_MOUNTED_READ_ONLY
@@ -668,7 +672,7 @@ class GameList(activity: Activity) {
             if (writable && storagePath.absolutePath !in knownRoots) {
                 OnlineInstaller.recoverInterruptedReinstalls(storagePath)
             }
-            if (createDummyIfEmpty && writable && storagePath.parentFile != AppStorage.publicRoot(appContext) &&
+            if (createDummyIfEmpty && writable && storagePath.parentFile != publicRoot &&
                 storagePath.parentFile != appContext.filesDir
             ) {
                 val files = storagePath.listFiles()
@@ -754,6 +758,7 @@ class GameList(activity: Activity) {
             Rance10InstanceManager.cleanupStaleCloneStaging(storagePath)
         }
         for ((path, homedir) in scanInstalledDirectories(storageDirs)) {
+            AppStorage.ensureNoMediaForGameDirectory(appContext, path)
             items.add(Item.fromDirectory(path, homedir, context))
         }
         val initialSnap = HashMap<String, DirSignature>(items.size)
@@ -782,6 +787,7 @@ class GameList(activity: Activity) {
                 val scannedEntries = scanInstalledDirectories(newStorageDirs)
                 val newSnap = HashMap<String, DirSignature>()
                 for ((path, _) in scannedEntries) {
+                    AppStorage.ensureNoMediaForGameDirectory(appContext, path)
                     val saveDir = existingByPath[path.absolutePath]?.savedir ?: resolveSaveDirFor(path)
                     newSnap[path.absolutePath] = computeDirSignature(path, saveDir)
                 }
@@ -1017,7 +1023,10 @@ class GameList(activity: Activity) {
                                 }
                             }
                         }
-                    )
+                    ).also { installedDir ->
+                        AppStorage.ensureNoMediaForPublicStorage(appContext)
+                        AppStorage.ensureNoMediaForGameDirectory(appContext, installedDir)
+                    }
                 }
                 val homedir = File(storagePath, ".xsystem4")
                 val created = Item.fromDirectory(path, homedir, context)
@@ -1164,7 +1173,10 @@ class GameList(activity: Activity) {
                         },
                         extraUsedNames = extraUsedNames,
                         onFinalDirCommitted = { committedDirRef.set(it) }
-                    )
+                    ).also { clonedDir ->
+                        AppStorage.ensureNoMediaForPublicStorage(appContext)
+                        AppStorage.ensureNoMediaForGameDirectory(appContext, clonedDir)
+                    }
                 }
                 committedDirRef.set(null)
                 val homedir = File(parentDir, ".xsystem4")
@@ -1259,6 +1271,8 @@ class GameList(activity: Activity) {
                         pruneRedundantBaseBloat(imported)
                     }
                     maybeRecordPreinstalledModMeta(imported, uri)
+                    AppStorage.ensureNoMediaForPublicStorage(appContext)
+                    AppStorage.ensureNoMediaForGameDirectory(appContext, imported)
                     imported
                 }
                 val created = Item.fromDirectory(path, File(storage, ".xsystem4"), context)
@@ -1321,6 +1335,8 @@ class GameList(activity: Activity) {
                         }
                     }
                     maybeRecordPreinstalledModMeta(extracted, uri)
+                    AppStorage.ensureNoMediaForPublicStorage(appContext)
+                    AppStorage.ensureNoMediaForGameDirectory(appContext, extracted)
                     extracted
                 }
                 val homedir = File(storagePath, ".xsystem4")
