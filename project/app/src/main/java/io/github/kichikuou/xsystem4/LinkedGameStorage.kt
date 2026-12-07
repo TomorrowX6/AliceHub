@@ -288,6 +288,15 @@ object LinkedGameStorage {
         }
     }
 
+    private fun libraryContainsCanonicalChild(libraryDir: File, canonicalChildPath: String): Boolean {
+        val libNorm = normalizePath(libraryDir)
+        val directParent = File(canonicalChildPath).parentFile?.let { normalizePath(it) }
+        if (directParent == libNorm) return true
+        if (!libraryDir.isDirectory) return false
+        val children = libraryDir.listFiles() ?: return false
+        return children.any { !it.name.startsWith(".") && it.isDirectory && normalizePath(it) == canonicalChildPath }
+    }
+
     @JvmStatic
     fun addGameEntry(context: Context, gameDir: File): Boolean = synchronized(prefsLock) {
         val norm = normalizePath(gameDir)
@@ -300,8 +309,7 @@ object LinkedGameStorage {
         }
         val alreadyDirect = entries.any { it.type == LinkedEntryType.GAME && it.path == norm }
         val coveredByLibrary = entries.any {
-            it.type == LinkedEntryType.LIBRARY &&
-                File(norm).parentFile?.let { p -> normalizePath(p) == it.path } == true
+            it.type == LinkedEntryType.LIBRARY && libraryContainsCanonicalChild(File(it.path), norm)
         }
         if (alreadyDirect || (coveredByLibrary && !unexcluded)) {
             return@synchronized false
@@ -317,10 +325,10 @@ object LinkedGameStorage {
     fun addLibraryEntry(context: Context, libraryDir: File): Boolean = synchronized(prefsLock) {
         val norm = normalizePath(libraryDir)
         if (norm.isEmpty()) return@synchronized false
+        val canonicalLib = File(norm)
         val entries = readEntriesLocked(context)
         val excluded = readExcludedLocked(context)
-        val prefix = norm + File.separator
-        val clearedExcluded = excluded.removeAll { it.startsWith(prefix) }
+        val clearedExcluded = excluded.removeAll { libraryContainsCanonicalChild(canonicalLib, it) }
         if (clearedExcluded) {
             writeExcludedLocked(context, excluded)
         }
@@ -328,10 +336,9 @@ object LinkedGameStorage {
         if (alreadyExists) {
             return@synchronized clearedExcluded
         }
-        // Drop redundant single-game links that are direct children of this library folder.
+        // Drop redundant single-game links that are children (direct or symlinked) of this library folder.
         entries.removeAll { entry ->
-            entry.type == LinkedEntryType.GAME &&
-                File(entry.path).parentFile?.let { normalizePath(it) == norm } == true
+            entry.type == LinkedEntryType.GAME && libraryContainsCanonicalChild(canonicalLib, entry.path)
         }
         entries.add(LinkedPathEntry(norm, LinkedEntryType.LIBRARY, System.currentTimeMillis()))
         writeEntriesLocked(context, entries)
@@ -348,8 +355,9 @@ object LinkedGameStorage {
         writeEntriesLocked(context, entries)
         if (removedEntries.any { it.type == LinkedEntryType.LIBRARY }) {
             val excluded = readExcludedLocked(context)
+            val libDir = File(norm)
             val prefix = norm + File.separator
-            if (excluded.removeAll { it.startsWith(prefix) }) {
+            if (excluded.removeAll { it.startsWith(prefix) || libraryContainsCanonicalChild(libDir, it) }) {
                 writeExcludedLocked(context, excluded)
             }
         }
@@ -359,7 +367,8 @@ object LinkedGameStorage {
     /**
      * Unlinks a specific game directory from AliceHub WITHOUT deleting any files on disk.
      * If the game was linked directly, removes that entry. If it came from a linked library
-     * folder, adds it to the library exclusion list so sibling games remain linked.
+     * folder (including via a symlinked child), adds its canonical path to the library exclusion
+     * list so sibling games remain linked.
      */
     @JvmStatic
     fun unlinkGamePath(context: Context, gameDir: File): Boolean = synchronized(prefsLock) {
@@ -369,9 +378,8 @@ object LinkedGameStorage {
         if (changed) {
             writeEntriesLocked(context, entries)
         }
-        val parentNorm = File(norm).parentFile?.let { normalizePath(it) }
-        val inLibrary = parentNorm != null && entries.any {
-            it.type == LinkedEntryType.LIBRARY && it.path == parentNorm
+        val inLibrary = entries.any {
+            it.type == LinkedEntryType.LIBRARY && libraryContainsCanonicalChild(File(it.path), norm)
         }
         if (inLibrary) {
             val excluded = readExcludedLocked(context)
@@ -411,9 +419,10 @@ object LinkedGameStorage {
                     if (dir.listFiles() == null) continue
                     val norm = normalizePath(dir)
                     if (norm in seen) continue
-                    if (isInsideManagedRoots(context, dir, managedRoots)) continue
+                    val canonical = File(norm)
+                    if (isInsideManagedRoots(context, canonical, managedRoots)) continue
                     seen.add(norm)
-                    result.add(dir)
+                    result.add(canonical)
                 }
                 LinkedEntryType.LIBRARY -> {
                     val children = dir.listFiles() ?: continue
@@ -422,11 +431,12 @@ object LinkedGameStorage {
                         if (child.name.startsWith(".") || !child.isDirectory) continue
                         val norm = normalizePath(child)
                         if (norm in excluded || norm in seen) continue
-                        if (isInsideManagedRoots(context, child, managedRoots)) continue
-                        if (child.listFiles() == null) continue
-                        if (!isDetectedGameDir(child)) continue
+                        val canonicalChild = File(norm)
+                        if (isInsideManagedRoots(context, canonicalChild, managedRoots)) continue
+                        if (canonicalChild.listFiles() == null) continue
+                        if (!isDetectedGameDir(canonicalChild)) continue
                         seen.add(norm)
-                        result.add(child)
+                        result.add(canonicalChild)
                     }
                 }
             }

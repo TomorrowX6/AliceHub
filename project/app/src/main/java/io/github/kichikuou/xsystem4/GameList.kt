@@ -837,21 +837,18 @@ class GameList(activity: Activity) {
     fun removeLinkedEntry(path: String, type: LinkedEntryType): Boolean {
         val removed = LinkedGameStorage.removeEntry(appContext, path, type)
         if (!removed) return false
-        val norm = LinkedGameStorage.normalizePathString(path)
+        val scanRoots = AppStorage.gameScanRoots(appContext, storageDirs)
+        val remainingLinkedNorms = LinkedGameStorage.resolveLinkedGameDirs(appContext, scanRoots)
+            .mapTo(HashSet()) { LinkedGameStorage.normalizePath(it) }
         val removedKeys = ArrayList<String>()
         items.removeAll { item ->
             if (!item.isLinked) return@removeAll false
             val itemNorm = LinkedGameStorage.normalizePath(item.path)
-            val matches = when (type) {
-                LinkedEntryType.GAME -> itemNorm == norm
-                LinkedEntryType.LIBRARY ->
-                    itemNorm == norm ||
-                        item.path.parentFile?.let { LinkedGameStorage.normalizePath(it) == norm } == true
-            }
-            if (matches) {
+            val shouldRemove = itemNorm !in remainingLinkedNorms
+            if (shouldRemove) {
                 removedKeys.add(item.path.absolutePath)
             }
-            matches
+            shouldRemove
         }
         if (removedKeys.isNotEmpty()) {
             val nextSnap = HashMap(diskSnapshot)

@@ -414,7 +414,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         )
     }
 
-    private fun linkExternalDirectory(dir: java.io.File) {
+    internal fun linkExternalDirectory(dir: java.io.File) {
         gameList.linkDirectoryAsync(
             dir = dir,
             expectedAinName = descriptor.expectedAinName,
@@ -423,8 +423,17 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
             if (isFinishing || isDestroyed) return@linkDirectoryAsync
             if (result.error == null) {
                 result.addedGames.firstOrNull()?.path?.let { linkedPath ->
+                    if (descriptor.id.startsWith(GameCatalog.PREFIX_CUSTOM)) {
+                        val linkedNorm = LinkedGameStorage.normalizePathString(linkedPath)
+                        val linkedItem = (0 until gameList.size)
+                            .map { gameList[it] }
+                            .firstOrNull { LinkedGameStorage.normalizePath(it.path) == linkedNorm }
+                        if (linkedItem != null) {
+                            gameId = GameCatalog.classifyItem(linkedItem)
+                        }
+                    }
                     selectedPath = linkedPath
-                    persistSelectedInstancePath(descriptor.id, selectedPath)
+                    persistSelectedInstancePath(gameId, selectedPath)
                 }
                 rebindGameState()
                 refreshUi()

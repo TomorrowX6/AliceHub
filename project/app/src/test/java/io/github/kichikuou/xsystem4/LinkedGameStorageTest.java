@@ -314,6 +314,113 @@ public class LinkedGameStorageTest {
     }
 
     @Test
+    public void librarySymlinkedChildPreservesBootSelectionUnlinkAndRemovalAcrossRestart() throws Exception {
+        File externalReal = tmp.newFolder("external_real_games");
+        File realSengoku = createFakeSystem4Game(new File(externalReal, "Sengoku"), "SengokuRance", "SengokuRance.ain");
+        writeFile(new File(realSengoku, "DaiSengoku.ini"), "GameName = \"DaiSengoku\"\nCodeName = \"DaiSengoku.ain\"\nSaveFolder = \"SaveDataDSR\"\n");
+        writeFile(new File(realSengoku, "DaiSengoku.ain"), "FAKE_DSR_AIN");
+
+        File libDir = tmp.newFolder("symlink_library");
+        File symlinkChild = new File(libDir, "Sengoku");
+        Files.createSymbolicLink(symlinkChild.toPath(), realSengoku.toPath());
+        File otherGame = createFakeSystem4Game(new File(libDir, "Evenicle"), "Evenicle", "Evenicle.ain");
+
+        LinkApplyResult libRes = LinkedGameStorage.linkDirectory(context, libDir);
+        assertNull(libRes.getError());
+        assertTrue(libRes.getLibraryAdded());
+        assertEquals(2, libRes.getAddedGames().size());
+
+        // Initial discovery returns canonical path for the symlinked child
+        File discoveredSengoku = null;
+        for (File f : libRes.getAddedGames()) {
+            if (f.getCanonicalFile().equals(realSengoku.getCanonicalFile())) {
+                discoveredSengoku = f;
+                break;
+            }
+        }
+        assertNotNull(discoveredSengoku);
+        assertEquals(realSengoku.getCanonicalPath(), discoveredSengoku.getPath());
+
+        System4BootEntry.setSelectedEntry(context, discoveredSengoku, "DaiSengoku.ini");
+
+        // Rebuild GameList (app restart): resolveLinkedGameDirs must still return canonical path
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        GameList rebuilt = new GameList(host);
+        try {
+            Item foundSengoku = null;
+            for (int i = 0; i < rebuilt.getSize(); i++) {
+                Item it = rebuilt.get(i);
+                if (it.getPath().getCanonicalFile().equals(realSengoku.getCanonicalFile())) {
+                    foundSengoku = it;
+                    break;
+                }
+            }
+            assertNotNull(foundSengoku);
+            assertEquals(realSengoku.getCanonicalPath(), foundSengoku.getPath().getPath());
+            assertEquals("DaiSengoku.ini", System4BootEntry.getSelectedEntry(context, foundSengoku.getPath()));
+
+            // Unlinking the symlinked child excludes it from the library while keeping the sibling
+            assertTrue(LinkedGameStorage.unlinkGamePath(context, foundSengoku.getPath()));
+            List<File> afterUnlink = LinkedGameStorage.resolveLinkedGameDirs(context);
+            assertEquals(1, afterUnlink.size());
+            assertEquals(otherGame.getCanonicalPath(), afterUnlink.get(0).getPath());
+
+            // Re-adding brings it back, and removeLinkedEntry on the library drops both
+            assertTrue(LinkedGameStorage.addGameEntry(context, realSengoku));
+            rebuilt.refreshLinkedPathsNow();
+            assertTrue(rebuilt.removeLinkedEntry(LinkedGameStorage.normalizePath(libDir), LinkedEntryType.LIBRARY));
+            for (int i = 0; i < rebuilt.getSize(); i++) {
+                assertNotEquals(realSengoku.getCanonicalPath(), rebuilt.get(i).getPath().getCanonicalPath());
+                assertNotEquals(otherGame.getCanonicalPath(), rebuilt.get(i).getPath().getCanonicalPath());
+            }
+        } finally {
+            rebuilt.close();
+        }
+    }
+
+    @Test
+    public void linkingSameNamedCopyFromCustomHubRebindsToNewCopy() throws Exception {
+        File tfRoot = tmp.newFolder("custom_hub_rebind");
+        File origDir = createFakeSystem4Game(new File(tfRoot, "Original/game"), "Original Custom", "Orig.ain");
+        File backupDir = createFakeSystem4Game(new File(tfRoot, "Backup/game"), "Backup Custom", "Backup.ain");
+
+        assertNull(LinkedGameStorage.linkDirectory(context, origDir).getError());
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        GameList gameList = LauncherActivity.Companion.obtainGameList(host, true);
+
+        Item origItem = null;
+        for (int i = 0; i < gameList.getSize(); i++) {
+            if (gameList.get(i).getPath().getCanonicalFile().equals(origDir.getCanonicalFile())) {
+                origItem = gameList.get(i);
+                break;
+            }
+        }
+        assertNotNull(origItem);
+        String origId = GameCatalog.INSTANCE.classifyItem(origItem);
+
+        Intent hubIntent = new Intent(context, GameHubActivity.class)
+            .putExtra(GameHubActivity.EXTRA_GAME_ID, origId)
+            .putExtra(GameHubActivity.EXTRA_GAME_PATH, origItem.getPath().getPath());
+        try (ActivityController<GameHubActivity> controller =
+                 Robolectric.buildActivity(GameHubActivity.class, hubIntent).setup()) {
+            GameHubActivity hub = controller.get();
+            hub.linkExternalDirectory$app_debug(backupDir);
+
+            long deadline = System.currentTimeMillis() + 5000L;
+            TextView linkedVal = hub.findViewById(R.id.hub_linked_path_value);
+            while (System.currentTimeMillis() < deadline &&
+                !backupDir.getCanonicalPath().equals(linkedVal.getText().toString())) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                Thread.sleep(25);
+            }
+
+            assertEquals(backupDir.getCanonicalPath(), linkedVal.getText().toString());
+            TextView title = hub.findViewById(R.id.hub_title);
+            assertEquals("Backup Custom", title.getText().toString());
+        }
+    }
+
+    @Test
     public void inspectsSingleWrapperLibraryAndScopedTargets() throws Exception {
         File managedRoot = tmp.newFolder("managed");
         List<File> managedRoots = Collections.singletonList(managedRoot);
