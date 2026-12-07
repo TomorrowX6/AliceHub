@@ -114,12 +114,16 @@ const I18N = {
     'hero.sub': 'AliceSoft System 多平台原生启动器',
     'hero.qq': 'QQ 群',
     'hero.tg': 'Telegram',
+    'hero.discord': 'Discord',
     'hero.cta': '获取版本',
     'qq.hint': '手机 QQ 扫码加入交流群',
     'qq.copy': '复制群号',
     'dl.tg': 'Telegram',
     'tg.hint': '扫码或点击加入 Telegram',
     'tg.open': '打开 Telegram',
+    'dl.discord': 'Discord',
+    'discord.hint': '扫码或点击加入 Discord',
+    'discord.open': '打开 Discord',
     'dl.title': '下载',
     'dl.android': 'Android 8.0+ · 直接安装',
     'dl.ios': 'iOS 15+ · 自签侧载',
@@ -136,12 +140,16 @@ const I18N = {
     'hero.sub': 'Native multi-platform launcher for AliceSoft System',
     'hero.qq': 'QQ Group',
     'hero.tg': 'Telegram',
+    'hero.discord': 'Discord',
     'hero.cta': 'Download',
     'qq.hint': 'Scan with QQ mobile to join',
     'qq.copy': 'Copy ID',
     'dl.tg': 'Telegram',
     'tg.hint': 'Scan or open in Telegram',
     'tg.open': 'Open Telegram',
+    'dl.discord': 'Discord',
+    'discord.hint': 'Scan or open in Discord',
+    'discord.open': 'Open Discord',
     'dl.title': 'DOWNLOAD',
     'dl.android': 'Android 8.0+ · Direct install',
     'dl.ios': 'iOS 15+ · Sideload IPA',
@@ -158,12 +166,16 @@ const I18N = {
     'hero.sub': 'AliceSoft System マルチプラットフォーム実行環境',
     'hero.qq': 'QQ 群',
     'hero.tg': 'Telegram',
+    'hero.discord': 'Discord',
     'hero.cta': 'ダウンロード',
     'qq.hint': 'QQ アプリでスキャンして参加',
     'qq.copy': '番号コピー',
     'dl.tg': 'Telegram',
     'tg.hint': 'スキャンまたはリンクから参加',
     'tg.open': 'Telegram を開く',
+    'dl.discord': 'Discord',
+    'discord.hint': 'スキャンまたはリンクから参加',
+    'discord.open': 'Discord を開く',
     'dl.title': 'ダウンロード',
     'dl.android': 'Android 8.0+ · 直接導入',
     'dl.ios': 'iOS 15+ · 署名して導入',
@@ -608,12 +620,14 @@ function initModal() {
   const dlModal = document.getElementById('dl-modal');
   const qqModal = document.getElementById('qq-modal');
   const tgModal = document.getElementById('tg-modal');
+  const discordModal = document.getElementById('discord-modal');
 
   const closeAll = () => {
     modalOpen = false;
     if (dlModal) dlModal.setAttribute('hidden', '');
     if (qqModal) qqModal.setAttribute('hidden', '');
     if (tgModal) tgModal.setAttribute('hidden', '');
+    if (discordModal) discordModal.setAttribute('hidden', '');
   };
 
   const openModal = (el) => {
@@ -629,6 +643,8 @@ function initModal() {
   document.querySelectorAll('[data-close-qq]').forEach((b) => b.addEventListener('click', closeAll));
   document.querySelectorAll('[data-open-tg]').forEach((b) => b.addEventListener('click', () => openModal(tgModal)));
   document.querySelectorAll('[data-close-tg]').forEach((b) => b.addEventListener('click', closeAll));
+  document.querySelectorAll('[data-open-discord]').forEach((b) => b.addEventListener('click', () => openModal(discordModal)));
+  document.querySelectorAll('[data-close-discord]').forEach((b) => b.addEventListener('click', closeAll));
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modalOpen) closeAll();
