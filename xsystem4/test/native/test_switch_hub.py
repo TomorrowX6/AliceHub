@@ -4089,6 +4089,12 @@ int main(void)
     setenv("LANGUAGE", ":C:POSIX:ja_JP:en_US", 1);
     assert(hub_system_language() == 1);
 
+    /* LANGUAGE skips unsupported locales to reach a supported fallback */
+    clear_env();
+    setenv("LANG", "en_US.UTF-8", 1);
+    setenv("LANGUAGE", "ko_KR:ja_JP", 1);
+    assert(hub_system_language() == 1);
+
     /* LANGUAGE explicit en_US wins over LANG=zh_CN.UTF-8 */
     clear_env();
     setenv("LANGUAGE", "en_US:zh_CN", 1);
@@ -4098,6 +4104,20 @@ int main(void)
     /* Strict LC_ALL=C disables LANGUAGE per GNU gettext */
     clear_env();
     setenv("LC_ALL", "C", 1);
+    setenv("LANGUAGE", "zh_CN", 1);
+    assert(hub_system_language() == 0);
+
+    /* Strict LC_MESSAGES=C without LC_ALL disables LANGUAGE and LANG fallback */
+    clear_env();
+    setenv("LANG", "en_US.UTF-8", 1);
+    setenv("LC_MESSAGES", "C", 1);
+    setenv("LANGUAGE", "ja", 1);
+    assert(hub_system_language() == 0);
+
+    /* Strict LANG=POSIX without LC_ALL/LC_MESSAGES disables LANGUAGE and LC_CTYPE fallback */
+    clear_env();
+    setenv("LANG", "POSIX", 1);
+    setenv("LC_CTYPE", "zh_CN.UTF-8", 1);
     setenv("LANGUAGE", "zh_CN", 1);
     assert(hub_system_language() == 0);
 

@@ -556,7 +556,7 @@ static bool locale_tag_matches(const char *s, size_t len, const char *tag)
     return next == '_' || next == '-' || next == '.' || next == '@';
 }
 
-/* Returns 2 = ZH, 1 = JA, 0 = other explicit language (EN), -1 = empty/C/POSIX. */
+/* Returns 2 = ZH, 1 = JA, 0 = explicit EN, -2 = unsupported explicit language, -1 = empty/C/POSIX. */
 static int parse_locale_token(const char *s, size_t len)
 {
     while (len > 0 && (*s == ' ' || *s == '\t')) {
@@ -573,19 +573,43 @@ static int parse_locale_token(const char *s, size_t len)
         return 2;
     if (locale_tag_matches(s, len, "ja"))
         return 1;
-    return 0;
+    if (locale_tag_matches(s, len, "en"))
+        return 0;
+    return -2;
 }
 
 static bool is_strict_c_locale(const char *val)
 {
-    return val && (strcasecmp(val, "C") == 0 || strcasecmp(val, "POSIX") == 0);
+    if (!val)
+        return false;
+    while (*val == ' ' || *val == '\t')
+        ++val;
+    size_t len = strlen(val);
+    while (len > 0 && (val[len - 1] == ' ' || val[len - 1] == '\t'))
+        --len;
+    return (len == 1 && (val[0] == 'C' || val[0] == 'c')) ||
+           (len == 5 && strncasecmp(val, "POSIX", 5) == 0);
+}
+
+static const char *effective_message_locale(void)
+{
+    const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+    for (size_t i = 0; i < sizeof(vars) / sizeof(*vars); ++i) {
+        const char *val = getenv(vars[i]);
+        if (val && *val)
+            return val;
+    }
+    return NULL;
 }
 
 int hub_system_language(void)
 {
-    const char *lc_all = getenv("LC_ALL");
+    /* GNU gettext disables translations when the effective message locale is strict C/POSIX. */
+    if (is_strict_c_locale(effective_message_locale()))
+        return 0;
+
     const char *language = getenv("LANGUAGE");
-    if (language && *language && !is_strict_c_locale(lc_all)) {
+    if (language && *language) {
         const char *p = language;
         while (*p) {
             const char *colon = strchr(p, ':');
@@ -606,6 +630,8 @@ int hub_system_language(void)
         int parsed = parse_locale_token(val, strlen(val));
         if (parsed >= 0)
             return parsed;
+        if (parsed == -2)
+            return 0;
     }
     return 0;
 }
