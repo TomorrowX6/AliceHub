@@ -457,6 +457,12 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         SDLActivity.handleNativeState();
     }
 
+    private boolean mIsStopped = true;
+
+    protected boolean isActivityInMultiWindowMode() {
+        return mHasMultiWindow && Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode();
+    }
+
     // Events
     @Override
     protected void onPause() {
@@ -467,7 +473,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (mHIDDeviceManager != null) {
             mHIDDeviceManager.setFrozen(true);
         }
-        if (!mHasMultiWindow) {
+        if (!isActivityInMultiWindowMode()) {
             pauseNativeThread();
         }
     }
@@ -481,7 +487,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (mHIDDeviceManager != null) {
             mHIDDeviceManager.setFrozen(false);
         }
-        if (!mHasMultiWindow) {
+        if (!isActivityInMultiWindowMode() || !mIsResumedCalled) {
             resumeNativeThread();
         }
     }
@@ -490,6 +496,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     protected void onStop() {
         Log.v(TAG, "onStop()");
         traceResumeState("onStop");
+        mIsStopped = true;
         super.onStop();
         if (mHasMultiWindow) {
             pauseNativeThread();
@@ -500,8 +507,18 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     protected void onStart() {
         Log.v(TAG, "onStart()");
         traceResumeState("onStart");
+        mIsStopped = false;
         super.onStart();
-        if (mHasMultiWindow) {
+        if (isActivityInMultiWindowMode()) {
+            resumeNativeThread();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        if (isInMultiWindowMode && !mIsStopped && !mIsResumedCalled) {
             resumeNativeThread();
         }
     }

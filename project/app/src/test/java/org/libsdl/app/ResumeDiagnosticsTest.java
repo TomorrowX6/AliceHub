@@ -61,4 +61,96 @@ public class ResumeDiagnosticsTest {
         assertTrue("setWindowStyle(true) on UI thread stalled for " + elapsedMs + "ms", elapsedMs < 250L);
         assertTrue(SDLActivity.mFullscreenModeActive);
     }
+
+    public static class LifecycleTestActivity extends SDLActivity {
+        boolean fakeMultiWindow = false;
+        int pauseCalls = 0;
+        int resumeCalls = 0;
+
+        @Override
+        protected boolean isActivityInMultiWindowMode() {
+            return fakeMultiWindow;
+        }
+
+        @Override
+        protected void pauseNativeThread() {
+            pauseCalls++;
+            mNextNativeState = NativeState.PAUSED;
+            mIsResumedCalled = false;
+        }
+
+        @Override
+        protected void resumeNativeThread() {
+            resumeCalls++;
+            mNextNativeState = NativeState.RESUMED;
+            mIsResumedCalled = true;
+        }
+    }
+
+    @Test public void fullscreenPausePausesNativeThreadImmediatelyBeforeStop() {
+        LifecycleTestActivity activity = Robolectric.buildActivity(LifecycleTestActivity.class).get();
+        activity.fakeMultiWindow = false;
+        SDLActivity.mIsResumedCalled = true;
+
+        activity.onPause();
+        assertEquals(1, activity.pauseCalls);
+        assertFalse(SDLActivity.mIsResumedCalled);
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mNextNativeState);
+
+        activity.onStart();
+        assertEquals(0, activity.resumeCalls);
+        activity.onResume();
+        assertEquals(1, activity.resumeCalls);
+        assertTrue(SDLActivity.mIsResumedCalled);
+        assertEquals(SDLActivity.NativeState.RESUMED, SDLActivity.mNextNativeState);
+    }
+
+    @Test public void multiWindowKeepsRunningInOnPauseAndPausesInOnStop() {
+        LifecycleTestActivity activity = Robolectric.buildActivity(LifecycleTestActivity.class).get();
+        activity.fakeMultiWindow = true;
+        SDLActivity.mIsResumedCalled = true;
+
+        activity.onStart();
+        assertEquals(1, activity.resumeCalls);
+        activity.onPause();
+        assertEquals(0, activity.pauseCalls);
+        assertTrue(SDLActivity.mIsResumedCalled);
+
+        activity.onStop();
+        assertEquals(1, activity.pauseCalls);
+        assertFalse(SDLActivity.mIsResumedCalled);
+
+        activity.onStart();
+        assertEquals(2, activity.resumeCalls);
+        assertTrue(SDLActivity.mIsResumedCalled);
+    }
+
+    @Test public void enteringMultiWindowWhileStartedResumesPausedNativeThread() {
+        LifecycleTestActivity activity = Robolectric.buildActivity(LifecycleTestActivity.class).get();
+        activity.fakeMultiWindow = false;
+        SDLActivity.mIsResumedCalled = true;
+
+        activity.onStart();
+        activity.onPause();
+        assertEquals(1, activity.pauseCalls);
+        assertFalse(SDLActivity.mIsResumedCalled);
+
+        activity.fakeMultiWindow = true;
+        activity.onMultiWindowModeChanged(true);
+        assertEquals(1, activity.resumeCalls);
+        assertTrue(SDLActivity.mIsResumedCalled);
+    }
+
+    @Test public void ensureNativeSurfaceAttachedIsSafeWhenNotReadyOrBroken() {
+        SDLActivity activity = Robolectric.buildActivity(SDLActivity.class).get();
+        SDLSurface surface = new SDLSurface(activity);
+        SDLActivity.mBrokenLibraries = true;
+        surface.mIsSurfaceReady = false;
+        surface.ensureNativeSurfaceAttached();
+        surface.mIsSurfaceReady = true;
+        surface.ensureNativeSurfaceAttached();
+        SDLActivity.mBrokenLibraries = false;
+        SDLActivity.mSDLThread = null;
+        surface.ensureNativeSurfaceAttached();
+    }
 }
