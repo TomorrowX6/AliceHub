@@ -621,33 +621,62 @@ function initModal() {
   const qqModal = document.getElementById('qq-modal');
   const tgModal = document.getElementById('tg-modal');
   const discordModal = document.getElementById('discord-modal');
+  const focusableSel = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  let activeModal = null;
+  let lastTrigger = null;
 
-  const closeAll = () => {
+  const closeAll = (restoreFocus = true) => {
     modalOpen = false;
+    activeModal = null;
     if (dlModal) dlModal.setAttribute('hidden', '');
     if (qqModal) qqModal.setAttribute('hidden', '');
     if (tgModal) tgModal.setAttribute('hidden', '');
     if (discordModal) discordModal.setAttribute('hidden', '');
+    if (restoreFocus && lastTrigger && typeof lastTrigger.focus === 'function') {
+      lastTrigger.focus();
+    }
+    lastTrigger = null;
   };
 
-  const openModal = (el) => {
+  const openModal = (el, trigger) => {
     if (!el) return;
-    closeAll();
+    closeAll(false);
     modalOpen = true;
+    activeModal = el;
+    lastTrigger = trigger || document.activeElement;
     el.removeAttribute('hidden');
+    const focusables = el.querySelectorAll(focusableSel);
+    if (focusables.length > 0) focusables[0].focus();
   };
 
-  document.querySelectorAll('[data-open-dl]').forEach((b) => b.addEventListener('click', () => openModal(dlModal)));
-  document.querySelectorAll('[data-close-dl]').forEach((b) => b.addEventListener('click', closeAll));
-  document.querySelectorAll('[data-open-qq]').forEach((b) => b.addEventListener('click', () => openModal(qqModal)));
-  document.querySelectorAll('[data-close-qq]').forEach((b) => b.addEventListener('click', closeAll));
-  document.querySelectorAll('[data-open-tg]').forEach((b) => b.addEventListener('click', () => openModal(tgModal)));
-  document.querySelectorAll('[data-close-tg]').forEach((b) => b.addEventListener('click', closeAll));
-  document.querySelectorAll('[data-open-discord]').forEach((b) => b.addEventListener('click', () => openModal(discordModal)));
-  document.querySelectorAll('[data-close-discord]').forEach((b) => b.addEventListener('click', closeAll));
+  document.querySelectorAll('[data-open-dl]').forEach((b) => b.addEventListener('click', () => openModal(dlModal, b)));
+  document.querySelectorAll('[data-close-dl]').forEach((b) => b.addEventListener('click', () => closeAll(true)));
+  document.querySelectorAll('[data-open-qq]').forEach((b) => b.addEventListener('click', () => openModal(qqModal, b)));
+  document.querySelectorAll('[data-close-qq]').forEach((b) => b.addEventListener('click', () => closeAll(true)));
+  document.querySelectorAll('[data-open-tg]').forEach((b) => b.addEventListener('click', () => openModal(tgModal, b)));
+  document.querySelectorAll('[data-close-tg]').forEach((b) => b.addEventListener('click', () => closeAll(true)));
+  document.querySelectorAll('[data-open-discord]').forEach((b) => b.addEventListener('click', () => openModal(discordModal, b)));
+  document.querySelectorAll('[data-close-discord]').forEach((b) => b.addEventListener('click', () => closeAll(true)));
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modalOpen) closeAll();
+    if (!modalOpen || !activeModal) return;
+    if (e.key === 'Escape') {
+      closeAll(true);
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = Array.from(activeModal.querySelectorAll(focusableSel));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !activeModal.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !activeModal.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   });
 }
 
