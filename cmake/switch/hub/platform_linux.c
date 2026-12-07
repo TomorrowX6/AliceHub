@@ -419,7 +419,7 @@ const char *hub_platform_name(void)
 
 const char *hub_storage_label(void)
 {
-    return "Local storage";
+    return hub_tr("本地存储", "ローカルストレージ", "Local storage");
 }
 
 bool hub_socket_acquire(void)
@@ -545,20 +545,67 @@ bool hub_open_url(const char *url)
     return url && *url && SDL_OpenURL(url) == 0;
 }
 
+static bool locale_tag_matches(const char *s, size_t len, const char *tag)
+{
+    size_t tlen = strlen(tag);
+    if (len < tlen || strncasecmp(s, tag, tlen) != 0)
+        return false;
+    if (len == tlen)
+        return true;
+    char next = s[tlen];
+    return next == '_' || next == '-' || next == '.' || next == '@';
+}
+
+/* Returns 2 = ZH, 1 = JA, 0 = other explicit language (EN), -1 = empty/C/POSIX. */
+static int parse_locale_token(const char *s, size_t len)
+{
+    while (len > 0 && (*s == ' ' || *s == '\t')) {
+        ++s;
+        --len;
+    }
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t'))
+        --len;
+    if (len == 0)
+        return -1;
+    if (locale_tag_matches(s, len, "C") || locale_tag_matches(s, len, "POSIX"))
+        return -1;
+    if (locale_tag_matches(s, len, "zh"))
+        return 2;
+    if (locale_tag_matches(s, len, "ja"))
+        return 1;
+    return 0;
+}
+
+static bool is_strict_c_locale(const char *val)
+{
+    return val && (strcasecmp(val, "C") == 0 || strcasecmp(val, "POSIX") == 0);
+}
+
 int hub_system_language(void)
 {
-    const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+    const char *lc_all = getenv("LC_ALL");
+    const char *language = getenv("LANGUAGE");
+    if (language && *language && !is_strict_c_locale(lc_all)) {
+        const char *p = language;
+        while (*p) {
+            const char *colon = strchr(p, ':');
+            size_t len = colon ? (size_t)(colon - p) : strlen(p);
+            int parsed = parse_locale_token(p, len);
+            if (parsed >= 0)
+                return parsed;
+            if (!colon)
+                break;
+            p = colon + 1;
+        }
+    }
+    const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"};
     for (size_t i = 0; i < sizeof(vars) / sizeof(*vars); ++i) {
         const char *val = getenv(vars[i]);
         if (!val || !*val)
             continue;
-        if (strncasecmp(val, "ja", 2) == 0)
-            return 1;
-        if (strncasecmp(val, "zh", 2) == 0)
-            return 2;
-        if (strncasecmp(val, "C", 1) == 0 || strncasecmp(val, "POSIX", 5) == 0)
-            continue;
-        return 0;
+        int parsed = parse_locale_token(val, strlen(val));
+        if (parsed >= 0)
+            return parsed;
     }
     return 0;
 }
