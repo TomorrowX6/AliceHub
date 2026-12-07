@@ -535,8 +535,23 @@ static bool font_select(FontSpec spec, Font *font) {
 	if (!set_face_size(face, spec, this.name[spec.type]))
 		return false;
 	font->face = face;
-	font->ascent = FT_CEIL(face->size->metrics.ascender);
-	font->height = font->ascent - FT_FLOOR(face->size->metrics.descender);
+	int ascent = FT_CEIL(face->size->metrics.ascender);
+	int descent = -FT_FLOOR(face->size->metrics.descender);
+	if (this.face_is_user[spec.type]) {
+		// Reserve vertical headroom for the fallback face too so taller CJK
+		// fallback glyphs are not clipped when a low-ascent user font is active.
+		FT_Face fb = get_fallback_face(spec.type);
+		if (fb && fb != face && set_face_size(fb, spec, "fallback")) {
+			int fb_ascent = FT_CEIL(fb->size->metrics.ascender);
+			int fb_descent = -FT_FLOOR(fb->size->metrics.descender);
+			if (fb_ascent > ascent)
+				ascent = fb_ascent;
+			if (fb_descent > descent)
+				descent = fb_descent;
+		}
+	}
+	font->ascent = ascent;
+	font->height = ascent + descent;
 	return true;
 }
 
