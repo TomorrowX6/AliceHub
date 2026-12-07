@@ -610,6 +610,7 @@ int hub_system_language(void)
 
     const char *language = getenv("LANGUAGE");
     if (language && *language) {
+        bool saw_explicit = false;
         const char *p = language;
         while (*p) {
             const char *colon = strchr(p, ':');
@@ -617,10 +618,14 @@ int hub_system_language(void)
             int parsed = parse_locale_token(p, len);
             if (parsed >= 0)
                 return parsed;
+            if (parsed == -2)
+                saw_explicit = true;
             if (!colon)
                 break;
             p = colon + 1;
         }
+        if (saw_explicit)
+            return 0;
     }
     const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"};
     for (size_t i = 0; i < sizeof(vars) / sizeof(*vars); ++i) {

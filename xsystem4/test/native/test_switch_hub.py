@@ -4095,6 +4095,12 @@ int main(void)
     setenv("LANGUAGE", "ko_KR:ja_JP", 1);
     assert(hub_system_language() == 1);
 
+    /* LANGUAGE with only unsupported locales falls back to English instead of LANG */
+    clear_env();
+    setenv("LANG", "zh_CN.UTF-8", 1);
+    setenv("LANGUAGE", "fr_FR:de_DE", 1);
+    assert(hub_system_language() == 0);
+
     /* LANGUAGE explicit en_US wins over LANG=zh_CN.UTF-8 */
     clear_env();
     setenv("LANGUAGE", "en_US:zh_CN", 1);
