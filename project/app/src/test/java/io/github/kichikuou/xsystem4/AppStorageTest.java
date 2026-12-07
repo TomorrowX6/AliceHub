@@ -688,5 +688,20 @@ public class AppStorageTest {
         ShadowEnvironment.setExternalStorageState(readOnlyGame, Environment.MEDIA_MOUNTED_READ_ONLY);
         assertFalse(storage.ensureNoMediaForGameDirectory(context, readOnlyGame));
         assertFalse(new File(readOnlyGame, AppStorage.NOMEDIA).exists());
+
+        // Checking an external game directory must NOT create an absent external Pictures/ directory.
+        File extRoot = context.getExternalFilesDir(null);
+        File extPictures = new File(extRoot, Environment.DIRECTORY_PICTURES);
+        if (extPictures.exists()) {
+            for (File child : extPictures.listFiles()) assertTrue(child.delete());
+            assertTrue(extPictures.delete());
+        }
+        assertFalse(extPictures.exists());
+        File extGame = new File(extRoot, "FreshGame");
+        assertTrue(extGame.mkdirs());
+        ShadowEnvironment.setExternalStorageState(extGame, Environment.MEDIA_MOUNTED);
+        assertTrue(storage.ensureNoMediaForGameDirectory(context, extGame));
+        assertTrue(new File(extGame, AppStorage.NOMEDIA).isFile());
+        assertFalse(extPictures.exists());
     }
 }

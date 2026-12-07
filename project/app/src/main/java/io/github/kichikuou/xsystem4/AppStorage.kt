@@ -197,8 +197,11 @@ object AppStorage {
         val gamePath = runCatching { gameDir.canonicalPath }.getOrNull() ?: return false
         val excludedRoots = ArrayList<String>(4)
         runCatching { context.filesDir.canonicalPath }.getOrNull()?.let { excludedRoots.add(it) }
-        context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES)?.filterNotNull()?.forEach { dir ->
-            runCatching { dir.canonicalPath }.getOrNull()?.let { excludedRoots.add(it) }
+        // Derive Pictures path from getExternalFilesDirs(null) instead of calling
+        // getExternalFilesDirs(DIRECTORY_PICTURES), which creates an empty Pictures/ folder on disk.
+        context.getExternalFilesDirs(null)?.filterNotNull()?.forEach { root ->
+            runCatching { File(root, Environment.DIRECTORY_PICTURES).canonicalPath }
+                .getOrNull()?.let { excludedRoots.add(it) }
         }
         if (excludedRoots.any { root -> gamePath == root || gamePath.startsWith(root + File.separator) }) {
             return false
