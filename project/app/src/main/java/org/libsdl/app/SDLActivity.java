@@ -435,6 +435,14 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
     }
 
+    protected void dispatchNativePause() {
+        nativePause();
+    }
+
+    protected void dispatchNativeResume() {
+        nativeResume();
+    }
+
     protected void pauseNativeThread() {
         mNextNativeState = NativeState.PAUSED;
         mIsResumedCalled = false;
@@ -518,8 +526,12 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     @SuppressWarnings("deprecation")
     public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
         super.onMultiWindowModeChanged(isInMultiWindowMode);
-        if (isInMultiWindowMode && !mIsStopped && !mIsResumedCalled) {
-            resumeNativeThread();
+        if (isInMultiWindowMode && !mIsStopped) {
+            if (!mIsResumedCalled) {
+                resumeNativeThread();
+            } else if (!SDLActivity.mBrokenLibraries) {
+                SDLActivity.handleNativeState();
+            }
         }
     }
 
@@ -743,7 +755,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (mNextNativeState == NativeState.PAUSED) {
             if (mSDLThread != null) {
                 traceResumeState("nativePause.begin");
-                nativePause();
+                if (mSingleton != null) {
+                    mSingleton.dispatchNativePause();
+                } else {
+                    nativePause();
+                }
                 traceResumeState("nativePause.end");
             }
             if (mSurface != null) {
@@ -756,7 +772,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         // Try a transition to resumed state
         if (mNextNativeState == NativeState.RESUMED) {
-            if (mSurface.mIsSurfaceReady && mHasFocus && mIsResumedCalled) {
+            boolean allowWithoutFocus =
+                mSingleton != null && !mSingleton.mIsStopped && mSingleton.isActivityInMultiWindowMode();
+            if (mSurface != null && mSurface.mIsSurfaceReady && (mHasFocus || allowWithoutFocus) && mIsResumedCalled) {
                 if (mSDLThread == null) {
                     // This is the entry point to the C app.
                     // Start up the C app thread and enable sensor input for the first time
@@ -768,7 +786,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                     // No nativeResume(), don't signal Android_ResumeSem
                 } else {
                     traceResumeState("nativeResume.begin");
-                    nativeResume();
+                    if (mSingleton != null) {
+                        mSingleton.dispatchNativeResume();
+                    } else {
+                        nativeResume();
+                    }
                     traceResumeState("nativeResume.end");
                 }
                 mSurface.handleResume();

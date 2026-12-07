@@ -125,20 +125,72 @@ public class ResumeDiagnosticsTest {
         assertTrue(SDLActivity.mIsResumedCalled);
     }
 
-    @Test public void enteringMultiWindowWhileStartedResumesPausedNativeThread() {
-        LifecycleTestActivity activity = Robolectric.buildActivity(LifecycleTestActivity.class).get();
-        activity.fakeMultiWindow = false;
-        SDLActivity.mIsResumedCalled = true;
+    public static class NativeTransitionTestActivity extends SDLActivity {
+        boolean fakeMultiWindow = false;
+        int nativePauseCalls = 0;
+        int nativeResumeCalls = 0;
 
+        @Override
+        protected boolean isActivityInMultiWindowMode() {
+            return fakeMultiWindow;
+        }
+
+        @Override
+        protected void dispatchNativePause() {
+            nativePauseCalls++;
+        }
+
+        @Override
+        protected void dispatchNativeResume() {
+            nativeResumeCalls++;
+        }
+    }
+
+    @Test public void enteringMultiWindowWhileStartedResumesPausedNativeThread() {
+        NativeTransitionTestActivity activity = Robolectric.buildActivity(NativeTransitionTestActivity.class).get();
+        activity.fakeMultiWindow = false;
+        SDLActivity.mSingleton = activity;
+        SDLActivity.mBrokenLibraries = false;
+        SDLSurface surface = new SDLSurface(activity);
+        surface.mIsSurfaceReady = true;
+        SDLActivity.mSurface = surface;
+        SDLActivity.mSDLThread = new Thread();
+        SDLActivity.mCurrentNativeState = SDLActivity.NativeState.RESUMED;
+        SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
+        SDLActivity.mIsResumedCalled = true;
+        SDLActivity.mHasFocus = true;
+
+        // Fullscreen pause happens before split-screen entry, and focus moves to the other pane.
         activity.onStart();
         activity.onPause();
-        assertEquals(1, activity.pauseCalls);
+        SDLActivity.mHasFocus = false;
+        assertEquals(1, activity.nativePauseCalls);
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mCurrentNativeState);
         assertFalse(SDLActivity.mIsResumedCalled);
 
+        // Fullscreen must still require focus to resume.
+        activity.onResume();
+        assertEquals(0, activity.nativeResumeCalls);
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mCurrentNativeState);
+
+        // Re-pause before entering split-screen without focus.
+        activity.onPause();
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mCurrentNativeState);
+
+        // Entering multi-window while started with a ready surface resumes even when unfocused.
         activity.fakeMultiWindow = true;
         activity.onMultiWindowModeChanged(true);
-        assertEquals(1, activity.resumeCalls);
+        assertEquals(1, activity.nativeResumeCalls);
+        assertEquals(SDLActivity.NativeState.RESUMED, SDLActivity.mCurrentNativeState);
         assertTrue(SDLActivity.mIsResumedCalled);
+
+        // Stopped split-screen activity stays paused even if handleNativeState is invoked.
+        activity.onStop();
+        assertEquals(2, activity.nativePauseCalls);
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mCurrentNativeState);
+        activity.onMultiWindowModeChanged(true);
+        assertEquals(1, activity.nativeResumeCalls);
+        assertEquals(SDLActivity.NativeState.PAUSED, SDLActivity.mCurrentNativeState);
     }
 
     @Test public void ensureNativeSurfaceAttachedIsSafeWhenNotReadyOrBroken() {
