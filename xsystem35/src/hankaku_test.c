@@ -244,6 +244,15 @@ static void sco_message_encoding_test(void) {
 	const uint8_t gbk_ext_valid[] = { 0x82, 0xce, 0xd7, 0x52, 'A' };
 	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_ext_valid, 0, sizeof(gbk_ext_valid)), GBK);
 
+	// Valid GBK line followed by 'R' and a Shift-JIS line ("我爱你" + 'R' + "女ﾉ子図鑑" + '{'):
+	// must preserve the GBK boundary at 'R' for the Chinese line rather than merging both lines.
+	const uint8_t gbk_then_sjis[] = {
+		0xce, 0xd2, 0xb0, 0xae, 0xc4, 0xe3, 'R',
+		0x8f, 0x97, 0xc9, 0x8e, 0x71, 0x90, 0x7d, 0x8a, 0xd3, '{'
+	};
+	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_then_sjis, 0, sizeof(gbk_then_sjis)), GBK);
+	ASSERT_EQUAL(cjk_detect_sco_message_encoding(GBK, gbk_then_sjis, 7, sizeof(gbk_then_sjis)), SHIFT_JIS);
+
 	// Verify ZH 0 + Shift-JIS -> GBK transcoding renders recovered Yakata 456 staff label legibly.
 	const uint8_t staff_sjis[] = {
 		0x83, 0x58, 0x83, 0x5e, 0x83, 0x62, 0x83, 0x74, 0xc9,

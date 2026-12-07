@@ -693,7 +693,8 @@ CharacterEncoding cjk_detect_sco_message_encoding(CharacterEncoding active_enc,
 	}
 
 	if (active_enc == GBK) {
-		int gbk_end = sco_scan_message_end(sco, start, page_size, GBK, NULL, 0);
+		uint8_t gbk_probe[512];
+		int gbk_end = sco_scan_message_end(sco, start, page_size, GBK, gbk_probe, sizeof(gbk_probe));
 		int sjis_end = sco_scan_message_end(sco, start, page_size, SHIFT_JIS, NULL, 0);
 		if (gbk_end == sjis_end)
 			return GBK;
@@ -705,9 +706,10 @@ CharacterEncoding cjk_detect_sco_message_encoding(CharacterEncoding active_enc,
 
 		// If GBK stops early inside a longer Shift-JIS run on a single-byte command
 		// ('R'/'A' — e.g. trail byte 0x52 of Shift-JIS 'コ' after odd halfwidth katakana),
-		// check whether continuing in GBK right after that byte immediately hits an
-		// invalid command inside the same Shift-JIS run.
+		// only override when the current run is NOT strong GBK and continuing in GBK right
+		// after that byte immediately hits an invalid command inside the same Shift-JIS run.
 		if (gbk_ok && sjis_ok && gbk_end < sjis_end &&
+		    !cjk_looks_like_gbk(gbk_probe) &&
 		    (sco[gbk_end] == 'R' || sco[gbk_end] == 'A') &&
 		    gbk_end + 1 < sjis_end &&
 		    (sco[gbk_end + 1] == 0x20 || sco[gbk_end + 1] >= 0x80)) {
