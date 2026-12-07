@@ -162,9 +162,155 @@ public class LinkedGameStorageTest {
 
         assertEquals(new File("/storage/1234-5678/Rance10"), LinkedGameStorage.resolveManualPath("  \"/storage/1234-5678/Rance10\"  "));
         assertEquals(new File("/sdcard/Games/Rance10"), LinkedGameStorage.resolveManualPath("sdcard/Games/Rance10"));
+        assertNull(LinkedGameStorage.resolveManualPath("\""));
+        assertNull(LinkedGameStorage.resolveManualPath("'"));
+        assertNull(LinkedGameStorage.resolveManualPath("  \"  "));
         assertNull(LinkedGameStorage.resolveManualPath("Games/Rance10"));
         assertNull(LinkedGameStorage.resolveManualPath("   "));
         assertNull(LinkedGameStorage.resolveManualPath("/storage/bad\u0000path"));
+    }
+
+    @Test
+    public void rejectsConfigOnlyFolderWithoutGameScript() throws Exception {
+        File managedRoot = tmp.newFolder("managed_cfg");
+        File configOnly = tmp.newFolder("config_only");
+        writeFile(new File(configOnly, "System40.ini"), "GameName = \"Broken\"\nCodeName = \"Missing.ain\"\n");
+
+        LinkInspectResult res = LinkedGameStorage.inspectLinkTarget(
+            context, configOnly, null, null, Collections.singletonList(managedRoot)
+        );
+        assertTrue(res instanceof LinkInspectResult.Failure);
+        assertEquals(LinkError.NO_GAME_FOUND, ((LinkInspectResult.Failure) res).getReason());
+    }
+
+    @Test
+    public void canonicalizesSymlinkAliasSoBootSettingsSurviveRestart() throws Exception {
+        File realBase = tmp.newFolder("real_storage");
+        File realGame = createFakeSystem4Game(new File(realBase, "SengokuRance"), "SengokuRance", "SengokuRance.ain");
+        writeFile(new File(realGame, "DaiSengoku.ini"), "GameName = \"DaiSengoku\"\nCodeName = \"DaiSengoku.ain\"\nSaveFolder = \"SaveDataDSR\"\n");
+        writeFile(new File(realGame, "DaiSengoku.ain"), "FAKE_DSR_AIN");
+
+        File aliasParent = tmp.newFolder("sdcard_alias");
+        File aliasLink = new File(aliasParent, "SengokuRance");
+        Files.createSymbolicLink(aliasLink.toPath(), realGame.toPath());
+
+        LinkApplyResult linked = LinkedGameStorage.linkDirectory(context, aliasLink);
+        assertNull(linked.getError());
+        assertEquals(1, linked.getAddedGames().size());
+        File returnedDir = linked.getAddedGames().get(0);
+        assertEquals(realGame.getCanonicalPath(), returnedDir.getPath());
+
+        System4BootEntry.setSelectedEntry(context, returnedDir, "DaiSengoku.ini");
+        assertTrue(Item.Companion.resolveSaveDir(context, returnedDir).getName().endsWith(Item.DAISENGOKU_SAVE_DIR_SUFFIX));
+
+        // Rebuild GameList (simulating app restart) and verify boot entry & dynamic saveDir switching.
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        GameList rebuilt = new GameList(host);
+        try {
+            Item found = null;
+            for (int i = 0; i < rebuilt.getSize(); i++) {
+                Item item = rebuilt.get(i);
+                if (item.getPath().getCanonicalFile().equals(realGame.getCanonicalFile())) {
+                    found = item;
+                    break;
+                }
+            }
+            assertNotNull(found);
+            assertEquals("DaiSengoku.ini", System4BootEntry.getSelectedEntry(context, found.getPath()));
+            assertTrue(Item.Companion.resolveSaveDir(context, found.getPath()).getName().endsWith(Item.DAISENGOKU_SAVE_DIR_SUFFIX));
+
+            // Switching boot entry back to vanilla updates resolveSaveDir immediately.
+            System4BootEntry.setSelectedEntry(context, found.getPath(), "");
+            assertFalse(Item.Companion.resolveSaveDir(context, found.getPath()).getName().endsWith(Item.DAISENGOKU_SAVE_DIR_SUFFIX));
+        } finally {
+            rebuilt.close();
+        }
+    }
+
+    @Test
+    public void reservesLinkedSaveNamesForSubsequentManagedInstalls() throws Exception {
+        File tfCard = tmp.newFolder("tf_first");
+        File linkedRance10 = createFakeSystem4Game(new File(tfCard, "Rance10"), "Rance10", "Rance10.ain");
+
+        LinkApplyResult linked = LinkedGameStorage.linkDirectory(context, linkedRance10);
+        assertNull(linked.getError());
+        assertEquals("Rance10", LinkedGameStorage.resolveSaveDirBaseName(context, linkedRance10));
+
+        File managedRoot = AppStorage.INSTANCE.gameRoots(context).get(0);
+        java.util.Set<String> reserved = AppStorage.INSTANCE.privateGameNamesForInstall(context, managedRoot);
+        assertTrue("Linked save key 'rance10' must be reserved for managed installs", reserved.contains("rance10"));
+
+        File chosenDest = OnlineInstaller.INSTANCE.resolveBaseInstallDestination$app_debug(
+            managedRoot, "Rance10", "https://example.invalid/rance10", reserved
+        );
+        assertNotEquals("Rance10", chosenDest.getName());
+        assertEquals("Rance10-1", chosenDest.getName());
+    }
+
+    @Test
+    public void sameNamedLinkedFoldersHaveDistinctCustomIdsAndPerGameSettings() throws Exception {
+        File tfCard = tmp.newFolder("tf_same_basename");
+        File customA = createFakeSystem4Game(new File(tfCard, "TitleA/game"), "Alpha Custom", "AlphaCustom.ain");
+        File customB = createFakeSystem4Game(new File(tfCard, "TitleB/game"), "Beta Custom", "BetaCustom.ain");
+        File catalogA = createFakeSystem4Game(new File(tfCard, "CatA/game"), "Rance10", "Rance10.ain");
+        File catalogB = createFakeSystem4Game(new File(tfCard, "CatB/game"), "Evenicle", "Evenicle.ain");
+
+        assertNull(LinkedGameStorage.linkDirectory(context, customA).getError());
+        assertNull(LinkedGameStorage.linkDirectory(context, customB).getError());
+        assertNull(LinkedGameStorage.linkDirectory(context, catalogA).getError());
+        assertNull(LinkedGameStorage.linkDirectory(context, catalogB).getError());
+
+        // Distinct per-game font/gamepad/UI-scale installation keys for same-named folders
+        String keyCatA = GameFontSettings.INSTANCE.gameKey(context, catalogA);
+        String keyCatB = GameFontSettings.INSTANCE.gameKey(context, catalogB);
+        assertNotNull(keyCatA);
+        assertNotNull(keyCatB);
+        assertNotEquals(keyCatA, keyCatB);
+
+        File fontsRoot = GameFontSettings.INSTANCE.fontsRoot(context);
+        File fontA = new File(fontsRoot, "FontA.ttf");
+        File fontB = new File(fontsRoot, "FontB.ttf");
+        writeFile(fontA, "TTF_A");
+        writeFile(fontB, "TTF_B");
+        try {
+            GameFontSettings.INSTANCE.setSelectedFont(context, keyCatA, "FontA.ttf");
+            GameFontSettings.INSTANCE.setSelectedFont(context, keyCatB, "FontB.ttf");
+            assertEquals(fontA.getAbsolutePath(), GameFontSettings.INSTANCE.resolveFontPath(context, catalogA));
+            assertEquals(fontB.getAbsolutePath(), GameFontSettings.INSTANCE.resolveFontPath(context, catalogB));
+        } finally {
+            fontA.delete();
+            fontB.delete();
+        }
+
+        // Distinct custom IDs and GameHubActivity binding for same-named custom titles
+        Activity host = Robolectric.buildActivity(Activity.class).create().get();
+        GameList gameList = LauncherActivity.Companion.obtainGameList(host, true);
+        Item itemA = null;
+        Item itemB = null;
+        for (int i = 0; i < gameList.getSize(); i++) {
+            Item it = gameList.get(i);
+            if (it.getPath().getCanonicalFile().equals(customA.getCanonicalFile())) itemA = it;
+            if (it.getPath().getCanonicalFile().equals(customB.getCanonicalFile())) itemB = it;
+        }
+        assertNotNull(itemA);
+        assertNotNull(itemB);
+        String idA = GameCatalog.INSTANCE.classifyItem(itemA);
+        String idB = GameCatalog.INSTANCE.classifyItem(itemB);
+        assertTrue(idA.startsWith(GameCatalog.PREFIX_CUSTOM));
+        assertTrue(idB.startsWith(GameCatalog.PREFIX_CUSTOM));
+        assertNotEquals(idA, idB);
+
+        Intent hubIntentB = new Intent(context, GameHubActivity.class)
+            .putExtra(GameHubActivity.EXTRA_GAME_ID, idB)
+            .putExtra(GameHubActivity.EXTRA_GAME_PATH, itemB.getPath().getPath());
+        try (ActivityController<GameHubActivity> controller =
+                 Robolectric.buildActivity(GameHubActivity.class, hubIntentB).setup()) {
+            GameHubActivity hub = controller.get();
+            TextView title = hub.findViewById(R.id.hub_title);
+            TextView linkedVal = hub.findViewById(R.id.hub_linked_path_value);
+            assertEquals("Beta Custom", title.getText().toString());
+            assertEquals(customB.getCanonicalPath(), new File(linkedVal.getText().toString()).getCanonicalPath());
+        }
     }
 
     @Test

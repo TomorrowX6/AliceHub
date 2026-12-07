@@ -885,9 +885,10 @@ class GameList(activity: Activity) {
                     val created = ArrayList<Item>(res.addedGames.size)
                     val snaps = HashMap<String, DirSignature>(res.addedGames.size)
                     for (g in res.addedGames) {
-                        val item = Item.fromDirectory(g, homedir, context, isLinked = true)
+                        val canonicalGame = File(LinkedGameStorage.normalizePath(g))
+                        val item = Item.fromDirectory(canonicalGame, homedir, context, isLinked = true)
                         created.add(item)
-                        snaps[g.absolutePath] = computeDirSignature(g, item.savedir ?: resolveSaveDirFor(g))
+                        snaps[canonicalGame.absolutePath] = computeDirSignature(canonicalGame, item.savedir ?: resolveSaveDirFor(canonicalGame))
                     }
                     Triple(res, created, snaps)
                 }
@@ -1241,7 +1242,9 @@ class GameList(activity: Activity) {
         }
         for (item in items) {
             names.add(item.path.name)
+            item.savedir?.name?.let { names.add(it.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX)) }
         }
+        names.addAll(LinkedGameStorage.reservedSaveDirNames(appContext))
         return names
     }
 

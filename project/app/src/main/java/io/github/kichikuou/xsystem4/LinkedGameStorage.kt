@@ -112,7 +112,7 @@ object LinkedGameStorage {
     @JvmStatic
     fun isDetectedGameDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        return GameCatalog.isSystem3xGameDir(dir) || resolveLaunchIniFile(dir).isFile
+        return GameCatalog.isSystem3xGameDir(dir) || isSystem4GameRoot(dir)
     }
 
     @JvmStatic
@@ -236,6 +236,50 @@ object LinkedGameStorage {
         }
         prefs(context).edit().putString(KEY_SAVE_DIR_MAP, obj.toString()).apply()
     }
+
+    /**
+     * Returns the case-insensitive directory keys of all save directories claimed by linked games
+     * (both persisted allocations and currently linked directories) so subsequent managed game
+     * installations (copy, archive, online, or instance clone) pick a distinct directory name
+     * instead of colliding with a linked game's saves.
+     */
+    @JvmStatic
+    fun reservedSaveDirKeys(context: Context): Set<String> {
+        val keys = LinkedHashSet<String>()
+        val activeDirs = resolveLinkedGameDirs(context)
+        for (dir in activeDirs) {
+            keys.add(AppStorage.gameDirectoryKey(resolveSaveDirBaseName(context, dir)))
+        }
+        synchronized(prefsLock) {
+            for (saveName in readSaveDirMapLocked(context).values) {
+                if (saveName.isNotBlank()) {
+                    keys.add(AppStorage.gameDirectoryKey(saveName))
+                }
+            }
+        }
+        return keys
+    }
+
+    @JvmStatic
+    fun reservedSaveDirNames(context: Context): Set<String> {
+        val names = LinkedHashSet<String>()
+        val activeDirs = resolveLinkedGameDirs(context)
+        for (dir in activeDirs) {
+            names.add(resolveSaveDirBaseName(context, dir))
+        }
+        synchronized(prefsLock) {
+            for (saveName in readSaveDirMapLocked(context).values) {
+                if (saveName.isNotBlank()) {
+                    names.add(saveName)
+                }
+            }
+        }
+        return names
+    }
+
+    @JvmStatic
+    fun linkedCustomIdSuffix(gameDir: File): String =
+        "${gameDir.name}_${shortPathHash(normalizePath(gameDir))}"
 
     @JvmStatic
     fun clearAllForTest(context: Context) {
@@ -471,21 +515,23 @@ object LinkedGameStorage {
         if (!dir.exists() || !dir.isDirectory) {
             return LinkInspectResult.Failure(LinkError.NOT_FOUND)
         }
-        val entries = dir.listFiles()
+        val canonicalDir = File(normalizePath(dir))
+        val entries = canonicalDir.listFiles()
             ?: return LinkInspectResult.Failure(LinkError.NOT_READABLE)
-        if (isInsideManagedRoots(context, dir, managedRoots)) {
+        if (isInsideManagedRoots(context, canonicalDir, managedRoots)) {
             return LinkInspectResult.Failure(LinkError.ALREADY_MANAGED)
         }
 
-        if (isDetectedGameDir(dir)) {
-            if (targetGameId != null && !GameCatalog.validateImportedGameDir(dir, expectedAinName, targetGameId)) {
+        if (isDetectedGameDir(canonicalDir)) {
+            if (targetGameId != null && !GameCatalog.validateImportedGameDir(canonicalDir, expectedAinName, targetGameId)) {
                 return LinkInspectResult.Failure(LinkError.WRONG_GAME)
             }
-            return LinkInspectResult.SingleGame(dir)
+            return LinkInspectResult.SingleGame(canonicalDir)
         }
 
         val childDirs = entries
             .filter { !it.name.startsWith(".") && it.isDirectory }
+            .map { File(normalizePath(it)) }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
         val directGames = childDirs.filter {
             !isInsideManagedRoots(context, it, managedRoots) &&
@@ -508,6 +554,7 @@ object LinkedGameStorage {
             if (childDirs.size == 1) {
                 val grandChildren = childDirs[0].listFiles().orEmpty()
                     .filter { !it.name.startsWith(".") && it.isDirectory && it.listFiles() != null && isDetectedGameDir(it) }
+                    .map { File(normalizePath(it)) }
                     .filterNot { isInsideManagedRoots(context, it, managedRoots) }
                 if (grandChildren.isNotEmpty()) {
                     val matched = grandChildren.filter {
@@ -528,12 +575,13 @@ object LinkedGameStorage {
             return LinkInspectResult.SingleGame(directGames[0])
         }
         if (directGames.isNotEmpty()) {
-            return LinkInspectResult.LibraryFolder(dir, directGames)
+            return LinkInspectResult.LibraryFolder(canonicalDir, directGames)
         }
         if (childDirs.size == 1) {
             val wrapperSub = childDirs[0]
             val grandChildren = wrapperSub.listFiles().orEmpty()
                 .filter { !it.name.startsWith(".") && it.isDirectory && it.listFiles() != null && isDetectedGameDir(it) }
+                .map { File(normalizePath(it)) }
                 .filterNot { isInsideManagedRoots(context, it, managedRoots) }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }
             if (grandChildren.size == 1) {
@@ -847,8 +895,9 @@ object LinkedGameStorage {
     @JvmStatic
     fun resolveManualPath(rawInput: String): File? {
         var cleaned = rawInput.trim()
-        if ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) ||
-            (cleaned.startsWith("'") && cleaned.endsWith("'"))
+        if (cleaned.length >= 2 &&
+            ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) ||
+                (cleaned.startsWith("'") && cleaned.endsWith("'")))
         ) {
             cleaned = cleaned.substring(1, cleaned.length - 1).trim()
         }

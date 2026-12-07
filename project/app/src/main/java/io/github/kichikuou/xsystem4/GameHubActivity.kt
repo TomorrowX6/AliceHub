@@ -763,6 +763,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 .setSingleChoiceItems(labels, curIdx) { dlg, which ->
                     val chosen = if (which > 0 && which <= entries.size) entries[which - 1] else ""
                     System4BootEntry.setSelectedEntry(this, item.path, chosen)
+                    gameList.refreshItemMetadata(item)
+                    rebindGameState()
                     refreshUi()
                     dlg.dismiss()
                 }
@@ -1252,7 +1254,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                             )
                             val maxConcurrency = AppSettings.getDownloadConcurrency(this@GameHubActivity)
                             val cacheParent = if (target.isLinked) {
-                                AppStorage.publicGamesRoot(this@GameHubActivity) ?: cacheDir
+                                AppStorage.gameRoots(this@GameHubActivity).firstOrNull() ?: cacheDir
                             } else {
                                 null
                             }
@@ -1433,7 +1435,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     }
 
     private fun openSaveManager() {
-        val targetDirName = selectedItem?.savedir?.name ?: selectedItem?.path?.name ?: descriptor.defaultDirName
+        val targetDirName = selectedItem?.let { Item.resolveSaveDir(this, it.path).name }
+            ?: descriptor.defaultDirName
         val intent = Intent(this, SaveManagerActivity::class.java)
             .putExtra(SaveManagerActivity.EXTRA_DIR_NAME, targetDirName)
             .putExtra(SaveManagerActivity.EXTRA_GAME_ID, descriptor.id)
@@ -1441,7 +1444,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     }
 
     private fun openFontSettings() {
-        val targetDirName = selectedItem?.path?.name ?: descriptor.defaultDirName
+        val targetDirName = selectedItem?.let { GameFontSettings.gameKey(this, it.path) }
+            ?: descriptor.defaultDirName
         val displayTitle = findViewById<TextView>(R.id.hub_title).text?.toString()?.takeIf { it.isNotBlank() }
             ?: descriptor.title
         val intent = Intent(this, FontSettingsActivity::class.java)
@@ -1452,7 +1456,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     }
 
     private fun openGameModifier() {
-        val targetDirName = selectedItem?.savedir?.name ?: selectedItem?.path?.name ?: descriptor.defaultDirName
+        val targetDirName = selectedItem?.let { Item.resolveSaveDir(this, it.path).name }
+            ?: descriptor.defaultDirName
         val intent = Intent(this, GameModifierActivity::class.java)
             .putExtra(GameModifierActivity.EXTRA_DIR_NAME, targetDirName)
             .putExtra(GameModifierActivity.EXTRA_GAME_ID, descriptor.id)
@@ -1460,7 +1465,8 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     }
 
     private fun openGamepadSettings() {
-        val targetDirName = selectedItem?.path?.name ?: descriptor.defaultDirName
+        val targetDirName = selectedItem?.let { LinkedGameStorage.resolveSaveDirBaseName(this, it.path) }
+            ?: descriptor.defaultDirName
         val displayTitle = findViewById<TextView>(R.id.hub_title).text?.toString()?.takeIf { it.isNotBlank() }
             ?: descriptor.title
         val intent = Intent(this, GamepadSettingsActivity::class.java)

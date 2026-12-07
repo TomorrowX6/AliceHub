@@ -729,8 +729,14 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         }
         listView.setOnItemClickListener { _, _, pos, _ ->
             val entry = adapter.getGameEntry(pos) ?: return@setOnItemClickListener
+            val explicitPath = if (!GameCatalog.isBuiltInGameId(entry.descriptor.id)) {
+                entry.primaryItem?.path?.path
+            } else {
+                null
+            }
             openGameHub(
                 gameId = entry.descriptor.id,
+                gamePath = explicitPath,
                 restoreInstallDialog = gameList.isInstallingForGame(entry.descriptor.id)
             )
         }
@@ -1114,9 +1120,12 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         }
     }
 
-    private fun openGameHub(gameId: String, restoreInstallDialog: Boolean = false) {
+    private fun openGameHub(gameId: String, gamePath: String? = null, restoreInstallDialog: Boolean = false) {
         val intent = Intent(this, GameHubActivity::class.java)
             .putExtra(GameHubActivity.EXTRA_GAME_ID, gameId)
+        if (!gamePath.isNullOrBlank()) {
+            intent.putExtra(GameHubActivity.EXTRA_GAME_PATH, gamePath)
+        }
         if (restoreInstallDialog) {
             intent.putExtra(InstallForegroundService.EXTRA_RESTORE_INSTALL_DIALOG, true)
         }

@@ -7114,18 +7114,27 @@ object GameCatalog {
         return null
     }
 
+    private fun disambiguateCustomId(item: Item, rawId: String): String {
+        if (!item.isLinked || !rawId.startsWith(PREFIX_CUSTOM)) return rawId
+        return "$PREFIX_CUSTOM${LinkedGameStorage.linkedCustomIdSuffix(item.path)}"
+    }
+
     fun classifyItem(item: Item): String {
         item.cachedClassifiedId?.let { return it }
         val gameDirResult = classifyByGameDirOnly(item.path, item.path.name)
         if (gameDirResult != null) {
-            item.cachedClassifiedId = gameDirResult
-            return gameDirResult
+            val finalId = disambiguateCustomId(item, gameDirResult)
+            item.cachedClassifiedId = finalId
+            return finalId
         }
-        val resolved = classifyDirectory(
-            gameDir = item.path,
-            dirName = item.path.name,
-            saveDir = item.savedir,
-            displayName = item.name
+        val resolved = disambiguateCustomId(
+            item,
+            classifyDirectory(
+                gameDir = item.path,
+                dirName = item.path.name,
+                saveDir = item.savedir,
+                displayName = item.name
+            )
         )
         // Only cache classifications that do not depend on saveDir markers, since
         // first-launch saves in item.savedir can refine ambiguous installations.
@@ -7195,6 +7204,11 @@ object GameCatalog {
             displayName = displayName
         )
         if (classified == scopedGameId) return true
+        if (scopedGameId.startsWith(PREFIX_CUSTOM) && classified.startsWith(PREFIX_CUSTOM) && gameDir != null) {
+            if (scopedGameId == "$PREFIX_CUSTOM${LinkedGameStorage.linkedCustomIdSuffix(gameDir)}") {
+                return true
+            }
+        }
         return (scopedGameId == ID_OKUSAMAJUN || scopedGameId == ID_OKUSAMANTR) &&
             isAmbiguousOkusamaSaveDir(gameDir, dirName, saveDir, displayName)
     }
@@ -11315,15 +11329,19 @@ object GameCatalog {
                 isRance10 = false
             )
             else -> {
-                val customDir = gameId.removePrefix(PREFIX_CUSTOM).ifBlank { "Game" }
+                val customKey = gameId.removePrefix(PREFIX_CUSTOM).ifBlank { "Game" }
+                val targetCustomId = "$PREFIX_CUSTOM$customKey"
                 val matched = gameList?.let { list ->
-                    (0 until list.size).map { list[it] }.firstOrNull { it.path.name == customDir }
+                    (0 until list.size).map { list[it] }.firstOrNull {
+                        classifyItem(it) == targetCustomId || it.path.name == customKey
+                    }
                 }
-                val title = matched?.let { cleanItemTitle(it.name) } ?: customDir
+                val title = matched?.let { cleanItemTitle(it.name) } ?: customKey
+                val defaultDir = matched?.savedir?.name ?: matched?.path?.name ?: customKey
                 GameDescriptor(
-                    id = "$PREFIX_CUSTOM$customDir",
+                    id = targetCustomId,
                     title = title,
-                    defaultDirName = customDir,
+                    defaultDirName = defaultDir,
                     expectedAinName = null,
                     iconRes = R.drawable.ic_launcher,
                     accentColor = 0xFF3F51B5.toInt(),
@@ -11863,6 +11881,7 @@ object GameCatalog {
         // selection from this intent instead of the shared preferences.
         val selectedFont = if (isLegacySys3) null else GameFontSettings.resolveFontPath(activity, item.path)
         val saveDir = Item.resolveSaveDirForTarget(activity, item.path, launchTarget).also { it.mkdirs() }
+        val instanceKey = LinkedGameStorage.resolveSaveDirBaseName(activity, item.path)
         val targetRoot = item.path.path
         val running = isGameProcessRunning(activity)
         val runningRoot = if (running) getRunningGameRoot(activity) else null
@@ -11886,7 +11905,7 @@ object GameCatalog {
                     waitForGameProcessExit(
                         activity = activity,
                         onExited = {
-                            startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
+                            startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont, instanceKey)
                         }
                     )
                 }
@@ -11900,13 +11919,13 @@ object GameCatalog {
             waitForGameProcessExit(
                 activity = activity,
                 onExited = {
-                    startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
+                    startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont, instanceKey)
                 }
             )
             return
         }
 
-        startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont)
+        startXSystem4Activity(activity, targetRoot, saveDir.path, effectiveBootEntry, selectedEncoding, selectedFont, instanceKey)
     }
 
     fun killRunningGameProcess(context: Context) {
@@ -11978,7 +11997,8 @@ object GameCatalog {
         saveDir: String,
         bootEntry: String = "",
         textEncoding: String = GameTextEncoding.AUTO,
-        gameFont: String? = null
+        gameFont: String? = null,
+        instanceKey: String? = null
     ) {
         val normalizedEncoding = GameTextEncoding.normalize(textEncoding)
         val i = Intent().apply {
@@ -11986,6 +12006,9 @@ object GameCatalog {
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(XSystem4Activity.EXTRA_GAME_ROOT, gameRoot)
             putExtra(XSystem4Activity.EXTRA_SAVE_DIR, saveDir)
+            if (!instanceKey.isNullOrBlank()) {
+                putExtra(XSystem4Activity.EXTRA_INSTANCE_KEY, instanceKey)
+            }
             if (bootEntry.isNotBlank()) {
                 putExtra(XSystem4Activity.EXTRA_BOOT_ENTRY, bootEntry)
             }

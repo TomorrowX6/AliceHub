@@ -661,7 +661,12 @@ class SettingsActivity : ThemedActivity() {
         return OnlineInstaller.formatSize(bytes).ifEmpty { "0 B" }
     }
 
-    private fun collectCacheRootChildren(cacheRoot: File?, nowMs: Long, out: MutableSet<File>) {
+    private fun collectCacheRootChildren(
+        cacheRoot: File?,
+        nowMs: Long,
+        routineOut: MutableSet<File>,
+        resumableOut: MutableSet<File>
+    ) {
         val children = cacheRoot?.listFiles() ?: return
         for (child in children) {
             if (child.isDirectory && child.name == "shared_reports") {
@@ -669,11 +674,17 @@ class SettingsActivity : ThemedActivity() {
                 for (rep in reports) {
                     val modified = rep.lastModified()
                     if (modified <= 0L || nowMs - modified >= RECENT_SHARED_REPORT_PROTECT_MS) {
-                        out.add(rep)
+                        routineOut.add(rep)
                     }
                 }
+            } else if (child.isDirectory && child.name == UncensoredPatchManager.CACHE_DIR_NAME) {
+                if (computeFileTreeBytes(child) > 0L) {
+                    resumableOut.add(child)
+                } else {
+                    routineOut.add(child)
+                }
             } else {
-                out.add(child)
+                routineOut.add(child)
             }
         }
     }
@@ -683,9 +694,9 @@ class SettingsActivity : ThemedActivity() {
         val routine = LinkedHashSet<File>()
         val resumable = LinkedHashSet<File>()
 
-        collectCacheRootChildren(context.cacheDir, nowMs, routine)
+        collectCacheRootChildren(context.cacheDir, nowMs, routine, resumable)
         context.externalCacheDirs?.filterNotNull()?.forEach { dir ->
-            collectCacheRootChildren(dir, nowMs, routine)
+            collectCacheRootChildren(dir, nowMs, routine, resumable)
         }
         context.filesDir.listFiles()?.filter { f ->
             f.name.startsWith(SAVE_IMPORT_TMP_PREFIX) &&
