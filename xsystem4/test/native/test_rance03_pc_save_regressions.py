@@ -1400,6 +1400,28 @@ int main(void) {
     vm_delegate_prepare_native_resumed_call(0);
     assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 0);
 
+    /* Case 3e: Mixed save where nested legacy delegate (11) takes an unrelated delegate (12) as arg:
+     * stack = [10, 1, 12(arg), 11] -> exact layout has=[1,0] must NOT be vetoed by relaxed candidate [0,1]! */
+    make_dg(10, t10, 1); /* (-1, f1) */
+    int t11_f4[] = { -1, 4, 0 };
+    make_dg(11, t11_f4, 1); /* (-1, f4) */
+    make_dg(12, NULL, 0);   /* unrelated empty delegate passed as arg0 to dg 11 */
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0; dg_call_stack_ptr = 0;
+    call_stack_ptr = 3;
+    call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .page_slot = 50, .struct_page = -1, .has_struct_page = false };
+    call_stack[1] = (struct function_call){ .fno = 1, .return_address = f0_ret, .page_slot = 51, .struct_page = -1, .has_struct_page = false };
+    call_stack[2] = (struct function_call){ .fno = 4, .return_address = f1_ret, .page_slot = 52, .struct_page = -1, .has_struct_page = false };
+    int mix_dg_arg[] = { 10, 1, 12, 11 };
+    stack_ptr = 4;
+    for (int i = 0; i < stack_ptr; i++) stack[i].i = mix_dg_arg[i];
+    rs9.ip.local_addr = (int32_t)(f4_pause - 0x120);
+    record_resumed_dg_call_frames(&rs9);
+    assert(resumed_dg_stack_ptr == 2);
+    assert(resumed_dg_stack[0].verified && resumed_dg_stack[0].has_native_cursor && resumed_dg_stack[0].dg_sp == 0);
+    assert(resumed_dg_stack[1].verified && !resumed_dg_stack[1].has_native_cursor && resumed_dg_stack[1].dg_sp == 3);
+    ncols = vm_delegate_collect_native_cursors(cols, 16);
+    assert(ncols == 1 && cols[0].dg_sp == 3 && cols[0].cursor == 1);
+
     /* Case 5: Legacy xsystem4 resumed frames (all 3 missing cursors) get all 3 cursors collected */
     make_dg(10, t10, 1);
     make_dg(11, t11, 2);

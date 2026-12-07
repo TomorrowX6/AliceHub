@@ -516,11 +516,13 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 		return false;
 
 	/* Enumerate bitmasks of length nr_dg with popcount == extra.
-	 * For nr_dg > 16, only allow the unambiguous all-0 or all-1 cases. */
-	bool best_has[128];
-	int32_t best_sp[128];
-	int32_t best_cur[128];
-	int matches = 0;
+	 * For nr_dg > 16, only allow the unambiguous all-0 or all-1 cases.
+	 * Track exact callback matches separately from removed-binding fallbacks so
+	 * a uniquely exact layout is never vetoed by a relaxed candidate. */
+	bool exact_has[128], relaxed_has[128];
+	int32_t exact_sp[128], relaxed_sp[128];
+	int32_t exact_cur[128], relaxed_cur[128];
+	int exact_matches = 0, relaxed_matches = 0;
 
 	uint32_t mask_count = 0;
 	bool only_uniform = (nr_dg > 16);
@@ -542,6 +544,7 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 		}
 		int32_t shift = 0;
 		bool valid = true;
+		bool used_relaxed = false;
 		int32_t cand_sp[128];
 		int32_t cand_cur[128];
 		bool cand_has[128];
@@ -580,6 +583,7 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 						valid = false;
 						break;
 					}
+					used_relaxed = true;
 				} else if (idx < 0 || cur_val > numof) {
 					/* Also accept a native >=1 cursor when the callback cleared/erased itself from the delegate. */
 					int any = match_fn(match_ctx, stack_vals[sp],
@@ -588,6 +592,7 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 						valid = false;
 						break;
 					}
+					used_relaxed = true;
 				}
 				cand_cur[m] = cur_val;
 				shift++;
@@ -605,26 +610,49 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 		}
 
 		if (valid) {
-			matches++;
-			if (matches > 1)
-				return false; /* Ambiguous: refuse to guess */
-			for (int m = 0; m < nr_dg; m++) {
-				best_has[m] = cand_has[m];
-				best_sp[m] = cand_sp[m];
-				best_cur[m] = cand_cur[m];
+			if (!used_relaxed) {
+				exact_matches++;
+				if (exact_matches > 1)
+					return false; /* Multiple exact layouts: genuinely ambiguous */
+				for (int m = 0; m < nr_dg; m++) {
+					exact_has[m] = cand_has[m];
+					exact_sp[m] = cand_sp[m];
+					exact_cur[m] = cand_cur[m];
+				}
+			} else if (exact_matches == 0) {
+				relaxed_matches++;
+				if (relaxed_matches == 1) {
+					for (int m = 0; m < nr_dg; m++) {
+						relaxed_has[m] = cand_has[m];
+						relaxed_sp[m] = cand_sp[m];
+						relaxed_cur[m] = cand_cur[m];
+					}
+				}
 			}
 		}
 	}
 
-	if (matches != 1)
+	const bool *win_has = NULL;
+	const int32_t *win_sp = NULL;
+	const int32_t *win_cur = NULL;
+	if (exact_matches == 1) {
+		win_has = exact_has;
+		win_sp = exact_sp;
+		win_cur = exact_cur;
+	} else if (exact_matches == 0 && relaxed_matches == 1) {
+		win_has = relaxed_has;
+		win_sp = relaxed_sp;
+		win_cur = relaxed_cur;
+	} else {
 		return false;
+	}
 
 	for (int m = 0; m < nr_dg; m++) {
 		out_dg[m].frame_idx = dg[m].frame_idx;
 		out_dg[m].dg_ip = dg[m].dg_ip;
-		out_dg[m].dg_sp = best_sp[m];
-		out_dg[m].cursor = best_cur[m];
-		out_dg[m].has_native_cursor = best_has[m];
+		out_dg[m].dg_sp = win_sp[m];
+		out_dg[m].cursor = win_cur[m];
+		out_dg[m].has_native_cursor = win_has[m];
 	}
 	*out_nr_dg = nr_dg;
 	return true;
