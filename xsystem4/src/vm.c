@@ -863,7 +863,7 @@ static void vm_delegate_push_resumed_frame(const struct resumed_dg_frame *rf)
 
 void vm_delegate_on_remove(struct page *page, int index)
 {
-	if (!page || dg_call_stack_ptr <= 0)
+	if (!page)
 		return;
 	for (int i = 0; i < dg_call_stack_ptr; i++) {
 		struct dg_call_frame *f = &dg_call_stack[i];
@@ -873,6 +873,21 @@ void vm_delegate_on_remove(struct page *page, int index)
 			f->cursor--;
 		if (index < f->end)
 			f->end--;
+	}
+	for (int i = 0; i < resumed_dg_stack_ptr; i++) {
+		struct resumed_dg_frame *rf = &resumed_dg_stack[i];
+		if (!rf->verified || !rf->has_native_cursor)
+			continue;
+		if (rf->dg_sp < 0 || rf->dg_sp + 1 >= stack_ptr)
+			continue;
+		int32_t dg_slot = stack[rf->dg_sp].i;
+		if (!page_index_valid(dg_slot) || heap[dg_slot].page != page)
+			continue;
+		if (index < stack[rf->dg_sp + 1].i && stack[rf->dg_sp + 1].i > 0) {
+			stack[rf->dg_sp + 1].i--;
+			if (rf->cursor > 0)
+				rf->cursor--;
+		}
 	}
 }
 
@@ -964,7 +979,9 @@ static void vm_delegate_prepare_native_resumed_call(int dg_no)
 	if (rf.verified) {
 		if (!rf.has_native_cursor)
 			return;
-		is_native = (cursor_sp == rf.dg_sp + 1 && s0 >= 1 && s0 <= numof);
+		/* Strip the verified native cursor position even if the callback cleared
+		 * or shrank its delegate page before returning. */
+		is_native = (cursor_sp == rf.dg_sp + 1 && s0 >= 0);
 	} else {
 		bool s1_matches_native = (s0 >= 1 && s0 <= numof
 			&& dg_page_entry_matches(p1, s0 - 1, rf.callee_obj, rf.callee_fno));
@@ -1008,7 +1025,7 @@ static int vm_sa_dg_match_cb(void *ctx, int32_t dg_slot,
 	if (out_numof) *out_numof = 0;
 	if (!delegate_slot_valid(dg_slot) || !heap[dg_slot].page
 			|| heap[dg_slot].page->type != DELEGATE_PAGE)
-		return -1;
+		return -2;
 	const struct page *page = heap[dg_slot].page;
 	int n = page->nr_vars / delegate_stride();
 	if (out_numof) *out_numof = n;

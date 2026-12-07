@@ -1068,6 +1068,7 @@ int main(void) {
         fn_rec_struct = extract_struct("src/vm.c", "resumed_dg_frame")
         fn_dg_struct = extract_struct("src/vm.c", "dg_call_frame")
         fn_push_vm = extract_function("src/vm.c", "vm_delegate_push_resumed_frame")
+        fn_on_remove = extract_function("src/vm.c", "vm_delegate_on_remove")
         fn_entry_match = extract_function("src/vm.c", "dg_page_entry_matches")
         fn_contains = extract_function("src/vm.c", "dg_page_contains_target")
         fn_find_target = extract_function("src/vm.c", "dg_page_find_target")
@@ -1128,6 +1129,7 @@ static uint16_t get_opcode(size_t ip) { return LittleEndian_getW(ain->code, ip);
 static int delegate_stride(void) { return ain->version >= 11 ? 4 : 3; }
 static int delegate_return_width(const struct ain_function_type *dt) { return dt->return_type.data == AIN_VOID ? 0 : 1; }
 static uint32_t heap_get_seq(int slot) { return (slot >= 0 && (size_t)slot < heap_size && heap[slot].ref > 0) ? heap[slot].seq : 0; }
+static bool page_index_valid(int slot) { return slot >= 0 && (size_t)slot < heap_size && heap[slot].ref > 0 && heap[slot].type == VM_PAGE; }
 static bool delegate_slot_valid(int slot) { return slot > 0 && (size_t)slot < heap_size && heap[slot].ref > 0 && heap[slot].type == VM_PAGE; }
 
 struct restored_rec { int slot, cursor, end, depth, sp; };
@@ -1154,6 +1156,7 @@ static void make_dg(int slot, const int *triples, int count) {
             + "static struct dg_call_frame dg_call_stack[16];\n"
             + "static int dg_call_stack_ptr = 0;\n"
             + fn_push_vm + "\n"
+            + fn_on_remove + "\n"
             + fn_entry_match + "\n"
             + fn_contains + "\n"
             + fn_prepare + "\n"
@@ -1344,7 +1347,7 @@ int main(void) {
     assert(stack_ptr == 1 && stack[0].i == 10);
     assert(nr_pushed_dg == 2 && pushed_dg[1].slot == 10 && pushed_dg[1].cursor == 1 && pushed_dg[1].end == 1 && pushed_dg[1].sp == 0);
 
-    /* Case 3: Native PC callback clears its own delegate before returning ([10, 1] with empty dg 10 -> unverified fallback strips cleanly) */
+    /* Case 3: Native PC callback with already-empty delegate ([10, 1]) is verified and stripped cleanly */
     make_dg(10, NULL, 0);
     resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
     call_stack_ptr = 2;
@@ -1352,8 +1355,8 @@ int main(void) {
     stack[0].i = 10; stack[1].i = 1; stack_ptr = 2;
     rs9.ip.local_addr = (int32_t)(f4_pause - 0x120);
     record_resumed_dg_call_frames(&rs9);
-    assert(resumed_dg_stack_ptr == 1 && !resumed_dg_stack[0].verified);
-    assert(vm_delegate_collect_native_cursors(cols, 16) == 0); /* unverified: never guess on save */
+    assert(resumed_dg_stack_ptr == 1 && resumed_dg_stack[0].verified && resumed_dg_stack[0].has_native_cursor);
+    assert(vm_delegate_collect_native_cursors(cols, 16) == 0); /* already native: no duplicate */
     call_stack_ptr = 1; instr_ptr = f0_dg;
     vm_delegate_prepare_native_resumed_call(0);
     assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 1 && pushed_dg[0].end == 0);
@@ -1364,6 +1367,35 @@ int main(void) {
     call_stack_ptr = 2;
     stack[0].i = 10; stack[1].i = 0; stack_ptr = 2;
     record_resumed_dg_call_frames(&rs9);
+    assert(resumed_dg_stack_ptr == 1 && resumed_dg_stack[0].verified && resumed_dg_stack[0].has_native_cursor);
+    assert(vm_delegate_collect_native_cursors(cols, 16) == 0);
+    call_stack_ptr = 1; instr_ptr = f0_dg;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 0);
+
+    /* Case 3c (Devin Finding #1): Load verified native [10, 1] with non-empty dg 10, THEN clear dg 10 before returning! */
+    make_dg(10, t10_f4, 1);
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 2;
+    call_stack[1] = (struct function_call){ .fno = 4, .return_address = f0_ret, .page_slot = 51, .struct_page = -1, .has_struct_page = false };
+    stack[0].i = 10; stack[1].i = 1; stack_ptr = 2;
+    record_resumed_dg_call_frames(&rs9);
+    assert(resumed_dg_stack_ptr == 1 && resumed_dg_stack[0].verified && resumed_dg_stack[0].has_native_cursor);
+    make_dg(10, NULL, 0); /* callback clears its delegate before returning */
+    call_stack_ptr = 1; instr_ptr = f0_dg;
+    vm_delegate_prepare_native_resumed_call(0);
+    assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 1 && pushed_dg[0].end == 0);
+
+    /* Case 3d: Multicast delegate removes entry 0 after load-time verification -> cursor decrements 1 -> 0 */
+    int t10_multi[] = { -1, 4, 0, -1, 3, 0 };
+    make_dg(10, t10_multi, 2);
+    resumed_dg_stack_ptr = 0; nr_pushed_dg = 0;
+    call_stack_ptr = 2;
+    stack[0].i = 10; stack[1].i = 1; stack_ptr = 2;
+    record_resumed_dg_call_frames(&rs9);
+    assert(resumed_dg_stack_ptr == 1 && resumed_dg_stack[0].verified && resumed_dg_stack[0].has_native_cursor);
+    vm_delegate_on_remove(heap[10].page, 0);
+    assert(stack[1].i == 0);
     call_stack_ptr = 1; instr_ptr = f0_dg;
     vm_delegate_prepare_native_resumed_call(0);
     assert(stack_ptr == 1 && stack[0].i == 10 && nr_pushed_dg == 1 && pushed_dg[0].cursor == 0);

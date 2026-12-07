@@ -2233,9 +2233,9 @@ static int rsm_dg_match_cb(void *ctx, int32_t dg_slot,
 	const struct rsave *rs = (const struct rsave *)ctx;
 	if (out_numof) *out_numof = 0;
 	if (dg_slot <= 0 || dg_slot >= rs->nr_heap_objs || !rs->heap[dg_slot])
-		return -1;
+		return -2;
 	if (*(enum rsave_heap_tag *)rs->heap[dg_slot] != RSAVE_DELEGATE)
-		return -1;
+		return -2;
 	const struct rsave_heap_delegate *dg = rs->heap[dg_slot];
 	uint32_t expected_seq = rsm_heap_obj_seq(rs, callee_obj);
 	int n = dg->nr_slots / 3;

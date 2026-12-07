@@ -45,11 +45,10 @@ struct ain_sa_dg_result {
 };
 
 /* Callback to validate a delegate slot on the operand stack.
- * When check_idx < 0: return the first index >= 0 in dg_slot matching
- *   (callee_obj, callee_fno), or -1 if dg_slot is not a matching delegate page.
- * When check_idx >= 0: return check_idx if 0 <= check_idx < numof and that
- *   exact entry matches (callee_obj, callee_fno), else -1.
- * Always writes *out_numof = number of entries when dg_slot is a valid delegate.
+ * Returns -2 if dg_slot is not a valid DELEGATE_PAGE.
+ * When dg_slot IS a valid DELEGATE_PAGE, writes *out_numof = entry count (>= 0) and:
+ * - check_idx < 0: returns first matching index >= 0 for (callee_obj, callee_fno), or -1 if absent.
+ * - check_idx >= 0: returns check_idx if 0 <= check_idx < numof and entry check_idx matches, else -1.
  */
 typedef int (*ain_sa_dg_match_fn)(void *ctx, int32_t dg_slot,
 		int32_t callee_obj, int32_t callee_fno,
@@ -412,7 +411,20 @@ static bool ain_sa_analyze_frame(const struct ain *a, int fno, uint32_t pause_ip
 				ok = false;
 			continue;
 		}
-		if (idx + 1 < nr_ins) {
+		/* Conditional jump shorthands (SH_IF_*) encode their branch target in a
+		 * T_ADDR immediate operand and fall through to idx + 1 otherwise. */
+		if ((int)op >= 0 && (int)op < NR_OPCODES) {
+			for (int ai = 0; ai < instructions[op].nr_args; ai++) {
+				if (instructions[op].args[ai] == T_ADDR) {
+					uint32_t dst = LittleEndian_getDW(a->code, cur_ip + 2 + (uint32_t)ai * 4u);
+					int32_t tidx = ain_sa_find_ins(ins, nr_ins, dst);
+					if (!ain_sa_enqueue(depth_in, queue, &qtail, nr_ins, tidx, d_after))
+						ok = false;
+					break;
+				}
+			}
+		}
+		if (ok && idx + 1 < nr_ins) {
 			if (!ain_sa_enqueue(depth_in, queue, &qtail, nr_ins, idx + 1, d_after))
 				ok = false;
 		}
@@ -548,15 +560,34 @@ static bool ain_sa_resolve_dg_cursors(const struct ain *a,
 					break;
 				}
 				int32_t cur_val = stack_vals[sp + 1];
-				if (cur_val < 1) {
+				if (cur_val < 0) {
 					valid = false;
 					break;
 				}
-				int idx = match_fn(match_ctx, stack_vals[sp],
-					dg[m].callee_obj, dg[m].callee_fno, &numof, cur_val - 1);
-				if (idx < 0 || cur_val > numof) {
+				int idx = cur_val >= 1
+					? match_fn(match_ctx, stack_vals[sp],
+						dg[m].callee_obj, dg[m].callee_fno, &numof, cur_val - 1)
+					: match_fn(match_ctx, stack_vals[sp],
+						dg[m].callee_obj, dg[m].callee_fno, &numof, -1);
+				if (idx == -2) {
 					valid = false;
 					break;
+				}
+				if (cur_val == 0) {
+					/* Valid native 0 cursor when the callback removed itself or cleared the delegate
+					 * (or shifted a duplicate entry down to index 0). */
+					if (idx > 0) {
+						valid = false;
+						break;
+					}
+				} else if (idx < 0 || cur_val > numof) {
+					/* Also accept a native >=1 cursor when the callback cleared/erased itself from the delegate. */
+					int any = match_fn(match_ctx, stack_vals[sp],
+						dg[m].callee_obj, dg[m].callee_fno, &numof, -1);
+					if (any != -1) {
+						valid = false;
+						break;
+					}
 				}
 				cand_cur[m] = cur_val;
 				shift++;

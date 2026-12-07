@@ -2441,11 +2441,14 @@ static uint32_t emit_i1(uint8_t *c, uint32_t ip, uint16_t op, uint32_t a0) {
 static uint32_t emit_i2(uint8_t *c, uint32_t ip, uint16_t op, uint32_t a0, uint32_t a1) {
     LittleEndian_putW(c, ip, op); LittleEndian_putDW(c, ip + 2, a0); LittleEndian_putDW(c, ip + 6, a1); return ip + 10;
 }
+static uint32_t emit_i3(uint8_t *c, uint32_t ip, uint16_t op, uint32_t a0, uint32_t a1, uint32_t a2) {
+    LittleEndian_putW(c, ip, op); LittleEndian_putDW(c, ip + 2, a0); LittleEndian_putDW(c, ip + 6, a1); LittleEndian_putDW(c, ip + 10, a2); return ip + 14;
+}
 static void write_mock_r03_ain(const char *path) {
     struct raw_buf b = {0};
     rb_bytes(&b, "VERS", 4); rb_u32(&b, 6);
     rb_bytes(&b, "KEYC", 4); rb_u32(&b, 0);
-    uint8_t code[256];
+    uint8_t code[384];
     memset(code, 0, sizeof(code));
     /* main @ 0x00: PUSH 99; PUSH 3; DG_CALLBEGIN 0; DG_CALL 0, end; JUMP dg; RETURN; ENDFUNC */
     uint32_t p = 0x00;
@@ -2473,14 +2476,23 @@ static void write_mock_r03_ain(const char *path) {
     p = emit_i0(code, p, POP);
     p = emit_i0(code, p, RETURN);
     p = emit_i1(code, p, ENDFUNC, 2);
+    /* on_click_shif @ 0xc0: SH_IF_LOC_LT_IMM(0, 1, 0xd0); RETURN; [0xd0]: 4 args; CALLSYS SYS_RESUME_SAVE; POP; RETURN; ENDFUNC */
+    p = 0xc0;
+    p = emit_i3(code, p, SH_IF_LOC_LT_IMM, 0, 1, 0xd0); /* 14B -> 0xce */
+    p = emit_i0(code, p, RETURN);                        /* 2B -> 0xd0 */
+    for (int i = 0; i < 4; i++) p = emit_i1(code, p, PUSH, 0); /* 24B -> 0xe8 */
+    p = emit_i1(code, p, CALLSYS, SYS_RESUME_SAVE);      /* 6B -> pause = 0xee (local 0x2e) */
+    p = emit_i0(code, p, POP);
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 3);
 
     rb_bytes(&b, "CODE", 4); rb_u32(&b, sizeof(code)); rb_bytes(&b, code, sizeof(code));
-    /* FUNC: 3 functions */
-    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 3);
-    const char *fnames[3] = { "main", "on_click", "on_click_notemp" };
-    uint32_t faddrs[3] = { 0x00, 0x40, 0x80 };
-    uint32_t fcrcs[3] = { 111, 222, 333 };
-    for (int i = 0; i < 3; i++) {
+    /* FUNC: 4 functions */
+    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 4);
+    const char *fnames[4] = { "main", "on_click", "on_click_notemp", "on_click_shif" };
+    uint32_t faddrs[4] = { 0x00, 0x40, 0x80, 0xc0 };
+    uint32_t fcrcs[4] = { 111, 222, 333, 444 };
+    for (int i = 0; i < 4; i++) {
         rb_u32(&b, faddrs[i]);
         rb_cstr(&b, fnames[i]);
         rb_u32(&b, 0); /* is_label (version < 7) */
@@ -3007,8 +3019,82 @@ int main(int argc, char **argv) {
         free(sp); free(dp);
     }
 
+    /* (e) Save point reachable only through taken SH_IF_LOC_LT_IMM branch MUST insert missing cursor! */
+    struct rsave *rs_shif = xcalloc(1, sizeof(*rs_shif));
+    rs_shif->version = 9; rs_shif->key = xstrdup("R03"); rs_shif->next_seq = 100;
+    rs_shif->nr_heap_objs = 4; rs_shif->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *g7 = xcalloc(1, sizeof(*g7));
+    g7->tag = RSAVE_GLOBALS; g7->ref = 1; g7->seq = 1; g7->func.id = -1;
+    rs_shif->heap[0] = g7;
+    rs_shif->heap[1] = build_adl_v2();
+    rs_shif->heap[2] = build_xpe_v37(false);
+    struct rsave_heap_delegate *dg7 = xcalloc(1, sizeof(*dg7) + 3 * sizeof(int32_t));
+    dg7->tag = RSAVE_DELEGATE; dg7->ref = 1; dg7->seq = 30; dg7->nr_slots = 3;
+    dg7->slots[0] = -1; dg7->slots[1] = 3; dg7->slots[2] = 0; /* on_click_shif (fno=3) */
+    rs_shif->heap[3] = dg7;
+    rs_shif->nr_call_frames = 3; rs_shif->call_frames = xcalloc(3, sizeof(*rs_shif->call_frames));
+    rs_shif->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_shif->call_frames[0].local_ptr = -1;
+    rs_shif->call_frames[1].type = RSAVE_ENTRY_POINT; rs_shif->call_frames[1].local_ptr = 0; rs_shif->call_frames[1].struct_ptr = -1;
+    rs_shif->call_frames[2].type = RSAVE_FUNCTION_CALL; rs_shif->call_frames[2].local_ptr = 0; rs_shif->call_frames[2].struct_ptr = -1;
+    rs_shif->nr_return_records = 2; rs_shif->return_records = xcalloc(2, sizeof(*rs_shif->return_records));
+    rs_shif->return_records[0].return_addr = -1;
+    rs_shif->return_records[1].caller_func = xstrdup("main"); rs_shif->return_records[1].crc = 111;
+    rs_shif->return_records[1].return_addr = 0x1c; rs_shif->return_records[1].local_addr = 0x1c;
+    rs_shif->ip.caller_func = xstrdup("on_click_shif"); rs_shif->ip.crc = 444;
+    rs_shif->ip.return_addr = 0xee; rs_shif->ip.local_addr = 0x2e;
+    rs_shif->stack_size = 2; rs_shif->stack = xcalloc(2, sizeof(int32_t));
+    rs_shif->stack[0] = 99; rs_shif->stack[1] = 3; /* legacy save missing cursor */
+    rs_shif->nr_func_names = 2; rs_shif->func_names = xcalloc(2, sizeof(char *));
+    rs_shif->func_names[0] = xstrdup("main"); rs_shif->func_names[1] = xstrdup("on_click_shif");
+    char *src_shif = savedir_path("shif_src.asd"), *dst_shif = savedir_path("shif_dst.asd");
+    fp = fopen(src_shif, "wb"); assert(fp && rsave_write(rs_shif, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_shif);
+    assert(savedata_export_pc_file_with_ain(src_shif, dst_shif, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_shif) == false);
+    out = rsave_read(dst_shif, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(out->stack_size == 3 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 1);
+    rsave_free(out);
+
+    /* (f) Native save with self-removed empty delegate + zero cursor MUST keep cursor 0 AND still convert ADL/XPE! */
+    struct rsave *rs_zcur = xcalloc(1, sizeof(*rs_zcur));
+    rs_zcur->version = 9; rs_zcur->key = xstrdup("R03"); rs_zcur->next_seq = 100;
+    rs_zcur->nr_heap_objs = 4; rs_zcur->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *g8 = xcalloc(1, sizeof(*g8));
+    g8->tag = RSAVE_GLOBALS; g8->ref = 1; g8->seq = 1; g8->func.id = -1;
+    rs_zcur->heap[0] = g8;
+    rs_zcur->heap[1] = build_adl_v2();
+    rs_zcur->heap[2] = build_xpe_v37(false);
+    struct rsave_heap_delegate *dg8 = xcalloc(1, sizeof(*dg8));
+    dg8->tag = RSAVE_DELEGATE; dg8->ref = 1; dg8->seq = 30; dg8->nr_slots = 0; /* empty after self-removal */
+    rs_zcur->heap[3] = dg8;
+    rs_zcur->nr_call_frames = 3; rs_zcur->call_frames = xcalloc(3, sizeof(*rs_zcur->call_frames));
+    rs_zcur->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_zcur->call_frames[0].local_ptr = -1;
+    rs_zcur->call_frames[1].type = RSAVE_ENTRY_POINT; rs_zcur->call_frames[1].local_ptr = 0; rs_zcur->call_frames[1].struct_ptr = -1;
+    rs_zcur->call_frames[2].type = RSAVE_FUNCTION_CALL; rs_zcur->call_frames[2].local_ptr = 0; rs_zcur->call_frames[2].struct_ptr = -1;
+    rs_zcur->nr_return_records = 2; rs_zcur->return_records = xcalloc(2, sizeof(*rs_zcur->return_records));
+    rs_zcur->return_records[0].return_addr = -1;
+    rs_zcur->return_records[1].caller_func = xstrdup("main"); rs_zcur->return_records[1].crc = 111;
+    rs_zcur->return_records[1].return_addr = 0x1c; rs_zcur->return_records[1].local_addr = 0x1c;
+    rs_zcur->ip.caller_func = xstrdup("on_click_notemp"); rs_zcur->ip.crc = 333;
+    rs_zcur->ip.return_addr = 0x9e; rs_zcur->ip.local_addr = 0x1e;
+    rs_zcur->stack_size = 3; rs_zcur->stack = xcalloc(3, sizeof(int32_t));
+    rs_zcur->stack[0] = 99; rs_zcur->stack[1] = 3; rs_zcur->stack[2] = 0; /* valid native zero cursor */
+    rs_zcur->nr_func_names = 2; rs_zcur->func_names = xcalloc(2, sizeof(char *));
+    rs_zcur->func_names[0] = xstrdup("main"); rs_zcur->func_names[1] = xstrdup("on_click_notemp");
+    char *src_zcur = savedir_path("zcur_src.asd"), *dst_zcur = savedir_path("zcur_dst.asd");
+    fp = fopen(src_zcur, "wb"); assert(fp && rsave_write(rs_zcur, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_zcur);
+    assert(savedata_export_pc_file_with_ain(src_zcur, dst_zcur, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_zcur) == false); /* ADL & XPE converted! */
+    out = rsave_read(dst_zcur, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(out->stack_size == 3 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 0);
+    rsave_free(out);
+
     free(src_tmp1); free(dst_tmp1); free(src_col); free(dst_col);
     free(src_mv); free(dst_mv_noain); free(dst_mv_ain);
+    free(src_shif); free(dst_shif); free(src_zcur); free(dst_zcur);
 
     free(ain_path); free(src_path); free(dst_path); free(dst2_path);
     free(adl_only_path); free(src_3d); free(dst_3d);
