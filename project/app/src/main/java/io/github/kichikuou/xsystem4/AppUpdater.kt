@@ -267,7 +267,8 @@ object AppUpdater {
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         val lifecycleUnregistered = AtomicBoolean(false)
         var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
-        var resumedActivityRef: java.lang.ref.WeakReference<Activity>? = java.lang.ref.WeakReference(activity)
+        var resumedActivityRef: java.lang.ref.WeakReference<Activity>? =
+            if (activity is LauncherActivity || activity is SettingsActivity) java.lang.ref.WeakReference(activity) else null
         fun unregisterLifecycleCallbacks() {
             val cb = lifecycleCallbacks ?: return
             if (lifecycleUnregistered.compareAndSet(false, true)) {
@@ -279,7 +280,9 @@ object AppUpdater {
                 override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {}
                 override fun onActivityStarted(a: Activity) {}
                 override fun onActivityResumed(a: Activity) {
-                    resumedActivityRef = java.lang.ref.WeakReference(a)
+                    if (a is LauncherActivity || a is SettingsActivity) {
+                        resumedActivityRef = java.lang.ref.WeakReference(a)
+                    }
                 }
                 override fun onActivityPaused(a: Activity) {
                     if (resumedActivityRef?.get() === a) {
