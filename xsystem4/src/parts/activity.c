@@ -1994,11 +1994,15 @@ static int binary_pact_tree_match_score(const struct pact_bin_part_links *plinks
 	if (depth > 32)
 		return 0;
 	const struct pact_bin_part_links *node = &plinks[idx];
+	unsigned all_cnt = 0;
 	unsigned vis_cnt = 0;
 	for (int32_t c = 0; c < node->nr_children; c++) {
 		int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
-		if (cidx >= 0 && plinks[cidx].editor_show)
-			vis_cnt++;
+		if (cidx >= 0) {
+			all_cnt++;
+			if (plinks[cidx].editor_show)
+				vis_cnt++;
+		}
 	}
 	unsigned act_cnt = 0;
 	struct parts *cp;
@@ -2007,27 +2011,30 @@ static int binary_pact_tree_match_score(const struct pact_bin_part_links *plinks
 	if (act_cnt < vis_cnt)
 		return -1;
 
+	bool include_hidden = (act_cnt >= all_cnt);
+	unsigned exp_cnt = include_hidden ? all_cnt : vis_cnt;
+
 	bool orig_match = (part->origin_mode == node->orig);
-	bool z_match = (part->global.z == node->z);
-	bool pos_match = (fabsf(part->global.pos.x - (float)node->x) <= 1.0f
-			&& fabsf(part->global.pos.y - (float)node->y) <= 1.0f);
-	if (depth == 0 && vis_cnt == 0) {
+	bool z_match = (part->local.z == node->z);
+	bool pos_match = (fabsf(part->local.pos.x - (float)node->x) <= 1.0f
+			&& fabsf(part->local.pos.y - (float)node->y) <= 1.0f);
+	if (depth == 0 && all_cnt == 0) {
 		if (act_cnt != 0 || !orig_match || !z_match || !pos_match)
 			return -1;
 	}
 
-	int score = 10 + (act_cnt == vis_cnt ? 5 : 0);
+	int score = 10 + (act_cnt == exp_cnt ? 5 : 0);
 	if (orig_match)
 		score += 2;
 	if (z_match)
 		score += 2;
 	if (pos_match)
 		score += 2;
-	if (vis_cnt > 0) {
+	if (exp_cnt > 0) {
 		struct parts *child_part = TAILQ_FIRST(&part->children);
 		for (int32_t c = 0; c < node->nr_children; c++) {
 			int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
-			if (cidx < 0 || !plinks[cidx].editor_show)
+			if (cidx < 0 || (!include_hidden && !plinks[cidx].editor_show))
 				continue;
 			if (!child_part)
 				return -1;
@@ -2046,11 +2053,11 @@ static struct parts *find_best_binary_pact_part(const struct pact_bin_part_links
 {
 	if (!parts_current || root_idx < 0 || root_idx >= nr_parts)
 		return NULL;
-	unsigned vis_cnt = 0;
+	unsigned all_cnt = 0;
 	for (int32_t c = 0; c < plinks[root_idx].nr_children; c++) {
 		int32_t cidx = find_bin_part_index(plinks, nr_parts, plinks[root_idx].children[c]);
-		if (cidx >= 0 && plinks[cidx].editor_show)
-			vis_cnt++;
+		if (cidx >= 0)
+			all_cnt++;
 	}
 	struct parts *best = NULL;
 	int best_score = -1;
@@ -2072,7 +2079,7 @@ static struct parts *find_best_binary_pact_part(const struct pact_bin_part_links
 				best = p;
 		}
 	}
-	if (vis_cnt == 0 && tie_count > 1)
+	if (all_cnt == 0 && tie_count > 1)
 		return NULL;
 	return best;
 }
@@ -2088,10 +2095,21 @@ static void bind_binary_pact_tree(struct activity *a, const struct pact_bin_part
 		PE_AddActivityParts(a->name, pname, part->no);
 		free_string(pname);
 	}
+	unsigned all_cnt = 0;
+	for (int32_t c = 0; c < node->nr_children; c++) {
+		int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
+		if (cidx >= 0)
+			all_cnt++;
+	}
+	unsigned act_cnt = 0;
+	struct parts *cp;
+	TAILQ_FOREACH(cp, &part->children, child_list_entry)
+		act_cnt++;
+	bool include_hidden = (act_cnt >= all_cnt);
 	struct parts *child_part = TAILQ_FIRST(&part->children);
 	for (int32_t c = 0; c < node->nr_children && child_part; c++) {
 		int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
-		if (cidx < 0 || !plinks[cidx].editor_show)
+		if (cidx < 0 || (!include_hidden && !plinks[cidx].editor_show))
 			continue;
 		bind_binary_pact_tree(a, plinks, nr_parts, cidx, child_part, depth + 1);
 		child_part = TAILQ_NEXT(child_part, child_list_entry);
@@ -2827,7 +2845,7 @@ static bool parse_binary_pact_stream_impl(struct string *act_name, const uint8_t
 				}
 			}
 			for (int32_t idx = 0; idx < nr_parts; idx++) {
-				if (plinks[idx].is_child || !plinks[idx].editor_show)
+				if (plinks[idx].is_child)
 					continue;
 				struct parts *best = find_best_binary_pact_part(plinks, nr_parts, idx);
 				if (best)
@@ -3270,9 +3288,9 @@ static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int
 	int exp_y = item(tree, "座標", 1, 0);
 	int exp_z = item(tree, "座標", 2, 1);
 	bool orig_match = (part->origin_mode == exp_orig);
-	bool z_match = (part->global.z == exp_z);
-	bool pos_match = (fabsf(part->global.pos.x - (float)exp_x) <= 1.0f
-			&& fabsf(part->global.pos.y - (float)exp_y) <= 1.0f);
+	bool z_match = (part->local.z == exp_z);
+	bool pos_match = (fabsf(part->local.pos.x - (float)exp_x) <= 1.0f
+			&& fabsf(part->local.pos.y - (float)exp_y) <= 1.0f);
 
 	/* For a single-node (leaf) layout, require exact leaf shape and identity attributes
 	 * so recovery never misbinds an unrelated container or generic top-level component. */

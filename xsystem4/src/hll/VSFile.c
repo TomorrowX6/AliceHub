@@ -40,57 +40,6 @@ enum vsf_valuetype {
 	VSF_STRING = 3,
 };
 
-static bool vsf_is_valid_native_encoding(const char *s, size_t len, bool is_gbk)
-{
-	const uint8_t *p = (const uint8_t *)s;
-	for (size_t i = 0; i < len;) {
-		uint8_t b0 = p[i];
-		if (b0 < 0x80) {
-			i++;
-			continue;
-		}
-		if (is_gbk) {
-			if (b0 < 0x81 || b0 > 0xfe || i + 1 >= len)
-				return false;
-			uint8_t b1 = p[i + 1];
-			if (b1 < 0x40 || b1 > 0xfe || b1 == 0x7f)
-				return false;
-			i += 2;
-		} else {
-			if (b0 >= 0xa1 && b0 <= 0xdf) {
-				i++;
-				continue;
-			}
-			if (!((b0 >= 0x81 && b0 <= 0x9f) || (b0 >= 0xe0 && b0 <= 0xfc)) || i + 1 >= len)
-				return false;
-			uint8_t b1 = p[i + 1];
-			if (b1 < 0x40 || b1 > 0xfc || b1 == 0x7f)
-				return false;
-			i += 2;
-		}
-	}
-	return true;
-}
-
-static bool vsf_is_all_gb2312_pairs(const char *s, size_t len)
-{
-	const uint8_t *p = (const uint8_t *)s;
-	for (size_t i = 0; i < len;) {
-		uint8_t b0 = p[i];
-		if (b0 < 0x80) {
-			i++;
-			continue;
-		}
-		if (b0 < 0xa1 || b0 > 0xf7 || i + 1 >= len)
-			return false;
-		uint8_t b1 = p[i + 1];
-		if (b1 < 0xa1 || b1 > 0xfe)
-			return false;
-		i += 2;
-	}
-	return true;
-}
-
 static bool vsf_detect_file_utf8(FILE *fp)
 {
 	if (!fp)
@@ -146,9 +95,7 @@ static bool vsf_detect_file_utf8(FILE *fp)
 			if (!save_is_strict_utf8(buf, len)) {
 				non_utf8++;
 			} else if (save_text_looks_like_utf8_cjk(buf, len)) {
-				bool valid_native = vsf_is_valid_native_encoding(buf, len, sys4_text_is_gbk);
-				if (!valid_native || (sys4_text_is_gbk && !vsf_is_all_gb2312_pairs(buf, len)))
-					utf8_strong++;
+				utf8_strong++;
 			}
 		} else {
 			break;

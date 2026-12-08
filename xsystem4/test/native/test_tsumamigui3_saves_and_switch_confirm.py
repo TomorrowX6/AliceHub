@@ -154,6 +154,11 @@ int main(void)
     assert(save_is_strict_utf8(gbk_lou, 2));
     assert(!save_text_looks_like_utf8_cjk(gbk_lou, 2));
 
+    /* UTF-8 '设置' (E8 AE BE E7 BD AE) forms GB2312-range byte pairs, MUST still pass save_text_looks_like_utf8_cjk */
+    const char u8_settei[] = "\\xe8\\xae\\xbe\\xe7\\xbd\\xae";
+    assert(save_is_strict_utf8(u8_settei, 6));
+    assert(save_text_looks_like_utf8_cjk(u8_settei, 6));
+
     /* Overlong / surrogate UTF-8 must be rejected */
     const char overlong[] = {{ (char)0xC0, (char)0xAF, 0 }};
     const char surrogate[] = {{ (char)0xED, (char)0xA0, (char)0x80, 0 }};
@@ -239,6 +244,9 @@ class TestTsumamigui3ActivitySaveLoad(unittest.TestCase):
 
         rsm_inc_src = (ROOT / "src/savedata_pc_rsm.inc").read_text(encoding="utf-8")
         self.assertIn("if (r.err || na != 0) goto fail_parts;", rsm_inc_src)
+        self.assertIn("if (r.err || version < 12 || version > 38)", rsm_inc_src)
+        self.assertIn("if (r.err || version < 32 || version > 38 || total_size != a->nr_slots)", rsm_inc_src)
+        self.assertIn("if (version >= 38)", rsm_inc_src)
 
         c_code = r"""
 #include <assert.h>
@@ -615,16 +623,23 @@ int main(void)
     assert(PE_IsExistActivity(named));
     assert(PE_ReleaseActivity(named, NULL));
 
-    /* 4. Binary PACT recovery binds matching nested component and leaves unrelated/controller roots untouched */
+    /* 4. Binary PACT recovery binds matching nested component using local coordinates
+     *    even under a parent with non-zero offset/Z, leaving controller & unrelated roots untouched. */
     struct parts *ctrl_root = parts_get(10);
-    ctrl_root->origin_mode = 1; ctrl_root->global.z = 50; ctrl_root->global.pos.x = 120; ctrl_root->global.pos.y = 80;
+    ctrl_root->origin_mode = 1;
+    ctrl_root->local.z = 5; ctrl_root->local.pos.x = 40; ctrl_root->local.pos.y = 20;
+    ctrl_root->global.z = 5; ctrl_root->global.pos.x = 40; ctrl_root->global.pos.y = 20;
     ctrl_stack.nr_controllers = 1; ctrl_stack.ids[0] = 10;
 
     struct parts *unrelated = parts_get(11);
-    unrelated->origin_mode = 1; unrelated->global.z = 10; unrelated->global.pos.x = 0; unrelated->global.pos.y = 0;
+    unrelated->origin_mode = 1;
+    unrelated->local.z = 10; unrelated->local.pos.x = 0; unrelated->local.pos.y = 0;
+    unrelated->global.z = 10; unrelated->global.pos.x = 0; unrelated->global.pos.y = 0;
 
     struct parts *nested_btn = parts_get(12);
-    nested_btn->origin_mode = 1; nested_btn->global.z = 50; nested_btn->global.pos.x = 120; nested_btn->global.pos.y = 80;
+    nested_btn->origin_mode = 1;
+    nested_btn->local.z = 50; nested_btn->local.pos.x = 120; nested_btn->local.pos.y = 80;
+    nested_btn->global.z = 55; nested_btn->global.pos.x = 160; nested_btn->global.pos.y = 100;
     nested_btn->parent = ctrl_root;
     TAILQ_INSERT_TAIL(&ctrl_root->children, nested_btn, child_list_entry);
 
@@ -676,6 +691,87 @@ int main(void)
     assert(parts_try_get(10) != NULL); /* controller infra root preserved */
     assert(parts_try_get(11) != NULL); /* unrelated root preserved */
     free_string(bin_act);
+
+    /* 5. Binary PACT with editor-hidden child before visible child aligns both without shifting */
+    struct parts *panel_root = parts_get(20);
+    panel_root->origin_mode = 1;
+    panel_root->local.z = 30; panel_root->local.pos.x = 10; panel_root->local.pos.y = 15;
+    panel_root->global = panel_root->local;
+    struct parts *hidden_child = parts_get(21);
+    hidden_child->origin_mode = 1;
+    hidden_child->local.z = 31; hidden_child->local.pos.x = 5; hidden_child->local.pos.y = 5;
+    hidden_child->local.show = false;
+    hidden_child->parent = panel_root;
+    TAILQ_INSERT_TAIL(&panel_root->children, hidden_child, child_list_entry);
+    struct parts *vis_close = parts_get(22);
+    vis_close->origin_mode = 1;
+    vis_close->local.z = 32; vis_close->local.pos.x = 200; vis_close->local.pos.y = 10;
+    vis_close->local.show = true;
+    vis_close->parent = panel_root;
+    TAILQ_INSERT_TAIL(&panel_root->children, vis_close, child_list_entry);
+
+    uint8_t bin_buf2[1536];
+    size_t bp2 = 0;
+#define PUT_I32(v) do { int32_t _x = (v); memcpy(bin_buf2 + bp2, &_x, 4); bp2 += 4; } while (0)
+#define PUT_F32(v) do { float _f = (v); memcpy(bin_buf2 + bp2, &_f, 4); bp2 += 4; } while (0)
+#define PUT_B(v)   do { bin_buf2[bp2++] = (v) ? 1 : 0; } while (0)
+#define PUT_STR(s) do { size_t _n = strlen(s) + 1; memcpy(bin_buf2 + bp2, (s), _n); bp2 += _n; } while (0)
+#define PUT_EMPTY_PART_TAIL() do { \
+    PUT_B(1); PUT_B(0); PUT_I32(255); \
+    PUT_I32(0); PUT_I32(0); PUT_I32(0); \
+    PUT_I32(255); PUT_I32(255); PUT_I32(255); \
+    PUT_I32(0); PUT_F32(1.0f); PUT_F32(1.0f); \
+    PUT_F32(0.0f); PUT_F32(0.0f); PUT_F32(0.0f); \
+    for (int _i = 0; _i < 11; _i++) PUT_I32(0); \
+    PUT_B(0); PUT_I32(0); PUT_I32(0); PUT_I32(0); PUT_I32(0); PUT_I32(0); \
+    for (int _i = 0; _i < 11; _i++) { PUT_I32(0); PUT_I32(0); } \
+    PUT_I32(0); PUT_I32(0); \
+    for (int _i = 0; _i < 11; _i++) { PUT_I32(0); PUT_I32(0); } \
+    PUT_I32(0); PUT_I32(0); \
+    for (int _i = 0; _i < 4; _i++) PUT_B(0); \
+    for (int _s = 0; _s < 4; _s++) PUT_I32(0); \
+    for (int _i = 0; _i < 4; _i++) PUT_I32(0); \
+    PUT_I32(10); PUT_B(0); PUT_I32(0); \
+} while (0)
+    PUT_I32(1); PUT_I32(0); PUT_I32(3); /* version=1, flag=0, nr_parts=3 */
+    /* Part 0: PanelRoot with 2 children: HiddenPlaceholder, VisibleClose */
+    PUT_STR("PanelRoot");
+    PUT_I32(2); PUT_STR("HiddenPlaceholder"); PUT_STR("VisibleClose");
+    for (int k = 0; k < 6; k++) PUT_B(0);
+    PUT_I32(1); PUT_B(1); PUT_B(0);
+    PUT_F32(10.0f); PUT_F32(15.0f); PUT_I32(30); PUT_I32(1);
+    PUT_EMPTY_PART_TAIL();
+    /* Part 1: HiddenPlaceholder (editor_show=0) */
+    PUT_STR("HiddenPlaceholder");
+    PUT_I32(0);
+    for (int k = 0; k < 6; k++) PUT_B(0);
+    PUT_I32(1); PUT_B(0); PUT_B(0);
+    PUT_F32(5.0f); PUT_F32(5.0f); PUT_I32(31); PUT_I32(1);
+    PUT_EMPTY_PART_TAIL();
+    /* Part 2: VisibleClose (editor_show=1) */
+    PUT_STR("VisibleClose");
+    PUT_I32(0);
+    for (int k = 0; k < 6; k++) PUT_B(0);
+    PUT_I32(1); PUT_B(1); PUT_B(1);
+    PUT_F32(200.0f); PUT_F32(10.0f); PUT_I32(32); PUT_I32(1);
+    PUT_EMPTY_PART_TAIL();
+    PUT_I32(0); PUT_I32(0); PUT_I32(0); PUT_I32(0);
+#undef PUT_EMPTY_PART_TAIL
+#undef PUT_I32
+#undef PUT_F32
+#undef PUT_B
+#undef PUT_STR
+
+    struct string *bin_act2 = cstr_to_string("BinActHidden");
+    assert(parse_binary_pact_stream_impl(bin_act2, bin_buf2, bp2, true));
+    assert(PE_GetActivityPartsNumber(bin_act2, cstr_to_string("PanelRoot")) == 20);
+    assert(PE_GetActivityPartsNumber(bin_act2, cstr_to_string("HiddenPlaceholder")) == 21);
+    assert(PE_GetActivityPartsNumber(bin_act2, cstr_to_string("VisibleClose")) == 22);
+    assert(PE_ReleaseActivity(bin_act2, NULL));
+    assert(parts_try_get(20) == NULL);
+    assert(parts_try_get(21) == NULL);
+    assert(parts_try_get(22) == NULL);
+    free_string(bin_act2);
 
     free_string(act_save);
     free_string(named);
