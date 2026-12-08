@@ -1021,7 +1021,7 @@ int main(int argc, char **argv)
                 create_system = spec.get("create_system", 0)
                 external_attr = spec.get("external_attr", 0)
                 cd_offset = spec.get("cd_offset", offset)
-                crc = zlib.crc32(data) & 0xFFFFFFFF
+                crc = spec.get("crc", zlib.crc32(data) & 0xFFFFFFFF)
                 if method == 8:
                     co = zlib.compressobj(level=6, wbits=-15)
                     payload = co.compress(data) + co.flush()
@@ -1052,6 +1052,12 @@ int main(int argc, char **argv)
         u_name1 = "DohnaCN/汉化说明.txt".encode("utf-8")
         q_name2 = b"DohnaCN/?????.txt"
         u_name2 = "DohnaCN/攻略文档.txt".encode("utf-8")
+        q_local_core = b"DohnaCN/??.afa"
+        u_local_core = "DohnaCN/中文语音.afa".encode("utf-8")
+        q_local_legacy = b"DohnaCN/legacy_note.txt"
+        u_local_legacy = "DohnaCN/本地扩展说明.txt".encode("utf-8")
+        q_local_dir = b"DohnaCN/??dir/"
+        u_local_dir = "DohnaCN/本地目录/".encode("utf-8")
         q_name3 = b"DohnaCN/z64_upath.txt"
         u_name3 = "DohnaCN/大包说明一.txt".encode("utf-8")
         q_name4 = b"DohnaCN/upath_z64.txt"
@@ -1081,6 +1087,23 @@ int main(int argc, char **argv)
                 "name": q_name2,
                 "data": b"upath-cd-only",
                 "cd_extra": make_upath(q_name2, u_name2),
+            },
+            # Info-ZIP 0x7075 in Local Header only over unwritable core placeholder, writable legacy file, and directory
+            {
+                "name": q_local_dir,
+                "data": b"",
+                "local_extra": make_upath(q_local_dir, u_local_dir),
+            },
+            {
+                "name": q_local_core,
+                "data": b"upath-local-core",
+                "method": 8,
+                "local_extra": make_upath(q_local_core, u_local_core),
+            },
+            {
+                "name": q_local_legacy,
+                "data": b"upath-local-legacy",
+                "local_extra": make_upath(q_local_legacy, u_local_legacy),
             },
             # Stale CRC in 0x7075 must be ignored and fall back to GBK header name
             {
@@ -1135,6 +1158,10 @@ int main(int argc, char **argv)
         self.assertEqual((installed / "伪标UTF8说明.txt").read_bytes(), b"bogus-utf8-flag-ok")
         self.assertEqual((installed / "汉化说明.txt").read_bytes(), b"upath-both")
         self.assertEqual((installed / "攻略文档.txt").read_bytes(), b"upath-cd-only")
+        self.assertTrue((installed / "本地目录").is_dir())
+        self.assertEqual((installed / "中文语音.afa").read_bytes(), b"upath-local-core")
+        self.assertEqual((installed / "本地扩展说明.txt").read_bytes(), b"upath-local-legacy")
+        self.assertFalse((installed / "legacy_note.txt").exists())
         self.assertEqual((installed / "回退中文.txt").read_bytes(), b"stale-crc-fallback")
         self.assertEqual((installed / "大包说明一.txt").read_bytes(), b"z64-then-upath")
         self.assertEqual((installed / "大包说明二.txt").read_bytes(), b"upath-then-z64")
@@ -1202,6 +1229,25 @@ int main(int argc, char **argv)
                 {"name": b"Sec10/System40.ini", "data": b"INI"},
                 {"name": b"Sec10/Game.ain", "data": b"code"},
                 {"name": b"Sec10/alice.exe ", "data": b"exe"},
+            ]),
+            # Path traversal hidden inside local-only 0x7075
+            build_zip([
+                {"name": b"Sec11/System40.ini", "data": b"INI"},
+                {"name": b"Sec11/Game.ain", "data": b"code"},
+                {"name": b"Sec11/safe.txt", "data": b"x",
+                 "local_extra": make_upath(b"Sec11/safe.txt", b"Sec11/../escape.txt")},
+            ]),
+            # Corrupted CRC on soft-skipped auxiliary file must STILL fail (Store & Deflate)
+            build_zip([
+                {"name": b"Sec12/System40.ini", "data": b"INI"},
+                {"name": b"Sec12/Game.ain", "data": b"code"},
+                {"name": b"Sec12/????.txt", "data": b"damaged-store", "crc": 0xDEADBEEF},
+            ]),
+            build_zip([
+                {"name": b"Sec13/System40.ini", "data": b"INI"},
+                {"name": b"Sec13/Game.ain", "data": b"code"},
+                {"name": ("Sec13/" + "长" * 95 + ".txt").encode("utf-8"),
+                 "data": b"damaged-deflate" * 4, "method": 8, "crc": 0xCAFEBABE},
             ]),
         ]
         for idx, blob in enumerate(must_reject):
@@ -1309,3 +1355,19 @@ int main(int argc, char **argv)
         )
         self.assertEqual(r3.returncode, 1, r3.stdout + r3.stderr)
         self.assertFalse((lib_e3 / "xsystem4/games/FsTest").exists())
+
+        # 3c. FS EINVAL fallback on an auxiliary .txt with corrupted CRC must STILL fail
+        bad_fs_zip = self.sd / "fs_einval_bad_crc.zip"
+        bad_fs_zip.write_bytes(build_zip([
+            {"name": b"FsBad/System40.ini", "data": b'CodeName = "Demo.ain"\n'},
+            {"name": b"FsBad/Demo.ain", "data": b"code"},
+            {"name": "FsBad/特殊符号说明.txt".encode("utf-8"), "data": b"aux", "crc": 0xBAD0C0DE},
+        ]))
+        lib_e4 = self.sd / "lib_einval_bad_crc"
+        lib_e4.mkdir()
+        r4 = subprocess.run(
+            [utfsjis_runner, lib_e4, bad_fs_zip], text=True, capture_output=True,
+            env=dict(os.environ, FAIL_FOPEN_NEEDLE="特殊符号说明.txt", FAIL_FOPEN_ERRNO="EINVAL"),
+        )
+        self.assertEqual(r4.returncode, 1, r4.stdout + r4.stderr)
+        self.assertFalse((lib_e4 / "xsystem4/games/FsBad").exists())

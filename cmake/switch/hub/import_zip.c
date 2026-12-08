@@ -538,6 +538,35 @@ static bool is_fs_name_error(int err)
     return err == EINVAL || err == ENAMETOOLONG || err == EILSEQ;
 }
 
+static bool zip_check_hard_skip(char *name, bool directory, bool *hard_skip)
+{
+    size_t depth = 0;
+    *hard_skip = false;
+    for (char *p = name; ; ) {
+        char *slash = strchr(p, '/');
+        if (slash)
+            *slash = 0;
+        bool last = !slash || !slash[1];
+        if (!strcmp(p, ".")) {
+            if (slash) *slash = '/';
+            if (last) break;
+            p = slash + 1;
+            continue;
+        }
+        if (!*p || !strcmp(p, "..") || ++depth > IMPORT_DEPTH) {
+            if (slash) *slash = '/';
+            return false;
+        }
+        if (!strcasecmp(p, "__MACOSX") || !strcasecmp(p, ".DS_Store") ||
+            import_skip(p, !last || directory))
+            *hard_skip = true;
+        if (slash) *slash = '/';
+        if (last) break;
+        p = slash + 1;
+    }
+    return true;
+}
+
 static bool zip_path(const char *dest, char *name, bool directory, char path[HUB_PATH_SIZE],
                      bool *skip, bool *soft_skip, bool *aux_out)
 {
@@ -648,25 +677,29 @@ static bool zip_path(const char *dest, char *name, bool directory, char path[HUB
     return true;
 }
 
-static bool extract(FILE *f, const char *path, uint64_t packed, uint64_t size,
+static bool extract(FILE *f, const char *path, const char *detail_name, uint64_t packed, uint64_t size,
                     unsigned method, uint32_t crc, unsigned char *buffer,
                     const ImportCallbacks *cb, uint64_t offset, uint64_t total,
                     bool *open_failed)
 {
     if (open_failed)
         *open_failed = false;
-    struct stat st;
-    if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) {
-        if (unlink(path) != 0)
+    FILE *out = NULL;
+    if (path) {
+        struct stat st;
+        if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+            if (unlink(path) != 0)
+                return false;
+        }
+        errno = 0;
+        out = fopen(path, "wbx");
+        if (!out) {
+            if (open_failed)
+                *open_failed = true;
             return false;
+        }
     }
-    errno = 0;
-    FILE *out = fopen(path, "wbx");
-    if (!out) {
-        if (open_failed)
-            *open_failed = true;
-        return false;
-    }
+    const char *progress_detail = path ? path : (detail_name ? detail_name : "");
     unsigned char *output = buffer + ZIP_CHUNK;
     z_stream stream = {0};
     uint32_t actual = crc32(0, Z_NULL, 0);
@@ -704,12 +737,14 @@ static bool extract(FILE *f, const char *path, uint64_t packed, uint64_t size,
         }
         if (n > size - written)
             goto done;
-        errno = 0;
-        if (fwrite(bytes, 1, n, out) != n) {
-            fail_errno = errno ? errno : EIO;
-            goto done;
+        if (out) {
+            errno = 0;
+            if (fwrite(bytes, 1, n, out) != n) {
+                fail_errno = errno ? errno : EIO;
+                goto done;
+            }
         }
-        if (!import_update(cb, path, offset, total))
+        if (!import_update(cb, progress_detail, offset, total))
             goto done;
         written += n;
         actual = crc32(actual, bytes, n);
@@ -719,11 +754,13 @@ static bool extract(FILE *f, const char *path, uint64_t packed, uint64_t size,
     ok = !packed && !stream.avail_in && written == size && actual == crc;
 done:
     if (ready) inflateEnd(&stream);
-    errno = 0;
-    if (fclose(out)) {
-        if (!fail_errno)
-            fail_errno = errno ? errno : EIO;
-        ok = false;
+    if (out) {
+        errno = 0;
+        if (fclose(out)) {
+            if (!fail_errno)
+                fail_errno = errno ? errno : EIO;
+            ok = false;
+        }
     }
     if (!ok)
         errno = fail_errno;
@@ -780,17 +817,46 @@ bool import_zip(const char *source, const char *dest, const ImportCallbacks *cb)
         size_t name_len = strlen(scratch->name);
         unsigned mode = h[5] == 3 ? (import_le32(h + 38) >> 16) & 0170000 : 0;
         bool directory = (name_len > 0 && scratch->name[name_len - 1] == '/') || mode == 0040000;
-        bool skip = false, soft_skip = false, aux_skippable = false;
-        if (!zip_path(dest, scratch->name, directory, path, &skip, &soft_skip, &aux_skippable)) {
-            fail_errno = errno;
+        bool hard_skip = false;
+        if (!zip_check_hard_skip(scratch->name, directory, &hard_skip))
             goto done;
-        }
-        if (skip)
+        if (hard_skip)
             continue;
         if (mode && mode != 0100000 && mode != 0040000)
             goto done;
-        if (directory)
+        if (directory) {
+            if (!has_cd_unicode && offset <= start && start - offset >= sizeof(local) &&
+                at(f, offset, local, sizeof(local)) && import_le32(local) == 0x04034b50) {
+                unsigned local_flags = import_le16(local + 6);
+                size_t local_n = import_le16(local + 26);
+                size_t local_extra = import_le16(local + 28);
+                if (local_n && local_n < sizeof(scratch->raw_local_name) &&
+                    local_extra > 0 &&
+                    start - offset - sizeof(local) >= local_n &&
+                    start - offset - sizeof(local) - local_n >= local_extra &&
+                    fread(scratch->raw_local_name, 1, local_n, f) == local_n &&
+                    !memchr(scratch->raw_local_name, 0, local_n)) {
+                    bool has_local_unicode = false;
+                    if (parse_extra_fields(f, local_extra, false, NULL, NULL, NULL, NULL,
+                                           scratch->raw_local_name, local_n,
+                                           scratch->local_name, sizeof(scratch->local_name),
+                                           &has_local_unicode) &&
+                        has_local_unicode &&
+                        decode_zip_name_buf(scratch->raw_local_name, local_n,
+                                            (local_flags & 0x0800) != 0,
+                                            scratch->fallback, sizeof(scratch->fallback)) &&
+                        !strcmp(scratch->name, scratch->fallback)) {
+                        strcpy(scratch->name, scratch->local_name);
+                    }
+                }
+            }
+            bool skip = false, soft_skip = false, aux_skippable = false;
+            if (!zip_path(dest, scratch->name, true, path, &skip, &soft_skip, &aux_skippable)) {
+                fail_errno = errno;
+                goto done;
+            }
             continue;
+        }
         if ((flags & 0x2041) || (method != 0 && method != 8) || (method == 0 && packed != size) ||
             offset > start || start - offset < sizeof(local) ||
             !at(f, offset, local, sizeof(local)) || import_le32(local) != 0x04034b50)
@@ -825,19 +891,43 @@ bool import_zip(const char *source, const char *dest, const ImportCallbacks *cb)
         } else if (!names_match && !has_cd_unicode && has_local_unicode) {
             if (decode_zip_name_buf(scratch->raw_local_name, local_n, (local_flags & 0x0800) != 0,
                                     scratch->fallback, sizeof(scratch->fallback)) &&
-                !strcmp(scratch->name, scratch->fallback))
+                !strcmp(scratch->name, scratch->fallback)) {
+                size_t ulen = strlen(scratch->local_name);
+                if (!ulen || scratch->local_name[ulen - 1] == '/')
+                    goto done;
+                strcpy(scratch->name, scratch->local_name);
                 names_match = true;
+            }
         }
         if (!names_match || offset > start || packed > start - offset)
             goto done;
-        if (soft_skip)
+        bool skip = false, soft_skip = false, aux_skippable = false;
+        if (!zip_path(dest, scratch->name, false, path, &skip, &soft_skip, &aux_skippable)) {
+            fail_errno = errno;
+            goto done;
+        }
+        if (skip)
             continue;
         if (!import_seek(f, offset))
             goto done;
+        uint32_t expected_crc = import_le32(h + 16);
+        if (soft_skip) {
+            if (!extract(f, NULL, scratch->name, packed, size, method, expected_crc, buffer, cb, 0, 0, NULL)) {
+                fail_errno = errno;
+                goto done;
+            }
+            continue;
+        }
         bool open_failed = false;
-        if (!extract(f, path, packed, size, method, import_le32(h + 16), buffer, cb, 0, 0, &open_failed)) {
-            if (open_failed && aux_skippable && is_fs_name_error(errno))
+        if (!extract(f, path, scratch->name, packed, size, method, expected_crc, buffer, cb, 0, 0, &open_failed)) {
+            if (open_failed && aux_skippable && is_fs_name_error(errno)) {
+                if (!import_seek(f, offset) ||
+                    !extract(f, NULL, scratch->name, packed, size, method, expected_crc, buffer, cb, 0, 0, NULL)) {
+                    fail_errno = errno;
+                    goto done;
+                }
                 continue;
+            }
             fail_errno = errno;
             goto done;
         }
