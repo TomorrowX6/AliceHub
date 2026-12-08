@@ -44,6 +44,7 @@ typedef struct {
     uint64_t low_speed_since_ms;
     uint64_t low_speed_bytes;
     unsigned consecutive_healthy_windows;
+    bool pending_recovery;
     uint64_t last_sample_ms;
 } OnlineStallDetector;
 

@@ -61,20 +61,27 @@ public class OnlineDownloadStallReconnectTest {
         final String etag;
         final String acceptRangesHeader;
         final boolean supportRange;
+        final boolean onlyOpenEndedRange;
         final ThrottlePolicy throttlePolicy;
         final int truncateAfterBytes;
         final AtomicInteger hitCount = new AtomicInteger(0);
 
         Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange, ThrottlePolicy throttlePolicy) {
-            this(body, etag, acceptRangesHeader, supportRange, throttlePolicy, -1);
+            this(body, etag, acceptRangesHeader, supportRange, false, throttlePolicy, -1);
         }
 
         Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange,
                  ThrottlePolicy throttlePolicy, int truncateAfterBytes) {
+            this(body, etag, acceptRangesHeader, supportRange, false, throttlePolicy, truncateAfterBytes);
+        }
+
+        Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange,
+                 boolean onlyOpenEndedRange, ThrottlePolicy throttlePolicy, int truncateAfterBytes) {
             this.body = body;
             this.etag = etag;
             this.acceptRangesHeader = acceptRangesHeader;
             this.supportRange = supportRange;
+            this.onlyOpenEndedRange = onlyOpenEndedRange;
             this.throttlePolicy = throttlePolicy;
             this.truncateAfterBytes = truncateAfterBytes;
         }
@@ -154,10 +161,12 @@ public class OnlineDownloadStallReconnectTest {
             if (ifRange == null || ifRange.equals(r.etag)) {
                 String spec = range.substring("bytes=".length());
                 int dash = spec.indexOf('-');
-                start = Integer.parseInt(spec.substring(0, dash));
                 String endStr = spec.substring(dash + 1).trim();
-                end = endStr.isEmpty() ? (r.body.length - 1) : Integer.parseInt(endStr);
-                partial = true;
+                if (!r.onlyOpenEndedRange || endStr.isEmpty()) {
+                    start = Integer.parseInt(spec.substring(0, dash));
+                    end = endStr.isEmpty() ? (r.body.length - 1) : Integer.parseInt(endStr);
+                    partial = true;
+                }
             }
         }
 
@@ -901,6 +910,140 @@ public class OnlineDownloadStallReconnectTest {
         assertEquals("\"probe-old-etag\"", recordedRequests.get(0).get("if-range"));
         assertEquals("\"probe-new-etag\"", recordedRequests.get(1).get("if-range"));
         assertEquals("close", recordedRequests.get(1).get("connection"));
+
+        // Sub-case C: Probe receives 200 OK with CHANGED strong ETag but OMITS Accept-Ranges -> must NOT abort!
+        recordedRequests.clear();
+        byte[] noArData = pattern(6 * 1024, 97);
+        String noArHash = sha256(noArData);
+        String noArUrl = localUrl("/probe-changed-no-ar.bin");
+        routes.put("/probe-changed-no-ar.bin", new Resource(
+                noArData,
+                "\"probe-new-no-ar\"",
+                null,
+                false,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dirC = tmp.newFolder("probe-changed-no-ar");
+        ShadowStatFs.registerStats(dirC.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File partC = new File(dirC, "probe-changed-no-ar.bin.part");
+        File metaC = new File(partC.getPath() + ".meta");
+        Files.write(partC.toPath(), pattern(1024, 3));
+        Files.write(metaC.toPath(), new JSONObject()
+                .put("url", noArUrl)
+                .put("etag", "\"probe-old-no-ar\"")
+                .put("totalBytes", noArData.length)
+                .put("sha256", noArHash)
+                .toString()
+                .getBytes(StandardCharsets.UTF_8));
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                noArUrl,
+                partC,
+                noArData.length,
+                noArHash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE,
+                2,
+                4096L
+        );
+        assertArrayEquals(noArData, Files.readAllBytes(partC.toPath()));
+        assertEquals("Probe 200 OK omitting Accept-Ranges must NOT abort on low speed even if ETag changed",
+                1, recordedRequests.size());
+    }
+
+    @Test
+    public void boundedProbe200ThenOpenEnded206ClearsRangeUnsupportedAndSurvivesOver8Drops() throws Exception {
+        OnlineInstaller.retryBackoffBaseMs = 5L;
+
+        // 10 MiB payload: bounded probe gets 200 OK (drops after 1.1 MiB -> falls back with initialRangeUnsupported = true),
+        // then open-ended Range: bytes=<offset>- gets validated 206 Partial Content (each dropping after 1.1 MiB).
+        // Validated 206 must clear rangeUnsupported so progress-based retry reset lets it survive > 8 drops and succeed!
+        byte[] data = pattern(10 * 1024 * 1024, 131);
+        String hash = sha256(data);
+        routes.put("/open-ended-206.bin", new Resource(
+                data,
+                "\"etag-open-ended\"",
+                "bytes",
+                true,
+                true,
+                null,
+                1120 * 1024
+        ));
+
+        File dir = tmp.newFolder("open-ended-206");
+        ShadowStatFs.registerStats(dir.getPath(), 100_000_000, 100_000_000, 100_000_000);
+        File part = new File(dir, "open-ended-206.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/open-ended-206.bin"),
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE,
+                2,
+                2 * 1024 * 1024L
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertTrue("Expected > 8 interrupted requests (>8 retries) to complete via validated 206 retry reset, got "
+                + recordedRequests.size(), recordedRequests.size() >= 10);
+    }
+
+    @Test
+    public void detectorPreservesPendingRecoveryAcrossMixedHealthyWindows() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = 0L;
+
+        // Trigger 1 unrecovered stall -> consecutive = 1 (30s window).
+        detector.startConnection(t, true);
+        for (int s = 1; s <= 20; s++) {
+            t += 1_000L;
+            detector.recordSample(0L, t);
+        }
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+
+        // Conn 2: 5s grace + 12s silent -> inLowSpeed.
+        // Then mixed healthy pair: 128 KiB (qualifies for recovery >= 32 KiB/s & >= 128 KiB) followed by 20 KiB (>= 16 KiB/s, < 32 KiB/s).
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(30_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 17; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(0L, t));
+        }
+        t += 1_000L; // Window 1: 128 KiB -> pendingRecovery = true, still inLowSpeed
+        assertFalse(detector.recordSample(128 * 1024L, t));
+        assertFalse(detector.getLastConnectionRecovered());
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+
+        t += 1_000L; // Window 2: 20 KiB -> 2 consecutive healthy windows clear inLowSpeed AND apply pendingRecovery!
+        assertFalse(detector.recordSample(20 * 1024L, t));
+        assertTrue("Pending recovery from window 1 must be applied when window 2 confirms healthy streak",
+                detector.getLastConnectionRecovered());
+        assertEquals(0, detector.getConsecutiveUnrecoveredStalls());
+        assertEquals(15_000L, detector.getCurrentStallWindowMs());
+
+        // Negative case: low-speed window between 128 KiB burst and two 20 KiB windows must clear pendingRecovery!
+        OnlineInstaller.LowSpeedStallDetector broken = new OnlineInstaller.LowSpeedStallDetector();
+        long bt = 0L;
+        broken.startConnection(bt, true);
+        for (int s = 1; s <= 20; s++) { bt += 1_000L; broken.recordSample(0L, bt); }
+        assertEquals(1, broken.getConsecutiveUnrecoveredStalls());
+        bt += 400L;
+        broken.startConnection(bt, true);
+        for (int s = 1; s <= 17; s++) { bt += 1_000L; assertFalse(broken.recordSample(0L, bt)); }
+        bt += 1_000L; assertFalse(broken.recordSample(128 * 1024L, bt)); // sets pendingRecovery
+        bt += 1_000L; assertFalse(broken.recordSample(0L, bt));          // breaks healthy streak -> clears pendingRecovery!
+        bt += 1_000L; assertFalse(broken.recordSample(20 * 1024L, bt));
+        bt += 1_000L; assertFalse(broken.recordSample(20 * 1024L, bt));  // exits inLowSpeed without recovery!
+        assertFalse("Broken streak must NOT apply stale pendingRecovery", broken.getLastConnectionRecovered());
+        assertEquals(1, broken.getConsecutiveUnrecoveredStalls());
     }
 
     @Test

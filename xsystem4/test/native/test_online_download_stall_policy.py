@@ -270,6 +270,49 @@ static void test_periodic_128kib_bursts_every_14s_trigger_and_backoff(void)
     assert(rec.consecutive_unrecovered_stalls == 0);
 }
 
+static void test_pending_recovery_preserved_across_mixed_healthy_windows(void)
+{
+    OnlineStallDetector d;
+    online_stall_detector_init(&d);
+    uint64_t t = 0;
+
+    /* Reach 1 unrecovered stall -> 30s window */
+    online_stall_detector_start(&d, t, true);
+    for (int s = 1; s <= 20; ++s) { t += 1000; online_stall_detector_sample(&d, 0, t); }
+    assert(d.consecutive_unrecovered_stalls == 1);
+
+    /* Conn 2: 5s grace + 12s silent -> in_low_speed.
+     * Window 1 delivers 128 KiB (>= 32 KiB/s & >= 128 KiB); Window 2 delivers 20 KiB (>= 16 KiB/s, < 32 KiB/s). */
+    t += 400;
+    online_stall_detector_start(&d, t, true);
+    assert(online_stall_detector_window_ms(&d) == 30000);
+    for (int s = 1; s <= 17; ++s) { t += 1000; assert(!online_stall_detector_sample(&d, 0, t)); }
+    t += 1000; assert(!online_stall_detector_sample(&d, 131072, t));
+    assert(!d.last_connection_recovered);
+    assert(d.consecutive_unrecovered_stalls == 1);
+    t += 1000; assert(!online_stall_detector_sample(&d, 20480, t));
+    assert(d.last_connection_recovered);
+    assert(d.consecutive_unrecovered_stalls == 0);
+    assert(online_stall_detector_window_ms(&d) == 15000);
+
+    /* Negative case: a low-speed window clears pending_recovery before two 20 KiB windows */
+    OnlineStallDetector broken;
+    online_stall_detector_init(&broken);
+    uint64_t bt = 0;
+    online_stall_detector_start(&broken, bt, true);
+    for (int s = 1; s <= 20; ++s) { bt += 1000; online_stall_detector_sample(&broken, 0, bt); }
+    assert(broken.consecutive_unrecovered_stalls == 1);
+    bt += 400;
+    online_stall_detector_start(&broken, bt, true);
+    for (int s = 1; s <= 17; ++s) { bt += 1000; assert(!online_stall_detector_sample(&broken, 0, bt)); }
+    bt += 1000; assert(!online_stall_detector_sample(&broken, 131072, bt));
+    bt += 1000; assert(!online_stall_detector_sample(&broken, 0, bt));
+    bt += 1000; assert(!online_stall_detector_sample(&broken, 20480, bt));
+    bt += 1000; assert(!online_stall_detector_sample(&broken, 20480, bt));
+    assert(!broken.last_connection_recovered);
+    assert(broken.consecutive_unrecovered_stalls == 1);
+}
+
 int main(void)
 {
     test_grace_and_15s_trigger();
@@ -278,6 +321,7 @@ int main(void)
     test_disabled_when_non_resumable();
     test_zero_byte_idle_progress_ticks_and_clock_rollback();
     test_periodic_128kib_bursts_every_14s_trigger_and_backoff();
+    test_pending_recovery_preserved_across_mixed_healthy_windows();
     puts("ONLINE_STALL_DETECTOR_C_TESTS_OK");
     return 0;
 }
@@ -322,6 +366,9 @@ int main(void)
         self.assertIn("Accept-Ranges", c_src)
         self.assertIn("if_range_mismatch", c_src)
         self.assertIn("can_resume_next", c_src)
+        self.assertIn("pending_recovery", c_src)
+        self.assertIn("validated_partial", c_src)
+        self.assertIn("accept_ranges_has_token", c_src)
         # Single isolated burst must not clear in_low_speed
         self.assertNotIn("ONLINE_LOW_SPEED_RECOVERY_BPS * UINT64_C(2)", c_src)
         # Non-resumable verified_to and json manifest fetch must not pass a stall_detector
@@ -336,6 +383,10 @@ int main(void)
         self.assertIn("responseCanSafelyResume", ios_src)
         self.assertIn("ifRangeMismatch", ios_src)
         self.assertIn("initialRangeUnsupported", ios_src)
+        self.assertIn("validatedPartial206", ios_src)
+        self.assertIn("pendingRecovery", ios_src)
+        self.assertIn("acceptRangesHasToken", ios_src)
+        self.assertIn("probeHasBytesRange", ios_src)
         # Single isolated burst must not clear inLowSpeed
         self.assertNotIn("Self.recoverySpeedBps * 2", ios_src)
         # Timer must never call suspend() so cancel() cannot crash on a suspended DispatchSourceTimer

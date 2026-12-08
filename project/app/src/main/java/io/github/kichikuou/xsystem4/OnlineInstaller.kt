@@ -545,6 +545,7 @@ object OnlineInstaller {
         private var lowSpeedSinceMs: Long = 0L
         private var lowSpeedBytes: Long = 0L
         private var consecutiveHealthyWindows: Int = 0
+        private var pendingRecovery: Boolean = false
         private var lastSampleMs: Long = 0L
         private var stallFiredForConnection: Boolean = false
 
@@ -570,6 +571,7 @@ object OnlineInstaller {
             lowSpeedSinceMs = 0L
             lowSpeedBytes = 0L
             consecutiveHealthyWindows = 0
+            pendingRecovery = false
             lastSampleMs = nowMs
             stallFiredForConnection = false
         }
@@ -588,6 +590,8 @@ object OnlineInstaller {
             }
 
             val windowBps = (windowBytes * 1000L) / windowElapsed
+            val windowQualifiesForRecovery = windowBps >= config.recoverySpeedBps &&
+                connectionBytes >= config.recoveryMinBytes
             val graceEndMs = connectionStartMs + config.rampUpGraceMs
             var triggered = false
             if (connectionEnabled && !stallFiredForConnection && ts - graceEndMs > 0L) {
@@ -602,6 +606,7 @@ object OnlineInstaller {
                             lowSpeedBytes = windowBytes
                         }
                         consecutiveHealthyWindows = 0
+                        pendingRecovery = false
                     }
                 } else {
                     lowSpeedBytes += windowBytes
@@ -609,8 +614,12 @@ object OnlineInstaller {
                     val sustainedBps = if (lowDurationMs > 0L) (lowSpeedBytes * 1000L) / lowDurationMs else 0L
                     if (windowBps >= config.lowSpeedThresholdBps) {
                         consecutiveHealthyWindows++
+                        if (windowQualifiesForRecovery) {
+                            pendingRecovery = true
+                        }
                     } else {
                         consecutiveHealthyWindows = 0
+                        pendingRecovery = false
                     }
                     if (sustainedBps >= config.lowSpeedThresholdBps || consecutiveHealthyWindows >= 2) {
                         inLowSpeed = false
@@ -621,13 +630,12 @@ object OnlineInstaller {
                 }
             }
 
-            if (!inLowSpeed &&
-                !lastConnectionRecovered &&
-                windowBps >= config.recoverySpeedBps &&
-                connectionBytes >= config.recoveryMinBytes
-            ) {
-                lastConnectionRecovered = true
-                consecutiveUnrecoveredStalls = 0
+            if (!inLowSpeed) {
+                if (!lastConnectionRecovered && (pendingRecovery || windowQualifiesForRecovery)) {
+                    lastConnectionRecovered = true
+                    consecutiveUnrecoveredStalls = 0
+                }
+                pendingRecovery = false
             }
 
             if (connectionEnabled && !stallFiredForConnection && inLowSpeed) {
@@ -3662,6 +3670,11 @@ object OnlineInstaller {
     fun isStrongEtag(etag: String?): Boolean =
         !etag.isNullOrBlank() && !etag.trimStart().startsWith("W/", ignoreCase = true)
 
+    private fun acceptRangesHasToken(header: String?, token: String): Boolean {
+        if (header.isNullOrBlank()) return false
+        return header.split(',').any { it.trim().equals(token, ignoreCase = true) }
+    }
+
     private fun estimatePartialBytesOnDisk(
         partFile: File,
         metaFile: File,
@@ -4411,7 +4424,8 @@ object OnlineInstaller {
                 writeSavedMeta(metaFile, url, respEtag, finalTotal, expectedSha256, segmented = false)
                 val acceptRanges = probeConn.getHeaderField("Accept-Ranges")?.trim()
                 val ifRangeMismatch = sentProbeIfRange != null && isStrongEtag(respEtag) && respEtag != sentProbeIfRange
-                if (acceptRanges.equals("none", ignoreCase = true) || !ifRangeMismatch) {
+                val probeHasBytesRange = acceptRangesHasToken(acceptRanges, "bytes")
+                if (acceptRangesHasToken(acceptRanges, "none") || !ifRangeMismatch || !probeHasBytesRange) {
                     probeRangeUnsupported = true
                 }
                 val canSafelyResumeProbe200 = !probeRangeUnsupported &&
@@ -4892,14 +4906,16 @@ object OnlineInstaller {
 
                 val acceptRanges = conn.getHeaderField("Accept-Ranges")?.trim()
                 val ifRangeMismatch = sentIfRange != null && isStrongEtag(respEtag) && respEtag != sentIfRange
-                if (acceptRanges.equals("none", ignoreCase = true) ||
+                if (code == HttpURLConnection.HTTP_PARTIAL) {
+                    rangeUnsupported = false
+                } else if (acceptRangesHasToken(acceptRanges, "none") ||
                     (code == HttpURLConnection.HTTP_OK && startedWithPartial && !ifRangeMismatch)
                 ) {
                     rangeUnsupported = true
                 }
                 val acceptsRanges = !rangeUnsupported && (
                     code == HttpURLConnection.HTTP_PARTIAL ||
-                        acceptRanges.equals("bytes", ignoreCase = true) ||
+                        acceptRangesHasToken(acceptRanges, "bytes") ||
                         (acceptRanges.isNullOrEmpty() && knownTotal > 0L)
                     )
                 val canSafelyResume = (knownTotal < 0L || curLen < knownTotal) &&
