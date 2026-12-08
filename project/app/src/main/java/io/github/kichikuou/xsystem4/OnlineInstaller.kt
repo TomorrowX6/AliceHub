@@ -655,9 +655,13 @@ object OnlineInstaller {
             return triggered
         }
 
-        fun finishConnection(nowMs: Long) {
+        @JvmOverloads
+        fun finishConnection(nowMs: Long, finalBytes: Long = 0L) {
             val ts = if (nowMs - lastSampleMs < 0L) lastSampleMs else nowMs
             lastSampleMs = ts
+            if (finalBytes > 0L) {
+                connectionBytes += finalBytes
+            }
             if (!inLowSpeed && !lastConnectionRecovered && connectionBytes >= config.recoveryMinBytes) {
                 val elapsed = (ts - connectionStartMs).coerceAtLeast(1L)
                 val avgBps = (connectionBytes * 1000L) / elapsed
@@ -4153,6 +4157,7 @@ object OnlineInstaller {
                         raf.seek(reqStart)
                         val buf = ByteArray(256 * 1024)
                         var idleReadMs = 0L
+                        var unsampledTailBytes = 0L
                         while (segRemaining > 0L) {
                             segCheckCancelled()
                             val n = try {
@@ -4186,8 +4191,12 @@ object OnlineInstaller {
                                 persistMeta(true)
                                 lastPersistedSyncedDone = seg.syncedDone
                             }
-                            if (segRemaining > 0L && stallDetector.recordSample(n.toLong(), lowSpeedClockMs())) {
-                                throw LowSpeedStallException("Segment ${seg.start}-${seg.end} stalled at low speed")
+                            if (segRemaining > 0L) {
+                                if (stallDetector.recordSample(n.toLong(), lowSpeedClockMs())) {
+                                    throw LowSpeedStallException("Segment ${seg.start}-${seg.end} stalled at low speed")
+                                }
+                            } else {
+                                unsampledTailBytes += n.toLong()
                             }
                         }
                         // Normal completion/EOF path: propagate final fsync failure so unsynced bytes are never treated as durable/complete.
@@ -4196,7 +4205,7 @@ object OnlineInstaller {
                             seg.syncedDone = seg.done
                         }
                         if (seg.isComplete) {
-                            stallDetector.finishConnection(lowSpeedClockMs())
+                            stallDetector.finishConnection(lowSpeedClockMs(), unsampledTailBytes)
                         }
                     } catch (t: Throwable) {
                         // On cancellation or prior read/write/sync error: preserve the original exception and never advance syncedDone past durable bytes.
