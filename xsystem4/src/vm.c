@@ -1522,7 +1522,7 @@ void vm_system_call(int code)
 				gfx_swap();
 		} else {
 			WARNING("Error displaying Switch confirmation overlay");
-			result = 1;
+			result = 0;
 		}
 #else
 		const SDL_MessageBoxData mbox = {

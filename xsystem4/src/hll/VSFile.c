@@ -30,7 +30,128 @@
 
 static bool vs_read = false;
 static bool vs_from_gamedir = false;
+static bool vs_file_is_utf8 = false;
 static FILE *vs_file = NULL;
+
+static bool vsf_is_valid_native_encoding(const char *s, size_t len, bool is_gbk)
+{
+	const uint8_t *p = (const uint8_t *)s;
+	for (size_t i = 0; i < len;) {
+		uint8_t b0 = p[i];
+		if (b0 < 0x80) {
+			i++;
+			continue;
+		}
+		if (is_gbk) {
+			if (b0 < 0x81 || b0 > 0xfe || i + 1 >= len)
+				return false;
+			uint8_t b1 = p[i + 1];
+			if (b1 < 0x40 || b1 > 0xfe || b1 == 0x7f)
+				return false;
+			i += 2;
+		} else {
+			if (b0 >= 0xa1 && b0 <= 0xdf) {
+				i++;
+				continue;
+			}
+			if (!((b0 >= 0x81 && b0 <= 0x9f) || (b0 >= 0xe0 && b0 <= 0xfc)) || i + 1 >= len)
+				return false;
+			uint8_t b1 = p[i + 1];
+			if (b1 < 0x40 || b1 > 0xfc || b1 == 0x7f)
+				return false;
+			i += 2;
+		}
+	}
+	return true;
+}
+
+static bool vsf_is_all_gb2312_pairs(const char *s, size_t len)
+{
+	const uint8_t *p = (const uint8_t *)s;
+	for (size_t i = 0; i < len;) {
+		uint8_t b0 = p[i];
+		if (b0 < 0x80) {
+			i++;
+			continue;
+		}
+		if (b0 < 0xa1 || b0 > 0xf7 || i + 1 >= len)
+			return false;
+		uint8_t b1 = p[i + 1];
+		if (b1 < 0xa1 || b1 > 0xfe)
+			return false;
+		i += 2;
+	}
+	return true;
+}
+
+static bool vsf_detect_file_utf8(FILE *fp)
+{
+	if (!fp)
+		return false;
+	long start_pos = ftell(fp);
+	if (start_pos < 0)
+		return false;
+	int utf8_strong = 0;
+	int non_utf8 = 0;
+	size_t cap = 256;
+	char *buf = malloc(cap);
+	if (!buf)
+		return false;
+	for (;;) {
+		int tag = fgetc(fp);
+		if (tag == EOF)
+			break;
+		if (tag == VSF_BYTE) {
+			if (fgetc(fp) == EOF)
+				break;
+		} else if (tag == VSF_INT || tag == VSF_FLOAT) {
+			uint8_t tmp[4];
+			if (fread(tmp, 1, 4, fp) != 4)
+				break;
+		} else if (tag == VSF_STRING) {
+			size_t len = 0;
+			bool has_non_ascii = false;
+			for (;;) {
+				int ch = fgetc(fp);
+				if (ch == EOF || ch == 0)
+					break;
+				if ((unsigned char)ch >= 0x80)
+					has_non_ascii = true;
+				if (len + 1 >= cap) {
+					if (cap > (1u << 20)) {
+						len = 0;
+						break;
+					}
+					size_t next_cap = cap * 2;
+					char *grown = realloc(buf, next_cap);
+					if (!grown) {
+						len = 0;
+						break;
+					}
+					buf = grown;
+					cap = next_cap;
+				}
+				buf[len++] = (char)ch;
+			}
+			buf[len] = '\0';
+			if (!has_non_ascii || len == 0)
+				continue;
+			if (!save_is_strict_utf8(buf, len)) {
+				non_utf8++;
+			} else if (save_text_looks_like_utf8_cjk(buf, len)) {
+				bool valid_native = vsf_is_valid_native_encoding(buf, len, sys4_text_is_gbk);
+				if (!valid_native || (sys4_text_is_gbk && !vsf_is_all_gb2312_pairs(buf, len)))
+					utf8_strong++;
+			}
+		} else {
+			break;
+		}
+	}
+	free(buf);
+	clearerr(fp);
+	fseek(fp, start_pos, SEEK_SET);
+	return non_utf8 == 0 && utf8_strong > 0;
+}
 
 enum vsf_valuetype {
 	VSF_BYTE = 0,
@@ -125,10 +246,12 @@ static void VSFile_ModuleFini(void)
 		vs_file = NULL;
 	}
 	vs_from_gamedir = false;
+	vs_file_is_utf8 = false;
 }
 
 static bool VSFile_OpenForWrite(struct string *filename)
 {
+	vs_file_is_utf8 = false;
 	if (!vsfile_open(filename, false))
 		return false;
 	if (!vsf_write("VSF\0\0\0\0", 8)) {
@@ -142,6 +265,7 @@ static bool VSFile_OpenForWrite(struct string *filename)
 
 static bool VSFile_OpenForRead(struct string *filename)
 {
+	vs_file_is_utf8 = false;
 	if (!vsfile_open(filename, true))
 		return false;
 	uint8_t hdr[8];
@@ -151,6 +275,8 @@ static bool VSFile_OpenForRead(struct string *filename)
 		vs_from_gamedir = false;
 		return false;
 	}
+	if (!vs_from_gamedir)
+		vs_file_is_utf8 = vsf_detect_file_utf8(vs_file);
 	return true;
 }
 
@@ -163,6 +289,7 @@ static bool VSFile_Close(void)
 		WARNING("VSFILE is already closed");
 	}
 	vs_from_gamedir = false;
+	vs_file_is_utf8 = false;
 	return true;
 }
 
@@ -272,11 +399,11 @@ static bool VSFile_ReadString(struct string **str)
 	// Read-only game data files opened from game_dir (e.g. Data/Parameter/*.dat) store raw engine lookup keys
 	// that must match VM strings verbatim without heuristic SJIS<->GBK rewriting.
 	if (!vs_from_gamedir && s->size > 0) {
-		if (save_text_looks_like_utf8_cjk(s->text, (size_t)s->size)) {
+		if (vs_file_is_utf8 && save_is_strict_utf8(s->text, (size_t)s->size)) {
 			struct string *conv = save_decode_utf8_vm_string(s->text, (size_t)s->size);
 			free_string(s);
 			s = conv;
-		} else {
+		} else if (!vs_file_is_utf8) {
 			int bias = save_text_gbk_bias(s->text);
 			if ((sys4_text_is_gbk && bias <= -12) || (!sys4_text_is_gbk && bias >= 12)) {
 				struct string *conv = save_decode_vm_string(s->text, s->size, !sys4_text_is_gbk);

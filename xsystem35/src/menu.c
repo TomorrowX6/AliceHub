@@ -213,7 +213,7 @@ static bool confirm_lose_progress(const char *title, const char *confirm_label) 
 		return confirmed;
 	}
 	WARNING("error displaying Switch confirmation overlay");
-	return true;
+	return false;
 #else
 	const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, confirm_label },

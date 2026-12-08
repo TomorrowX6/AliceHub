@@ -1199,22 +1199,21 @@ static bool map_normalized_touch_to_panel(float nx, float ny, int *px_out, int *
     if (!win)
         win = SDL_GetMouseFocus();
     if (win) {
+        SDL_Renderer *ren = SDL_GetRenderer(win);
+        if (ren) {
+            int lw = 0, lh = 0;
+            SDL_RenderGetLogicalSize(ren, &lw, &lh);
+            if (lw > 0 && lh > 0) {
+                int lx = (int)(nx * (float)lw);
+                int ly = (int)(ny * (float)lh);
+                return map_point_in_letterbox(lx, ly, lw, lh, PANEL_W, PANEL_H, px_out, py_out);
+            }
+        }
         int ww = 0, wh = 0;
         SDL_GetWindowSize(win, &ww, &wh);
         if (ww > 0 && wh > 0) {
             int wx = (int)(nx * (float)ww);
             int wy = (int)(ny * (float)wh);
-            SDL_Renderer *ren = SDL_GetRenderer(win);
-            if (ren) {
-                int lw = 0, lh = 0;
-                SDL_RenderGetLogicalSize(ren, &lw, &lh);
-                if (lw > 0 && lh > 0) {
-                    int lx = 0, ly = 0;
-                    if (!map_point_in_letterbox(wx, wy, ww, wh, lw, lh, &lx, &ly))
-                        return false;
-                    return map_point_in_letterbox(lx, ly, lw, lh, PANEL_W, PANEL_H, px_out, py_out);
-                }
-            }
             return map_point_in_letterbox(wx, wy, ww, wh, PANEL_W, PANEL_H, px_out, py_out);
         }
     }

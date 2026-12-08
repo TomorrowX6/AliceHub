@@ -683,6 +683,7 @@ bool save_text_looks_like_utf8_cjk(const char *s, size_t len)
 	const uint8_t *p = (const uint8_t *)s;
 	int expected_non_ascii = 0;
 	int total_non_ascii = 0;
+	int cjk_or_punct = 0;
 	for (size_t i = 0; i < len;) {
 		uint32_t cp = 0;
 		uint8_t b0 = p[i];
@@ -701,16 +702,19 @@ bool save_text_looks_like_utf8_cjk(const char *s, size_t len)
 			i += 4;
 		}
 		total_non_ascii++;
-		if ((cp >= 0x00a0 && cp <= 0x04ff)
-				|| (cp >= 0x2000 && cp <= 0x27ff)
-				|| (cp >= 0x3000 && cp <= 0x33ff)
-				|| (cp >= 0x4e00 && cp <= 0x9fff)
-				|| (cp >= 0xf900 && cp <= 0xfaff)
-				|| (cp >= 0xfe30 && cp <= 0xffef)) {
+		bool is_cjk_or_punct = (cp >= 0x2000 && cp <= 0x27ff)
+			|| (cp >= 0x3000 && cp <= 0x33ff)
+			|| (cp >= 0x4e00 && cp <= 0x9fff)
+			|| (cp >= 0xf900 && cp <= 0xfaff)
+			|| (cp >= 0xfe30 && cp <= 0xffef);
+		if (is_cjk_or_punct) {
+			expected_non_ascii++;
+			cjk_or_punct++;
+		} else if (cp >= 0x00a0 && cp <= 0x04ff) {
 			expected_non_ascii++;
 		}
 	}
-	return total_non_ascii > 0 && expected_non_ascii == total_non_ascii;
+	return cjk_or_punct > 0 && expected_non_ascii == total_non_ascii;
 }
 
 static void decode_utf8_form_buf(const char *s, size_t slen, bool canonicalize,
@@ -6070,7 +6074,7 @@ int read_group_save_comment(const char *keyname, const char *filename, struct st
 				*log_out = string_dup(c);
 			} else {
 				bool src_is_utf8 = false;
-				bool src_is_gbk = gsave_detect_encoding(gs, NULL, keyname, gs->group, sys4_text_is_gbk, &src_is_utf8);
+				bool src_is_gbk = gsave_detect_encoding(gs, NULL, keyname, NULL, sys4_text_is_gbk, &src_is_utf8);
 				if (src_is_utf8 && save_is_strict_utf8(c->text, c->size)) {
 					*log_out = save_decode_utf8_vm_string(c->text, c->size);
 				} else {

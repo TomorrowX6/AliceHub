@@ -1945,12 +1945,158 @@ static void pbr_skip_mlist(struct pact_bin_reader *r, bool is_float)
 
 struct pact_bin_part_links {
 	int no;
+	const char *name;
+	bool editor_show;
+	int32_t z;
+	int32_t orig;
+	float x;
+	float y;
+	bool is_child;
 	int32_t nr_children;
 	const char **children;
 	const char *links[6];
 	int32_t nr_radio;
 	const char **radio_names;
 };
+
+static bool activity_part_is_bound(int no);
+
+static bool is_controller_infra_part(int no)
+{
+	if (!parts_current || no <= 0)
+		return false;
+	if (no == ctrl_stack.overlay_id || no == ctrl_stack.overlay_input_root)
+		return true;
+	for (int i = 0; i < ctrl_stack.nr_controllers; i++) {
+		if (no == ctrl_stack.ids[i] || no == ctrl_stack.input_roots[i])
+			return true;
+	}
+	return false;
+}
+
+static int32_t find_bin_part_index(const struct pact_bin_part_links *plinks, int32_t nr_parts, const char *name)
+{
+	if (!plinks || !name || !name[0])
+		return -1;
+	for (int32_t i = 0; i < nr_parts; i++) {
+		if (plinks[i].name && activity_name_eq(plinks[i].name, name))
+			return i;
+	}
+	return -1;
+}
+
+static int binary_pact_tree_match_score(const struct pact_bin_part_links *plinks, int32_t nr_parts,
+		int32_t idx, struct parts *part, int depth)
+{
+	if (idx < 0 || idx >= nr_parts || !part || activity_part_is_bound(part->no)
+			|| is_controller_infra_part(part->no))
+		return -1;
+	if (depth > 32)
+		return 0;
+	const struct pact_bin_part_links *node = &plinks[idx];
+	unsigned vis_cnt = 0;
+	for (int32_t c = 0; c < node->nr_children; c++) {
+		int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
+		if (cidx >= 0 && plinks[cidx].editor_show)
+			vis_cnt++;
+	}
+	unsigned act_cnt = 0;
+	struct parts *cp;
+	TAILQ_FOREACH(cp, &part->children, child_list_entry)
+		act_cnt++;
+	if (act_cnt < vis_cnt)
+		return -1;
+
+	bool orig_match = (part->origin_mode == node->orig);
+	bool z_match = (part->global.z == node->z);
+	bool pos_match = (abs(part->global.pos.x - (int)node->x) <= 1
+			&& abs(part->global.pos.y - (int)node->y) <= 1);
+	if (depth == 0 && vis_cnt == 0) {
+		if (act_cnt != 0 || !orig_match || !z_match || !pos_match)
+			return -1;
+	}
+
+	int score = 10 + (act_cnt == vis_cnt ? 5 : 0);
+	if (orig_match)
+		score += 2;
+	if (z_match)
+		score += 2;
+	if (pos_match)
+		score += 2;
+	if (vis_cnt > 0) {
+		struct parts *child_part = TAILQ_FIRST(&part->children);
+		for (int32_t c = 0; c < node->nr_children; c++) {
+			int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
+			if (cidx < 0 || !plinks[cidx].editor_show)
+				continue;
+			if (!child_part)
+				return -1;
+			int sub = binary_pact_tree_match_score(plinks, nr_parts, cidx, child_part, depth + 1);
+			if (sub < 0)
+				return -1;
+			score += sub;
+			child_part = TAILQ_NEXT(child_part, child_list_entry);
+		}
+	}
+	return score;
+}
+
+static struct parts *find_best_binary_pact_part(const struct pact_bin_part_links *plinks,
+		int32_t nr_parts, int32_t root_idx)
+{
+	if (!parts_current || root_idx < 0 || root_idx >= nr_parts)
+		return NULL;
+	unsigned vis_cnt = 0;
+	for (int32_t c = 0; c < plinks[root_idx].nr_children; c++) {
+		int32_t cidx = find_bin_part_index(plinks, nr_parts, plinks[root_idx].children[c]);
+		if (cidx >= 0 && plinks[cidx].editor_show)
+			vis_cnt++;
+	}
+	struct parts *best = NULL;
+	int best_score = -1;
+	int tie_count = 0;
+	struct parts *p;
+	PARTS_LIST_FOREACH(p) {
+		int score = binary_pact_tree_match_score(plinks, nr_parts, root_idx, p, 0);
+		if (score < 0)
+			continue;
+		if (!p->parent)
+			score += 1;
+		if (score > best_score) {
+			best_score = score;
+			best = p;
+			tie_count = 1;
+		} else if (score == best_score) {
+			tie_count++;
+			if (!best || p->no > best->no)
+				best = p;
+		}
+	}
+	if (vis_cnt == 0 && tie_count > 1)
+		return NULL;
+	return best;
+}
+
+static void bind_binary_pact_tree(struct activity *a, const struct pact_bin_part_links *plinks,
+		int32_t nr_parts, int32_t idx, struct parts *part, int depth)
+{
+	if (!a || idx < 0 || idx >= nr_parts || !part || depth > 32)
+		return;
+	const struct pact_bin_part_links *node = &plinks[idx];
+	if (node->name && node->name[0]) {
+		struct string *pname = make_string(node->name, (unsigned)strlen(node->name));
+		PE_AddActivityParts(a->name, pname, part->no);
+		free_string(pname);
+	}
+	struct parts *child_part = TAILQ_FIRST(&part->children);
+	for (int32_t c = 0; c < node->nr_children && child_part; c++) {
+		int32_t cidx = find_bin_part_index(plinks, nr_parts, node->children[c]);
+		if (cidx < 0 || !plinks[cidx].editor_show)
+			continue;
+		bind_binary_pact_tree(a, plinks, nr_parts, cidx, child_part, depth + 1);
+		child_part = TAILQ_NEXT(child_part, child_list_entry);
+	}
+}
 
 static struct activity_part *find_part_cstr(struct activity *a, const char *cstr)
 {
@@ -1960,7 +2106,8 @@ static struct activity_part *find_part_cstr(struct activity *a, const char *cstr
 	return NULL;
 }
 
-static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf, size_t size)
+static bool parse_binary_pact_stream_impl(struct string *act_name, const uint8_t *buf, size_t size,
+		bool recover_only)
 {
 	struct pact_bin_reader R = { buf, size, 0, false };
 	struct pact_bin_reader *r = &R;
@@ -1979,6 +2126,7 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 		const char *pname_c = pbr_cstr(r);
 		int32_t nr_children = pbr_i32(r);
 		if (nr_children < 0 || nr_children > 10000) { r->err = true; break; }
+		plinks[idx].name = pname_c;
 		plinks[idx].nr_children = nr_children;
 		if (nr_children > 0) {
 			plinks[idx].children = xmalloc((size_t)nr_children * sizeof(const char *));
@@ -1989,12 +2137,16 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			plinks[idx].links[k] = pbr_opt_cstr(r);
 		if (r->err) break;
 
-		int no = PE_GetFreeNumber();
-		plinks[idx].no = no;
-		struct parts *p = parts_get(no);
-		struct string *pname = make_string(pname_c, (unsigned)strlen(pname_c));
-		PE_AddActivityParts(act_name, pname, no);
-		free_string(pname);
+		int no = -1;
+		struct parts *p = NULL;
+		if (!recover_only) {
+			no = PE_GetFreeNumber();
+			plinks[idx].no = no;
+			p = parts_get(no);
+			struct string *pname = make_string(pname_c, (unsigned)strlen(pname_c));
+			PE_AddActivityParts(act_name, pname, no);
+			free_string(pname);
+		}
 
 		int32_t st0 = pbr_i32(r);
 		bool editor_show = pbr_bool(r);
@@ -2003,6 +2155,11 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 		float y = pbr_f32(r);
 		int32_t z = pbr_i32(r);
 		int32_t orig = pbr_i32(r);
+		plinks[idx].editor_show = editor_show;
+		plinks[idx].x = x;
+		plinks[idx].y = y;
+		plinks[idx].z = z;
+		plinks[idx].orig = orig;
 		// CAEPropertyPlain serializes IsShow ("表示") immediately after orig.
 		bool show = pbr_bool(r);
 		bool msgw = pbr_bool(r);
@@ -2039,12 +2196,15 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 		bool b4[4];
 		for (int i = 0; i < 4; i++) b4[i] = pbr_bool(r);
 		(void)b4;
-		if (version >= 4)
-			p->position_is_ratio = pbr_bool(r);
+		if (version >= 4) {
+			bool pos_ratio = pbr_bool(r);
+			if (!recover_only)
+				p->position_is_ratio = pos_ratio;
+		}
 		if (version >= 3) {
 			for (int s = 0; s < 4; s++) {
 				const char *snd = pbr_cstr(r);
-				if (s >= 1 && snd[0]) {
+				if (!recover_only && s >= 1 && snd[0]) {
 					struct string *ss = make_string(snd, (unsigned)strlen(snd));
 					PE_Parts_SetSoundName(no, ss, s);
 					free_string(ss);
@@ -2056,24 +2216,26 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 		for (int i = 0; i < 4; i++) pbr_i32(r);
 		if (r->err) break;
 
-		if (st0 >= 1 && st0 <= 3) PE_SetInputState(no, st0);
-		PE_SetShow(no, editor_show && show);
-		PE_SetClickable(no, clickable);
-		PE_SetComponentPos(no, x, y);
-		PE_SetZ(no, z);
-		PE_SetPartsOriginPosMode(no, orig);
-		PE_SetPartsMessageWindowShowLink(no, msgw);
-		PE_SetAlpha(no, alpha);
-		PE_SetAddColor(no, add_r, add_g, add_b);
-		PE_SetMultiplyColor(no, mul_r, mul_g, mul_b);
-		PE_SetPartsDrawFilter(no, draw_filter);
-		PE_SetPartsMagX(no, mag_x);
-		PE_SetPartsMagY(no, mag_y);
-		PE_SetPartsRotateX(no, rot_x);
-		PE_SetPartsRotateY(no, rot_y);
-		PE_SetPartsRotateZ(no, rot_z);
-		PE_SetComponentMargin(no, i11[0], i11[1], i11[2], i11[3]);
-		PE_SetEnableSpeedUp(no, !!i11[10]);
+		if (!recover_only) {
+			if (st0 >= 1 && st0 <= 3) PE_SetInputState(no, st0);
+			PE_SetShow(no, editor_show && show);
+			PE_SetClickable(no, clickable);
+			PE_SetComponentPos(no, x, y);
+			PE_SetZ(no, z);
+			PE_SetPartsOriginPosMode(no, orig);
+			PE_SetPartsMessageWindowShowLink(no, msgw);
+			PE_SetAlpha(no, alpha);
+			PE_SetAddColor(no, add_r, add_g, add_b);
+			PE_SetMultiplyColor(no, mul_r, mul_g, mul_b);
+			PE_SetPartsDrawFilter(no, draw_filter);
+			PE_SetPartsMagX(no, mag_x);
+			PE_SetPartsMagY(no, mag_y);
+			PE_SetPartsRotateX(no, rot_x);
+			PE_SetPartsRotateY(no, rot_y);
+			PE_SetPartsRotateZ(no, rot_z);
+			PE_SetComponentMargin(no, i11[0], i11[1], i11[2], i11[3]);
+			PE_SetEnableSpeedUp(no, !!i11[10]);
+		}
 
 		int32_t ck = pbr_i32(r);
 		switch (ck) {
@@ -2086,28 +2248,30 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			const char *bflat = version >= 2 ? pbr_cstr(r) : "";
 			const char *btxt = pbr_cstr(r);
 			int32_t tpos = pbr_i32(r), cspace = pbr_i32(r), lspace = pbr_i32(r);
-			parts_widget_create_deferred(p, 0);
-			PE_SetButtonSize(no, bw, bh);
-			PE_SetButtonEnable(no, ben);
-			PE_SetButtonColor(no, br, bg, bb);
-			PE_SetButtonFontProperty(no, bf.type, bf.size, bf.r, bf.g, bf.b, bf.bold, bf.er, bf.eg, bf.eb, bf.edge);
-			PE_SetButtonTextOriginPosMode(no, tpos);
-			PE_SetButtonCharSpace(no, cspace);
-			PE_SetButtonLineSpace(no, lspace);
-			struct string *ts = make_string(btxt, (unsigned)strlen(btxt));
-			PE_SetButtonText(no, ts);
-			free_string(ts);
-			if (bcg[0]) {
-				struct string *cs = make_string(bcg, (unsigned)strlen(bcg));
-				PE_SetButtonCGName(no, cs);
-				free_string(cs);
+			if (!recover_only) {
+				parts_widget_create_deferred(p, 0);
+				PE_SetButtonSize(no, bw, bh);
+				PE_SetButtonEnable(no, ben);
+				PE_SetButtonColor(no, br, bg, bb);
+				PE_SetButtonFontProperty(no, bf.type, bf.size, bf.r, bf.g, bf.b, bf.bold, bf.er, bf.eg, bf.eb, bf.edge);
+				PE_SetButtonTextOriginPosMode(no, tpos);
+				PE_SetButtonCharSpace(no, cspace);
+				PE_SetButtonLineSpace(no, lspace);
+				struct string *ts = make_string(btxt, (unsigned)strlen(btxt));
+				PE_SetButtonText(no, ts);
+				free_string(ts);
+				if (bcg[0]) {
+					struct string *cs = make_string(bcg, (unsigned)strlen(bcg));
+					PE_SetButtonCGName(no, cs);
+					free_string(cs);
+				}
+				if (bflat[0]) {
+					struct string *fs = make_string(bflat, (unsigned)strlen(bflat));
+					PE_SetButtonFlatName(no, fs);
+					free_string(fs);
+				}
+				parts_widget_end_batch(p);
 			}
-			if (bflat[0]) {
-				struct string *fs = make_string(bflat, (unsigned)strlen(bflat));
-				PE_SetButtonFlatName(no, fs);
-				free_string(fs);
-			}
-			parts_widget_end_batch(p);
 			break;
 		}
 		case 1: { // CheckBox
@@ -2121,29 +2285,31 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			int32_t tpos = pbr_i32(r);
 			bool button_mode = pbr_bool(r);
 			int32_t cspace = pbr_i32(r), lspace = pbr_i32(r);
-			parts_widget_create_deferred(p, 1);
-			p->widget->checked = checked;
-			PE_SetCheckBoxButtonMode(no, button_mode);
-			PE_SetCheckBoxSize(no, cw, ch);
-			PE_SetCheckBoxColor(no, cr, cg0, cb0);
-			PE_SetCheckBoxFontProperty(no, cf.type, cf.size, cf.r, cf.g, cf.b, cf.bold, cf.er, cf.eg, cf.eb, cf.edge);
-			PE_SetCheckBoxTextOriginPosMode(no, tpos);
-			PE_SetCheckBoxCharSpace(no, cspace);
-			PE_SetCheckBoxLineSpace(no, lspace);
-			struct string *ts = make_string(ctxt, (unsigned)strlen(ctxt));
-			PE_SetCheckBoxText(no, ts);
-			free_string(ts);
-			if (ccg[0]) {
-				struct string *cs = make_string(ccg, (unsigned)strlen(ccg));
-				PE_SetCheckBoxCGName(no, cs);
-				free_string(cs);
+			if (!recover_only) {
+				parts_widget_create_deferred(p, 1);
+				p->widget->checked = checked;
+				PE_SetCheckBoxButtonMode(no, button_mode);
+				PE_SetCheckBoxSize(no, cw, ch);
+				PE_SetCheckBoxColor(no, cr, cg0, cb0);
+				PE_SetCheckBoxFontProperty(no, cf.type, cf.size, cf.r, cf.g, cf.b, cf.bold, cf.er, cf.eg, cf.eb, cf.edge);
+				PE_SetCheckBoxTextOriginPosMode(no, tpos);
+				PE_SetCheckBoxCharSpace(no, cspace);
+				PE_SetCheckBoxLineSpace(no, lspace);
+				struct string *ts = make_string(ctxt, (unsigned)strlen(ctxt));
+				PE_SetCheckBoxText(no, ts);
+				free_string(ts);
+				if (ccg[0]) {
+					struct string *cs = make_string(ccg, (unsigned)strlen(ccg));
+					PE_SetCheckBoxCGName(no, cs);
+					free_string(cs);
+				}
+				if (cflat[0]) {
+					struct string *fs = make_string(cflat, (unsigned)strlen(cflat));
+					PE_SetCheckBoxFlatName(no, fs);
+					free_string(fs);
+				}
+				parts_widget_end_batch(p);
 			}
-			if (cflat[0]) {
-				struct string *fs = make_string(cflat, (unsigned)strlen(cflat));
-				PE_SetCheckBoxFlatName(no, fs);
-				free_string(fs);
-			}
-			parts_widget_end_batch(p);
 			break;
 		}
 		case 2:
@@ -2155,26 +2321,28 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			int32_t step = pbr_i32(r);
 			const char *scg = pbr_cstr(r);
 			const char *sflat = version >= 2 ? pbr_cstr(r) : "";
-			parts_scrollbar_create(p, horizontal);
-			struct parts_scrollbar *s = p->scrollbar;
-			s->width = horizontal ? v7[0] : v7[1];
-			s->height = horizontal ? v7[1] : v7[0];
-			s->before = v7[2];
-			s->after = v7[3];
-			s->total = v7[4];
-			s->view = v7[5];
-			s->pos = min(parts_scrollbar_range(s), max(0, v7[6]));
-			s->rate = min(1.f, max(0.f, rate));
-			s->step = step;
-			if (scg[0]) {
-				free_string(s->names[0][0]);
-				s->names[0][0] = make_string(scg, (unsigned)strlen(scg));
+			if (!recover_only) {
+				parts_scrollbar_create(p, horizontal);
+				struct parts_scrollbar *s = p->scrollbar;
+				s->width = horizontal ? v7[0] : v7[1];
+				s->height = horizontal ? v7[1] : v7[0];
+				s->before = v7[2];
+				s->after = v7[3];
+				s->total = v7[4];
+				s->view = v7[5];
+				s->pos = min(parts_scrollbar_range(s), max(0, v7[6]));
+				s->rate = min(1.f, max(0.f, rate));
+				s->step = step;
+				if (scg[0]) {
+					free_string(s->names[0][0]);
+					s->names[0][0] = make_string(scg, (unsigned)strlen(scg));
+				}
+				if (sflat[0]) {
+					free_string(s->names[1][0]);
+					s->names[1][0] = make_string(sflat, (unsigned)strlen(sflat));
+				}
+				parts_scrollbar_rebuild(p);
 			}
-			if (sflat[0]) {
-				free_string(s->names[1][0]);
-				s->names[1][0] = make_string(sflat, (unsigned)strlen(sflat));
-			}
-			parts_scrollbar_rebuild(p);
 			break;
 		}
 		case 4: { // TextBox
@@ -2187,13 +2355,15 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			pbr_cstr(r);
 			pbr_i32(r);
 			if (version >= 5) pbr_bool(r);
-			PE_SetSpecialComponentType(no, 4);
-			parts_set_dims(p, &p->states[0].common, tw, th);
-			PE_SetTextBoxReadOnly(no, read_only);
-			PE_SetTextBoxMaxTextLength(no, max_length);
-			struct string *ts = make_string(ttxt, (unsigned)strlen(ttxt));
-			PE_SetTextBoxText(no, ts);
-			free_string(ts);
+			if (!recover_only) {
+				PE_SetSpecialComponentType(no, 4);
+				parts_set_dims(p, &p->states[0].common, tw, th);
+				PE_SetTextBoxReadOnly(no, read_only);
+				PE_SetTextBoxMaxTextLength(no, max_length);
+				struct string *ts = make_string(ttxt, (unsigned)strlen(ttxt));
+				PE_SetTextBoxText(no, ts);
+				free_string(ts);
+			}
 			break;
 		}
 		case 5: { // ListBox
@@ -2206,8 +2376,10 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			if (ni < 0 || ni > 100000) { r->err = true; break; }
 			for (int32_t i = 0; i < ni; i++) pbr_cstr(r);
 			pbr_i32(r); pbr_i32(r);
-			PE_SetSpecialComponentType(no, 5);
-			parts_set_dims(p, &p->states[0].common, lw, lh);
+			if (!recover_only) {
+				PE_SetSpecialComponentType(no, 5);
+				parts_set_dims(p, &p->states[0].common, lw, lh);
+			}
 			break;
 		}
 		case 6: { // ComboBox
@@ -2217,8 +2389,10 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			pbr_cstr(r);
 			(void)pbr_font40(r);
 			pbr_i32(r);
-			PE_SetSpecialComponentType(no, 6);
-			parts_set_dims(p, &p->states[0].common, cw, ch);
+			if (!recover_only) {
+				PE_SetSpecialComponentType(no, 6);
+				parts_set_dims(p, &p->states[0].common, cw, ch);
+			}
 			break;
 		}
 		case 7: { // MultiTextBox
@@ -2229,11 +2403,13 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			for (int i = 0; i < 15; i++) pbr_i32(r);
 			pbr_cstr(r);
 			pbr_i32(r); pbr_i32(r);
-			PE_SetSpecialComponentType(no, 7);
-			parts_set_dims(p, &p->states[0].common, mw, mh);
-			struct string *ts = make_string(mtxt, (unsigned)strlen(mtxt));
-			PE_SetTextBoxText(no, ts);
-			free_string(ts);
+			if (!recover_only) {
+				PE_SetSpecialComponentType(no, 7);
+				parts_set_dims(p, &p->states[0].common, mw, mh);
+				struct string *ts = make_string(mtxt, (unsigned)strlen(mtxt));
+				PE_SetTextBoxText(no, ts);
+				free_string(ts);
+			}
 			break;
 		}
 		case 8: { // LayoutBox
@@ -2243,11 +2419,13 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 			bool ret_rate = version >= 4 ? pbr_bool(r) : false;
 			int32_t align = pbr_i32(r);
 			int32_t pt0 = pbr_i32(r), pb0 = pbr_i32(r), pl0 = pbr_i32(r), pr0 = pbr_i32(r);
-			PE_SetLayoutBoxLayoutType(no, ltype);
-			PE_SetLayoutBoxAlign(no, align);
-			PE_SetLayoutBoxReturnF(no, ret_flag, ret_size);
-			PE_SetLayoutBoxReturnSizeForRate(no, ret_rate);
-			PE_set_layoutbox_padding(no, pt0, pb0, pl0, pr0);
+			if (!recover_only) {
+				PE_SetLayoutBoxLayoutType(no, ltype);
+				PE_SetLayoutBoxAlign(no, align);
+				PE_SetLayoutBoxReturnF(no, ret_flag, ret_size);
+				PE_SetLayoutBoxReturnSizeForRate(no, ret_rate);
+				PE_set_layoutbox_padding(no, pt0, pb0, pl0, pr0);
+			}
 			break;
 		}
 		case 9: { // RadioButtonBox
@@ -2262,17 +2440,19 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 				for (int32_t i = 0; i < nnm; i++)
 					plinks[idx].radio_names[i] = pbr_cstr(r);
 			}
-			PE_SetSpecialComponentType(no, 9);
+			if (!recover_only)
+				PE_SetSpecialComponentType(no, 9);
 			break;
 		}
 		case 10: { // State Part
 			bool pix = pbr_bool(r);
-			PE_SetPartsPixelDecide(no, pix);
+			if (!recover_only)
+				PE_SetPartsPixelDecide(no, pix);
 			int32_t nst = pbr_i32(r);
 			if (nst < 0 || nst > 10) { r->err = true; break; }
 			for (int32_t s = 0; s < nst && !r->err; s++) {
 				int32_t st = pbr_i32(r);
-				bool apply = (s >= 1 && s <= PARTS_NR_STATES);
+				bool apply = !recover_only && (s >= 1 && s <= PARTS_NR_STATES);
 				int state = s;
 				switch (st) {
 				case 10:
@@ -2638,28 +2818,45 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 	}
 
 	if (!r->err) {
-		for (int32_t idx = 0; idx < nr_parts; idx++) {
-			int no = plinks[idx].no;
-			struct parts *p = parts_try_get(no);
-			if (!p) continue;
-			for (int32_t c = 0; c < plinks[idx].nr_children; c++) {
-				struct activity_part *cp = find_part_cstr(a, plinks[idx].children[c]);
-				if (cp) PE_SetParentPartsNumber(cp->no, no);
+		if (recover_only) {
+			for (int32_t idx = 0; idx < nr_parts; idx++) {
+				for (int32_t c = 0; c < plinks[idx].nr_children; c++) {
+					int32_t cidx = find_bin_part_index(plinks, nr_parts, plinks[idx].children[c]);
+					if (cidx >= 0)
+						plinks[cidx].is_child = true;
+				}
 			}
-			struct activity_part *lp;
-			if ((lp = find_part_cstr(a, plinks[idx].links[0])))
-				PE_SetPartsAlphaClipperPartsNumber(no, lp->no);
-			if ((lp = find_part_cstr(a, plinks[idx].links[1])))
-				PE_SetOnCursorShowLinkPartsNumber(no, lp->no);
-			for (int s = 0; s < 3; s++) {
-				lp = find_part_cstr(a, plinks[idx].links[2 + s]);
-				p->scroll_links[s] = lp ? lp->no : 0;
+			for (int32_t idx = 0; idx < nr_parts; idx++) {
+				if (plinks[idx].is_child || !plinks[idx].editor_show)
+					continue;
+				struct parts *best = find_best_binary_pact_part(plinks, nr_parts, idx);
+				if (best)
+					bind_binary_pact_tree(a, plinks, nr_parts, idx, best, 0);
 			}
-			if ((lp = find_part_cstr(a, plinks[idx].links[5])))
-				PE_SetComponentCheckBoxShowLinkNumber(no, lp->no);
-			for (int32_t i = 0; i < plinks[idx].nr_radio; i++) {
-				struct activity_part *rp = find_part_cstr(a, plinks[idx].radio_names[i]);
-				if (rp) PE_AddRadioButtonBoxChild(no, rp->no);
+		} else {
+			for (int32_t idx = 0; idx < nr_parts; idx++) {
+				int no = plinks[idx].no;
+				struct parts *p = parts_try_get(no);
+				if (!p) continue;
+				for (int32_t c = 0; c < plinks[idx].nr_children; c++) {
+					struct activity_part *cp = find_part_cstr(a, plinks[idx].children[c]);
+					if (cp) PE_SetParentPartsNumber(cp->no, no);
+				}
+				struct activity_part *lp;
+				if ((lp = find_part_cstr(a, plinks[idx].links[0])))
+					PE_SetPartsAlphaClipperPartsNumber(no, lp->no);
+				if ((lp = find_part_cstr(a, plinks[idx].links[1])))
+					PE_SetOnCursorShowLinkPartsNumber(no, lp->no);
+				for (int s = 0; s < 3; s++) {
+					lp = find_part_cstr(a, plinks[idx].links[2 + s]);
+					p->scroll_links[s] = lp ? lp->no : 0;
+				}
+				if ((lp = find_part_cstr(a, plinks[idx].links[5])))
+					PE_SetComponentCheckBoxShowLinkNumber(no, lp->no);
+				for (int32_t i = 0; i < plinks[idx].nr_radio; i++) {
+					struct activity_part *rp = find_part_cstr(a, plinks[idx].radio_names[i]);
+					if (rp) PE_AddRadioButtonBoxChild(no, rp->no);
+				}
 			}
 		}
 
@@ -2734,14 +2931,33 @@ static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf
 	free(plinks);
 
 	if (r->err) {
+		if (recover_only) {
+			/* Never delete live scene parts when binary PACT recovery fails to parse. */
+			struct activity *bad = find_activity(act_name);
+			if (bad) {
+				while (bad->parts) {
+					struct activity_part *next = bad->parts->next;
+					free_string(bad->parts->name);
+					free(bad->parts);
+					bad->parts = next;
+				}
+			}
+		}
 		PE_ReleaseActivity(act_name, NULL);
 		return false;
 	}
-	PE_UpdateComponent(0);
+	if (!recover_only)
+		PE_UpdateComponent(0);
 	return true;
 }
 
-static bool load_binary_pact(struct string *act_name, const uint8_t *raw, size_t raw_size)
+static bool parse_binary_pact_stream(struct string *act_name, const uint8_t *buf, size_t size)
+{
+	return parse_binary_pact_stream_impl(act_name, buf, size, false);
+}
+
+static bool load_binary_pact_impl(struct string *act_name, const uint8_t *raw, size_t raw_size,
+		bool recover_only)
 {
 	if (!raw || raw_size < 4)
 		return false;
@@ -2758,9 +2974,14 @@ static bool load_binary_pact(struct string *act_name, const uint8_t *raw, size_t
 		free(ubuf);
 		return false;
 	}
-	bool ok = parse_binary_pact_stream(act_name, ubuf, usize);
+	bool ok = parse_binary_pact_stream_impl(act_name, ubuf, usize, recover_only);
 	free(ubuf);
 	return ok;
+}
+
+static bool load_binary_pact(struct string *act_name, const uint8_t *raw, size_t raw_size)
+{
+	return load_binary_pact_impl(act_name, raw, raw_size, false);
 }
 
 bool PE_CrateActivityBinary(struct string *name, struct page **data)
@@ -3024,7 +3245,8 @@ static void bind_legacy_tree(struct activity *a, struct ex_tree *tree, struct pa
 
 static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int depth)
 {
-	if (!tree || tree->is_leaf || !part || activity_part_is_bound(part->no))
+	if (!tree || tree->is_leaf || !part || activity_part_is_bound(part->no)
+			|| is_controller_infra_part(part->no))
 		return -1;
 	if (depth > 32)
 		return 0;
@@ -3043,10 +3265,27 @@ static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int
 	if (act_cnt < vis_cnt)
 		return -1;
 
+	int exp_orig = number(tree, "原点座標模式", 1);
+	int exp_x = item(tree, "座標", 0, 0);
+	int exp_y = item(tree, "座標", 1, 0);
+	int exp_z = item(tree, "座標", 2, 1);
+	bool orig_match = (part->origin_mode == exp_orig);
+	bool z_match = (part->global.z == exp_z);
+	bool pos_match = (abs(part->global.pos.x - exp_x) <= 1 && abs(part->global.pos.y - exp_y) <= 1);
+
+	/* For a single-node (leaf) layout, require exact leaf shape and identity attributes
+	 * so recovery never misbinds an unrelated container or generic top-level component. */
+	if (depth == 0 && vis_cnt == 0) {
+		if (act_cnt != 0 || !orig_match || !z_match || !pos_match)
+			return -1;
+	}
+
 	int score = 10 + (act_cnt == vis_cnt ? 5 : 0);
-	if (part->origin_mode == number(tree, "原点座標模式", 1))
+	if (orig_match)
 		score += 2;
-	if (part->global.z == item(tree, "座標", 2, 1))
+	if (z_match)
+		score += 2;
+	if (pos_match)
 		score += 2;
 	if (children && vis_cnt > 0) {
 		struct parts *child_part = TAILQ_FIRST(&part->children);
@@ -3065,8 +3304,12 @@ static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int
 	return score;
 }
 
-static struct ex *open_legacy_activity_ex(struct string *handle, struct string *file_hint)
+static bool load_legacy_activity_asset(struct string *handle, struct string *file_hint,
+		struct ex **ex_out, uint8_t **bin_out, size_t *bin_size_out)
 {
+	*ex_out = NULL;
+	*bin_out = NULL;
+	*bin_size_out = 0;
 	struct string *file = (file_hint && file_hint->size > 0)
 		? string_dup(file_hint)
 		: string_dup(handle);
@@ -3090,20 +3333,43 @@ static struct ex *open_legacy_activity_ex(struct string *handle, struct string *
 	struct archive_data *data = NULL;
 	char *path = NULL;
 	pact_lookup_asset(file->text, &data, &path);
-	struct ex *ex = NULL;
+	bool found = false;
 	if (data) {
-		if (is_exf_buffer(data->data, data->size))
-			ex = ex_read(data->data, data->size);
+		found = true;
+		if (is_exf_buffer(data->data, data->size)) {
+			*ex_out = ex_read(data->data, data->size);
+		} else if (data->size > 0) {
+			*bin_out = xmalloc(data->size);
+			memcpy(*bin_out, data->data, data->size);
+			*bin_size_out = data->size;
+		}
 		archive_free_data(data);
 	} else if (path) {
+		found = true;
 		size_t raw_size = 0;
 		uint8_t *raw = file_read(path, &raw_size);
-		if (is_exf_buffer(raw, raw_size))
-			ex = ex_read(raw, raw_size);
-		free(raw);
+		if (raw) {
+			if (is_exf_buffer(raw, raw_size)) {
+				*ex_out = ex_read(raw, raw_size);
+				free(raw);
+			} else {
+				*bin_out = raw;
+				*bin_size_out = raw_size;
+			}
+		}
 		free(path);
 	}
 	free_string(file);
+	return found;
+}
+
+static struct ex *open_legacy_activity_ex(struct string *handle, struct string *file_hint)
+{
+	struct ex *ex = NULL;
+	uint8_t *bin = NULL;
+	size_t bin_size = 0;
+	load_legacy_activity_asset(handle, file_hint, &ex, &bin, &bin_size);
+	free(bin);
 	return ex;
 }
 
@@ -3149,24 +3415,40 @@ static void recover_legacy_activity_from_pact(struct string *handle, struct part
 	ex_free(ex);
 }
 
-static struct parts *find_best_legacy_tree_part(struct ex_tree *root_tree, bool roots_only)
+static struct parts *find_best_legacy_tree_part(struct ex_tree *root_tree)
 {
-	if (!parts_current)
+	if (!parts_current || !root_tree || root_tree->is_leaf)
 		return NULL;
-	struct parts *best = NULL;
-	int best_score = -1;
-	struct parts *p;
-	PARTS_LIST_FOREACH(p) {
-		if (roots_only && p->parent)
-			continue;
-		if (!roots_only && !p->parent)
-			continue;
-		int score = legacy_tree_match_score(root_tree, p, 0);
-		if (score > best_score || (score >= 0 && score == best_score && (!best || p->no > best->no))) {
-			best_score = score;
-			best = p;
+	struct ex_tree *children = child_parts_tree(root_tree);
+	unsigned vis_cnt = 0;
+	if (children) {
+		for (unsigned i = 0; i < children->nr_children; i++) {
+			if (number2(&children->children[i], "エディタ上表示", "编辑上表示", 1))
+				vis_cnt++;
 		}
 	}
+	struct parts *best = NULL;
+	int best_score = -1;
+	int tie_count = 0;
+	struct parts *p;
+	PARTS_LIST_FOREACH(p) {
+		int score = legacy_tree_match_score(root_tree, p, 0);
+		if (score < 0)
+			continue;
+		if (!p->parent)
+			score += 1;
+		if (score > best_score) {
+			best_score = score;
+			best = p;
+			tie_count = 1;
+		} else if (score == best_score) {
+			tie_count++;
+			if (!best || p->no > best->no)
+				best = p;
+		}
+	}
+	if (vis_cnt == 0 && tie_count > 1)
+		return NULL;
 	return best;
 }
 
@@ -3174,9 +3456,21 @@ static void recover_legacy_cas_activity(struct string *handle, struct string *fi
 {
 	if (!handle || handle->size <= 0 || find_activity(handle))
 		return;
-	struct ex *ex = open_legacy_activity_ex(handle, file_hint);
+	struct ex *ex = NULL;
+	uint8_t *bin = NULL;
+	size_t bin_size = 0;
+	bool asset_found = load_legacy_activity_asset(handle, file_hint, &ex, &bin, &bin_size);
+	if (bin) {
+		bool ok = load_binary_pact_impl(handle, bin, bin_size, true)
+			|| parse_binary_pact_stream_impl(handle, bin, bin_size, true);
+		free(bin);
+		(void)ok;
+		return;
+	}
 	if (!ex) {
-		PE_CreateActivity(handle);
+		/* Only create an empty handle when no PACT asset exists (e.g. dynamic PE_CreateActivity). */
+		if (!asset_found)
+			PE_CreateActivity(handle);
 		return;
 	}
 	bool prev_sjis_under_gbk = current_pact_sjis_under_gbk;
@@ -3194,9 +3488,7 @@ static void recover_legacy_cas_activity(struct string *handle, struct string *fi
 			struct ex_tree *rt = &layout->tree->children[i];
 			if (!number2(rt, "エディタ上表示", "编辑上表示", 1))
 				continue;
-			struct parts *best = find_best_legacy_tree_part(rt, true);
-			if (!best && child_parts_tree(rt))
-				best = find_best_legacy_tree_part(rt, false);
+			struct parts *best = find_best_legacy_tree_part(rt);
 			if (best)
 				bind_legacy_tree(a, rt, best);
 		}

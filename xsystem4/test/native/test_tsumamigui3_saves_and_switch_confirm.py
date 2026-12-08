@@ -149,6 +149,11 @@ int main(void)
     assert(!save_is_strict_utf8(sjis_key, strlen(sjis_key)));
     assert(!save_text_looks_like_utf8_cjk(sjis_key, strlen(sjis_key)));
 
+    /* 2-byte UTF-8 Latin-1 (e.g. GBK '漏' = 0xC2 0xA9 = UTF-8 '©') must NOT pass save_text_looks_like_utf8_cjk */
+    const char gbk_lou[] = {{ (char)0xC2, (char)0xA9, 0 }};
+    assert(save_is_strict_utf8(gbk_lou, 2));
+    assert(!save_text_looks_like_utf8_cjk(gbk_lou, 2));
+
     /* Overlong / surrogate UTF-8 must be rejected */
     const char overlong[] = {{ (char)0xC0, (char)0xAF, 0 }};
     const char surrogate[] = {{ (char)0xED, (char)0xA0, (char)0x80, 0 }};
@@ -205,8 +210,14 @@ int main(void)
         self.assertIn("save_transcode_utf8_to_cstr", pr_src)
 
         vsf_src = (ROOT / "src/hll/VSFile.c").read_text(encoding="utf-8")
-        self.assertIn("save_text_looks_like_utf8_cjk", vsf_src)
+        self.assertIn("vsf_detect_file_utf8", vsf_src)
+        self.assertIn("vs_file_is_utf8", vsf_src)
         self.assertIn("save_decode_utf8_vm_string", vsf_src)
+
+        savedata_src = (ROOT / "src/savedata.c").read_text(encoding="utf-8")
+        comment_fn = extract_function("src/savedata.c", "int read_group_save_comment(")
+        self.assertIn("gsave_detect_encoding(gs, NULL, keyname, NULL,", comment_fn)
+        self.assertNotIn("gsave_detect_encoding(gs, NULL, keyname, gs->group,", comment_fn)
 
         rsm_src = (ROOT / "src/resume.c").read_text(encoding="utf-8")
         self.assertIn("src_is_utf8", rsm_src)
@@ -219,6 +230,12 @@ class TestTsumamigui3ActivitySaveLoad(unittest.TestCase):
         save_native_src = (ROOT / "src/parts/save_native.inc").read_text(encoding="utf-8")
         self.assertIn("parts_has_activities()", save_native_src)
         self.assertIn("parts_activity_recover_legacy_named", save_native_src)
+
+        save_src = (ROOT / "src/parts/save.c").read_text(encoding="utf-8")
+        self.assertIn("#define CURRENT_SAVE_VERSION 38", save_src)
+        self.assertIn("parts_motion_save_snapshot_fn(&is_motion, &motion_t, &motion_end_t,", save_src)
+        self.assertIn("parts_motion_restore_state(is_motion, motion_t, motion_end_t);", save_src)
+        self.assertIn("parts_motion_add_global_fn", save_src)
 
         rsm_inc_src = (ROOT / "src/savedata_pc_rsm.inc").read_text(encoding="utf-8")
         self.assertIn("if (r.err || na != 0) goto fail_parts;", rsm_inc_src)
@@ -598,6 +615,68 @@ int main(void)
     assert(PE_IsExistActivity(named));
     assert(PE_ReleaseActivity(named, NULL));
 
+    /* 4. Binary PACT recovery binds matching nested component and leaves unrelated/controller roots untouched */
+    struct parts *ctrl_root = parts_get(10);
+    ctrl_root->origin_mode = 1; ctrl_root->global.z = 50; ctrl_root->global.pos.x = 120; ctrl_root->global.pos.y = 80;
+    ctrl_stack.nr_controllers = 1; ctrl_stack.ids[0] = 10;
+
+    struct parts *unrelated = parts_get(11);
+    unrelated->origin_mode = 1; unrelated->global.z = 10; unrelated->global.pos.x = 0; unrelated->global.pos.y = 0;
+
+    struct parts *nested_btn = parts_get(12);
+    nested_btn->origin_mode = 1; nested_btn->global.z = 50; nested_btn->global.pos.x = 120; nested_btn->global.pos.y = 80;
+    nested_btn->parent = ctrl_root;
+    TAILQ_INSERT_TAIL(&ctrl_root->children, nested_btn, child_list_entry);
+
+    /* Minimal uncompressed binary PACT stream (version=1, flag=0, nr_parts=1, 1 State Part with 0 states) */
+    uint8_t bin_buf[512];
+    size_t bp = 0;
+#define PUT_I32(v) do { int32_t _x = (v); memcpy(bin_buf + bp, &_x, 4); bp += 4; } while (0)
+#define PUT_F32(v) do { float _f = (v); memcpy(bin_buf + bp, &_f, 4); bp += 4; } while (0)
+#define PUT_B(v)   do { bin_buf[bp++] = (v) ? 1 : 0; } while (0)
+#define PUT_STR(s) do { size_t _n = strlen(s) + 1; memcpy(bin_buf + bp, (s), _n); bp += _n; } while (0)
+    PUT_I32(1); PUT_I32(0); PUT_I32(1); /* version=1, flag=0, nr_parts=1 */
+    PUT_STR("BtnClose");                /* part name */
+    PUT_I32(0);                         /* nr_children = 0 */
+    for (int k = 0; k < 6; k++) PUT_B(0); /* 6 optional links absent */
+    PUT_I32(1); PUT_B(1); PUT_B(1);     /* st0, editor_show=1, clickable=1 */
+    PUT_F32(120.0f); PUT_F32(80.0f);    /* x=120, y=80 */
+    PUT_I32(50); PUT_I32(1);            /* z=50, orig=1 */
+    PUT_B(1); PUT_B(0);                 /* show, msgw */
+    PUT_I32(255);                       /* alpha */
+    PUT_I32(0); PUT_I32(0); PUT_I32(0); /* add rgb */
+    PUT_I32(255); PUT_I32(255); PUT_I32(255); /* mul rgb */
+    PUT_I32(0);                         /* draw_filter */
+    PUT_F32(1.0f); PUT_F32(1.0f);       /* mag */
+    PUT_F32(0.0f); PUT_F32(0.0f); PUT_F32(0.0f); /* rot */
+    for (int i = 0; i < 11; i++) PUT_I32(0);
+    PUT_B(0); PUT_I32(0); PUT_I32(0);
+    PUT_I32(0);                         /* nv1 */
+    PUT_I32(0); PUT_I32(0);
+    for (int i = 0; i < 2 + 9; i++) { PUT_I32(0); PUT_I32(0); } /* 11 empty mlists */
+    PUT_I32(0); PUT_I32(0);
+    for (int i = 0; i < 5 + 1 + 4 + 1; i++) { PUT_I32(0); PUT_I32(0); } /* 11 empty mlists */
+    PUT_I32(0); PUT_I32(0);             /* nv2, nv3 */
+    for (int i = 0; i < 4; i++) PUT_B(0);
+    for (int s = 0; s < 4; s++) PUT_I32(0); /* version < 3 sound ids */
+    for (int i = 0; i < 4; i++) PUT_I32(0);
+    PUT_I32(10); PUT_B(0); PUT_I32(0);  /* ck=10 (State Part), pix=0, nst=0 */
+    PUT_I32(0); PUT_I32(0); PUT_I32(0); PUT_I32(0); /* n_close, n_intent, n_fmap, n_endkey */
+#undef PUT_I32
+#undef PUT_F32
+#undef PUT_B
+#undef PUT_STR
+
+    struct string *bin_act = cstr_to_string("BinAct");
+    assert(parse_binary_pact_stream_impl(bin_act, bin_buf, bp, true));
+    assert(PE_IsExistActivity(bin_act));
+    assert(PE_GetActivityPartsNumber(bin_act, cstr_to_string("BtnClose")) == 12);
+    assert(PE_ReleaseActivity(bin_act, NULL));
+    assert(parts_try_get(12) == NULL); /* matched nested button was released */
+    assert(parts_try_get(10) != NULL); /* controller infra root preserved */
+    assert(parts_try_get(11) != NULL); /* unrelated root preserved */
+    free_string(bin_act);
+
     free_string(act_save);
     free_string(named);
     printf("ACTIVITY_RECOVERY_OK\n");
@@ -638,9 +717,14 @@ class TestSwitchConfirmDialog(unittest.TestCase):
         self.assertIn("switch_menu4_confirm_dialog(", vm_src)
         self.assertIn("switch_menu4_info_dialog(", vm_src)
         self.assertIn("input_reset_after_runtime_menu()", vm_src)
+        vm_ok_cancel = vm_src.split("case SYS_MSGBOX_OK_CANCEL:", 1)[1].split("case SYS_RESUME_SAVE:", 1)[0]
+        self.assertIn('WARNING("Error displaying Switch confirmation overlay");\n\t\t\tresult = 0;', vm_ok_cancel)
 
         menu35_src = (REPO / "xsystem35/src/menu.c").read_text(encoding="utf-8")
         self.assertIn("switch_menu35_confirm_dialog(", menu35_src)
+        confirm35 = menu35_src.split("static bool confirm_lose_progress(", 1)[1].split("#else", 1)[0]
+        self.assertIn("return false;", confirm35)
+        self.assertNotIn("return true;", confirm35)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -897,15 +981,17 @@ int SDL_UpdateTexture(SDL_Texture *t, const SDL_Rect *rect, const void *pixels, 
 SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *r, SDL_Surface *s) { (void)r;(void)s; return NULL; }
 int SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 a, Uint8 b, Uint8 c, Uint8 d) { (void)r;(void)a;(void)b;(void)c;(void)d; return 0; }
 int SDL_RenderClear(SDL_Renderer *r) { (void)r; return 0; }
-void SDL_RenderGetLogicalSize(SDL_Renderer *r, int *w, int *h) { (void)r; if (w) *w = 640; if (h) *h = 360; }
+static int mock_win_present = 0;
+static int mock_logical_w = 640, mock_logical_h = 360;
+void SDL_RenderGetLogicalSize(SDL_Renderer *r, int *w, int *h) { (void)r; if (w) *w = mock_logical_w; if (h) *h = mock_logical_h; }
 int SDL_GetRendererOutputSize(SDL_Renderer *r, int *w, int *h) { (void)r; if (w) *w = 1280; if (h) *h = 720; return 0; }
 int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *s, const SDL_Rect *d) { (void)r;(void)t;(void)s;(void)d; return 0; }
 void SDL_RenderPresent(SDL_Renderer *r) { (void)r; }
 void SDL_DestroyTexture(SDL_Texture *t) { (void)t; }
-SDL_Window *SDL_GetKeyboardFocus(void) { return NULL; }
+SDL_Window *SDL_GetKeyboardFocus(void) { return mock_win_present ? (SDL_Window *)1 : NULL; }
 SDL_Window *SDL_GetMouseFocus(void) { return NULL; }
 SDL_Window *SDL_GetWindowFromID(Uint32 id) { (void)id; return NULL; }
-SDL_Renderer *SDL_GetRenderer(SDL_Window *w) { (void)w; return NULL; }
+SDL_Renderer *SDL_GetRenderer(SDL_Window *w) { return w ? (SDL_Renderer *)1 : NULL; }
 void SDL_GetWindowSize(SDL_Window *w, int *ww, int *wh) { (void)w; if (ww) *ww = 1280; if (wh) *wh = 720; }
 
 static const unsigned char dummy_font_mem[4] = {1, 2, 3, 4};
@@ -1054,6 +1140,29 @@ int main(void)
     assert(switch_menu_confirm_dialog(&menu, NULL, "xsystem4", dohna_msg, "OK", "Cancel", &confirmed));
     assert(confirmed == false);
 
+    /* 5c. 4:3 SDL logical renderer (640x480 inside 1280x720 window): touch is already in logical space!
+     * Panel (640x360) is letterboxed vertically at y=[60..420] inside 640x480.
+     * OK button right area is x=550, panel_y=291 -> logical (550, 351) -> nx=550/640=0.8594, ny=351/480=0.7313. */
+    mock_win_present = 1;
+    mock_logical_w = 640;
+    mock_logical_h = 480;
+    SDL_Event td_ok43 = {0};
+    td_ok43.tfinger.type = SDL_FINGERDOWN; td_ok43.tfinger.x = 550.0f / 640.0f; td_ok43.tfinger.y = 351.0f / 480.0f;
+    SDL_Event tu_ok43 = {0};
+    tu_ok43.tfinger.type = SDL_FINGERUP;   tu_ok43.tfinger.x = 550.0f / 640.0f; tu_ok43.tfinger.y = 351.0f / 480.0f;
+    const Step s5c[] = {
+        { 0, false, {0} },
+        { 0, false, {0} },
+        { 0, true, td_ok43 },
+        { 0, true, tu_ok43 },
+        { 0, false, {0} },
+    };
+    steps = s5c; step_count = SDL_arraysize(s5c); step_pos = 0;
+    confirmed = false;
+    assert(switch_menu_confirm_dialog(&menu, NULL, "xsystem4", dohna_msg, "OK", "Cancel", &confirmed));
+    assert(confirmed == true);
+    mock_win_present = 0;
+
     /* 6. Info dialog closes on A */
     const Step s6[] = {
         { 0, false, {0} },
@@ -1063,7 +1172,7 @@ int main(void)
     };
     steps = s6; step_count = SDL_arraysize(s6); step_pos = 0;
     assert(switch_menu_info_dialog(&menu, NULL, "xsystem4", dohna_msg, "OK"));
-    assert(release_touch_calls == 7);
+    assert(release_touch_calls == 8);
     printf("SWITCH_CONFIRM_OK\n");
     return 0;
 }
