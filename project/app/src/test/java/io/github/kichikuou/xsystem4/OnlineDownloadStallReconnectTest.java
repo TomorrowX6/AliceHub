@@ -1,0 +1,636 @@
+package io.github.kichikuou.xsystem4;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.ConscryptMode;
+import org.robolectric.shadows.ShadowStatFs;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import kotlin.Unit;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+public class OnlineDownloadStallReconnectTest {
+    @Rule
+    public final TemporaryFolder tmp = new TemporaryFolder();
+
+    private interface ThrottlePolicy {
+        /** Returns chunk size & sleepMs per chunk for this request index (0-based), or null for full speed. */
+        int[] throttleSpec(int requestIndex, Map<String, String> headers);
+    }
+
+    private static final class Resource {
+        final byte[] body;
+        final String etag;
+        final String acceptRangesHeader;
+        final boolean supportRange;
+        final ThrottlePolicy throttlePolicy;
+        final AtomicInteger hitCount = new AtomicInteger(0);
+
+        Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange, ThrottlePolicy throttlePolicy) {
+            this.body = body;
+            this.etag = etag;
+            this.acceptRangesHeader = acceptRangesHeader;
+            this.supportRange = supportRange;
+            this.throttlePolicy = throttlePolicy;
+        }
+    }
+
+    private ServerSocket serverSocket;
+    private ExecutorService serverPool;
+    private Thread acceptThread;
+    private final Map<String, Resource> routes = new ConcurrentHashMap<>();
+    private final List<Map<String, String>> recordedRequests = Collections.synchronizedList(new ArrayList<>());
+
+    @Before
+    public void setUp() throws Exception {
+        OnlineInstaller.INSTANCE.resetLowSpeedStallConfigForTests();
+        routes.clear();
+        recordedRequests.clear();
+        serverPool = Executors.newCachedThreadPool();
+        serverSocket = new ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"));
+        acceptThread = new Thread(() -> {
+            while (!serverSocket.isClosed()) {
+                try {
+                    Socket s = serverSocket.accept();
+                    serverPool.execute(() -> {
+                        try (Socket sock = s) {
+                            handleHttp(sock);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        OnlineInstaller.INSTANCE.resetLowSpeedStallConfigForTests();
+        if (serverSocket != null) serverSocket.close();
+        if (acceptThread != null) acceptThread.join(2000);
+        if (serverPool != null) serverPool.shutdownNow();
+    }
+
+    private void handleHttp(Socket s) throws Exception {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+        String reqLine = reader.readLine();
+        if (reqLine == null) return;
+        String[] parts = reqLine.split(" ");
+        String path = parts.length > 1 ? parts[1] : "/";
+        Map<String, String> headers = new HashMap<>();
+        headers.put("_path", path);
+        String line;
+        while ((line = reader.readLine()) != null && !line.isEmpty()) {
+            int colon = line.indexOf(':');
+            if (colon > 0) {
+                headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
+            }
+        }
+        recordedRequests.add(headers);
+
+        Resource r = routes.get(path);
+        OutputStream out = s.getOutputStream();
+        if (r == null) {
+            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            return;
+        }
+
+        int reqIdx = r.hitCount.getAndIncrement();
+        String range = headers.get("range");
+        String ifRange = headers.get("if-range");
+        int start = 0;
+        int end = r.body.length - 1;
+        boolean partial = false;
+        if (r.supportRange && range != null && range.startsWith("bytes=")) {
+            if (ifRange == null || ifRange.equals(r.etag)) {
+                String spec = range.substring("bytes=".length());
+                int dash = spec.indexOf('-');
+                start = Integer.parseInt(spec.substring(0, dash));
+                String endStr = spec.substring(dash + 1).trim();
+                end = endStr.isEmpty() ? (r.body.length - 1) : Integer.parseInt(endStr);
+                partial = true;
+            }
+        }
+
+        int len = r.body.length == 0 ? 0 : (end - start + 1);
+        StringBuilder sb = new StringBuilder();
+        if (partial) {
+            sb.append("HTTP/1.1 206 Partial Content\r\n");
+            sb.append("Content-Range: bytes ").append(start).append("-").append(end)
+                    .append("/").append(r.body.length).append("\r\n");
+        } else {
+            sb.append("HTTP/1.1 200 OK\r\n");
+        }
+        if (r.etag != null) sb.append("ETag: ").append(r.etag).append("\r\n");
+        if (r.acceptRangesHeader != null) sb.append("Accept-Ranges: ").append(r.acceptRangesHeader).append("\r\n");
+        sb.append("Content-Length: ").append(len).append("\r\n");
+        sb.append("Connection: close\r\n\r\n");
+        out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+
+        int[] throttle = r.throttlePolicy != null ? r.throttlePolicy.throttleSpec(reqIdx, headers) : null;
+        if (throttle == null) {
+            if (len > 0) out.write(r.body, start, len);
+            out.flush();
+        } else {
+            int chunkBytes = throttle[0];
+            int sleepMs = throttle[1];
+            int pos = start;
+            int remaining = len;
+            while (remaining > 0 && !s.isClosed()) {
+                int toWrite = Math.min(chunkBytes, remaining);
+                out.write(r.body, pos, toWrite);
+                out.flush();
+                pos += toWrite;
+                remaining -= toWrite;
+                if (remaining > 0 && sleepMs > 0) {
+                    Thread.sleep(sleepMs);
+                }
+            }
+        }
+    }
+
+    private String localUrl(String path) {
+        return "http://127.0.0.1:" + serverSocket.getLocalPort() + path;
+    }
+
+    private static byte[] pattern(int size, int seed) {
+        byte[] b = new byte[size];
+        for (int i = 0; i < size; i++) {
+            b[i] = (byte) ((i * 37 + seed) & 0xFF);
+        }
+        return b;
+    }
+
+    private static String sha256(byte[] data) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest) sb.append(String.format(Locale.ROOT, "%02x", b));
+        return sb.toString();
+    }
+
+    @Test
+    public void detectorRespectsRampUpGraceAndTriggersAfter15sBelow16Kbps() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = 10_000L;
+        detector.startConnection(t, true);
+        assertTrue(detector.isEnabledForCurrentConnection());
+        assertEquals(15_000L, detector.getCurrentStallWindowMs());
+
+        // 5s ramp-up grace at 4 KiB/s must never trigger or pre-fill low-speed window.
+        for (int s = 1; s <= 5; s++) {
+            t += 1_000L;
+            assertFalse("Must not trigger during ramp-up grace (sec " + s + ")",
+                    detector.recordSample(4 * 1024L, t));
+        }
+        // Next 14s below 16 KiB/s -> still below 15s threshold.
+        for (int s = 1; s <= 14; s++) {
+            t += 1_000L;
+            assertFalse("Must not trigger before 15s low speed (sec " + s + ")",
+                    detector.recordSample(4 * 1024L, t));
+        }
+        // 15th second below 16 KiB/s -> triggers stall reconnect!
+        t += 1_000L;
+        assertTrue("Must trigger at 15s sustained low speed", detector.recordSample(4 * 1024L, t));
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+        assertFalse(detector.getLastConnectionRecovered());
+    }
+
+    @Test
+    public void detectorAdaptiveWideningAndDisablesAfterThreeUnrecoveredStalls() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = 0L;
+
+        // Stall #1: 5s grace + 15s -> consecutive = 1
+        detector.startConnection(t, true);
+        assertEquals(15_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 19; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(8 * 1024L, t));
+        }
+        t += 1_000L;
+        assertTrue(detector.recordSample(8 * 1024L, t));
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+
+        // Stall #2: 5s grace + 30s -> consecutive = 2
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(30_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 34; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(8 * 1024L, t));
+        }
+        t += 1_000L;
+        assertTrue(detector.recordSample(8 * 1024L, t));
+        assertEquals(2, detector.getConsecutiveUnrecoveredStalls());
+
+        // Stall #3: 5s grace + 60s -> consecutive = 3
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(60_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 64; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(8 * 1024L, t));
+        }
+        t += 1_000L;
+        assertTrue(detector.recordSample(8 * 1024L, t));
+        assertEquals(3, detector.getConsecutiveUnrecoveredStalls());
+
+        // Connection #4: >= 3 unrecovered stalls -> low-speed abort disabled for genuinely slow network!
+        t += 400L;
+        detector.startConnection(t, true);
+        assertFalse(detector.isEnabledForCurrentConnection());
+        assertEquals(Long.MAX_VALUE, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 300; s++) {
+            t += 1_000L;
+            assertFalse("Low-speed abort must stay disabled on genuinely slow link",
+                    detector.recordSample(4 * 1024L, t));
+        }
+    }
+
+    @Test
+    public void detectorResetsOnRecoveryAndCatchesBurstyTrickle() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = -500_000L; // Negative monotonic origin must also work cleanly!
+
+        // Push consecutiveUnrecoveredStalls to 2.
+        detector.startConnection(t, true);
+        for (int s = 1; s <= 20; s++) {
+            t += 1_000L;
+            detector.recordSample(4 * 1024L, t);
+        }
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+
+        t += 400L;
+        detector.startConnection(t, true);
+        for (int s = 1; s <= 35; s++) {
+            t += 1_000L;
+            detector.recordSample(4 * 1024L, t);
+        }
+        assertEquals(2, detector.getConsecutiveUnrecoveredStalls());
+
+        // Connection #3 recovers at 64 KiB/s for 2s (128 KiB total) -> resets consecutiveUnrecoveredStalls to 0!
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(60_000L, detector.getCurrentStallWindowMs());
+        t += 1_000L;
+        assertFalse(detector.recordSample(64 * 1024L, t));
+        assertEquals(2, detector.getConsecutiveUnrecoveredStalls()); // Only 64 KiB so far (< 128 KiB)
+        t += 1_000L;
+        assertFalse(detector.recordSample(64 * 1024L, t));
+        assertTrue(detector.getLastConnectionRecovered());
+        assertEquals(0, detector.getConsecutiveUnrecoveredStalls());
+        assertEquals(15_000L, detector.getCurrentStallWindowMs());
+
+        // Finish remaining 3s of grace at healthy speed.
+        for (int s = 0; s < 3; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(64 * 1024L, t));
+        }
+
+        // Now drop into bursty 8 KiB/s trickle (24 KiB every 3s, 0 on other seconds) -> triggers at 15s!
+        boolean triggered = false;
+        int secs = 0;
+        for (int s = 1; s <= 20; s++) {
+            t += 1_000L;
+            long bytes = (s % 3 == 0) ? (24 * 1024L) : 0L;
+            if (detector.recordSample(bytes, t)) {
+                triggered = true;
+                secs = s;
+                break;
+            }
+        }
+        assertTrue("Bursty 8 KiB/s trickle must still trigger low-speed stall", triggered);
+        assertEquals(15, secs);
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+    }
+
+    @Test
+    public void detectorTriggersOnZeroByteSocketTimeoutSlices() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = 1_000L;
+        detector.startConnection(t, true);
+        // Fast for 5s (512 KiB/s)
+        for (int s = 1; s <= 5; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(512 * 1024L, t));
+        }
+        assertTrue(detector.getLastConnectionRecovered());
+
+        // Then dead socket: 3s SocketTimeoutException slices with 0 bytes.
+        for (int i = 1; i <= 4; i++) {
+            t += 3_000L;
+            assertFalse("Should not trigger before 15s (at " + (i * 3) + "s)",
+                    detector.recordSample(0L, t));
+        }
+        t += 3_000L; // 15s of 0 B/s
+        assertTrue("Zero-byte dead socket must trigger stall at 15s instead of 45s",
+                detector.recordSample(0L, t));
+    }
+
+    @Test
+    public void singleStreamAutoReconnectsOnLowSpeedStallWithRangeAndConnectionClose() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                150L,
+                100L,
+                new long[]{400L, 800L, 1_600L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        byte[] data = pattern(128 * 1024, 17);
+        String hash = sha256(data);
+        // Connection #0 throttles at ~4 KB/s (400 bytes per 100ms); Connection #1+ serves full speed!
+        routes.put("/single.bin", new Resource(
+                data,
+                "\"etag-single\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> reqIdx == 0 ? new int[]{400, 100} : null
+        ));
+
+        File dir = tmp.newFolder("single-stall");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "single.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/single.bin"),
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertTrue("Expected stall auto-reconnect (>= 2 requests), got " + recordedRequests.size(),
+                recordedRequests.size() >= 2);
+
+        Map<String, String> retryReq = recordedRequests.get(1);
+        String range = retryReq.get("range");
+        assertNotNull("Retry request must resume with Range header", range);
+        assertTrue("Unexpected Range header: " + range, range.startsWith("bytes=") && range.endsWith("-"));
+        long resumedOffset = Long.parseLong(range.substring("bytes=".length(), range.length() - 1));
+        assertTrue("Must resume from >0 bytes without losing prior progress, offset=" + resumedOffset,
+                resumedOffset > 0L && resumedOffset < data.length);
+        assertEquals("Retry after low-speed stall must force fresh TCP connection via Connection: close",
+                "close", retryReq.get("connection"));
+    }
+
+    @Test
+    public void segmentedDownloadAutoReconnectsOnThrottledSegmentWithoutLosingBytes() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                150L,
+                100L,
+                new long[]{400L, 800L, 1_600L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        byte[] data = pattern(256 * 1024, 43);
+        String hash = sha256(data);
+        AtomicInteger seg0Hits = new AtomicInteger(0);
+        AtomicInteger seg1Hits = new AtomicInteger(0);
+        int midpoint = data.length / 2;
+
+        // Throttle FIRST request for BOTH segment 0 (probe 206!) AND segment 1 (runSegmentLoop!),
+        // then serve their retries at full speed!
+        routes.put("/segmented.bin", new Resource(
+                data,
+                "\"etag-seg\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> {
+                    String range = headers.get("range");
+                    if (range != null && range.startsWith("bytes=")) {
+                        String spec = range.substring("bytes=".length());
+                        long start = Long.parseLong(spec.substring(0, spec.indexOf('-')));
+                        if (start < midpoint) {
+                            return seg0Hits.getAndIncrement() == 0 ? new int[]{400, 100} : null;
+                        } else {
+                            return seg1Hits.getAndIncrement() == 0 ? new int[]{400, 100} : null;
+                        }
+                    }
+                    return null;
+                }
+        ));
+
+        File dir = tmp.newFolder("seg-stall");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "segmented.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/segmented.bin"),
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE,
+                2,
+                64 * 1024L
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertTrue("Probe segment 0 should have reconnected after stall", seg0Hits.get() >= 2);
+        assertTrue("Worker segment 1 should have reconnected after stall", seg1Hits.get() >= 2);
+
+        boolean foundSeg0FreshRetry = false;
+        boolean foundSeg1FreshRetry = false;
+        for (Map<String, String> req : recordedRequests) {
+            String range = req.get("range");
+            if (range == null || !range.startsWith("bytes=")) continue;
+            if (!"close".equals(req.get("connection"))) continue;
+            String spec = range.substring("bytes=".length());
+            int dash = spec.indexOf('-');
+            long start = Long.parseLong(spec.substring(0, dash));
+            long end = Long.parseLong(spec.substring(dash + 1));
+            if (end == midpoint - 1 && start > 0L) {
+                foundSeg0FreshRetry = true;
+            }
+            if (end == data.length - 1 && start > midpoint) {
+                foundSeg1FreshRetry = true;
+            }
+        }
+        assertTrue("Segment 0 retry must advance offset and send Connection: close", foundSeg0FreshRetry);
+        assertTrue("Segment 1 retry must advance offset and send Connection: close", foundSeg1FreshRetry);
+    }
+
+    @Test
+    public void nonResumableHashlessStreamWithoutStrongEtagDoesNotAbortOnLowSpeed() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                100L,
+                100L,
+                new long[]{300L, 600L, 1_200L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        // 4 KiB at ~4 KB/s takes ~1.0s — well past 100ms grace + 300ms stall window!
+        byte[] data = pattern(4 * 1024, 91);
+        routes.put("/hashless-weak.bin", new Resource(
+                data,
+                "W/\"weak-etag\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dir = tmp.newFolder("hashless-no-abort");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "hashless-weak.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/hashless-weak.bin"),
+                part,
+                data.length,
+                null,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertEquals("Non-resumable hashless stream without strong ETag must NOT abort on low speed",
+                1, recordedRequests.size());
+    }
+
+    @Test
+    public void serverWithAcceptRangesNoneDoesNotAbortOnLowSpeed() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                100L,
+                100L,
+                new long[]{300L, 600L, 1_200L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        byte[] data = pattern(4 * 1024, 105);
+        String hash = sha256(data);
+        routes.put("/no-range.bin", new Resource(
+                data,
+                "\"etag-no-range\"",
+                "none",
+                false,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dir = tmp.newFolder("no-range-no-abort");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "no-range.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/no-range.bin"),
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertEquals("Accept-Ranges: none stream must NOT abort on low speed",
+                1, recordedRequests.size());
+    }
+
+    @Test
+    public void genuinelySlowNetworkBacksOffAndFinishesAfterThreeUnrecoveredStalls() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                100L,
+                100L,
+                new long[]{250L, 400L, 600L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 30L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        // 12 KiB at ~4 KB/s (~3s total): stalls 3 times (~0.35s, ~0.5s, ~0.7s -> ~6 KiB),
+        // then 4th connection disables low-speed abort and finishes remaining ~6 KiB cleanly!
+        byte[] data = pattern(12 * 1024, 211);
+        String hash = sha256(data);
+        routes.put("/slow-forever.bin", new Resource(
+                data,
+                "\"etag-slow\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dir = tmp.newFolder("genuinely-slow");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "slow-forever.bin.part");
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                localUrl("/slow-forever.bin"),
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertEquals("Expected 3 adaptive stall reconnects followed by 4th connection completing without abort",
+                4, recordedRequests.size());
+    }
+}
