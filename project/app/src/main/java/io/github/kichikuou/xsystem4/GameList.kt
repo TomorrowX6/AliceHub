@@ -142,7 +142,8 @@ data class Item @JvmOverloads constructor(
                     cachedHasExplicitNonCnEdition = GameCatalog.hasExplicitNonChineseEdition(dir, files)
                 }
             }
-            val ini = if (iniExists) System40Ini.parse(iniFile) else System40Ini(null, null)
+            val rawIniBytes = if (iniExists) runCatching { iniFile.readBytes() }.getOrNull() else null
+            val ini = if (rawIniBytes != null) System40Ini.parse(rawIniBytes) else System40Ini(null, null)
             val earlyClassifiedId = GameCatalog.classifyGameRootDir(dir, children)
             val isBuiltInEarly = earlyClassifiedId != null && GameCatalog.isBuiltInGameId(earlyClassifiedId)
             val fallbackSys3Name = if (isSys3x) {
@@ -191,12 +192,24 @@ data class Item @JvmOverloads constructor(
                 }
             }
             val launchTarget = System4BootEntry.resolveLaunchTarget(context, dir, files)
-            val savedir = resolveSaveDirForTarget(context, dir, launchTarget, files, iniFile, ini)
+            val savedir = resolveSaveDirForTarget(context, dir, launchTarget, files, iniFile, rawIniBytes)
             if (!savedir.isDirectory) {
                 savedir.mkdirs()
             }
             val detectedMod = detectInstalledMod(dir, ini, files)
-            val modMeta = InstalledModInfo.readOrInfer(dir, ini, files, knownHasMod = detectedMod)
+            val modDetectorPrimaryIni = files.firstOrNull { it.name == "System40.ini" }
+                ?: files.firstOrNull { it.name == "AliceStart.ini" }
+                ?: files.firstOrNull {
+                    it.name.equals("System40.ini", ignoreCase = true) ||
+                        it.name.equals("AliceStart.ini", ignoreCase = true)
+                }
+            val launchMatchesModDetectorIni = iniExists &&
+                (modDetectorPrimaryIni == null || iniFile.name == modDetectorPrimaryIni.name)
+            val modMeta = if (launchMatchesModDetectorIni) {
+                InstalledModInfo.readOrInfer(dir, ini, files, knownHasMod = detectedMod)
+            } else {
+                InstalledModInfo.readOrInfer(dir, parsedIni = null, prelistedFiles = files, knownHasMod = null)
+            }
             val hasModMarker = modMeta != null || detectedMod
             val rawName = effectiveGameName.replace("兰斯１０", "兰斯10")
             val displayName = if (hasModMarker) {
@@ -294,16 +307,16 @@ data class Item @JvmOverloads constructor(
             gameDir: File,
             target: File,
             prelistedFiles: List<File>? = null,
-            preParsedIniFile: File? = null,
-            preParsedIni: System40Ini? = null
+            preReadIniFile: File? = null,
+            preReadIniBytes: ByteArray? = null
         ): String {
             val base = LinkedGameStorage.resolveSaveDirBaseName(context, gameDir)
             val suffix = if (System4BootEntry.usesDaiSengokuSaveFolder(
                     gameDir,
                     target,
                     prelistedFiles,
-                    preParsedIniFile,
-                    preParsedIni
+                    preReadIniFile,
+                    preReadIniBytes
                 )
             ) {
                 DAISENGOKU_SAVE_DIR_SUFFIX
@@ -321,11 +334,11 @@ data class Item @JvmOverloads constructor(
             gameDir: File,
             target: File,
             prelistedFiles: List<File>?,
-            preParsedIniFile: File?,
-            preParsedIni: System40Ini?
+            preReadIniFile: File?,
+            preReadIniBytes: ByteArray?
         ): File = AppStorage.saveDir(
             context,
-            saveDirName(context, gameDir, target, prelistedFiles, preParsedIniFile, preParsedIni)
+            saveDirName(context, gameDir, target, prelistedFiles, preReadIniFile, preReadIniBytes)
         )
 
         fun resolveSaveDir(context: Context, gameDir: File): File =
@@ -1426,6 +1439,7 @@ class GameList internal constructor(activity: Activity, initialScanAsync: Boolea
                     val newSnap = HashMap<String, DirSignature>(scannedEntries.size)
                     val listedByPath = HashMap<String, Array<out File>>(scannedEntries.size)
                     var linkedFlagChanged = false
+                    var needsItemRevalidation = false
                     for (entry in scannedEntries) {
                         val path = entry.dir
                         val children = path.listFiles().orEmpty()
@@ -1440,11 +1454,15 @@ class GameList internal constructor(activity: Activity, initialScanAsync: Boolea
                         if (existing != null && existing.isLinked != entry.isLinked) {
                             linkedFlagChanged = true
                         }
+                        if (existing != null && (existing.error != null || (existing.icon != null && !existing.icon.isFile))) {
+                            needsItemRevalidation = true
+                        }
                         val saveDir = existing?.savedir ?: resolveSaveDirFor(path)
                         val bootEntry = System4BootEntry.getSelectedEntry(appContext, path)
                         newSnap[path.absolutePath] = computeDirSignature(path, saveDir, bootEntry, children)
                     }
                     val itemsUnchanged = !linkedFlagChanged &&
+                        !needsItemRevalidation &&
                         newSnap == prevSnap &&
                         newSnap.size == existingByPath.size
                     if (itemsUnchanged && newRootPaths == prevRoots) {
@@ -1458,17 +1476,25 @@ class GameList internal constructor(activity: Activity, initialScanAsync: Boolea
                         val homedir = entry.homedir
                         val key = dir.absolutePath
                         val prevItem = existingByPath[key]
-                        if (prevItem != null && prevItem.isLinked == entry.isLinked && prevSnap[key] == newSnap[key]) {
-                            rebuilt.add(prevItem)
+                        val prevIconMissing = prevItem?.icon != null && !prevItem.icon.isFile
+                        val prevReusable = prevItem != null &&
+                            prevItem.isLinked == entry.isLinked &&
+                            prevItem.error == null &&
+                            !prevIconMissing &&
+                            prevSnap[key] == newSnap[key]
+                        if (prevReusable) {
+                            rebuilt.add(prevItem!!)
                         } else {
                             val children = listedByPath[key]
                             val rebuiltItem = Item.fromDirectory(dir, homedir, ctx, isLinked = entry.isLinked, prelistedChildren = children)
                             rebuilt.add(rebuiltItem)
-                            if (prevItem != rebuiltItem ||
+                            if (prevIconMissing ||
+                                prevItem != rebuiltItem ||
                                 prevItem.cachedClassifiedId != rebuiltItem.cachedClassifiedId ||
                                 prevItem.cachedEngine != rebuiltItem.cachedEngine ||
                                 prevItem.cachedHasMod != rebuiltItem.cachedHasMod ||
                                 prevItem.cachedModInfo != rebuiltItem.cachedModInfo ||
+                                prevItem.cachedIconFingerprint != rebuiltItem.cachedIconFingerprint ||
                                 prevItem.cachedHasLocalCnMarkers != rebuiltItem.cachedHasLocalCnMarkers ||
                                 prevItem.cachedHasExplicitNonCnEdition != rebuiltItem.cachedHasExplicitNonCnEdition
                             ) {

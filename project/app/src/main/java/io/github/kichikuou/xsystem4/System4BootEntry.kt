@@ -175,6 +175,10 @@ object System4BootEntry {
     @JvmStatic
     fun iniUsesDaiSengokuSaveFolder(iniFile: File): Boolean? {
         val raw = readBoundedFile(iniFile) ?: return null
+        return iniUsesDaiSengokuSaveFolder(raw)
+    }
+
+    internal fun iniUsesDaiSengokuSaveFolder(raw: ByteArray): Boolean {
         val text = (runCatching { String(raw, Charsets.UTF_8) }.getOrNull()
             ?: String(raw, Charsets.ISO_8859_1)).removePrefix("\uFEFF")
         for (rawLine in text.lineSequence()) {
@@ -207,13 +211,13 @@ object System4BootEntry {
 
     @JvmStatic
     fun usesDaiSengokuSaveFolder(gameDir: File): Boolean =
-        usesDaiSengokuSaveFolder(gameDir, prelistedFiles = null, preParsedIniFile = null, preParsedIni = null)
+        usesDaiSengokuSaveFolder(gameDir, prelistedFiles = null, preReadIniFile = null, preReadIniBytes = null)
 
     internal fun usesDaiSengokuSaveFolder(
         gameDir: File,
         prelistedFiles: List<File>?,
-        preParsedIniFile: File? = null,
-        preParsedIni: System40Ini? = null
+        preReadIniFile: File? = null,
+        preReadIniBytes: ByteArray? = null
     ): Boolean {
         val candidates = prelistedFiles ?: gameDir.listFiles()?.filter { it.isFile }.orEmpty()
         for (fileName in listOf("System40.ini", "AliceStart.ini")) {
@@ -221,8 +225,11 @@ object System4BootEntry {
                 ?: candidates.firstOrNull { it.name.equals(fileName, ignoreCase = true) && !it.name.startsWith(".") }
                 ?: continue
             if (!isRegularNonSymlink(iniFile)) continue
-            if (preParsedIniFile != null && preParsedIni != null && iniFile.name == preParsedIniFile.name) {
-                return preParsedIni.SaveFolder?.equals("SaveDataDSR", ignoreCase = true) == true
+            if (preReadIniFile != null && preReadIniBytes != null &&
+                preReadIniBytes.size <= MAX_INI_BYTES &&
+                iniFile.name == preReadIniFile.name
+            ) {
+                return iniUsesDaiSengokuSaveFolder(preReadIniBytes)
             }
             val usesDsr = iniUsesDaiSengokuSaveFolder(iniFile)
             if (usesDsr != null) return usesDsr
@@ -232,24 +239,26 @@ object System4BootEntry {
 
     @JvmStatic
     fun usesDaiSengokuSaveFolder(gameDir: File, target: File): Boolean =
-        usesDaiSengokuSaveFolder(gameDir, target, prelistedFiles = null, preParsedIniFile = null, preParsedIni = null)
+        usesDaiSengokuSaveFolder(gameDir, target, prelistedFiles = null, preReadIniFile = null, preReadIniBytes = null)
 
     internal fun usesDaiSengokuSaveFolder(
         gameDir: File,
         target: File,
         prelistedFiles: List<File>?,
-        preParsedIniFile: File? = null,
-        preParsedIni: System40Ini? = null
+        preReadIniFile: File? = null,
+        preReadIniBytes: ByteArray? = null
     ): Boolean {
         if (target.path == gameDir.path || canonicalOrAbsolute(target) == canonicalOrAbsolute(gameDir)) {
-            return usesDaiSengokuSaveFolder(gameDir, prelistedFiles, preParsedIniFile, preParsedIni)
+            return usesDaiSengokuSaveFolder(gameDir, prelistedFiles, preReadIniFile, preReadIniBytes)
         }
         val lower = target.name.lowercase(Locale.ROOT)
         return if (lower.endsWith(".ini") || lower == "alicestart.chs") {
-            if (preParsedIniFile != null && preParsedIni != null && target.name == preParsedIniFile.name &&
+            if (preReadIniFile != null && preReadIniBytes != null &&
+                preReadIniBytes.size <= MAX_INI_BYTES &&
+                target.name == preReadIniFile.name &&
                 isRegularNonSymlink(target)
             ) {
-                preParsedIni.SaveFolder?.equals("SaveDataDSR", ignoreCase = true) == true
+                iniUsesDaiSengokuSaveFolder(preReadIniBytes)
             } else {
                 iniUsesDaiSengokuSaveFolder(target) == true
             }

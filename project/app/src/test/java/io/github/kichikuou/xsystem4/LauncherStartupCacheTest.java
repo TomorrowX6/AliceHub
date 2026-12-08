@@ -206,6 +206,124 @@ public class LauncherStartupCacheTest {
         assertNotEquals("Selected boot entry change must invalidate DirSignature", sigDefault, sigCustom);
     }
 
+    @Test
+    public void cachedErrorItemRevalidatesWhenSubfolderScriptIsRestored() throws Exception {
+        File gamesRoot = AppStorage.INSTANCE.gameRoots(host).get(0);
+        assertTrue(gamesRoot.mkdirs() || gamesRoot.isDirectory());
+
+        File dir = createGameDir(gamesRoot, "NestedScriptGame", "CodeName = \"Data/NestedGame.ain\"\n");
+        File dataDir = new File(dir, "Data");
+        assertTrue(dataDir.mkdirs());
+        long origTopMtime = dir.lastModified();
+
+        GameList warm = new GameList(host);
+        assertEquals(1, warm.getSize());
+        assertNotNull("Missing nested script must produce a cached error item", warm.get(0).getError());
+        waitForCacheFile(host);
+        warm.close();
+
+        // Restore script inside existing subfolder without modifying INI or top-level dir mtime.
+        assertTrue(new File(dataDir, "NestedGame.ain").createNewFile());
+        dir.setLastModified(origTopMtime);
+
+        GameList cold = new GameList(host, true);
+        assertEquals(1, cold.getSize());
+        assertNotNull(cold.get(0).getError());
+
+        CountDownLatch changed = new CountDownLatch(1);
+        cold.syncFromDiskAsync(() -> {
+            changed.countDown();
+            return kotlin.Unit.INSTANCE;
+        });
+
+        long deadline = System.currentTimeMillis() + 5_000L;
+        while (!cold.getHasCompletedInitialDiskScan$app_debug() && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(20L);
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertTrue("Revalidated error item should notify UI", changed.await(1, TimeUnit.SECONDS));
+        assertNull("Restored nested script must clear cached error", cold.get(0).getError());
+        assertEquals("NestedGame", cold.get(0).getName());
+        cold.close();
+    }
+
+    @Test
+    public void hashCommentedSaveDataDsrMatchesLaunchSaveDirectory() throws Exception {
+        File root = new File(host.getFilesDir(), "hash_comment_dsr_test");
+        File dir = createGameDir(
+                root,
+                "SengokuHash",
+                "GameName = \"战国兰斯\"\nSaveFolder = \"SaveDataDSR\" # separate mod saves\n",
+                "SengokuRance.ain");
+
+        Item item = Item.Companion.fromDirectory(dir, new File(root, ".xsystem4"), host);
+        File launchTarget = System4BootEntry.resolveLaunchTarget(host, dir);
+        File launchSaveDir = Item.Companion.resolveSaveDirForTarget(host, dir, launchTarget);
+
+        assertNotNull(item.getSavedir());
+        assertTrue("Expected __SaveDataDSR suffix", item.getSavedir().getName().endsWith(Item.DAISENGOKU_SAVE_DIR_SUFFIX));
+        assertEquals("Item savedir must match launch savedir for hash-commented SaveFolder", launchSaveDir, item.getSavedir());
+    }
+
+    @Test
+    public void dualIniHaruStillInfersModFromSystem40Ini() throws Exception {
+        File root = new File(host.getFilesDir(), "dual_ini_mod_test");
+        File dir = createGameDir(
+                root,
+                "HaruDual",
+                "GameName = \"兰斯10 日不落 v2.0\"\nSaveFolder = \"ModSaveData\"\n",
+                "haru_c.ain");
+        Files.write(
+                new File(dir, "AliceStart2.ini").toPath(),
+                "GameName = \"HaruCN\"\nCodeName = \"haru_c.ain\"\n".getBytes(StandardCharsets.UTF_8));
+
+        Item item = Item.Companion.fromDirectory(dir, new File(root, ".xsystem4"), host);
+        assertEquals(Boolean.TRUE, item.getCachedHasMod$app_debug());
+        assertNotNull("Mod metadata should still be inferred from System40.ini when launch selects AliceStart2.ini",
+                item.getCachedModInfo$app_debug());
+    }
+
+    @Test
+    public void inPlaceCustomIconOverwriteFiresSyncChangeCallback() throws Exception {
+        File gamesRoot = AppStorage.INSTANCE.gameRoots(host).get(0);
+        assertTrue(gamesRoot.mkdirs() || gamesRoot.isDirectory());
+
+        File dir = createGameDir(gamesRoot, "CustomIconGame", "GameName = \"CustomIcon\"\n", "CustomIcon.ain");
+        File ico = new File(dir, "custom.ico");
+        Files.write(ico.toPath(), new byte[]{0, 0, 1, 0, 1, 0});
+        ico.setLastModified(1_000_000L);
+
+        GameList warm = new GameList(host);
+        assertEquals(1, warm.getSize());
+        String fpBefore = warm.get(0).iconFingerprint$app_debug();
+        waitForCacheFile(host);
+        warm.close();
+
+        // Overwrite custom .ico in place with different content/length.
+        Files.write(ico.toPath(), new byte[]{0, 0, 1, 0, 1, 0, 9, 9, 9, 9});
+        ico.setLastModified(1_002_000L);
+
+        GameList cold = new GameList(host, true);
+        CountDownLatch changed = new CountDownLatch(1);
+        cold.syncFromDiskAsync(() -> {
+            changed.countDown();
+            return kotlin.Unit.INSTANCE;
+        });
+
+        long deadline = System.currentTimeMillis() + 5_000L;
+        while (!cold.getHasCompletedInitialDiskScan$app_debug() && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(20L);
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertTrue("In-place .ico overwrite must trigger sync callback", changed.await(1, TimeUnit.SECONDS));
+        assertNotEquals(fpBefore, cold.get(0).iconFingerprint$app_debug());
+        cold.close();
+    }
+
     private static void deleteRecursively(File f) {
         if (f == null || !f.exists()) return;
         File[] children = f.listFiles();

@@ -91,6 +91,8 @@ internal object ErrorReportKit {
 
     private var activeStandaloneDialog: Dialog? = null
     private val pendingCrashCheckInFlight = AtomicBoolean(false)
+    @Volatile
+    private var latestCrashCheckHostRef: java.lang.ref.WeakReference<Activity>? = null
     private val crashScanExecutor by lazy {
         Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "AliceHub crash scan").apply { isDaemon = true }
@@ -204,6 +206,7 @@ internal object ErrorReportKit {
     fun checkAndShowPendingCrash(activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (activeStandaloneDialog?.isShowing == true) return
+        latestCrashCheckHostRef = java.lang.ref.WeakReference(activity)
         if (!pendingCrashCheckInFlight.compareAndSet(false, true)) return
 
         val appCtx = activity.applicationContext
@@ -212,14 +215,15 @@ internal object ErrorReportKit {
             try {
                 if (isGameProcessRunning(appCtx)) return@execute
                 val (targetFile, newestEffectiveTime) = findPendingCrashFile(appCtx) ?: return@execute
-                val now = System.currentTimeMillis()
-                val seenMtime = readSeenCrashMtime(appCtx)
-                writeSeenCrashMtime(appCtx, maxOf(seenMtime, now, minOf(newestEffectiveTime, now + 60_000L)))
                 val report = buildFromLogFile(appCtx, targetFile)
                 Handler(Looper.getMainLooper()).post {
-                    val host = activityRef.get() ?: return@post
-                    if (host.isFinishing || host.isDestroyed) return@post
+                    val primary = activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                    val host = primary ?: latestCrashCheckHostRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                        ?: return@post
                     if (activeStandaloneDialog?.isShowing == true) return@post
+                    val now = System.currentTimeMillis()
+                    val seenMtime = readSeenCrashMtime(appCtx)
+                    writeSeenCrashMtime(appCtx, maxOf(seenMtime, now, minOf(newestEffectiveTime, now + 60_000L)))
                     showReportDialog(host, report)
                 }
             } catch (t: Throwable) {
