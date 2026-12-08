@@ -459,6 +459,8 @@ struct vm_pointer *heap = NULL;
 
 static struct page *g_heap_pages[4096];
 static int g_next_heap_slot = 1;
+int g_delete_page_vars_calls = 0;
+int g_free_page_calls = 0;
 
 struct page *alloc_page(enum page_type type, int type_index, int nr_vars) {
     struct page *p = calloc(1, sizeof(*p) + (size_t)nr_vars * sizeof(union vm_value));
@@ -468,8 +470,31 @@ struct page *alloc_page(enum page_type type, int type_index, int nr_vars) {
     return p;
 }
 struct page *copy_page(struct page *p) { (void)p; return NULL; }
-void free_page(struct page *p) { free(p); }
-void delete_page_vars(struct page *p) { (void)p; }
+void free_page(struct page *p) {
+    if (p) {
+        g_free_page_calls++;
+        free(p);
+    }
+}
+void delete_page_vars(struct page *p) {
+    if (!p) return;
+    g_delete_page_vars_calls++;
+    if (p->type == STRUCT_PAGE && ain) {
+        struct ain_struct *s = &ain->structures[p->index];
+        for (int i = 0; i < p->nr_vars && i < s->nr_members; i++) {
+            enum ain_data_type t = s->members[i].type.data;
+            if (t == AIN_STRUCT || t == AIN_ARRAY_STRUCT) {
+                int slot = p->values[i].i;
+                if (slot > 0 && slot < 4096 && g_heap_pages[slot]) {
+                    struct page *child = g_heap_pages[slot];
+                    g_heap_pages[slot] = NULL;
+                    delete_page_vars(child);
+                    free_page(child);
+                }
+            }
+        }
+    }
+}
 void delete_page(int slot) {
     if (slot > 0 && slot < 4096 && g_heap_pages[slot]) {
         free(g_heap_pages[slot]);
@@ -527,6 +552,8 @@ extern int g_renderer_create_calls;
 extern int g_renderer_free_calls;
 extern int g_render_calls;
 extern int g_post_calls;
+extern int g_delete_page_vars_calls;
+extern int g_free_page_calls;
 extern struct sact_sprite *g_sprites[8];
 
 static int add_struct_with_members(struct ain *a, const char *name,
@@ -567,6 +594,27 @@ static struct page *make_dungeon_page(int dungeon_struct_no, int dsd_struct_no, 
     struct page *dungeon = alloc_page(STRUCT_PAGE, dungeon_struct_no, 1);
     dungeon->values[0].i = heap_alloc_page(dsd);
     return dungeon;
+}
+
+static void write_custom_dsd(int id, struct page *dsd_page, size_t trailing_bytes) {
+    struct buffer w;
+    buffer_init(&w, NULL, 0);
+    buffer_write_int32(&w, 0);
+    buffer_write_int32(&w, 0);
+    buffer_write_int32(&w, 0);
+    buffer_write_int32(&w, 0);
+    buffer_write_int32(&w, 0x20);
+    size_t data_size_loc = reserve_int32(&w);
+    buffer_write_int32(&w, 0);
+    buffer_write_int32(&w, 0);
+    write_struct(&w, dsd_page, true);
+    for (size_t i = 0; i < trailing_bytes; i++)
+        buffer_write_int8(&w, 0);
+    buffer_write_int32_at(&w, data_size_loc, (uint32_t)(w.index - 0x20));
+    char *path = dungeon_data_path(id);
+    assert(file_write(path, w.buf, w.index));
+    free(path);
+    free(w.buf);
 }
 
 static struct dungeon_context *attach_drawfield_sprite(struct sact_sprite *sp, int slot) {
@@ -710,6 +758,40 @@ int main(int argc, char **argv) {
     assert(ctx3->renderer != NULL);
     assert(g_renderer_create_calls == creates_before + 1);
     assert(ctx3->loaded == true);
+
+    // ------------------------------------------------------------------
+    // C2. Rejected DungeonDataLoad must preserve active metadata AND dungeon cells,
+    //     and release temporary m_dsd + nested pages cleanly.
+    // ------------------------------------------------------------------
+    dgn_cell_at(ctx3->dgn, 3, 1, 4)->floor = 42;
+    struct page *bad_dim_page = make_dungeon_page(dungeon_no, dsd_no, xyz_no, 0, 3, 16);
+    assert(PastelChime2_DungeonDataSave(8, &bad_dim_page));
+    struct page *small_page = make_dungeon_page(dungeon_no, dsd_no, xyz_no, 4, 1, 4);
+    struct page *small_dsd = heap_get_page(small_page->values[0].i);
+    write_custom_dsd(9, small_dsd, 10);   // truncated cell payload (< 1 + 128 bytes)
+    write_custom_dsd(10, small_dsd, 129); // cell count mismatch (1 cell vs 16 expected)
+
+    int orig_m_dsd_slot = dungeon_page->values[0].i;
+    struct dgn *orig_dgn = ctx3->dgn;
+    for (int bad_id = 8; bad_id <= 10; bad_id++) {
+        int del_before = g_delete_page_vars_calls;
+        int free_before = g_free_page_calls;
+        assert(!PastelChime2_DungeonDataLoad(bad_id, &dungeon_page));
+        // Temporary m_dsd AND its nested xyzMapSize struct were freed.
+        assert(g_delete_page_vars_calls >= del_before + 2);
+        assert(g_free_page_calls >= free_before + 2);
+        // Active dungeon metadata is completely preserved.
+        assert(dungeon_page->values[0].i == orig_m_dsd_slot);
+        struct page *cur_dsd = heap_get_page(orig_m_dsd_slot);
+        struct page *cur_xyz = heap_get_page(cur_dsd->values[0].i);
+        assert(cur_xyz->values[0].i == 16 && cur_xyz->values[1].i == 3 && cur_xyz->values[2].i == 16);
+        // Active dungeon cells and loaded state are completely preserved.
+        assert(ctx3->dgn == orig_dgn);
+        assert(ctx3->dgn->size_x == 16 && ctx3->dgn->size_y == 3 && ctx3->dgn->size_z == 16);
+        assert(dgn_cell_at(ctx3->dgn, 3, 1, 4)->floor == 42);
+        assert(dgn_cell_at(ctx3->dgn, 1, 1, 1)->walked == 1);
+        assert(ctx3->loaded == true);
+    }
 
     // Corrupt dungeon_load_dungeon clears ctx->dgn and resets ctx->loaded = false.
     assert(!dungeon_load_dungeon(ctx3, "Dungeon/corrupt.dgn", 0));
