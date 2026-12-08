@@ -460,7 +460,7 @@ static void select_sc_ttc_face(const char *path, FT_Face *face_io) {
 	}
 
 	FT_Long num_faces = cur->num_faces;
-	FT_Long best_idx = is_sc_face_name(cur->family_name) ? cur->face_index : -1;
+	FT_Long best_idx = -1;
 	for (FT_Long i = 1; i < num_faces; i++) {
 		FT_StreamRec stream;
 		memset(&stream, 0, sizeof(stream));

@@ -772,6 +772,101 @@ int main(void) {{
             )
             self.assertIn("PASS: N8 dri.c O(1) startup", res.stdout)
 
+    def test_n8_ald_overlay_malformed_interior_falls_back_to_base(self):
+        with tempfile.TemporaryDirectory(prefix="n8_ald_ov_") as td:
+            td_path = Path(td)
+            (td_path / "config.h").write_text('#define VERSION "1.7.3"\n#define ENABLE_SDL 1\n', encoding="utf-8")
+
+            base_bytes = build_ald([
+                (0, "BASE0.CG", b"BASE_PAYLOAD_ZERO"),
+                (1, "BASE1.CG", b"BASE_PAYLOAD_MIDDLE_SAFE"),
+                (2, "BASE2.CG", b"BASE_PAYLOAD_TWO"),
+            ])
+            ov_raw = bytearray(build_ald([
+                (0, "OV0.CG", b"OVERLAY_ZERO"),
+                (1, "OV1.CG", b"OVERLAY_BROKEN_MID"),
+                (2, "OV2.CG", b"OVERLAY_TWO"),
+            ]))
+            # Corrupt interior entry 1 header (ptr=4 < 8) while boundary entries 0 and 2 remain valid!
+            mid_off = (ov_raw[2 * 3] | (ov_raw[2 * 3 + 1] << 8) | (ov_raw[2 * 3 + 2] << 16)) << 8
+            struct.pack_into("<II", ov_raw, mid_off, 4, 16)
+
+            base_path = td_path / "base.ald"
+            ov_path = td_path / "overlay.ald"
+            base_path.write_bytes(base_bytes)
+            ov_path.write_bytes(bytes(ov_raw))
+
+            harness = f"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ald_manager.h"
+
+extern void ald_fini(void);
+void sys_message(int lv, char *format, ...) {{ (void)lv; (void)format; }}
+void sys_error(char *format, ...) {{ (void)format; abort(); }}
+void sys_show_message_box(int type, const char *title, const char *msg) {{ (void)type; (void)title; (void)msg; }}
+
+static void check_mode(bool base_mmap, bool ov_mmap) {{
+    const char *base_files[1] = {{ "{base_path}" }};
+    ald_init(DRIFILE_CG, base_files, 1, base_mmap);
+    ald_init_overlay(DRIFILE_CG, "{ov_path}", ov_mmap);
+
+    // Entry 0: valid overlay overrides base
+    dridata *d0 = ald_getdata(DRIFILE_CG, 0);
+    assert(d0 != NULL && d0->size == (int)strlen("OVERLAY_ZERO"));
+    assert(memcmp(d0->data, "OVERLAY_ZERO", (size_t)d0->size) == 0);
+    ald_freedata(d0);
+
+    // Entry 2: valid overlay overrides base
+    dridata *d2 = ald_getdata(DRIFILE_CG, 2);
+    assert(d2 != NULL && d2->size == (int)strlen("OVERLAY_TWO"));
+    assert(memcmp(d2->data, "OVERLAY_TWO", (size_t)d2->size) == 0);
+    ald_freedata(d2);
+
+    // Entry 1: malformed interior overlay header MUST fall back to base entry 1!
+    for (int iter = 0; iter < 3; iter++) {{
+        dridata *d1 = ald_getdata(DRIFILE_CG, 1);
+        assert(d1 != NULL && d1->size == (int)strlen("BASE_PAYLOAD_MIDDLE_SAFE"));
+        assert(memcmp(d1->data, "BASE_PAYLOAD_MIDDLE_SAFE", (size_t)d1->size) == 0);
+        ald_freedata(d1);
+    }}
+
+    ald_fini();
+}}
+
+int main(void) {{
+    check_mode(false, false);
+    check_mode(true, true);
+    check_mode(false, true);
+    check_mode(true, false);
+    puts("PASS: N8 ald_getdata overlay malformed interior falls back to base (all 4 mmap/cache combos)");
+    return 0;
+}}
+"""
+            res = run_c_binary(
+                harness,
+                [
+                    X35_ROOT / "src/dri.c",
+                    X35_ROOT / "src/ald_manager.c",
+                    X35_ROOT / "src/cache.c",
+                    X35_ROOT / "src/mmap.c",
+                ],
+                cflags=[
+                    "-DALICEHUB_IOS",
+                    "-DXSYSTEM35_SDL_VERSION=2",
+                    f"-I{td_path}",
+                    f"-I{X35_ROOT / 'src'}",
+                    *pkg_flags("sdl2"),
+                ],
+                ldflags=["-lm"],
+                asan=True,
+            )
+            self.assertIn("PASS: N8 ald_getdata overlay malformed interior", res.stdout)
+
     # ------------------------------------------------------------------
     # N9a: xsystem35/src/ecopy.c direct pixel copy exact equivalence
     # ------------------------------------------------------------------
@@ -1517,9 +1612,50 @@ int main(void) {{
     assert(!fc_exists("rancesave01.asd"));
     assert(fc_exists("rancesave01.asd."));
 
+    // 6. Multiple case variants: exact match takes precedence, and non-exact lookup matches
+    //    the exact first readdir() entry deterministically (matching pre-cache linear scan).
+    char vdir[512];
+    snprintf(vdir, sizeof(vdir), "%s/variants", "{save_dir}");
+    assert(mkdir_p(vdir) == 0);
+    char vp1[560], vp2[560], vp_query[560];
+    snprintf(vp1, sizeof(vp1), "%s/Rance4SA.asd", vdir);
+    snprintf(vp2, sizeof(vp2), "%s/Rance4sA.asd", vdir);
+    FILE *vf1 = fopen(vp1, "wb"); assert(vf1); fputs("V1", vf1); fclose(vf1);
+    FILE *vf2 = fopen(vp2, "wb"); assert(vf2); fputs("V2", vf2); fclose(vf2);
+
+    // Record the first readdir() match in raw directory order
+    char expected_first[64] = "";
+    DIR *vd = __real_opendir(vdir);
+    assert(vd != NULL);
+    struct dirent *de;
+    while ((de = readdir(vd)) != NULL) {{
+        if (strcasecmp(de->d_name, "rance4sa.asd") == 0) {{
+            snprintf(expected_first, sizeof(expected_first), "%s", de->d_name);
+            break;
+        }}
+    }}
+    closedir(vd);
+    assert(expected_first[0] != '\\0');
+
+    // Non-exact query returns the exact first readdir() match
+    snprintf(vp_query, sizeof(vp_query), "%s/rance4sa.asd", vdir);
+    char *resolved = fc_resolve_existing_path(vp_query);
+    assert(resolved != NULL);
+    const char *rbase = strrchr(resolved, '/');
+    assert(rbase != NULL && strcmp(rbase + 1, expected_first) == 0);
+    free(resolved);
+
+    // Exact queries for each variant always return their own exact path
+    char *res_v1 = fc_resolve_existing_path(vp1);
+    char *res_v2 = fc_resolve_existing_path(vp2);
+    assert(res_v1 != NULL && strcmp(res_v1, vp1) == 0);
+    assert(res_v2 != NULL && strcmp(res_v2, vp2) == 0);
+    free(res_v1);
+    free(res_v2);
+
     fc_fini();
     fc_fini(); // idempotent, 0 ASan leaks
-    puts("PASS: N10 filecheck.c dir cache (1 opendir for 75 lookups) & write/delete invalidation");
+    puts("PASS: N10 filecheck.c dir cache (1 opendir for 75 lookups) & write/delete/case-variant order");
     return 0;
 }}
 """
@@ -1536,6 +1672,62 @@ int main(void) {{
                 asan=True,
             )
             self.assertIn("PASS: N10 filecheck.c dir cache", res.stdout)
+
+            # Part 2: Direct unit test of fc_cmp_name_icase + fc_dir_cache_bsearch with explicit
+            # dir_order tie-breaking across multiple case variants (independent of FS readdir order).
+            fc_c = (X35_ROOT / "src/filecheck.c").resolve()
+            harness_bsearch = f"""
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "{fc_c}"
+
+int main(void) {{
+    fc_dir_entry items[5] = {{
+        {{ .name = "alpha.asd",     .dir_order = 0 }},
+        {{ .name = "Rance4SA.asd",  .dir_order = 1 }},
+        {{ .name = "Rance4sA.asd",  .dir_order = 2 }},
+        {{ .name = "RANCE4SA.ASD",  .dir_order = 3 }},
+        {{ .name = "zeta.asd",      .dir_order = 4 }},
+    }};
+    qsort(items, 5, sizeof(items[0]), fc_cmp_name_icase);
+    fc_dir_cache_entry e = {{ .entries = items, .nr_entries = 5 }};
+
+    // Exact matches take precedence regardless of dir_order
+    assert(strcmp(fc_dir_cache_bsearch(&e, "Rance4SA.asd"), "Rance4SA.asd") == 0);
+    assert(strcmp(fc_dir_cache_bsearch(&e, "Rance4sA.asd"), "Rance4sA.asd") == 0);
+    assert(strcmp(fc_dir_cache_bsearch(&e, "RANCE4SA.ASD"), "RANCE4SA.ASD") == 0);
+    // Non-exact match MUST return the lowest dir_order ("Rance4SA.asd", dir_order=1)!
+    assert(strcmp(fc_dir_cache_bsearch(&e, "rance4sa.asd"), "Rance4SA.asd") == 0);
+    assert(strcmp(fc_dir_cache_bsearch(&e, "rAnCe4Sa.AsD"), "Rance4SA.asd") == 0);
+    assert(fc_dir_cache_bsearch(&e, "missing.asd") == NULL);
+
+    // Reverse dir_order -> lowest dir_order switches deterministically to "RANCE4SA.ASD"
+    items[1].dir_order = 30;
+    items[2].dir_order = 20;
+    items[3].dir_order = 10;
+    qsort(items, 5, sizeof(items[0]), fc_cmp_name_icase);
+    assert(strcmp(fc_dir_cache_bsearch(&e, "rance4sa.asd"), "RANCE4SA.ASD") == 0);
+    assert(strcmp(fc_dir_cache_bsearch(&e, "Rance4sA.asd"), "Rance4sA.asd") == 0);
+    puts("PASS: N10 filecheck.c exact precedence + deterministic dir_order tie-break");
+    return 0;
+}}
+"""
+            res_bs = run_c_binary(
+                harness_bsearch,
+                [],
+                cflags=[
+                    "-DXSYSTEM35_SDL_VERSION=2",
+                    f"-I{td_path}",
+                    f"-I{X35_ROOT / 'src'}",
+                    *pkg_flags("sdl2"),
+                ],
+                ldflags=[],
+                asan=True,
+            )
+            self.assertIn("PASS: N10 filecheck.c exact precedence", res_bs.stdout)
 
     # ------------------------------------------------------------------
     # N10e: xsystem35/src/gfx_image.c (gfx_drawImage16) & font.c caches
@@ -1634,6 +1826,12 @@ int main(void) {{
             self.assertIn("PASS: N10 gfx_drawImage16", res_img.stdout)
 
             # Part 2: font.c rw_font_cache sharing + ttc_sc_cache + idempotent ASan-clean font_fini
+            # Also verify select_sc_ttc_face initializes best_idx = -1 (does not let non-mono face 0
+            # wrongly shadow later Unicode SC faces when no SC Mono face exists).
+            select_sc_fn = extract_function_block(X35_ROOT / "src/font.c", "static void select_sc_ttc_face(")
+            self.assertIn("FT_Long best_idx = -1;", select_sc_fn)
+            self.assertNotIn("best_idx = is_sc_face_name", select_sc_fn)
+
             font_c = (X35_ROOT / "src/font.c").resolve()
             harness_font = f"""
 #include <assert.h>

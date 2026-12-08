@@ -208,6 +208,11 @@ FILE *fc_open(const char *fname_utf8, char type) {
 #define FC_DIR_CACHE_MAX 16
 
 typedef struct {
+	char *name;
+	uint32_t dir_order;
+} fc_dir_entry;
+
+typedef struct {
 	char *dir_path;
 	dev_t st_dev;
 	ino_t st_ino;
@@ -217,7 +222,7 @@ typedef struct {
 	int64_t mtime_nsec;
 	int64_t ctime_sec;
 	int64_t ctime_nsec;
-	char **entries;
+	fc_dir_entry *entries;
 	size_t nr_entries;
 	uint64_t last_used;
 } fc_dir_cache_entry;
@@ -248,7 +253,7 @@ static void fc_stat_stamp(const struct stat *st, int64_t *m_sec, int64_t *m_nsec
 static void fc_dir_cache_clear_slot(fc_dir_cache_entry *e) {
 	free(e->dir_path);
 	for (size_t i = 0; i < e->nr_entries; i++)
-		free(e->entries[i]);
+		free(e->entries[i].name);
 	free(e->entries);
 	memset(e, 0, sizeof(*e));
 }
@@ -260,18 +265,36 @@ static void fc_dir_cache_clear_all(void) {
 }
 
 static int fc_cmp_name_icase(const void *a, const void *b) {
-	const char *sa = *(const char *const *)a;
-	const char *sb = *(const char *const *)b;
-	return strcasecmp(sa, sb);
+	const fc_dir_entry *ea = (const fc_dir_entry *)a;
+	const fc_dir_entry *eb = (const fc_dir_entry *)b;
+	int cmp = strcasecmp(ea->name, eb->name);
+	if (cmp != 0)
+		return cmp;
+	if (ea->dir_order < eb->dir_order)
+		return -1;
+	return ea->dir_order > eb->dir_order ? 1 : 0;
 }
 
 static const char *fc_dir_cache_bsearch(const fc_dir_cache_entry *e, const char *name) {
 	size_t lo = 0, hi = e->nr_entries;
 	while (lo < hi) {
 		size_t mid = lo + (hi - lo) / 2;
-		int cmp = strcasecmp(name, e->entries[mid]);
-		if (cmp == 0)
-			return e->entries[mid];
+		int cmp = strcasecmp(name, e->entries[mid].name);
+		if (cmp == 0) {
+			size_t start = mid;
+			while (start > 0 && strcasecmp(name, e->entries[start - 1].name) == 0)
+				start--;
+			size_t end = mid + 1;
+			while (end < e->nr_entries && strcasecmp(name, e->entries[end].name) == 0)
+				end++;
+			// Prefer an exact case match if present; otherwise preserve original readdir order
+			// (entries within an equal strcasecmp range are sorted by ascending dir_order).
+			for (size_t i = start; i < end; i++) {
+				if (strcmp(name, e->entries[i].name) == 0)
+					return e->entries[i].name;
+			}
+			return e->entries[start].name;
+		}
 		if (cmp < 0)
 			hi = mid;
 		else
@@ -287,7 +310,7 @@ static bool fc_dir_cache_populate(fc_dir_cache_entry *slot, const char *dir, con
 		return false;
 	}
 
-	char **entries = NULL;
+	fc_dir_entry *entries = NULL;
 	size_t cnt = 0;
 	size_t cap = 0;
 	struct dirent *entry;
@@ -300,7 +323,7 @@ static bool fc_dir_cache_populate(fc_dir_cache_entry *slot, const char *dir, con
 			break;
 		if (cnt == cap) {
 			size_t new_cap = cap ? cap * 2 : 32;
-			char **tmp = realloc(entries, new_cap * sizeof(*entries));
+			fc_dir_entry *tmp = realloc(entries, new_cap * sizeof(*entries));
 			if (!tmp) {
 				free(copy);
 				break;
@@ -308,7 +331,9 @@ static bool fc_dir_cache_populate(fc_dir_cache_entry *slot, const char *dir, con
 			entries = tmp;
 			cap = new_cap;
 		}
-		entries[cnt++] = copy;
+		entries[cnt].name = copy;
+		entries[cnt].dir_order = (uint32_t)cnt;
+		cnt++;
 	}
 	closedir(d);
 
@@ -318,7 +343,7 @@ static bool fc_dir_cache_populate(fc_dir_cache_entry *slot, const char *dir, con
 	char *dir_copy = strdup(dir);
 	if (!dir_copy) {
 		for (size_t i = 0; i < cnt; i++)
-			free(entries[i]);
+			free(entries[i].name);
 		free(entries);
 		return false;
 	}
