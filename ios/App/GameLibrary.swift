@@ -937,24 +937,33 @@ final class GameLibrary: ObservableObject {
     @Published var error: String?
     private let files = FileManager.default
     private let documents: URL
+    private let trashDirectory: URL
     private var refreshGeneration: Int = 0
     private var refreshInFlight = false
-    private var initialScanInFlight = false
     private var refreshNeedsFollowUp = false
     private var didCleanupStaleDeletes = false
     private var activeRefreshCompletions: [() -> Void] = []
     private var followUpRefreshCompletions: [() -> Void] = []
     private var deletingGameIDs: Set<String> = []
+    private static let trashMarkerName = ".alicehub-delete-marker"
     private static let trashLock = NSLock()
     private static var activeTrashNames: Set<String> = []
     var gamesDirectory: URL { documents.appendingPathComponent("Games", isDirectory: true) }
 
     init(documents: URL? = nil, preloadSynchronously: Bool? = nil) {
-        self.documents = documents ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if let documents {
+            self.documents = documents
+            self.trashDirectory = documents.deletingLastPathComponent()
+                .appendingPathComponent(".alicehub-trash", isDirectory: true)
+        } else {
+            self.documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            self.trashDirectory = appSupport.appendingPathComponent("AliceHubTrash", isDirectory: true)
+        }
         if preloadSynchronously ?? (documents != nil) {
             refresh()
         } else {
-            refreshAsync(isInitialStartup: true)
+            refreshAsync()
         }
     }
 
@@ -1301,35 +1310,45 @@ final class GameLibrary: ObservableObject {
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
 
-    private static func cleanupStaleDeletedDirectories(in directory: URL) {
+    private static func cleanupStaleDeletedDirectories(in trashRoot: URL) {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
-        let candidates = names.filter { $0.hasPrefix(".deleting-") }
-        guard !candidates.isEmpty else { return }
+        guard let entries = try? fm.contentsOfDirectory(
+            at: trashRoot,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+        ) else { return }
+        guard !entries.isEmpty else { return }
         trashLock.lock()
         let active = activeTrashNames
         trashLock.unlock()
-        for name in candidates where !active.contains(name) {
-            try? fm.removeItem(at: directory.appendingPathComponent(name))
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard !active.contains(name) else { continue }
+            guard let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true else { continue }
+            let marker = entry.appendingPathComponent(trashMarkerName)
+            guard let markerValues = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  markerValues.isRegularFile == true, markerValues.isSymbolicLink != true else { continue }
+            try? fm.removeItem(at: entry)
         }
     }
 
     func refresh() {
         refreshGeneration += 1
-        initialScanInFlight = false
         do {
             let scanned = try Self.scanGames(in: gamesDirectory)
             if scanned != games { games = scanned }
         } catch { self.error = error.localizedDescription }
     }
 
-    func refreshAsync(completion: (() -> Void)? = nil) {
-        refreshAsync(isInitialStartup: false, completion: completion)
-    }
-
-    private func refreshAsync(isInitialStartup: Bool, completion: (() -> Void)? = nil) {
+    func refreshAsync(coalesceIfRunning: Bool = false, completion: (() -> Void)? = nil) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshAsync(coalesceIfRunning: coalesceIfRunning, completion: completion)
+            }
+            return
+        }
         if refreshInFlight {
-            if initialScanInFlight {
+            if coalesceIfRunning {
                 if let completion { activeRefreshCompletions.append(completion) }
                 return
             }
@@ -1337,23 +1356,22 @@ final class GameLibrary: ObservableObject {
             if let completion { followUpRefreshCompletions.append(completion) }
             return
         }
-        startAsyncRefresh(isInitialStartup: isInitialStartup,
-                          initialCompletions: completion.map { [$0] } ?? [])
+        startAsyncRefresh(initialCompletions: completion.map { [$0] } ?? [])
     }
 
-    private func startAsyncRefresh(isInitialStartup: Bool, initialCompletions: [() -> Void]) {
+    private func startAsyncRefresh(initialCompletions: [() -> Void]) {
         refreshInFlight = true
-        initialScanInFlight = isInitialStartup
         refreshNeedsFollowUp = false
         activeRefreshCompletions = initialCompletions
         refreshGeneration += 1
         let generation = refreshGeneration
         let directory = gamesDirectory
+        let trashRoot = trashDirectory
         let shouldCleanupTrash = !didCleanupStaleDeletes
         didCleanupStaleDeletes = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             if shouldCleanupTrash {
-                Self.cleanupStaleDeletedDirectories(in: directory)
+                Self.cleanupStaleDeletedDirectories(in: trashRoot)
             }
             let scanResult: Result<[Game], Error>
             do {
@@ -1366,7 +1384,6 @@ final class GameLibrary: ObservableObject {
                 let completions = self.activeRefreshCompletions
                 self.activeRefreshCompletions = []
                 self.refreshInFlight = false
-                self.initialScanInFlight = false
                 if generation == self.refreshGeneration {
                     switch scanResult {
                     case .success(let scanned):
@@ -1379,7 +1396,7 @@ final class GameLibrary: ObservableObject {
                 if self.refreshNeedsFollowUp {
                     let queued = self.followUpRefreshCompletions
                     self.followUpRefreshCompletions = []
-                    self.startAsyncRefresh(isInitialStartup: false, initialCompletions: queued)
+                    self.startAsyncRefresh(initialCompletions: queued)
                 }
             }
         }
@@ -1458,7 +1475,6 @@ final class GameLibrary: ObservableObject {
                     self.setSelectedInstallation(imported.id, for: catalogID)
                 }
                 self.refreshGeneration += 1
-                self.initialScanInFlight = false
                 if let scanned {
                     if scanned != self.games { self.games = scanned }
                 } else {
@@ -1577,7 +1593,6 @@ final class GameLibrary: ObservableObject {
                 self.importing = false
                 self.importProgress = ""
                 self.refreshGeneration += 1
-                self.initialScanInFlight = false
                 if let scanned {
                     if scanned != self.games { self.games = scanned }
                 } else {
@@ -1595,16 +1610,21 @@ final class GameLibrary: ObservableObject {
         deletingGameIDs.insert(game.id)
 
         let sourceURL = game.url
-        let trashName = ".deleting-\(UUID().uuidString)"
-        let trashURL = sourceURL.deletingLastPathComponent().appendingPathComponent(trashName, isDirectory: true)
+        let trashName = UUID().uuidString
+        let stagingDir = trashDirectory.appendingPathComponent(trashName, isDirectory: true)
+        let markerURL = stagingDir.appendingPathComponent(Self.trashMarkerName)
+        let payloadURL = stagingDir.appendingPathComponent("payload", isDirectory: true)
 
         Self.trashLock.lock()
         Self.activeTrashNames.insert(trashName)
         Self.trashLock.unlock()
 
         do {
-            try files.moveItem(at: sourceURL, to: trashURL)
+            try files.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            try Data().write(to: markerURL)
+            try files.moveItem(at: sourceURL, to: payloadURL)
         } catch {
+            try? files.removeItem(at: stagingDir)
             Self.trashLock.lock()
             Self.activeTrashNames.remove(trashName)
             Self.trashLock.unlock()
@@ -1620,7 +1640,6 @@ final class GameLibrary: ObservableObject {
             setSelectedInstallation(nil, for: catalogID)
         }
         refreshGeneration += 1
-        initialScanInFlight = false
         games.removeAll { $0.id == game.id }
 
         let gameID = game.id
@@ -1628,7 +1647,7 @@ final class GameLibrary: ObservableObject {
             let fm = FileManager.default
             var removeError: Error?
             do {
-                try fm.removeItem(at: trashURL)
+                try fm.removeItem(at: stagingDir)
             } catch {
                 removeError = error
             }
@@ -1752,9 +1771,13 @@ final class GameLibrary: ObservableObject {
         }
     }
 
-    func saveDirectoryName(for game: Game) -> String {
-        let target = (try? Self.launchInfo(game.url, bootEntry: bootEntry(for: game)))?.target ?? game.url
+    func saveDirectoryName(for game: Game, bootEntry: String) -> String {
+        let target = (try? Self.launchInfo(game.url, bootEntry: bootEntry))?.target ?? game.url
         return saveDirectoryName(for: game.url, target: target)
+    }
+
+    func saveDirectoryName(for game: Game) -> String {
+        saveDirectoryName(for: game, bootEntry: bootEntry(for: game))
     }
 
     func savesDirectory(named name: String) -> URL {

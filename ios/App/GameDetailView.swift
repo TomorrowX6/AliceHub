@@ -8,6 +8,8 @@ private struct GameDetailInstanceSummary: Equatable {
 
 private struct GameDetailDiskState {
     let gameID: String
+    let gameURL: URL
+    let bootEntry: String
     let bootEntries: [String]
     let manual: HubToolFiles.Manual?
     let modDescriptor: ModGameDescriptor?
@@ -20,6 +22,14 @@ private struct GameDetailDiskState {
     let suggestedNewDirName: String?
     let saveDirectoryName: String
     let savesDirectory: URL
+
+    func matchesGame(_ game: Game) -> Bool {
+        gameID == game.id && gameURL == game.url
+    }
+
+    func matches(game: Game, bootEntry currentBootEntry: String) -> Bool {
+        matchesGame(game) && bootEntry == currentBootEntry
+    }
 }
 
 private struct GameDetailTaskKey: Equatable {
@@ -75,7 +85,7 @@ private enum GameDetailLoader {
         return GameDetailInstanceSummary(hasMod: hasMod, statusBadge: statusBadge, installationLabel: installationLabel)
     }
 
-    static func load(target: Game, allGames: [Game], installations: [Game], library: GameLibrary) -> GameDetailDiskState {
+    static func load(target: Game, bootEntry: String, allGames: [Game], installations: [Game], library: GameLibrary) -> GameDetailDiskState {
         let bootEntries = target.engine == .system4 ? GameLibrary.system4BootEntries(target.url) : []
         let manual = HubToolFiles.manual(in: target.url)
         let rootDescriptor = ModGameDescriptor.classifyGameRootDir(target.url)
@@ -101,10 +111,12 @@ private enum GameDetailLoader {
         let suggestedName: String? = multiInstanceID.map { id in
             library.suggestNextDirectoryName(basePrefix: id == "sengokurance" ? "SengokuRance" : "Rance10")
         }
-        let saveDirName = library.saveDirectoryName(for: target)
+        let saveDirName = library.saveDirectoryName(for: target, bootEntry: bootEntry)
         let savesDir = library.savesDirectory(named: saveDirName)
         return GameDetailDiskState(
             gameID: target.id,
+            gameURL: target.url,
+            bootEntry: bootEntry,
             bootEntries: bootEntries,
             manual: manual,
             modDescriptor: modDescriptor,
@@ -155,7 +167,13 @@ struct GameDetailView: View {
     }
 
     private var activeDiskState: GameDetailDiskState? {
-        diskState?.gameID == currentGame.id ? diskState : nil
+        guard let diskState, diskState.matchesGame(currentGame) else { return nil }
+        return diskState
+    }
+
+    private func bootMatchedDiskState(for active: Game, bootEntry: String) -> GameDetailDiskState? {
+        guard let diskState, diskState.matches(game: active, bootEntry: bootEntry) else { return nil }
+        return diskState
     }
 
     private func favoriteKey(for active: Game) -> String {
@@ -170,9 +188,26 @@ struct GameDetailView: View {
         activeDiskState?.sameGameInstances ?? []
     }
 
-    private enum Destination: String, Identifiable {
-        case saves, gamepad, touchGuide, mods, uncensored, editor, manual
-        var id: String { rawValue }
+    private enum Destination: Identifiable {
+        case saves(saveDirectoryName: String)
+        case gamepad
+        case touchGuide
+        case mods(ModGameDescriptor)
+        case uncensored(UncensoredGameDescriptor)
+        case editor(savesDirectory: URL)
+        case manual(HubToolFiles.Manual)
+
+        var id: String {
+            switch self {
+            case .saves(let name): return "saves:\(name)"
+            case .gamepad: return "gamepad"
+            case .touchGuide: return "touchGuide"
+            case .mods(let descriptor): return "mods:\(descriptor.id)"
+            case .uncensored(let descriptor): return "uncensored:\(descriptor.id)"
+            case .editor(let directory): return "editor:\(directory.path)"
+            case .manual(let manual): return "manual:\(manual.index.path)"
+            }
+        }
     }
 
     private var detailTaskKey: GameDetailTaskKey {
@@ -189,7 +224,9 @@ struct GameDetailView: View {
 
     var body: some View {
         let active = currentGame
+        let activeBootEntry = library.bootEntry(for: active)
         let state = activeDiskState
+        let bootMatchedState = bootMatchedDiskState(for: active, bootEntry: activeBootEntry)
         let isMultiInstance = state?.multiInstanceCatalogID != nil
         let hasChinese = OnlineGame.hasChinese(for: active)
         let manual = state?.manual
@@ -280,14 +317,22 @@ struct GameDetailView: View {
                         }.buttonStyle(.plain)
                         Divider()
                     }
-                    action("存档管理", "externaldrive", .saves)
+                    Button {
+                        guard let resolved = bootMatchedState else { return }
+                        destination = .saves(saveDirectoryName: resolved.saveDirectoryName)
+                    } label: {
+                        HubActionLabel(title: "存档管理", symbol: "externaldrive")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(bootMatchedState == nil)
+                    .opacity(bootMatchedState == nil ? 0.5 : 1)
                     Divider()
                     if let descriptor = state?.modDescriptor {
-                        action(descriptor.isCnPatch ? "汉化补丁" : "MOD 管理", "shippingbox", .mods)
+                        action(descriptor.isCnPatch ? "汉化补丁" : "MOD 管理", "shippingbox", .mods(descriptor))
                         Divider()
                     }
-                    if state?.uncensoredDescriptor != nil && (onlineInstall || state?.uncensoredInstalled == true) {
-                        action(state?.uncensoredInstalled == true ? "无码补丁 · 已安装" : "无码补丁", "sparkles", .uncensored)
+                    if let unc = state?.uncensoredDescriptor, onlineInstall || state?.uncensoredInstalled == true {
+                        action(state?.uncensoredInstalled == true ? "无码补丁 · 已安装" : "无码补丁", "sparkles", .uncensored(unc))
                         Divider()
                     }
                     if active.engine != .legacySystem3 {
@@ -297,11 +342,19 @@ struct GameDetailView: View {
                     action("触屏操作说明", "hand.tap", .touchGuide)
                     if state?.supportsSaveEditor == true {
                         Divider()
-                        action("修改存档", "slider.horizontal.3", .editor)
+                        Button {
+                            guard let resolved = bootMatchedState else { return }
+                            destination = .editor(savesDirectory: resolved.savesDirectory)
+                        } label: {
+                            HubActionLabel(title: "修改存档", symbol: "slider.horizontal.3")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(bootMatchedState == nil)
+                        .opacity(bootMatchedState == nil ? 0.5 : 1)
                     }
-                    if manual != nil {
+                    if let manual {
                         Divider()
-                        action("游戏说明书", "book", .manual)
+                        action("游戏说明书", "book", .manual(manual))
                     }
                 }.modifier(HubCard())
 
@@ -372,18 +425,23 @@ struct GameDetailView: View {
         }
         .task(id: detailTaskKey) {
             let target = currentGame
+            let targetBootEntry = library.bootEntry(for: target)
             let allGames = library.games
             let currentInstallations = installations
             let lib = library
             let loaded = await Task.detached(priority: .userInitiated) {
                 GameDetailLoader.load(
                     target: target,
+                    bootEntry: targetBootEntry,
                     allGames: allGames,
                     installations: currentInstallations,
                     library: lib
                 )
             }.value
-            guard !Task.isCancelled, currentGame.id == target.id else { return }
+            guard !Task.isCancelled,
+                  currentGame.id == target.id,
+                  currentGame.url == target.url,
+                  library.bootEntry(for: currentGame) == targetBootEntry else { return }
             diskState = loaded
         }
         .confirmationDialog("选择游戏目录", isPresented: $switchingInstance, titleVisibility: .visible) {
@@ -407,27 +465,24 @@ struct GameDetailView: View {
         }) { target in
             Group {
                 switch target {
-                case .saves:
-                    SaveManagerView(game: active, saveDirectoryName: state?.saveDirectoryName ?? library.saveDirectoryName(for: active))
-                case .gamepad: GamepadEditor(game: active.id, allowsPhysicalMapping: active.engine == .system4)
+                case .saves(let saveDirectoryName):
+                    SaveManagerView(game: active, saveDirectoryName: saveDirectoryName)
+                case .gamepad:
+                    GamepadEditor(game: active.id, allowsPhysicalMapping: active.engine == .system4)
                 case .touchGuide:
                     NavigationView {
                         TouchControlsGuideView(initialEngine: TouchGuideEngine.from(active.engine)) {
                             destination = nil
                         }
                     }.navigationViewStyle(.stack)
-                case .editor:
-                    SaveEditorView(game: active, directory: state?.savesDirectory ?? library.savesDirectory(for: active))
-                case .manual:
-                    if let manual { HubManualView(manual: manual) }
-                case .mods:
-                    if let descriptor = state?.modDescriptor {
-                        ModManagerView(game: active, descriptor: descriptor, library: library)
-                    }
-                case .uncensored:
-                    if let unc = state?.uncensoredDescriptor {
-                        UncensoredPatchView(game: active, descriptor: unc, library: library)
-                    }
+                case .editor(let savesDirectory):
+                    SaveEditorView(game: active, directory: savesDirectory)
+                case .manual(let manual):
+                    HubManualView(manual: manual)
+                case .mods(let descriptor):
+                    ModManagerView(game: active, descriptor: descriptor, library: library)
+                case .uncensored(let unc):
+                    UncensoredPatchView(game: active, descriptor: unc, library: library)
                 }
             }.modifier(HubAppearanceModifier())
         }

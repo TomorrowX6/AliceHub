@@ -29,6 +29,7 @@ struct LauncherView: View {
         UserDefaults.standard.string(forKey: LibraryHomeFilter.storageKey)
     )
     @State private var didCheckForUpdates = false
+    @State private var didActivateOnce = false
     @State private var availableRelease: UpdateCheck.ReleaseInfo?
     @State private var updateSheetRelease: UpdateCheck.ReleaseInfo?
 #if DEBUG
@@ -168,8 +169,10 @@ struct LauncherView: View {
         } message: { Text(library.error ?? "") }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
+            let isInitialActivation = !didActivateOnce
+            didActivateOnce = true
             if OnlineInstall.enabled { onlineDownload.resumePaused(library: library) }
-            library.refreshAsync {
+            library.refreshAsync(coalesceIfRunning: isInitialActivation) {
 #if DEBUG
                 let arguments = ProcessInfo.processInfo.arguments
                 if !didAutoLaunch,
