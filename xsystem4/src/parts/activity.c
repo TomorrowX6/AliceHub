@@ -2018,7 +2018,7 @@ static int binary_pact_tree_match_score(const struct pact_bin_part_links *plinks
 	bool z_match = (part->local.z == node->z);
 	bool pos_match = (fabsf(part->local.pos.x - (float)node->x) <= 1.0f
 			&& fabsf(part->local.pos.y - (float)node->y) <= 1.0f);
-	if (depth == 0 && all_cnt == 0) {
+	if (depth == 0 && exp_cnt == 0) {
 		if (act_cnt != 0 || !orig_match || !z_match || !pos_match)
 			return -1;
 	}
@@ -2053,11 +2053,11 @@ static struct parts *find_best_binary_pact_part(const struct pact_bin_part_links
 {
 	if (!parts_current || root_idx < 0 || root_idx >= nr_parts)
 		return NULL;
-	unsigned all_cnt = 0;
+	unsigned vis_cnt = 0;
 	for (int32_t c = 0; c < plinks[root_idx].nr_children; c++) {
 		int32_t cidx = find_bin_part_index(plinks, nr_parts, plinks[root_idx].children[c]);
-		if (cidx >= 0)
-			all_cnt++;
+		if (cidx >= 0 && plinks[cidx].editor_show)
+			vis_cnt++;
 	}
 	struct parts *best = NULL;
 	int best_score = -1;
@@ -2079,7 +2079,7 @@ static struct parts *find_best_binary_pact_part(const struct pact_bin_part_links
 				best = p;
 		}
 	}
-	if (all_cnt == 0 && tie_count > 1)
+	if (vis_cnt == 0 && tie_count > 1)
 		return NULL;
 	return best;
 }
@@ -3284,13 +3284,13 @@ static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int
 		return -1;
 
 	int exp_orig = number(tree, "原点座標模式", 1);
-	int exp_x = item(tree, "座標", 0, 0);
-	int exp_y = item(tree, "座標", 1, 0);
+	float exp_x = item(tree, "座標", 0, 0);
+	float exp_y = item(tree, "座標", 1, 0);
 	int exp_z = item(tree, "座標", 2, 1);
 	bool orig_match = (part->origin_mode == exp_orig);
 	bool z_match = (part->local.z == exp_z);
-	bool pos_match = (fabsf(part->local.pos.x - (float)exp_x) <= 1.0f
-			&& fabsf(part->local.pos.y - (float)exp_y) <= 1.0f);
+	bool pos_match = (fabsf(part->local.pos.x - exp_x) <= 1.0f
+			&& fabsf(part->local.pos.y - exp_y) <= 1.0f);
 
 	/* For a single-node (leaf) layout, require exact leaf shape and identity attributes
 	 * so recovery never misbinds an unrelated container or generic top-level component. */
