@@ -70,12 +70,12 @@ static bool unlink_entry(const char *path, mode_t mode)
     return false;
 }
 
-static bool clear_tree_rec(char *path, size_t len, bool keep_root, unsigned depth)
+static bool clear_tree_rec(char *path, size_t len, unsigned depth)
 {
     struct stat st;
     if (lstat(path, &st))
         return errno == ENOENT;
-    if (keep_root && depth == 0 && !S_ISDIR(st.st_mode))
+    if (depth == 0 && !S_ISDIR(st.st_mode))
         return false;
     if (!S_ISDIR(st.st_mode))
         return unlink_entry(path, st.st_mode);
@@ -84,7 +84,7 @@ static bool clear_tree_rec(char *path, size_t len, bool keep_root, unsigned dept
         return false;
     }
 #ifdef __SWITCH__
-    if ((!keep_root || depth > 0) && strncmp(path, "sdmc:/", 6) == 0 && path[6] != '\0') {
+    if (depth > 0 && strncmp(path, "sdmc:/", 6) == 0 && path[6] != '\0') {
         if (!R_FAILED(fsdevDeleteDirectoryRecursively(path))) {
             struct stat after;
             if (lstat(path, &after) != 0 && errno == ENOENT)
@@ -142,7 +142,7 @@ static bool clear_tree_rec(char *path, size_t len, bool keep_root, unsigned dept
             if (batch_ok) {
                 int n = snprintf(path + len, HUB_PATH_SIZE - len, "/%s", batch[i]);
                 if (n < 0 || (size_t)n >= HUB_PATH_SIZE - len ||
-                    !clear_tree_rec(path, len + (size_t)n, false, depth + 1))
+                    !clear_tree_rec(path, len + (size_t)n, depth + 1))
                     batch_ok = false;
                 path[len] = '\0';
             }
@@ -152,7 +152,7 @@ static bool clear_tree_rec(char *path, size_t len, bool keep_root, unsigned dept
         if (!batch_ok)
             return false;
     }
-    if (!keep_root || depth > 0) {
+    if (depth > 0) {
         if (!rmdir(path) || errno == ENOENT)
             return true;
         if (errno == EACCES || errno == EPERM) {
@@ -164,7 +164,7 @@ static bool clear_tree_rec(char *path, size_t len, bool keep_root, unsigned dept
     return true;
 }
 
-static bool clear_tree(const char *path, bool keep_root)
+static bool clear_tree(const char *path)
 {
     size_t len = strlen(path);
     if (!len || len >= HUB_PATH_SIZE)
@@ -173,7 +173,7 @@ static bool clear_tree(const char *path, bool keep_root)
     if (!buf)
         return false;
     memcpy(buf, path, len + 1);
-    bool ok = clear_tree_rec(buf, len, keep_root, 0);
+    bool ok = clear_tree_rec(buf, len, 0);
     free(buf);
     return ok;
 }
@@ -215,10 +215,8 @@ HubStorage hub_support_storage(const char *root)
 
 bool hub_support_clear_cache(const char *root)
 {
-    char path[HUB_PATH_SIZE], local_import[HUB_PATH_SIZE];
-    bool cache_ok = make_path(path, root, HUB_SUPPORT_CACHE) && clear_tree(path, true);
-    bool import_ok = make_path(local_import, root, ".local-import-v1") && clear_tree(local_import, false);
-    return cache_ok && import_ok;
+    char path[HUB_PATH_SIZE];
+    return make_path(path, root, HUB_SUPPORT_CACHE) && clear_tree(path);
 }
 
 static bool publish_file(const char *root, const char *name, const char *text)

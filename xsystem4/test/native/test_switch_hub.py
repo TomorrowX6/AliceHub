@@ -2248,17 +2248,17 @@ int main(void)
     assert(access("cache/nested", F_OK) && !access(".downloads/data", F_OK));
     storage = hub_support_storage(".");
     assert(storage.sizes_ok && storage.cache == 0 && storage.games == 4 && storage.saves == 5);
-    /* Also verify clearing >64 cache files and orphaned .local-import-v1 without mutating open DIR */
+    /* Verify clearing >64 cache files without touching an active .local-import-v1 workspace */
     assert(!mkdir(".local-import-v1", 0700) && !mkdir(".local-import-v1/source", 0700));
-    write_file(".local-import-v1/source/leftover.afa", "stale");
+    write_file(".local-import-v1/source/companion.afa", "active");
     for (int i = 0; i < 70; ++i) {
         char fpath[64];
         snprintf(fpath, sizeof(fpath), "cache/f_%03d.tmp", i);
         write_file(fpath, "tmp");
     }
     assert(hub_support_clear_cache("."));
-    assert(access(".local-import-v1", F_OK) != 0);
     assert(access("cache/f_069.tmp", F_OK) != 0);
+    assert(!access(".local-import-v1/source/companion.afa", F_OK));
     assert(!rmdir("cache") && !symlink("system3/games", "cache"));
     assert(!hub_support_clear_cache(".") && !access("system3/games/data", F_OK));
     assert(!hub_support_export_error("."));
