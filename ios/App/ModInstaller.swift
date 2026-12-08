@@ -375,7 +375,8 @@ final class ModInstaller: ObservableObject {
                                       meta: URL,
                                       progress: @escaping (Int64, Int64) -> Void,
                                       initialStallPolicy: LowSpeedStallPolicy? = nil,
-                                      initialStallReconnects: Int = 0) throws -> URL {
+                                      initialStallReconnects: Int = 0,
+                                      initialRangeUnsupported: Bool = false) throws -> URL {
         let hash = resolvedRelease.expectedSha256 ?? ""
         let effectiveUrl = resolvedRelease.downloadUrl
         func metadata() -> [String: Any]? {
@@ -385,7 +386,7 @@ final class ModInstaller: ObservableObject {
         }
         let stallPolicy = initialStallPolicy ?? LowSpeedStallPolicy()
         var stallReconnects = initialStallReconnects
-        var rangeUnsupported = false
+        var rangeUnsupported = initialRangeUnsupported
         var lastError: Error = ModError.message(hubText("下载失败，请检查网络与可用空间"))
         var attempt = 0
         while attempt < 8 {
@@ -430,7 +431,20 @@ final class ModInstaller: ObservableObject {
             } catch {
                 if transfer.serverDisabledRanges { rangeUnsupported = true }
                 try checkCancelled()
-                let advanced = transfer.restartedFromZero ? 0 : max(0, ModFiles.fileSize(part) - lengthBefore)
+                let currentSize = ModFiles.fileSize(part)
+                let savedAfter = metadata()
+                let metaAllowsResume = !hash.isEmpty || (
+                    savedAfter != nil &&
+                    savedAfter?["segmented"] as? Bool != true &&
+                    ModDownloadTransfer.strong(savedAfter?["etag"] as? String)
+                )
+                let expectedAfter = expected > 0 ? expected : ((savedAfter?["totalBytes"] as? NSNumber)?.int64Value ?? -1)
+                let diskProgressResumable = !rangeUnsupported &&
+                    transfer.responseCanSafelyResume &&
+                    metaAllowsResume &&
+                    currentSize > 0 &&
+                    (expectedAfter <= 0 || currentSize < expectedAfter)
+                let advanced = (diskProgressResumable && !transfer.restartedFromZero) ? max(0, currentSize - lengthBefore) : 0
                 if error is ModDownloadStallError {
                     if stallPolicy.lastConnectionRecovered && advanced >= LowSpeedStallPolicy.progressRetryResetBytes {
                         attempt = 0
@@ -904,7 +918,13 @@ final class ModInstaller: ObservableObject {
             case .full200Complete(let written, let respTotal):
                 let expected = release.expectedSize > 0 ? release.expectedSize : respTotal
                 if expected > 0 && written != expected {
-                    return try downloadSingleStream(release: release, part: part, meta: meta, progress: progress)
+                    return try downloadSingleStream(
+                        release: release,
+                        part: part,
+                        meta: meta,
+                        progress: progress,
+                        initialRangeUnsupported: probe.serverDisabledRanges
+                    )
                 }
                 if try !hashless && fileHash(part) != hash.lowercased() {
                     try ModFiles.removeIfPresent(part); try ModFiles.removeIfPresent(meta)
@@ -913,7 +933,13 @@ final class ModInstaller: ObservableObject {
                 progress(written, expected > 0 ? expected : written)
                 return part
             case .fallbackSingleStream:
-                return try downloadSingleStream(release: release, part: part, meta: meta, progress: progress)
+                return try downloadSingleStream(
+                    release: release,
+                    part: part,
+                    meta: meta,
+                    progress: progress,
+                    initialRangeUnsupported: probe.serverDisabledRanges
+                )
             case .partialComplete:
                 snapshotMeta(segmented: true)
                 onTaskDone(nil)
@@ -960,10 +986,17 @@ final class ModInstaller: ObservableObject {
                         meta: meta,
                         progress: progress,
                         initialStallPolicy: probeStallPolicy,
-                        initialStallReconnects: 1
+                        initialStallReconnects: 1,
+                        initialRangeUnsupported: probe.serverDisabledRanges
                     )
                 }
-                return try downloadSingleStream(release: release, part: part, meta: meta, progress: progress)
+                return try downloadSingleStream(
+                    release: release,
+                    part: part,
+                    meta: meta,
+                    progress: progress,
+                    initialRangeUnsupported: probe.serverDisabledRanges
+                )
             }
         }
 
@@ -1072,11 +1105,6 @@ private final class LowSpeedStallPolicy {
         guard windowElapsed >= Self.sampleWindowMs else { return false }
 
         let windowBps = (windowBytes * 1000) / windowElapsed
-        if !connectionRecovered && windowBps >= Self.recoverySpeedBps && connectionBytes >= Self.recoveryMinBytes {
-            connectionRecovered = true
-            consecutiveUnrecoveredStalls = 0
-        }
-
         let graceEndMs = connectionStartMs + Self.rampUpGraceMs
         var triggered = false
         if connectionEnabled && !stallFiredForConnection && ts > graceEndMs {
@@ -1101,24 +1129,27 @@ private final class LowSpeedStallPolicy {
                 } else {
                     consecutiveHealthyWindows = 0
                 }
-                if sustainedBps >= Self.lowSpeedThresholdBps ||
-                    consecutiveHealthyWindows >= 2 ||
-                    (windowBps >= Self.recoverySpeedBps && windowBytes >= Self.recoverySpeedBps * 2) {
+                if sustainedBps >= Self.lowSpeedThresholdBps || consecutiveHealthyWindows >= 2 {
                     inLowSpeed = false
                     lowSpeedSinceMs = 0
                     lowSpeedBytes = 0
                     consecutiveHealthyWindows = 0
                 }
             }
+        }
 
-            if inLowSpeed {
-                let idx = min(consecutiveUnrecoveredStalls, Self.stallWindowsMs.count - 1)
-                let activeWindowMs = Self.stallWindowsMs[idx]
-                if ts - lowSpeedSinceMs >= activeWindowMs {
-                    stallFiredForConnection = true
-                    consecutiveUnrecoveredStalls += 1
-                    triggered = true
-                }
+        if !inLowSpeed && !connectionRecovered && windowBps >= Self.recoverySpeedBps && connectionBytes >= Self.recoveryMinBytes {
+            connectionRecovered = true
+            consecutiveUnrecoveredStalls = 0
+        }
+
+        if connectionEnabled && !stallFiredForConnection && inLowSpeed {
+            let idx = min(consecutiveUnrecoveredStalls, Self.stallWindowsMs.count - 1)
+            let activeWindowMs = Self.stallWindowsMs[idx]
+            if ts - lowSpeedSinceMs >= activeWindowMs {
+                stallFiredForConnection = true
+                consecutiveUnrecoveredStalls += 1
+                triggered = true
             }
         }
 
@@ -1176,6 +1207,7 @@ private final class ModDownloadTransfer: NSObject, URLSessionDataDelegate {
     private var lowSpeedStalled = false
     private(set) var serverDisabledRanges = false
     private(set) var restartedFromZero = false
+    private(set) var responseCanSafelyResume = false
     var handle: FileHandle?
     var error: Error?
     var received: Int64 = 0
@@ -1289,8 +1321,9 @@ private final class ModDownloadTransfer: NSObject, URLSessionDataDelegate {
             if let sha = release.expectedSha256 { json["sha256"] = sha }
             try JSONSerialization.data(withJSONObject: json).write(to: part.appendingPathExtension("meta"), options: .atomic)
             let acceptRanges = response.value(forHTTPHeaderField: "Accept-Ranges")?.trimmingCharacters(in: .whitespaces)
+            let ifRangeMismatch = ifRangeHeader != nil && Self.strong(etag) && etag != ifRangeHeader
             let disablesRanges = (acceptRanges?.caseInsensitiveCompare("none") == .orderedSame) ||
-                (response.statusCode == 200 && rangeHeader != nil && ifRangeHeader == nil)
+                (response.statusCode == 200 && rangeHeader != nil && !ifRangeMismatch)
             if disablesRanges { serverDisabledRanges = true }
             let acceptsRanges = !disablesRanges && (
                 response.statusCode == 206 ||
@@ -1299,6 +1332,7 @@ private final class ModDownloadTransfer: NSObject, URLSessionDataDelegate {
             )
             let hash = release.expectedSha256 ?? ""
             let canSafelyResume = (total < 0 || total > received) && acceptsRanges && (!hash.isEmpty || Self.strong(metaEtag))
+            responseCanSafelyResume = canSafelyResume
             stallPolicy.startConnection(enabled: allowLowSpeedAbort && canSafelyResume)
             if stallPolicy.isEnabledForCurrentConnection {
                 stallTimer.start(queue: LowSpeedStallPolicy.monitorQueue) { [weak self] in
@@ -1615,6 +1649,7 @@ private final class ModProbeSegmentTransfer: NSObject, URLSessionDataDelegate {
     private var isFinished = false
     private var reachedExpectedEnd = false
     private var lowSpeedStalled = false
+    private(set) var serverDisabledRanges = false
 
     var mode: Int = 0 // 0 = undecided, 1 = partial, 2 = full200, 3 = fallback
     var fd: Int32 = -1
@@ -1757,8 +1792,11 @@ private final class ModProbeSegmentTransfer: NSObject, URLSessionDataDelegate {
                 onFull200Confirmed(etag, fullTotal)
                 mode = 2
                 let acceptRanges = http.value(forHTTPHeaderField: "Accept-Ranges")?.trimmingCharacters(in: .whitespaces)
-                let canSafelyResumeProbe200 = ifRange != nil &&
-                    acceptRanges?.caseInsensitiveCompare("bytes") == .orderedSame &&
+                let ifRangeMismatch = ifRange != nil && ModDownloadTransfer.strong(etag) && etag != ifRange
+                let disablesRanges = (acceptRanges?.caseInsensitiveCompare("none") == .orderedSame) || !ifRangeMismatch
+                if disablesRanges { serverDisabledRanges = true }
+                let canSafelyResumeProbe200 = !disablesRanges &&
+                    (fullTotal < 0 || fullTotal > 0) &&
                     (!hashless || ModDownloadTransfer.strong(etag))
                 stallPolicy.startConnection(enabled: canSafelyResumeProbe200)
                 if stallPolicy.isEnabledForCurrentConnection {

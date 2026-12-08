@@ -200,6 +200,76 @@ static void test_zero_byte_idle_progress_ticks_and_clock_rollback(void)
     assert(d.consecutive_unrecovered_stalls == 1);
 }
 
+static void test_periodic_128kib_bursts_every_14s_trigger_and_backoff(void)
+{
+    OnlineStallDetector d;
+    online_stall_detector_init(&d);
+    uint64_t t = 0;
+
+    /* Conn 1 (15s window): 5s grace + 13s silent + 128 KiB at sec 14 (~9.1 KiB/s) + sec 15 silent -> triggers */
+    online_stall_detector_start(&d, t, true);
+    for (int s = 1; s <= 5; ++s) { t += 1000; assert(!online_stall_detector_sample(&d, 0, t)); }
+    for (int s = 1; s <= 14; ++s) {
+        t += 1000;
+        uint64_t burst = (s == 14) ? 131072 : 0;
+        assert(!online_stall_detector_sample(&d, burst, t));
+    }
+    assert(!d.last_connection_recovered);
+    t += 1000;
+    assert(online_stall_detector_sample(&d, 0, t));
+    assert(d.consecutive_unrecovered_stalls == 1);
+
+    /* Conn 2 (30s window): 128 KiB bursts at sec 14 & sec 28 -> triggers at 30s */
+    t += 400;
+    online_stall_detector_start(&d, t, true);
+    assert(online_stall_detector_window_ms(&d) == 30000);
+    for (int s = 1; s <= 5; ++s) { t += 1000; assert(!online_stall_detector_sample(&d, 0, t)); }
+    for (int s = 1; s <= 29; ++s) {
+        t += 1000;
+        uint64_t burst = (s % 14 == 0) ? 131072 : 0;
+        assert(!online_stall_detector_sample(&d, burst, t));
+    }
+    t += 1000;
+    assert(online_stall_detector_sample(&d, 0, t));
+    assert(d.consecutive_unrecovered_stalls == 2);
+
+    /* Conn 3 (60s window): 128 KiB bursts every 14s -> triggers at 60s */
+    t += 400;
+    online_stall_detector_start(&d, t, true);
+    assert(online_stall_detector_window_ms(&d) == 60000);
+    for (int s = 1; s <= 5; ++s) { t += 1000; assert(!online_stall_detector_sample(&d, 0, t)); }
+    for (int s = 1; s <= 59; ++s) {
+        t += 1000;
+        uint64_t burst = (s % 14 == 0) ? 131072 : 0;
+        assert(!online_stall_detector_sample(&d, burst, t));
+    }
+    t += 1000;
+    assert(online_stall_detector_sample(&d, 0, t));
+    assert(d.consecutive_unrecovered_stalls == 3);
+
+    /* Conn 4: disabled */
+    t += 400;
+    online_stall_detector_start(&d, t, true);
+    assert(!d.connection_enabled);
+
+    /* Genuine recovery via 2 consecutive healthy >= 32 KiB/s windows clears low-speed and resets stalls */
+    OnlineStallDetector rec;
+    online_stall_detector_init(&rec);
+    uint64_t rt = 0;
+    online_stall_detector_start(&rec, rt, true);
+    for (int s = 1; s <= 20; ++s) { rt += 1000; online_stall_detector_sample(&rec, 0, rt); }
+    assert(rec.consecutive_unrecovered_stalls == 1);
+    rt += 400;
+    online_stall_detector_start(&rec, rt, true);
+    for (int s = 1; s <= 5; ++s) { rt += 1000; assert(!online_stall_detector_sample(&rec, 0, rt)); }
+    for (int s = 1; s <= 13; ++s) { rt += 1000; assert(!online_stall_detector_sample(&rec, 0, rt)); }
+    rt += 1000; assert(!online_stall_detector_sample(&rec, 65536, rt));
+    assert(!rec.last_connection_recovered);
+    rt += 1000; assert(!online_stall_detector_sample(&rec, 65536, rt));
+    assert(rec.last_connection_recovered);
+    assert(rec.consecutive_unrecovered_stalls == 0);
+}
+
 int main(void)
 {
     test_grace_and_15s_trigger();
@@ -207,6 +277,7 @@ int main(void)
     test_recovery_resets_and_bursty_trickle_triggers();
     test_disabled_when_non_resumable();
     test_zero_byte_idle_progress_ticks_and_clock_rollback();
+    test_periodic_128kib_bursts_every_14s_trigger_and_backoff();
     puts("ONLINE_STALL_DETECTOR_C_TESTS_OK");
     return 0;
 }
@@ -249,6 +320,10 @@ int main(void)
         self.assertIn("CURLOPT_FORBID_REUSE", c_src)
         self.assertIn("p->low_speed_stalled", c_src)
         self.assertIn("Accept-Ranges", c_src)
+        self.assertIn("if_range_mismatch", c_src)
+        self.assertIn("can_resume_next", c_src)
+        # Single isolated burst must not clear in_low_speed
+        self.assertNotIn("ONLINE_LOW_SPEED_RECOVERY_BPS * UINT64_C(2)", c_src)
         # Non-resumable verified_to and json manifest fetch must not pass a stall_detector
         verified_fn = c_src.split("bool online_fetch_verified_to(", 1)[1]
         self.assertNotIn("stall_detector", verified_fn)
@@ -258,6 +333,11 @@ int main(void)
         self.assertIn("private final class LowSpeedStallPolicy", ios_src)
         self.assertIn("private final class LowSpeedStallTimer", ios_src)
         self.assertIn("[weak self]", ios_src)
+        self.assertIn("responseCanSafelyResume", ios_src)
+        self.assertIn("ifRangeMismatch", ios_src)
+        self.assertIn("initialRangeUnsupported", ios_src)
+        # Single isolated burst must not clear inLowSpeed
+        self.assertNotIn("Self.recoverySpeedBps * 2", ios_src)
         # Timer must never call suspend() so cancel() cannot crash on a suspended DispatchSourceTimer
         timer_cls = ios_src.split("private final class LowSpeedStallTimer", 1)[1].split("private final class ModDownloadTransfer", 1)[0]
         self.assertIn("source.resume()", timer_cls)

@@ -588,14 +588,6 @@ object OnlineInstaller {
             }
 
             val windowBps = (windowBytes * 1000L) / windowElapsed
-            if (!lastConnectionRecovered &&
-                windowBps >= config.recoverySpeedBps &&
-                connectionBytes >= config.recoveryMinBytes
-            ) {
-                lastConnectionRecovered = true
-                consecutiveUnrecoveredStalls = 0
-            }
-
             val graceEndMs = connectionStartMs + config.rampUpGraceMs
             var triggered = false
             if (connectionEnabled && !stallFiredForConnection && ts - graceEndMs > 0L) {
@@ -620,25 +612,31 @@ object OnlineInstaller {
                     } else {
                         consecutiveHealthyWindows = 0
                     }
-                    if (sustainedBps >= config.lowSpeedThresholdBps ||
-                        consecutiveHealthyWindows >= 2 ||
-                        (windowBps >= config.recoverySpeedBps && windowBytes >= config.recoverySpeedBps * 2L)
-                    ) {
+                    if (sustainedBps >= config.lowSpeedThresholdBps || consecutiveHealthyWindows >= 2) {
                         inLowSpeed = false
                         lowSpeedSinceMs = 0L
                         lowSpeedBytes = 0L
                         consecutiveHealthyWindows = 0
                     }
                 }
+            }
 
-                if (inLowSpeed) {
-                    val idx = consecutiveUnrecoveredStalls.coerceAtMost(config.stallWindowsMs.size - 1)
-                    val activeWindowMs = config.stallWindowsMs[idx]
-                    if (ts - lowSpeedSinceMs >= activeWindowMs) {
-                        stallFiredForConnection = true
-                        consecutiveUnrecoveredStalls++
-                        triggered = true
-                    }
+            if (!inLowSpeed &&
+                !lastConnectionRecovered &&
+                windowBps >= config.recoverySpeedBps &&
+                connectionBytes >= config.recoveryMinBytes
+            ) {
+                lastConnectionRecovered = true
+                consecutiveUnrecoveredStalls = 0
+            }
+
+            if (connectionEnabled && !stallFiredForConnection && inLowSpeed) {
+                val idx = consecutiveUnrecoveredStalls.coerceAtMost(config.stallWindowsMs.size - 1)
+                val activeWindowMs = config.stallWindowsMs[idx]
+                if (ts - lowSpeedSinceMs >= activeWindowMs) {
+                    stallFiredForConnection = true
+                    consecutiveUnrecoveredStalls++
+                    triggered = true
                 }
             }
 
@@ -661,6 +659,10 @@ object OnlineInstaller {
     internal var readSliceTimeoutMs: Int = READ_SLICE_TIMEOUT_MS
 
     @Volatile
+    @JvmField
+    internal var retryBackoffBaseMs: Long = 1_000L
+
+    @Volatile
     internal var lowSpeedClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 
     @JvmName("resetLowSpeedStallConfigForTests")
@@ -668,6 +670,7 @@ object OnlineInstaller {
         lowSpeedStallConfig = LowSpeedStallDetector.DEFAULT_CONFIG
         stallReconnectDelayMs = DEFAULT_STALL_RECONNECT_DELAY_MS
         readSliceTimeoutMs = READ_SLICE_TIMEOUT_MS
+        retryBackoffBaseMs = 1_000L
         lowSpeedClockMs = { System.nanoTime() / 1_000_000L }
     }
 
@@ -3933,7 +3936,8 @@ object OnlineInstaller {
 
         fun runSingleStreamAndFinish(
             initialStallDetector: LowSpeedStallDetector? = null,
-            initialForceFresh: Boolean = false
+            initialForceFresh: Boolean = false,
+            initialRangeUnsupported: Boolean = false
         ) {
             var lastDone = 0L
             downloadFileSingleStream(
@@ -3950,7 +3954,8 @@ object OnlineInstaller {
                     onProgressDelta(done, delta, total)
                 },
                 initialStallDetector = initialStallDetector,
-                initialForceFresh = initialForceFresh
+                initialForceFresh = initialForceFresh,
+                initialRangeUnsupported = initialRangeUnsupported
             )
             onFileFinished(null)
         }
@@ -4366,6 +4371,7 @@ object OnlineInstaller {
         var probeConn: HttpURLConnection? = null
         var probeCompleted = false
         var probe200StallDetector: LowSpeedStallDetector? = null
+        var probeRangeUnsupported = false
         try {
             segCheckCancelled()
             val reqStart = probeSeg.start + probeSeg.done
@@ -4374,8 +4380,10 @@ object OnlineInstaller {
             reqHeaders["Accept-Encoding"] = "identity"
             reqHeaders["Range"] = "bytes=$reqStart-$reqEnd"
             val resumeEtag = savedMeta?.etag
+            var sentProbeIfRange: String? = null
             if (startedWithPartial && hasCurrentUrlEtag.get() && isStrongEtag(resumeEtag)) {
                 reqHeaders["If-Range"] = resumeEtag!!
+                sentProbeIfRange = resumeEtag
             }
             probeConn = openFollowingRedirects(url, reqHeaders, fileAbort)
             val code = probeConn.responseCode
@@ -4402,8 +4410,12 @@ object OnlineInstaller {
                 }
                 writeSavedMeta(metaFile, url, respEtag, finalTotal, expectedSha256, segmented = false)
                 val acceptRanges = probeConn.getHeaderField("Accept-Ranges")?.trim()
-                val canSafelyResumeProbe200 = startedWithPartial &&
-                    acceptRanges.equals("bytes", ignoreCase = true) &&
+                val ifRangeMismatch = sentProbeIfRange != null && isStrongEtag(respEtag) && respEtag != sentProbeIfRange
+                if (acceptRanges.equals("none", ignoreCase = true) || !ifRangeMismatch) {
+                    probeRangeUnsupported = true
+                }
+                val canSafelyResumeProbe200 = !probeRangeUnsupported &&
+                    (finalTotal < 0L || finalTotal > 0L) &&
                     (!hashless || isStrongEtag(respEtag))
                 val stallDetector = LowSpeedStallDetector(lowSpeedStallConfig).also {
                     it.startConnection(lowSpeedClockMs(), canSafelyResumeProbe200)
@@ -4470,7 +4482,7 @@ object OnlineInstaller {
                 batchAbort.removeChild(fileAbort)
                 if (enforcedExpected > 0L && written != enforcedExpected) {
                     if (written < enforcedExpected && (cl <= 0L || cl == enforcedExpected)) {
-                        runSingleStreamAndFinish()
+                        runSingleStreamAndFinish(initialRangeUnsupported = probeRangeUnsupported)
                         return
                     }
                     destPartFile.delete()
@@ -4478,7 +4490,7 @@ object OnlineInstaller {
                     throw IOException("Downloaded size mismatch: expected $enforcedExpected, got $written")
                 }
                 if (finalTotal > 0L && written < finalTotal) {
-                    runSingleStreamAndFinish()
+                    runSingleStreamAndFinish(initialRangeUnsupported = probeRangeUnsupported)
                     return
                 }
                 if (!hashless) {
@@ -4593,10 +4605,11 @@ object OnlineInstaller {
                         sleepCancellable(stallReconnectDelayMs, checkCancelled)
                         runSingleStreamAndFinish(
                             initialStallDetector = probe200StallDetector,
-                            initialForceFresh = true
+                            initialForceFresh = true,
+                            initialRangeUnsupported = probeRangeUnsupported
                         )
                     } else {
-                        runSingleStreamAndFinish()
+                        runSingleStreamAndFinish(initialRangeUnsupported = probeRangeUnsupported)
                     }
                 } catch (fallbackErr: Throwable) {
                     onFileFinished(fallbackErr)
@@ -4615,7 +4628,8 @@ object OnlineInstaller {
         checkCancelled: () -> Unit,
         onProgress: (doneBytes: Long, totalBytes: Long, speedBps: Long) -> Unit,
         initialStallDetector: LowSpeedStallDetector? = null,
-        initialForceFresh: Boolean = false
+        initialForceFresh: Boolean = false,
+        initialRangeUnsupported: Boolean = false
     ) {
         destPartFile.parentFile?.mkdirs()
         val metaFile = File("${destPartFile.path}.meta")
@@ -4640,7 +4654,7 @@ object OnlineInstaller {
         val stallDetector = initialStallDetector ?: LowSpeedStallDetector(lowSpeedStallConfig)
         var forceFreshConnection = initialForceFresh
         var stallReconnects = if (initialForceFresh) 1 else 0
-        var rangeUnsupported = false
+        var rangeUnsupported = initialRangeUnsupported
         var lastIoError: Exception? = null
         var retriedCleanAfterCorruptPart = false
         var attempt = 0
@@ -4692,8 +4706,9 @@ object OnlineInstaller {
 
             val startedWithPartial = curLen > 0L
             val curLenBeforeConn = curLen
-            var ifRangeSent = false
+            var sentIfRange: String? = null
             var appendModeForConn = false
+            var canSafelyResumeForConn = false
             var conn: HttpURLConnection? = null
             var completedNormally = false
             try {
@@ -4703,7 +4718,7 @@ object OnlineInstaller {
                     reqHeaders["Range"] = "bytes=$curLen-"
                     if (sameResumeUrl && isStrongEtag(resumeEtag)) {
                         reqHeaders["If-Range"] = resumeEtag!!
-                        ifRangeSent = true
+                        sentIfRange = resumeEtag
                     }
                 }
                 if (forceFreshConnection) {
@@ -4876,8 +4891,9 @@ object OnlineInstaller {
                 writeSavedMeta(metaFile, url, metaEtag, knownTotal, expectedSha256, segmented = false, completed = false)
 
                 val acceptRanges = conn.getHeaderField("Accept-Ranges")?.trim()
+                val ifRangeMismatch = sentIfRange != null && isStrongEtag(respEtag) && respEtag != sentIfRange
                 if (acceptRanges.equals("none", ignoreCase = true) ||
-                    (code == HttpURLConnection.HTTP_OK && startedWithPartial && !ifRangeSent)
+                    (code == HttpURLConnection.HTTP_OK && startedWithPartial && !ifRangeMismatch)
                 ) {
                     rangeUnsupported = true
                 }
@@ -4886,7 +4902,10 @@ object OnlineInstaller {
                         acceptRanges.equals("bytes", ignoreCase = true) ||
                         (acceptRanges.isNullOrEmpty() && knownTotal > 0L)
                     )
-                val canSafelyResume = acceptsRanges && (!hashless || isStrongEtag(metaEtag))
+                val canSafelyResume = (knownTotal < 0L || curLen < knownTotal) &&
+                    acceptsRanges &&
+                    (!hashless || isStrongEtag(metaEtag))
+                canSafelyResumeForConn = canSafelyResume
                 stallDetector.startConnection(
                     lowSpeedClockMs(),
                     canSafelyResume && stallReconnects < MAX_STALL_RECONNECTS
@@ -5009,8 +5028,15 @@ object OnlineInstaller {
             } catch (e: LowSpeedStallException) {
                 if (abortHandle?.isAborted == true) throw CancellationException()
                 checkCancelled()
-                val bytesAdvanced = if (appendModeForConn || !startedWithPartial) {
-                    (curLen - curLenBeforeConn).coerceAtLeast(0L)
+                val diskLen = if (destPartFile.isFile) destPartFile.length() else 0L
+                val nextMeta = if (diskLen > 0L) readSavedMeta(metaFile, url, expectedSha256) else null
+                val diskProgressResumable = !rangeUnsupported &&
+                    canSafelyResumeForConn &&
+                    diskLen > 0L &&
+                    (knownTotal <= 0L || diskLen < knownTotal) &&
+                    (!hashless || (nextMeta != null && !nextMeta.segmented && isStrongEtag(nextMeta.etag)))
+                val bytesAdvanced = if (diskProgressResumable && (appendModeForConn || !startedWithPartial)) {
+                    (diskLen - curLenBeforeConn).coerceAtLeast(0L)
                 } else {
                     0L
                 }
@@ -5044,17 +5070,23 @@ object OnlineInstaller {
                 }
                 lastIoError = e
                 val diskLen = if (destPartFile.isFile) destPartFile.length() else 0L
-                val bytesAdvanced = if (appendModeForConn || !startedWithPartial) {
+                val nextMeta = if (diskLen > 0L) readSavedMeta(metaFile, url, expectedSha256) else null
+                val diskProgressResumable = !rangeUnsupported &&
+                    canSafelyResumeForConn &&
+                    diskLen > 0L &&
+                    (knownTotal <= 0L || diskLen < knownTotal) &&
+                    (!hashless || (nextMeta != null && !nextMeta.segmented && isStrongEtag(nextMeta.etag)))
+                val bytesAdvanced = if (diskProgressResumable && (appendModeForConn || !startedWithPartial)) {
                     (diskLen - curLenBeforeConn).coerceAtLeast(0L)
                 } else {
                     0L
                 }
                 if (bytesAdvanced >= PROGRESS_RETRY_RESET_BYTES) {
                     attempt = 0
-                    sleepCancellable(1000L, checkCancelled)
+                    sleepCancellable(retryBackoffBaseMs, checkCancelled)
                 } else {
                     if (attempt + 1 < MAX_HTTP_RETRIES) {
-                        sleepCancellable(1000L * (attempt + 1).coerceAtMost(5), checkCancelled)
+                        sleepCancellable(retryBackoffBaseMs * (attempt + 1).coerceAtMost(5), checkCancelled)
                     }
                     attempt++
                 }

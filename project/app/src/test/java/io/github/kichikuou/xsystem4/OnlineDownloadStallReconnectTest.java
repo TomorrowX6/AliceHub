@@ -39,6 +39,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.json.JSONObject;
+import java.io.IOException;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -58,14 +62,21 @@ public class OnlineDownloadStallReconnectTest {
         final String acceptRangesHeader;
         final boolean supportRange;
         final ThrottlePolicy throttlePolicy;
+        final int truncateAfterBytes;
         final AtomicInteger hitCount = new AtomicInteger(0);
 
         Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange, ThrottlePolicy throttlePolicy) {
+            this(body, etag, acceptRangesHeader, supportRange, throttlePolicy, -1);
+        }
+
+        Resource(byte[] body, String etag, String acceptRangesHeader, boolean supportRange,
+                 ThrottlePolicy throttlePolicy, int truncateAfterBytes) {
             this.body = body;
             this.etag = etag;
             this.acceptRangesHeader = acceptRangesHeader;
             this.supportRange = supportRange;
             this.throttlePolicy = throttlePolicy;
+            this.truncateAfterBytes = truncateAfterBytes;
         }
     }
 
@@ -166,15 +177,16 @@ public class OnlineDownloadStallReconnectTest {
         out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
         out.flush();
 
+        int sendLen = r.truncateAfterBytes >= 0 ? Math.min(len, r.truncateAfterBytes) : len;
         int[] throttle = r.throttlePolicy != null ? r.throttlePolicy.throttleSpec(reqIdx, headers) : null;
         if (throttle == null) {
-            if (len > 0) out.write(r.body, start, len);
+            if (sendLen > 0) out.write(r.body, start, sendLen);
             out.flush();
         } else {
             int chunkBytes = throttle[0];
             int sleepMs = throttle[1];
             int pos = start;
-            int remaining = len;
+            int remaining = sendLen;
             while (remaining > 0 && !s.isClosed()) {
                 int toWrite = Math.min(chunkBytes, remaining);
                 out.write(r.body, pos, toWrite);
@@ -632,5 +644,345 @@ public class OnlineDownloadStallReconnectTest {
         assertArrayEquals(data, Files.readAllBytes(part.toPath()));
         assertEquals("Expected 3 adaptive stall reconnects followed by 4th connection completing without abort",
                 4, recordedRequests.size());
+    }
+
+    @Test
+    public void hashlessDownloadWithoutStrongEtagExpiresRetryBudgetWhenDroppingPast1MiB() throws Exception {
+        OnlineInstaller.retryBackoffBaseMs = 5L;
+
+        // 1.5 MiB payload served hashless with a weak ETag; server drops connection after 1.1 MiB (> 1 MiB) every time.
+        // Because the unvalidated .part is discarded on retry, retry budget MUST NOT reset or loop infinitely!
+        byte[] data = pattern(1536 * 1024, 53);
+        routes.put("/hashless-drop.bin", new Resource(
+                data,
+                "W/\"weak-etag\"",
+                "bytes",
+                true,
+                null,
+                1120 * 1024
+        ));
+
+        File dir = tmp.newFolder("hashless-drop");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "hashless-drop.bin.part");
+
+        try {
+            OnlineInstaller.INSTANCE.downloadFileWithResume(
+                    localUrl("/hashless-drop.bin"),
+                    part,
+                    data.length,
+                    null,
+                    Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                    null,
+                    () -> Unit.INSTANCE,
+                    (done, total, speed) -> Unit.INSTANCE
+            );
+            fail("Expected IOException once MAX_HTTP_RETRIES is exhausted");
+        } catch (Exception expected) {
+            assertTrue("Expected IOException, got " + expected, expected instanceof IOException);
+            assertTrue(expected.getMessage() != null && !expected.getMessage().isEmpty());
+        }
+        assertEquals("Retry budget must expire cleanly after 8 attempts instead of resetting infinitely",
+                8, recordedRequests.size());
+    }
+
+    @Test
+    public void unchangedStrongEtagWith200OkMarksRangeUnsupportedAndCompletesWithoutAbort() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                100L,
+                100L,
+                new long[]{300L, 600L, 1_200L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        byte[] data = pattern(6 * 1024, 67);
+        String hash = sha256(data);
+        String url = localUrl("/ignored-range-same-etag.bin");
+        // Misbehaving server advertises Accept-Ranges: bytes and strong ETag, yet ignores Range and returns 200 OK!
+        routes.put("/ignored-range-same-etag.bin", new Resource(
+                data,
+                "\"same-strong-etag\"",
+                "bytes",
+                false,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dir = tmp.newFolder("ignored-range-same-etag");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "file.bin.part");
+        File meta = new File(part.getPath() + ".meta");
+        byte[] prefix = new byte[2048];
+        System.arraycopy(data, 0, prefix, 0, prefix.length);
+        Files.write(part.toPath(), prefix);
+        Files.write(meta.toPath(), new JSONObject()
+                .put("url", url)
+                .put("etag", "\"same-strong-etag\"")
+                .put("totalBytes", data.length)
+                .put("sha256", hash)
+                .toString()
+                .getBytes(StandardCharsets.UTF_8));
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                url,
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertEquals("200 OK with unchanged strong ETag proves Range was ignored; must not abort and discard full stream",
+                1, recordedRequests.size());
+        assertEquals("bytes=2048-", recordedRequests.get(0).get("range"));
+        assertEquals("\"same-strong-etag\"", recordedRequests.get(0).get("if-range"));
+    }
+
+    @Test
+    public void changedStrongEtagWith200OkStillAllowsResumableStallReconnect() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                150L,
+                100L,
+                new long[]{350L, 700L, 1_400L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        byte[] data = pattern(128 * 1024, 73);
+        String hash = sha256(data);
+        String url = localUrl("/changed-etag.bin");
+        // Request 0 sees If-Range mismatch ("old-etag" != "new-etag") -> 200 OK throttled;
+        // Request 1 resumes "new-etag" with 206 Partial Content at full speed!
+        routes.put("/changed-etag.bin", new Resource(
+                data,
+                "\"new-strong-etag\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> reqIdx == 0 ? new int[]{400, 100} : null
+        ));
+
+        File dir = tmp.newFolder("changed-etag");
+        ShadowStatFs.registerStats(dir.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File part = new File(dir, "file.bin.part");
+        File meta = new File(part.getPath() + ".meta");
+        Files.write(part.toPath(), pattern(2048, 1));
+        Files.write(meta.toPath(), new JSONObject()
+                .put("url", url)
+                .put("etag", "\"old-strong-etag\"")
+                .put("totalBytes", data.length)
+                .put("sha256", hash)
+                .toString()
+                .getBytes(StandardCharsets.UTF_8));
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                url,
+                part,
+                data.length,
+                hash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE
+        );
+
+        assertArrayEquals(data, Files.readAllBytes(part.toPath()));
+        assertTrue("Changed strong ETag + 200 OK must still allow stall auto-reconnect", recordedRequests.size() >= 2);
+        assertEquals("\"old-strong-etag\"", recordedRequests.get(0).get("if-range"));
+        assertEquals("\"new-strong-etag\"", recordedRequests.get(1).get("if-range"));
+        assertEquals("close", recordedRequests.get(1).get("connection"));
+        assertNotNull(recordedRequests.get(1).get("range"));
+    }
+
+    @Test
+    public void probe200WithUnchangedEtagDoesNotAbortWhileChangedEtagStillReconnects() throws Exception {
+        OnlineInstaller.lowSpeedStallConfig = new OnlineInstaller.LowSpeedStallDetector.Config(
+                OnlineInstaller.LOW_SPEED_THRESHOLD_BPS,
+                OnlineInstaller.LOW_SPEED_RECOVERY_BPS,
+                32 * 1024L,
+                100L,
+                100L,
+                new long[]{300L, 600L, 1_200L}
+        );
+        OnlineInstaller.stallReconnectDelayMs = 50L;
+        OnlineInstaller.readSliceTimeoutMs = 200;
+
+        // Sub-case A: Probe receives 200 OK with UNCHANGED strong ETag -> server ignored Range -> finish in 1 request!
+        byte[] sameData = pattern(8 * 1024, 83);
+        String sameHash = sha256(sameData);
+        String sameUrl = localUrl("/probe-same-etag.bin");
+        routes.put("/probe-same-etag.bin", new Resource(
+                sameData,
+                "\"probe-same-etag\"",
+                "bytes",
+                false,
+                (reqIdx, headers) -> new int[]{400, 100}
+        ));
+
+        File dirA = tmp.newFolder("probe-same");
+        ShadowStatFs.registerStats(dirA.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File partA = new File(dirA, "probe-same.bin.part");
+        File metaA = new File(partA.getPath() + ".meta");
+        byte[] prefixA = new byte[1024];
+        System.arraycopy(sameData, 0, prefixA, 0, prefixA.length);
+        Files.write(partA.toPath(), prefixA);
+        Files.write(metaA.toPath(), new JSONObject()
+                .put("url", sameUrl)
+                .put("etag", "\"probe-same-etag\"")
+                .put("totalBytes", sameData.length)
+                .put("sha256", sameHash)
+                .toString()
+                .getBytes(StandardCharsets.UTF_8));
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                sameUrl,
+                partA,
+                sameData.length,
+                sameHash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE,
+                2,
+                4096L
+        );
+        assertArrayEquals(sameData, Files.readAllBytes(partA.toPath()));
+        assertEquals("Probe 200 OK with unchanged strong ETag must not abort on low speed", 1, recordedRequests.size());
+
+        // Sub-case B: Probe receives 200 OK with CHANGED strong ETag -> stall auto-reconnect hands off and resumes!
+        recordedRequests.clear();
+        byte[] newData = pattern(128 * 1024, 89);
+        String newHash = sha256(newData);
+        String newUrl = localUrl("/probe-changed-etag.bin");
+        routes.put("/probe-changed-etag.bin", new Resource(
+                newData,
+                "\"probe-new-etag\"",
+                "bytes",
+                true,
+                (reqIdx, headers) -> reqIdx == 0 ? new int[]{400, 100} : null
+        ));
+
+        File dirB = tmp.newFolder("probe-changed");
+        ShadowStatFs.registerStats(dirB.getPath(), 1_000_000, 1_000_000, 1_000_000);
+        File partB = new File(dirB, "probe-changed.bin.part");
+        File metaB = new File(partB.getPath() + ".meta");
+        Files.write(partB.toPath(), pattern(2048, 2));
+        Files.write(metaB.toPath(), new JSONObject()
+                .put("url", newUrl)
+                .put("etag", "\"probe-old-etag\"")
+                .put("totalBytes", newData.length)
+                .put("sha256", newHash)
+                .toString()
+                .getBytes(StandardCharsets.UTF_8));
+
+        OnlineInstaller.INSTANCE.downloadFileWithResume(
+                newUrl,
+                partB,
+                newData.length,
+                newHash,
+                Collections.singletonMap("User-Agent", "AliceHubTest/1.0"),
+                null,
+                () -> Unit.INSTANCE,
+                (done, total, speed) -> Unit.INSTANCE,
+                2,
+                32 * 1024L
+        );
+        assertArrayEquals(newData, Files.readAllBytes(partB.toPath()));
+        assertTrue("Probe 200 OK with changed strong ETag must still auto-reconnect on stall",
+                recordedRequests.size() >= 2);
+        assertEquals("\"probe-old-etag\"", recordedRequests.get(0).get("if-range"));
+        assertEquals("\"probe-new-etag\"", recordedRequests.get(1).get("if-range"));
+        assertEquals("close", recordedRequests.get(1).get("connection"));
+    }
+
+    @Test
+    public void detectorCatchesPeriodic128KiBBurstsEvery14SecondsAndBacksOff() {
+        OnlineInstaller.LowSpeedStallDetector detector = new OnlineInstaller.LowSpeedStallDetector();
+        long t = 0L;
+
+        // Conn 1 (15s window): 5s grace + 13s silent + 128 KiB burst at sec 14 (~9.1 KiB/s avg) + sec 15 silent -> triggers!
+        detector.startConnection(t, true);
+        for (int s = 1; s <= 5; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(0L, t));
+        }
+        for (int s = 1; s <= 14; s++) {
+            t += 1_000L;
+            long burst = (s == 14) ? (128 * 1024L) : 0L;
+            assertFalse("Isolated 128 KiB burst at sec 14 must neither trigger early nor clear stall",
+                    detector.recordSample(burst, t));
+        }
+        assertFalse("Isolated 128 KiB burst inside low-speed episode must not falsely mark connection recovered",
+                detector.getLastConnectionRecovered());
+        t += 1_000L; // sec 15 post-grace
+        assertTrue("Periodic 128 KiB / 14s (~9.1 KiB/s) trickle must trigger at 15s",
+                detector.recordSample(0L, t));
+        assertEquals(1, detector.getConsecutiveUnrecoveredStalls());
+
+        // Conn 2 (30s window): 128 KiB burst at sec 14 and sec 28 (~8.5 KiB/s avg) -> triggers at 30s!
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(30_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 5; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(0L, t));
+        }
+        for (int s = 1; s <= 29; s++) {
+            t += 1_000L;
+            long burst = (s % 14 == 0) ? (128 * 1024L) : 0L;
+            assertFalse(detector.recordSample(burst, t));
+        }
+        t += 1_000L; // sec 30 post-grace
+        assertTrue("Conn 2 must trigger at 30s despite periodic 128 KiB / 14s bursts",
+                detector.recordSample(0L, t));
+        assertEquals(2, detector.getConsecutiveUnrecoveredStalls());
+
+        // Conn 3 (60s window): 128 KiB burst every 14s (sec 14, 28, 42, 56) -> triggers at 60s!
+        t += 400L;
+        detector.startConnection(t, true);
+        assertEquals(60_000L, detector.getCurrentStallWindowMs());
+        for (int s = 1; s <= 5; s++) {
+            t += 1_000L;
+            assertFalse(detector.recordSample(0L, t));
+        }
+        for (int s = 1; s <= 59; s++) {
+            t += 1_000L;
+            long burst = (s % 14 == 0) ? (128 * 1024L) : 0L;
+            assertFalse(detector.recordSample(burst, t));
+        }
+        t += 1_000L; // sec 60 post-grace
+        assertTrue("Conn 3 must trigger at 60s despite periodic 128 KiB / 14s bursts",
+                detector.recordSample(0L, t));
+        assertEquals(3, detector.getConsecutiveUnrecoveredStalls());
+
+        // Conn 4: disabled after 3 unrecovered stalls.
+        t += 400L;
+        detector.startConnection(t, true);
+        assertFalse(detector.isEnabledForCurrentConnection());
+
+        // Also verify genuine recovery: 2 consecutive healthy >= 32 KiB/s windows clear low-speed and mark recovered!
+        OnlineInstaller.LowSpeedStallDetector rec = new OnlineInstaller.LowSpeedStallDetector();
+        long rt = 0L;
+        rec.startConnection(rt, true);
+        for (int s = 1; s <= 20; s++) { rt += 1_000L; rec.recordSample(0L, rt); }
+        assertEquals(1, rec.getConsecutiveUnrecoveredStalls());
+        rt += 400L;
+        rec.startConnection(rt, true);
+        for (int s = 1; s <= 5; s++) { rt += 1_000L; assertFalse(rec.recordSample(0L, rt)); }
+        for (int s = 1; s <= 13; s++) { rt += 1_000L; assertFalse(rec.recordSample(0L, rt)); }
+        // Two consecutive healthy windows (64 KiB/s each -> 128 KiB total) genuinely recover!
+        rt += 1_000L; assertFalse(rec.recordSample(64 * 1024L, rt));
+        assertFalse(rec.getLastConnectionRecovered());
+        rt += 1_000L; assertFalse(rec.recordSample(64 * 1024L, rt));
+        assertTrue(rec.getLastConnectionRecovered());
+        assertEquals(0, rec.getConsecutiveUnrecoveredStalls());
     }
 }

@@ -59,13 +59,6 @@ bool online_stall_detector_sample(OnlineStallDetector *d, uint64_t bytes_read, u
         return false;
 
     uint64_t window_bps = (d->window_bytes * UINT64_C(1000)) / window_elapsed;
-    if (!d->last_connection_recovered &&
-        window_bps >= ONLINE_LOW_SPEED_RECOVERY_BPS &&
-        d->connection_bytes >= ONLINE_LOW_SPEED_RECOVERY_MIN_BYTES) {
-        d->last_connection_recovered = true;
-        d->consecutive_unrecovered_stalls = 0;
-    }
-
     uint64_t grace_end_ms = d->connection_start_ms + ONLINE_LOW_SPEED_RAMP_UP_GRACE_MS;
     bool triggered = false;
     if (d->connection_enabled && !d->stall_fired_for_connection && ts > grace_end_ms) {
@@ -90,26 +83,31 @@ bool online_stall_detector_sample(OnlineStallDetector *d, uint64_t bytes_read, u
             else
                 d->consecutive_healthy_windows = 0;
 
-            if (sustained_bps >= ONLINE_LOW_SPEED_THRESHOLD_BPS ||
-                d->consecutive_healthy_windows >= 2 ||
-                (window_bps >= ONLINE_LOW_SPEED_RECOVERY_BPS &&
-                 d->window_bytes >= ONLINE_LOW_SPEED_RECOVERY_BPS * UINT64_C(2))) {
+            if (sustained_bps >= ONLINE_LOW_SPEED_THRESHOLD_BPS || d->consecutive_healthy_windows >= 2) {
                 d->in_low_speed = false;
                 d->low_speed_since_ms = 0;
                 d->low_speed_bytes = 0;
                 d->consecutive_healthy_windows = 0;
             }
         }
+    }
 
-        if (d->in_low_speed) {
-            unsigned idx = d->consecutive_unrecovered_stalls;
-            if (idx >= ONLINE_STALL_WINDOW_COUNT)
-                idx = (unsigned)(ONLINE_STALL_WINDOW_COUNT - 1);
-            if (ts - d->low_speed_since_ms >= ONLINE_STALL_WINDOWS_MS[idx]) {
-                d->stall_fired_for_connection = true;
-                ++d->consecutive_unrecovered_stalls;
-                triggered = true;
-            }
+    if (!d->in_low_speed &&
+        !d->last_connection_recovered &&
+        window_bps >= ONLINE_LOW_SPEED_RECOVERY_BPS &&
+        d->connection_bytes >= ONLINE_LOW_SPEED_RECOVERY_MIN_BYTES) {
+        d->last_connection_recovered = true;
+        d->consecutive_unrecovered_stalls = 0;
+    }
+
+    if (d->connection_enabled && !d->stall_fired_for_connection && d->in_low_speed) {
+        unsigned idx = d->consecutive_unrecovered_stalls;
+        if (idx >= ONLINE_STALL_WINDOW_COUNT)
+            idx = (unsigned)(ONLINE_STALL_WINDOW_COUNT - 1);
+        if (ts - d->low_speed_since_ms >= ONLINE_STALL_WINDOWS_MS[idx]) {
+            d->stall_fired_for_connection = true;
+            ++d->consecutive_unrecovered_stalls;
+            triggered = true;
         }
     }
 
@@ -401,8 +399,13 @@ static bool prepare_payload(Payload *p)
         p->storage_error = true;
         return false;
     }
-    if (p->offset && p->status == 200 && *p->previous_tag && !strcmp(p->tag, p->previous_tag))
-        p->range_ignored = true;
+    if (p->offset && p->status == 200) {
+        bool if_range_mismatch = *p->previous_tag &&
+                                 online_strong_etag(p->tag) &&
+                                 strcmp(p->tag, p->previous_tag) != 0;
+        if (!if_range_mismatch)
+            p->range_ignored = true;
+    }
     bool accept_ranges_none = !strcasecmp(p->accept_ranges, "none");
     p->resumable = p->meta != NULL &&
                    !accept_ranges_none &&
@@ -670,7 +673,13 @@ bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cac
             continue;
         }
         uint64_t new_offset = present_bytes(path, entry->size);
-        uint64_t advanced = (p.resumable && new_offset > offset) ? (new_offset - offset) : 0;
+        char tag_check[ONLINE_ETAG_SIZE];
+        bool can_resume_next = !range_unsupported &&
+                               p.resumable &&
+                               new_offset > offset &&
+                               new_offset < entry->size &&
+                               read_resume(meta, url, entry, tag_check);
+        uint64_t advanced = can_resume_next ? (new_offset - offset) : 0;
         if (advanced >= ONLINE_PROGRESS_RESET_BYTES) {
             attempt = 1;
             force_fresh = false;
