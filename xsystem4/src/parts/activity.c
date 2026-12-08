@@ -2009,8 +2009,8 @@ static int binary_pact_tree_match_score(const struct pact_bin_part_links *plinks
 
 	bool orig_match = (part->origin_mode == node->orig);
 	bool z_match = (part->global.z == node->z);
-	bool pos_match = (abs(part->global.pos.x - (int)node->x) <= 1
-			&& abs(part->global.pos.y - (int)node->y) <= 1);
+	bool pos_match = (fabsf(part->global.pos.x - (float)node->x) <= 1.0f
+			&& fabsf(part->global.pos.y - (float)node->y) <= 1.0f);
 	if (depth == 0 && vis_cnt == 0) {
 		if (act_cnt != 0 || !orig_match || !z_match || !pos_match)
 			return -1;
@@ -3271,7 +3271,8 @@ static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int
 	int exp_z = item(tree, "座標", 2, 1);
 	bool orig_match = (part->origin_mode == exp_orig);
 	bool z_match = (part->global.z == exp_z);
-	bool pos_match = (abs(part->global.pos.x - exp_x) <= 1 && abs(part->global.pos.y - exp_y) <= 1);
+	bool pos_match = (fabsf(part->global.pos.x - (float)exp_x) <= 1.0f
+			&& fabsf(part->global.pos.y - (float)exp_y) <= 1.0f);
 
 	/* For a single-node (leaf) layout, require exact leaf shape and identity attributes
 	 * so recovery never misbinds an unrelated container or generic top-level component. */

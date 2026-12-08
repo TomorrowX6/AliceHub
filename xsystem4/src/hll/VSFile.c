@@ -33,6 +33,13 @@ static bool vs_from_gamedir = false;
 static bool vs_file_is_utf8 = false;
 static FILE *vs_file = NULL;
 
+enum vsf_valuetype {
+	VSF_BYTE = 0,
+	VSF_INT = 1,
+	VSF_FLOAT = 2,
+	VSF_STRING = 3,
+};
+
 static bool vsf_is_valid_native_encoding(const char *s, size_t len, bool is_gbk)
 {
 	const uint8_t *p = (const uint8_t *)s;
@@ -152,13 +159,6 @@ static bool vsf_detect_file_utf8(FILE *fp)
 	fseek(fp, start_pos, SEEK_SET);
 	return non_utf8 == 0 && utf8_strong > 0;
 }
-
-enum vsf_valuetype {
-	VSF_BYTE = 0,
-	VSF_INT = 1,
-	VSF_FLOAT = 2,
-	VSF_STRING = 3,
-};
 
 static bool vsf_write(const void *ptr, size_t size)
 {
