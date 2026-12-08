@@ -20,8 +20,8 @@ Guidance for coding agents working in **AliceHub** (`TomorrowX6/AliceHub`), a mu
 ```bash
 # Run targeted native tests (compiles small C harnesses with gcc/cc):
 PYTHONPATH=xsystem4/test/native python3 -m unittest -v test_switch_hub
-PYTHONPATH=xsystem4/test/native python3 -m unittest -v test_tsumamigui3_saves_and_switch_confirm
-PYTHONPATH=xsystem4/test/native python3 -m unittest -v test_codebase_scan_bugfixes
+PYTHONPATH=xsystem4/test/native python3 -m unittest -v test_rance03_pc_save_regressions
+PYTHONPATH=xsystem4/test/native python3 -m unittest -v test_perf_runtime_gpu_regressions
 
 # Syntax-check modified xsystem4 C files with warnings enabled:
 gcc -std=gnu11 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -DUSE_GLES -D_DEFAULT_SOURCE \
