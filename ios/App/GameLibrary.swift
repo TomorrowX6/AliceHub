@@ -946,6 +946,7 @@ final class GameLibrary: ObservableObject {
     private var followUpRefreshCompletions: [() -> Void] = []
     private var deletingGameIDs: Set<String> = []
     private static let trashMarkerName = ".alicehub-delete-marker"
+    private static let trashPayloadName = "payload"
     private static let trashLock = NSLock()
     private static var activeTrashNames: Set<String> = []
     var gamesDirectory: URL { documents.appendingPathComponent("Games", isDirectory: true) }
@@ -1310,6 +1311,18 @@ final class GameLibrary: ObservableObject {
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
 
+    private static func removeStagedDeletionDirectory(_ entryURL: URL, fileManager fm: FileManager = .default) throws {
+        let payloadURL = entryURL.appendingPathComponent(trashPayloadName, isDirectory: true)
+        if (try? fm.attributesOfItem(atPath: payloadURL.path)) != nil {
+            try fm.removeItem(at: payloadURL)
+        }
+        // Only unlink the marker and staging directory after payload is gone, so an
+        // interrupted removal remains marked and is retried on the next launch.
+        if (try? fm.attributesOfItem(atPath: payloadURL.path)) == nil {
+            try fm.removeItem(at: entryURL)
+        }
+    }
+
     private static func cleanupStaleDeletedDirectories(in trashRoot: URL) {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
@@ -1328,7 +1341,7 @@ final class GameLibrary: ObservableObject {
             let marker = entry.appendingPathComponent(trashMarkerName)
             guard let markerValues = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
                   markerValues.isRegularFile == true, markerValues.isSymbolicLink != true else { continue }
-            try? fm.removeItem(at: entry)
+            try? removeStagedDeletionDirectory(entry, fileManager: fm)
         }
     }
 
@@ -1613,7 +1626,7 @@ final class GameLibrary: ObservableObject {
         let trashName = UUID().uuidString
         let stagingDir = trashDirectory.appendingPathComponent(trashName, isDirectory: true)
         let markerURL = stagingDir.appendingPathComponent(Self.trashMarkerName)
-        let payloadURL = stagingDir.appendingPathComponent("payload", isDirectory: true)
+        let payloadURL = stagingDir.appendingPathComponent(Self.trashPayloadName, isDirectory: true)
 
         Self.trashLock.lock()
         Self.activeTrashNames.insert(trashName)
@@ -1624,7 +1637,7 @@ final class GameLibrary: ObservableObject {
             try Data().write(to: markerURL)
             try files.moveItem(at: sourceURL, to: payloadURL)
         } catch {
-            try? files.removeItem(at: stagingDir)
+            try? Self.removeStagedDeletionDirectory(stagingDir, fileManager: files)
             Self.trashLock.lock()
             Self.activeTrashNames.remove(trashName)
             Self.trashLock.unlock()
@@ -1647,7 +1660,7 @@ final class GameLibrary: ObservableObject {
             let fm = FileManager.default
             var removeError: Error?
             do {
-                try fm.removeItem(at: stagingDir)
+                try Self.removeStagedDeletionDirectory(stagingDir, fileManager: fm)
             } catch {
                 removeError = error
             }
