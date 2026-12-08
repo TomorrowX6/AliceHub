@@ -206,12 +206,24 @@ object System4BootEntry {
     }
 
     @JvmStatic
-    fun usesDaiSengokuSaveFolder(gameDir: File): Boolean {
-        val regularFiles = regularTopLevelFiles(gameDir)
+    fun usesDaiSengokuSaveFolder(gameDir: File): Boolean =
+        usesDaiSengokuSaveFolder(gameDir, prelistedFiles = null, preParsedIniFile = null, preParsedIni = null)
+
+    internal fun usesDaiSengokuSaveFolder(
+        gameDir: File,
+        prelistedFiles: List<File>?,
+        preParsedIniFile: File? = null,
+        preParsedIni: System40Ini? = null
+    ): Boolean {
+        val candidates = prelistedFiles ?: gameDir.listFiles()?.filter { it.isFile }.orEmpty()
         for (fileName in listOf("System40.ini", "AliceStart.ini")) {
-            val iniFile = regularFiles.firstOrNull { it.name == fileName }
-                ?: regularFiles.firstOrNull { it.name.equals(fileName, ignoreCase = true) }
+            val iniFile = candidates.firstOrNull { it.name == fileName && !it.name.startsWith(".") }
+                ?: candidates.firstOrNull { it.name.equals(fileName, ignoreCase = true) && !it.name.startsWith(".") }
                 ?: continue
+            if (!isRegularNonSymlink(iniFile)) continue
+            if (preParsedIniFile != null && preParsedIni != null && iniFile.name == preParsedIniFile.name) {
+                return preParsedIni.SaveFolder?.equals("SaveDataDSR", ignoreCase = true) == true
+            }
             val usesDsr = iniUsesDaiSengokuSaveFolder(iniFile)
             if (usesDsr != null) return usesDsr
         }
@@ -219,13 +231,28 @@ object System4BootEntry {
     }
 
     @JvmStatic
-    fun usesDaiSengokuSaveFolder(gameDir: File, target: File): Boolean {
-        if (canonicalOrAbsolute(target) == canonicalOrAbsolute(gameDir)) {
-            return usesDaiSengokuSaveFolder(gameDir)
+    fun usesDaiSengokuSaveFolder(gameDir: File, target: File): Boolean =
+        usesDaiSengokuSaveFolder(gameDir, target, prelistedFiles = null, preParsedIniFile = null, preParsedIni = null)
+
+    internal fun usesDaiSengokuSaveFolder(
+        gameDir: File,
+        target: File,
+        prelistedFiles: List<File>?,
+        preParsedIniFile: File? = null,
+        preParsedIni: System40Ini? = null
+    ): Boolean {
+        if (target.path == gameDir.path || canonicalOrAbsolute(target) == canonicalOrAbsolute(gameDir)) {
+            return usesDaiSengokuSaveFolder(gameDir, prelistedFiles, preParsedIniFile, preParsedIni)
         }
         val lower = target.name.lowercase(Locale.ROOT)
         return if (lower.endsWith(".ini") || lower == "alicestart.chs") {
-            iniUsesDaiSengokuSaveFolder(target) == true
+            if (preParsedIniFile != null && preParsedIni != null && target.name == preParsedIniFile.name &&
+                isRegularNonSymlink(target)
+            ) {
+                preParsedIni.SaveFolder?.equals("SaveDataDSR", ignoreCase = true) == true
+            } else {
+                iniUsesDaiSengokuSaveFolder(target) == true
+            }
         } else {
             false
         }
@@ -252,11 +279,17 @@ object System4BootEntry {
     }
 
     @JvmStatic
-    fun resolveDefaultLaunchTarget(gameDir: File): File {
-        val regularFiles = regularTopLevelFiles(gameDir)
-        if (regularFiles.any { isStandardBootIni(it.name) }) {
-            return gameDir
+    fun resolveDefaultLaunchTarget(gameDir: File): File =
+        resolveDefaultLaunchTarget(gameDir, prelistedFiles = null)
+
+    internal fun resolveDefaultLaunchTarget(gameDir: File, prelistedFiles: List<File>?): File {
+        val rawFiles = prelistedFiles ?: gameDir.listFiles()?.filter { it.isFile }.orEmpty()
+        for (file in rawFiles) {
+            if (!file.name.startsWith(".") && isStandardBootIni(file.name) && isRegularNonSymlink(file)) {
+                return gameDir
+            }
         }
+        val regularFiles = rawFiles.filter { !it.name.startsWith(".") && isRegularNonSymlink(it) }
         val configurations = bootConfigurations(regularFiles, gameDir)
         configurations.firstOrNull()?.ini?.let { return it }
         val scripts = system4ScriptFiles(regularFiles)
@@ -266,16 +299,22 @@ object System4BootEntry {
     }
 
     @JvmStatic
-    fun resolveLaunchTarget(gameDir: File, selectedEntry: String?): File {
+    fun resolveLaunchTarget(gameDir: File, selectedEntry: String?): File =
+        resolveLaunchTarget(gameDir, selectedEntry, prelistedFiles = null)
+
+    internal fun resolveLaunchTarget(gameDir: File, selectedEntry: String?, prelistedFiles: List<File>?): File {
         if (!selectedEntry.isNullOrBlank() && selectedEntry in listEntries(gameDir)) {
             return File(gameDir, selectedEntry)
         }
-        return resolveDefaultLaunchTarget(gameDir)
+        return resolveDefaultLaunchTarget(gameDir, prelistedFiles)
     }
 
     @JvmStatic
     fun resolveLaunchTarget(context: Context, gameDir: File): File =
-        resolveLaunchTarget(gameDir, getSelectedEntry(context, gameDir))
+        resolveLaunchTarget(gameDir, getSelectedEntry(context, gameDir), prelistedFiles = null)
+
+    internal fun resolveLaunchTarget(context: Context, gameDir: File, prelistedFiles: List<File>?): File =
+        resolveLaunchTarget(gameDir, getSelectedEntry(context, gameDir), prelistedFiles)
 
     @JvmStatic
     fun resolveIniForSaveFolder(gameDir: File, target: File): File? {
