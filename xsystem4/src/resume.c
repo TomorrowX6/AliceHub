@@ -26,6 +26,7 @@
 #include "system4.h"
 #include "system4/file.h"
 #include "system4/instructions.h"
+#include "system4/little_endian.h"
 #include "system4/savefile.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
@@ -1863,6 +1864,47 @@ static void load_json_call_stack(cJSON *json)
 	}
 }
 
+/* Inspect the caller's bytecode call site ending at return_address for AIN < v11:
+ *  -1: CALLFUNC (explicitly inherits caller's `this`)
+ *   1: CALLMETHOD / THISCALLMETHOD_NOPARAM / SH_STRUCTREF*_CALLMETHOD_NO_PARAM (explicit receiver)
+ *   0: unknown / other call site
+ */
+static int inspect_rsave_call_site(int32_t caller_fno, int32_t return_address, int32_t callee_fno)
+{
+	if (!ain || !ain->code || ain->version >= 11)
+		return 0;
+	if (caller_fno < 0 || caller_fno >= ain->nr_functions)
+		return 0;
+	if (return_address <= 0 || (size_t)return_address > ain->code_size)
+		return 0;
+	size_t caller_addr = ain->functions[caller_fno].address;
+	size_t ret = (size_t)return_address;
+	if (ret <= caller_addr)
+		return 0;
+
+	if (ret >= caller_addr + 6) {
+		int16_t op6 = get_opcode(ret - 6);
+		int32_t arg = LittleEndian_getDW(ain->code, ret - 4);
+		if (arg == callee_fno) {
+			if (op6 == CALLFUNC)
+				return -1;
+			if (op6 == CALLMETHOD || op6 == THISCALLMETHOD_NOPARAM)
+				return 1;
+		}
+	}
+	if (ret >= caller_addr + 10) {
+		if (get_opcode(ret - 10) == SH_STRUCTREF_CALLMETHOD_NO_PARAM
+				&& LittleEndian_getDW(ain->code, ret - 4) == callee_fno)
+			return 1;
+	}
+	if (ret >= caller_addr + 14) {
+		if (get_opcode(ret - 14) == SH_STRUCTREF2_CALLMETHOD_NO_PARAM
+				&& LittleEndian_getDW(ain->code, ret - 4) == callee_fno)
+			return 1;
+	}
+	return 0;
+}
+
 static void load_rsave_call_stack(struct rsave *save)
 {
 	call_stack_ptr = 0;
@@ -1905,18 +1947,24 @@ static void load_rsave_call_stack(struct rsave *save)
 				? save->call_frames[i].struct_ptr : -1;
 			bool is_method_or_lambda = (ain->functions[fno].struct_type >= 0)
 				|| ain->functions[fno].is_lambda;
+			int call_site = (save->version < 14 && struct_page < 0 && call_stack_ptr > 0)
+				? inspect_rsave_call_site(call_stack[call_stack_ptr - 1].fno, return_address, fno)
+				: 0;
 			/* Preserve genuine null-this barriers for struct methods and lambdas while
 			 * stripping legacy xsystem4 misclassifications (RSAVE_METHOD_CALL with
-			 * struct_ptr == -1 on free functions). For RSM < v14, save_call_stack_to_rsave
-			 * and PC export repair cannot emit RSAVE_METHOD_CALL(-1) because Windows
-			 * Sys42/Sys43 rejects negative struct_page_stack entries, so struct methods /
-			 * lambdas with struct_page == -1 still restore as null-this barriers on load. */
+			 * struct_ptr == -1 on free functions) and preserving CALLFUNC receiver
+			 * inheritance. For RSM < v14, save_call_stack_to_rsave and PC export repair
+			 * cannot emit RSAVE_METHOD_CALL(-1) because Windows Sys42/Sys43 rejects
+			 * negative struct_page_stack entries, so inspect the caller's call site to
+			 * distinguish explicit method calls (null receiver) from CALLFUNC helpers. */
+			bool explicit_null_method = is_method_or_lambda && (
+				(save->call_frames[i].type == RSAVE_METHOD_CALL && call_site != -1)
+				|| (save->version < 14 && call_site == 1));
 			bool has_struct_page = (struct_page >= 0)
 				|| (save->call_frames[i].type == RSAVE_ENTRY_POINT)
 				|| (fno == ain->main)
 				|| (ain->alloc >= 0 && fno == ain->alloc)
-				|| (is_method_or_lambda
-					&& (save->call_frames[i].type == RSAVE_METHOD_CALL || save->version < 14));
+				|| explicit_null_method;
 			call_stack[call_stack_ptr++] = (struct function_call) {
 				.fno             = fno,
 				.call_address    = return_address,
