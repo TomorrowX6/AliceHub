@@ -2590,6 +2590,7 @@ object OnlineInstaller {
                             }
                         }
                         output.flush()
+                        output.fd.sync()
                     }
                 }
                 return d.isFile && d.length() == expectedLen

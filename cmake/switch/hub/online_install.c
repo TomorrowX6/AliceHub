@@ -1,3 +1,6 @@
+#if !defined(__SWITCH__) && defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "online_install.h"
 #include "install_transaction.h"
 #include "local_import.h"
@@ -520,6 +523,10 @@ bool online_install(const char *id, const OnlinePlan *expected, OnlineTransfer *
     char marker[HUB_PATH_SIZE];
     FILE *owner = hub_install_stage_file(tx, ONLINE_MARKER, marker) ? fopen(marker, "wb") : NULL;
     bool marked = owner && fputs(id, owner) >= 0 && !fflush(owner) && !fsync(fileno(owner));
+#if !defined(__SWITCH__) && defined(__linux__)
+    if (marked && syncfs(fileno(owner)) != 0)
+        marked = false;
+#endif
     if (owner)
         marked = !fclose(owner) && marked;
     if (!marked || !hub_install_verify(tx, verify_boot, &plan.game.engine)) {

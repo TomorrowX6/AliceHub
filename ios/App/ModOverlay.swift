@@ -509,6 +509,7 @@ enum ModOverlay {
             return (file, relative)
         }
         var dirCache: [String: [URL]] = [:]
+        var plannedDestByKey: [String: URL] = [:]
         var verifiedDirs: Set<String> = [target.standardizedFileURL.path]
         var resolvedAccepted: [(source: URL, destination: URL, resolved: String)] = []
         resolvedAccepted.reserveCapacity(accepted.count)
@@ -516,7 +517,22 @@ enum ModOverlay {
             let targetPath = target.standardizedFileURL.path
             for (source, relative) in accepted {
                 try checkCancelled()
-                let destination = try resolveCaseInsensitiveDest(target, relative, dirCache: &dirCache)
+                let resolvedDest = try resolveCaseInsensitiveDest(target, relative, dirCache: &dirCache)
+                let resolvedRel = try ModFiles.relative(resolvedDest, to: target)
+                let normKey = resolvedRel.lowercased()
+                let repairedKey: String? = resolvedRel.unicodeScalars.contains(where: { $0.value >= 0x80 })
+                    ? ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercased()
+                    : nil
+                let destination: URL
+                if let existing = plannedDestByKey[normKey] {
+                    destination = existing
+                } else if let repairedKey, let existing = plannedDestByKey[repairedKey] {
+                    destination = existing
+                } else {
+                    destination = resolvedDest
+                    plannedDestByKey[normKey] = destination
+                    if let repairedKey { plannedDestByKey[repairedKey] = destination }
+                }
                 guard !ModFiles.isDirectory(destination) else { throw ModError.message(hubText("MOD 目标路径不是文件：%@", relative)) }
                 let parentDir = destination.deletingLastPathComponent()
                 let parentKey = parentDir.standardizedFileURL.path

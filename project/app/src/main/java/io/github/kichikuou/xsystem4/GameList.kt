@@ -3340,12 +3340,12 @@ class GameList internal constructor(activity: Activity, initialScanAsync: Boolea
                                         val pct = if (totalFiles > 0) ((doneFiles * 1000L) / totalFiles).toInt().coerceIn(0, 1000) else null
                                         val msg = stepPrefix + "${doneFiles}/${totalFiles} · $currentName"
                                         mainHandler.post {
-                                            if (!abortHandle.isAborted && myJob?.isActive == true) {
+                                            if (myJob?.isActive == true) {
                                                 setInstallProgress(
                                                     sessionGen,
                                                     msg,
                                                     pct,
-                                                    cancellable = true,
+                                                    cancellable = false,
                                                     resumable = false
                                                 )
                                             }
@@ -3687,6 +3687,8 @@ internal fun applyModStagingToGameDirInternal(
     checkCancelled: (() -> Unit)? = null,
     onProgress: ((doneFiles: Int, totalFiles: Int, currentName: String) -> Unit)? = null
 ): Boolean {
+    // Allow cancellation only before live targetDir mutation starts (restoreVanilla / file replacements).
+    checkCancelled?.invoke()
     val isEvenicle2Target = isCnPatch &&
         GameCatalog.classifyDirectory(targetDir, targetDir.name) == GameCatalog.ID_EVENICLE2
     if (isEvenicle2Target) {
@@ -3785,13 +3787,24 @@ internal fun applyModStagingToGameDirInternal(
     }
     val addedFileNames = java.util.TreeSet(String.CASE_INSENSITIVE_ORDER).apply { addAll(addedFiles) }
     val dirListingCache = HashMap<String, List<File>>()
+    val plannedDestByKey = HashMap<String, File>()
     val resolvedDestinations = ArrayList<Triple<File, String, File>>(acceptedFiles.size)
     val copyBuf = ByteArray(256 * 1024)
     var failure: Throwable? = null
     try {
         for ((srcFile, relPath) in acceptedFiles) {
-            checkCancelled?.invoke()
-            val destFile = resolveCaseInsensitiveDest(targetDir, relPath, dirListingCache)
+            val resolvedFile = resolveCaseInsensitiveDest(targetDir, relPath, dirListingCache)
+            val resolvedRel = resolvedFile.relativeTo(targetDir).path.replace('\\', '/')
+            val normKey = resolvedRel.lowercase(java.util.Locale.ROOT)
+            val repairedKey = if (resolvedRel.any { it.code >= 0x80 }) {
+                ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercase(java.util.Locale.ROOT)
+            } else null
+            val destFile = plannedDestByKey[normKey]
+                ?: repairedKey?.let { plannedDestByKey[it] }
+                ?: resolvedFile.also { planned ->
+                    plannedDestByKey[normKey] = planned
+                    if (repairedKey != null) plannedDestByKey[repairedKey] = planned
+                }
             val parent = destFile.parentFile
             if (parent != null && !parent.exists()) {
                 parent.mkdirs()
@@ -3815,7 +3828,6 @@ internal fun applyModStagingToGameDirInternal(
         val totalAccepted = resolvedDestinations.size
         for ((idx, item) in resolvedDestinations.withIndex()) {
             val (srcFile, destRelPath, destFile) = item
-            checkCancelled?.invoke()
             if (onProgress != null) {
                 val now = System.nanoTime() / 1_000_000L
                 if (idx == 0 || idx == totalAccepted - 1 || now - lastApplyProgressMs >= 150L) {
@@ -3832,7 +3844,7 @@ internal fun applyModStagingToGameDirInternal(
                         val tmpBak = File(destFile.parentFile, "${destFile.name}.vanilla.bak.tmp")
                         tmpBak.delete()
                         try {
-                            copyFileBuffered(destFile, tmpBak, copyBuf, checkCancelled)
+                            copyFileBuffered(destFile, tmpBak, copyBuf, null)
                         } catch (t: Throwable) {
                             tmpBak.delete()
                             throw t
@@ -3853,7 +3865,7 @@ internal fun applyModStagingToGameDirInternal(
             tmpDest.delete()
             if (!srcFile.renameTo(tmpDest)) {
                 try {
-                    copyFileBuffered(srcFile, tmpDest, copyBuf, checkCancelled)
+                    copyFileBuffered(srcFile, tmpDest, copyBuf, null)
                 } catch (t: Throwable) {
                     tmpDest.delete()
                     throw t
@@ -3864,7 +3876,7 @@ internal fun applyModStagingToGameDirInternal(
                 destFile.delete()
             }
             if (!tmpDest.renameTo(destFile)) {
-                copyFileBuffered(tmpDest, destFile, copyBuf, checkCancelled)
+                copyFileBuffered(tmpDest, destFile, copyBuf, null)
                 tmpDest.delete()
             }
         }

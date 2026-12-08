@@ -195,8 +195,9 @@ int main(int argc, char **argv)
         self.assertNotIn("fsync(", unpack_fn)
         copy_fn = src.split("static bool copy_payload(", 1)[1].split("typedef struct {", 1)[0]
         self.assertNotIn("fsync(", copy_fn)
-        # Final commit marker must still fsync.
+        # Final commit marker must still fsync, plus Linux single-barrier syncfs.
         self.assertIn("fsync(fileno(owner))", src)
+        self.assertIn("syncfs(fileno(owner))", src)
 
         clear_fn = src.split("bool online_clear_cache(", 1)[1].split("static bool available(", 1)[0]
         self.assertLess(clear_fn.index("closedir(dir)"), clear_fn.index("unlink(path)"))
@@ -215,13 +216,14 @@ int main(int argc, char **argv)
 
         online_kt = (ANDROID_SRC / "OnlineInstaller.kt").read_text(encoding="utf-8")
         copy_fn = online_kt.split("private fun copyRecursivelyVerified(", 1)[1].split("private fun ", 1)[0]
-        self.assertNotIn("fd.sync()", copy_fn)
+        self.assertIn("output.fd.sync()", copy_fn)
         self.assertIn("onProgress = {", online_kt)
         self.assertIn("val isNoSpace =", online_kt)
 
         game_list_kt = (ANDROID_SRC / "GameList.kt").read_text(encoding="utf-8")
         self.assertIn("copyFileBuffered(", game_list_kt)
         self.assertIn("dirListingCache", game_list_kt)
+        self.assertIn("plannedDestByKey", game_list_kt)
 
         fg_kt = (ANDROID_SRC / "InstallForegroundService.kt").read_text(encoding="utf-8")
         self.assertIn("notifyExecutor", fg_kt)
