@@ -2360,6 +2360,48 @@ static enum rsm_dg_fix_status rsm_fix_native_dg_call_stack(struct rsave *rs, con
 }
 
 /* ============================================================================
+ * 4. Repair legacy xsystem4 RSAVE_METHOD_CALL frames with negative struct_ptr
+ * ============================================================================ */
+
+static bool rsm_repair_invalid_method_frames(struct rsave *rs)
+{
+	if (!rs || rs->version >= 14 || rs->comments_only || rs->nr_call_frames <= 0 || !rs->call_frames)
+		return false;
+
+	const struct rsave_return_record *rr = NULL;
+	const struct rsave_return_record *rr_end = NULL;
+	if (rs->return_records && rs->nr_return_records > 0) {
+		if (rs->nr_return_records == rs->nr_call_frames) {
+			rr = rs->return_records + 1;
+			rr_end = rs->return_records + rs->nr_return_records;
+			if (rr == rr_end)
+				rr = &rs->ip;
+		} else if (rs->nr_return_records == rs->nr_call_frames - 1) {
+			rr = rs->return_records;
+			rr_end = rs->return_records + rs->nr_return_records;
+		}
+	}
+
+	bool modified = false;
+	for (int32_t i = 0; i < rs->nr_call_frames; i++) {
+		if (rs->call_frames[i].type == RSAVE_METHOD_CALL && rs->call_frames[i].struct_ptr < 0) {
+			const char *cfunc = rr ? rr->caller_func : NULL;
+			if (cfunc && strcmp(cfunc, "main") == 0)
+				rs->call_frames[i].type = RSAVE_ENTRY_POINT;
+			else
+				rs->call_frames[i].type = RSAVE_FUNCTION_CALL;
+			rs->call_frames[i].struct_ptr = -1;
+			modified = true;
+		}
+		if (rr && rr != &rs->ip) {
+			if (++rr == rr_end)
+				rr = &rs->ip;
+		}
+	}
+	return modified;
+}
+
+/* ============================================================================
  * Top-level RSM PC conversion entry point
  * ============================================================================ */
 
@@ -2371,8 +2413,11 @@ static bool rsm_convert_for_pc_export(struct rsave *rs, const struct ain *ext_ai
 	if (dg_st == RSM_DG_AMBIGUOUS)
 		return false;
 
-	struct rsm_pc_profile prof = rsm_detect_pc_profile(rs, ext_ain);
 	bool modified = (dg_st == RSM_DG_OK_MODIFIED);
+	if (rsm_repair_invalid_method_frames(rs))
+		modified = true;
+
+	struct rsm_pc_profile prof = rsm_detect_pc_profile(rs, ext_ain);
 
 	for (int32_t i = 0; i < rs->nr_heap_objs; i++) {
 		enum rsave_heap_tag *tag = rs->heap[i];

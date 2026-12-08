@@ -982,15 +982,19 @@ static void save_call_stack_to_rsave(struct rsave *rs)
 	for (int i = 0; i < call_stack_ptr; i++) {
 		struct function_call *call = &call_stack[i];
 		struct ain_function *func = &ain->functions[call->fno];
-		if (call->struct_page >= 0 || (call->has_struct_page && func->struct_type >= 0)) {
+		/* Native Windows Sys42/Sys43 VM crashes with "構造体ページ【-1】の取得に失敗しました"
+		 * if any RSAVE_METHOD_CALL frame pushes a negative struct_ptr onto struct_page_stack. */
+		if (call->struct_page >= 0) {
 			rs->call_frames[i + 1].type = RSAVE_METHOD_CALL;
+			rs->call_frames[i + 1].struct_ptr = call->struct_page;
 		} else if (!strcmp(func->name, "main")) {
 			rs->call_frames[i + 1].type = RSAVE_ENTRY_POINT;
+			rs->call_frames[i + 1].struct_ptr = -1;
 		} else {
 			rs->call_frames[i + 1].type = RSAVE_FUNCTION_CALL;
+			rs->call_frames[i + 1].struct_ptr = -1;
 		}
 		rs->call_frames[i + 1].local_ptr = call->page_slot;
-		rs->call_frames[i + 1].struct_ptr = call->struct_page;
 		if (i > 0 && prev_func) {
 			rs->return_records[i].return_addr = call->return_address;
 			rs->return_records[i].local_addr = call->return_address - prev_func->address;
@@ -1891,9 +1895,14 @@ static void load_rsave_call_stack(struct rsave *save)
 				VM_ERROR("Failed to load VM image: function '%s' not found", display_sjis0(cfunc));
 			if (ain->functions[fno].crc != rr->crc)
 				VM_ERROR("Failed to load VM image: CRC mismatch for function '%s'", display_sjis0(cfunc));
-			int32_t struct_page = save->call_frames[i].struct_ptr;
-			bool has_struct_page = save->call_frames[i].type != RSAVE_FUNCTION_CALL
-				|| infer_frame_has_struct_page(fno, struct_page);
+			int32_t struct_page = save->call_frames[i].struct_ptr >= 0
+				? save->call_frames[i].struct_ptr : -1;
+			/* RSAVE_FUNCTION_CALL never pushes onto struct_page_stack (inherits caller's `this`).
+			 * Legacy xsystem4 saves could erroneously tag non-method frames as RSAVE_METHOD_CALL
+			 * with struct_ptr == -1; only treat valid struct_page >= 0 or entry-point main as barriers. */
+			bool has_struct_page = (struct_page >= 0)
+				|| (save->call_frames[i].type == RSAVE_ENTRY_POINT)
+				|| (fno == ain->main);
 			call_stack[call_stack_ptr++] = (struct function_call) {
 				.fno             = fno,
 				.call_address    = return_address,
