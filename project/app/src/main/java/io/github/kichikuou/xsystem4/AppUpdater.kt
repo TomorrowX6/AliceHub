@@ -43,6 +43,9 @@ object AppUpdater {
     @Volatile
     private var pendingInstallApk: File? = null
 
+    @Volatile
+    private var pendingInstallNeedsPrompt: Boolean = false
+
     private val downloadActive = AtomicBoolean(false)
 
     fun isDownloadActive(): Boolean = downloadActive.get()
@@ -55,6 +58,7 @@ object AppUpdater {
 
     fun clearPendingForTest() {
         pendingInstallApk = null
+        pendingInstallNeedsPrompt = false
         cachedRelease = null
         downloadActive.set(false)
     }
@@ -260,8 +264,10 @@ object AppUpdater {
 
         val appCtx = activity.applicationContext
         val application = appCtx as? Application
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         val lifecycleUnregistered = AtomicBoolean(false)
         var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
+        var resumedActivityRef: java.lang.ref.WeakReference<Activity>? = java.lang.ref.WeakReference(activity)
         fun unregisterLifecycleCallbacks() {
             val cb = lifecycleCallbacks ?: return
             if (lifecycleUnregistered.compareAndSet(false, true)) {
@@ -272,11 +278,20 @@ object AppUpdater {
             val cb = object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {}
                 override fun onActivityStarted(a: Activity) {}
-                override fun onActivityResumed(a: Activity) {}
-                override fun onActivityPaused(a: Activity) {}
+                override fun onActivityResumed(a: Activity) {
+                    resumedActivityRef = java.lang.ref.WeakReference(a)
+                }
+                override fun onActivityPaused(a: Activity) {
+                    if (resumedActivityRef?.get() === a) {
+                        resumedActivityRef = null
+                    }
+                }
                 override fun onActivityStopped(a: Activity) {}
-                override fun onActivitySaveInstanceState(a: Activity, outState: Bundle?) {}
+                override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
                 override fun onActivityDestroyed(a: Activity) {
+                    if (resumedActivityRef?.get() === a) {
+                        resumedActivityRef = null
+                    }
                     if (a === activity) {
                         if (progressDlg.isShowing) {
                             try {
@@ -284,7 +299,6 @@ object AppUpdater {
                             } catch (_: Throwable) {
                             }
                         }
-                        unregisterLifecycleCallbacks()
                     }
                 }
             }
@@ -391,7 +405,7 @@ object AppUpdater {
                 downloadActive.set(false)
             }
 
-            activity.runOnUiThread {
+            mainHandler.post {
                 unregisterLifecycleCallbacks()
                 if (progressDlg.isShowing) {
                     try {
@@ -399,34 +413,40 @@ object AppUpdater {
                     } catch (_: Throwable) {
                     }
                 }
-                if (activity.isFinishing || activity.isDestroyed) {
+                val deliveryActivity = if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity
+                } else {
+                    resumedActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                }
+                if (deliveryActivity == null) {
                     if (succeeded && !cancelled.get()) {
                         pendingInstallApk = targetApk
+                        pendingInstallNeedsPrompt = true
                     }
-                    return@runOnUiThread
+                    return@post
                 }
                 when {
                     cancelled.get() -> {
                         Toast.makeText(appCtx, R.string.install_cancelled_toast, Toast.LENGTH_SHORT).show()
                     }
                     succeeded -> {
-                        installApk(activity, targetApk)
+                        installApk(deliveryActivity, targetApk)
                     }
                     else -> {
-                        val dlg = AlertDialog.Builder(activity)
+                        val dlg = AlertDialog.Builder(deliveryActivity)
                             .setTitle(R.string.update_download_failed_title)
                             .setMessage(
                                 if (!errorMessage.isNullOrBlank()) {
-                                    activity.getString(R.string.update_download_failed_detail, errorMessage)
+                                    deliveryActivity.getString(R.string.update_download_failed_detail, errorMessage)
                                 } else {
-                                    activity.getString(R.string.update_download_failed_message)
+                                    deliveryActivity.getString(R.string.update_download_failed_message)
                                 }
                             )
                             .setPositiveButton(R.string.update_action_retry) { _, _ ->
-                                startDownloadAndInstall(activity, release)
+                                startDownloadAndInstall(deliveryActivity, release)
                             }
                             .setNeutralButton(R.string.update_action_release_page) { _, _ ->
-                                openUrl(activity, release.releaseUrl)
+                                openUrl(deliveryActivity, release.releaseUrl)
                             }
                             .setNegativeButton(R.string.cancel, null)
                             .show()
@@ -439,6 +459,7 @@ object AppUpdater {
 
     fun installApk(activity: Activity, apkFile: File): Boolean {
         if (activity.isFinishing || activity.isDestroyed || !apkFile.isFile) return false
+        pendingInstallNeedsPrompt = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
             pendingInstallApk = apkFile
             val dlg = AlertDialog.Builder(activity)
@@ -457,6 +478,7 @@ object AppUpdater {
                 }
                 .setNegativeButton(R.string.cancel) { _, _ ->
                     pendingInstallApk = null
+                    pendingInstallNeedsPrompt = false
                 }
                 .show()
             CustomPalette.applyToDialog(dlg)
@@ -485,7 +507,12 @@ object AppUpdater {
         if (activity.isFinishing || activity.isDestroyed) return false
         if (!pending.isFile) {
             pendingInstallApk = null
+            pendingInstallNeedsPrompt = false
             return false
+        }
+        if (pendingInstallNeedsPrompt) {
+            pendingInstallNeedsPrompt = false
+            return installApk(activity, pending)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
             return false
