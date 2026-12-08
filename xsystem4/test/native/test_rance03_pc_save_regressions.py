@@ -1467,15 +1467,19 @@ int main(void) {
         self.assertIn("DG_LAZY_OK", out)
 
     def test_save_and_load_rsave_call_stack_never_emits_negative_struct_ptr(self) -> None:
-        """Production save_call_stack_to_rsave + load_rsave_call_stack must never emit
-        RSAVE_METHOD_CALL with struct_ptr < 0 (which crashes Windows Sys43VM with
-        '構造体ページ【 -1 】の取得に失敗しました') and must preserve CALLFUNC
-        struct_page inheritance across RSM save/load round-trips.
+        """Production save_call_stack_to_rsave + load_rsave_call_stack must:
+        1. Never emit RSAVE_METHOD_CALL with struct_ptr < 0 on RSM < v14 (which crashes
+           Windows Sys42/Sys43 with '構造体ページ【 -1 】の取得に失敗しました').
+        2. Preserve genuine null-this method/lambda barriers (has_struct_page = true,
+           struct_page = -1) beneath valid-object callers on BOTH RSM v14 and RSM < v14
+           so resumed code does not inherit and corrupt the caller's object.
+        3. Strip legacy xsystem4 misclassifications (RSAVE_METHOD_CALL(-1) on free
+           functions) while preserving CALLFUNC `this` inheritance.
         """
         fn_save = extract_function("src/resume.c", "save_call_stack_to_rsave")
         fn_load = extract_function("src/resume.c", "load_rsave_call_stack")
+        fn_slot = extract_function("src/vm.c", "struct_page_slot")
 
-        vm_src = (ROOT / "src/vm.c").read_text(encoding="utf-8")
         dg_call_src = extract_function("src/vm.c", "delegate_call")
         self.assertIn("if (obj >= 0)", dg_call_src)
         self.assertIn("set_struct_page(obj);", dg_call_src)
@@ -1536,61 +1540,77 @@ static int resolve_rsave_function(const char *name, int crc, bool check_crc, int
     return resolve_rsave_function_ex(name, -1, crc, check_crc, nr_slots, false);
 }
 """
+            + fn_slot
+            + "\n"
             + fn_save
             + "\n"
             + fn_load
             + r"""
 
+static int32_t struct_page_slot_at_depth(int depth) {
+    int32_t saved = call_stack_ptr;
+    call_stack_ptr = depth;
+    int32_t slot = struct_page_slot();
+    call_stack_ptr = saved;
+    return slot;
+}
+
 int main(void) {
     initialize_instructions(6);
     uint8_t code[64];
     memset(code, 0, sizeof(code));
-    /* Put CALLSYS (6 bytes) at offset 0x20 */
-    code[0x20] = (uint8_t)(CALLSYS & 0xff);
-    code[0x21] = (uint8_t)((CALLSYS >> 8) & 0xff);
+    /* Put CALLSYS (6 bytes) at offset 0x24 */
+    code[0x24] = (uint8_t)(CALLSYS & 0xff);
+    code[0x25] = (uint8_t)((CALLSYS >> 8) & 0xff);
 
-    struct ain_function funcs[6];
+    struct ain_function funcs[9];
     memset(funcs, 0, sizeof(funcs));
-    /* Deliberately keep struct_type = 0 on free functions too to verify save_call_stack_to_rsave
-     * is immune even if a caller constructs a synthetic ain without struct_type = -1! */
-    funcs[0].name = "main"; funcs[0].address = 0x00; funcs[0].crc = 100; funcs[0].struct_type = 0;
-    funcs[1].name = "CADV@Call"; funcs[1].address = 0x08; funcs[1].crc = 101; funcs[1].struct_type = 0;
-    funcs[2].name = "EV_Scene"; funcs[2].address = 0x10; funcs[2].crc = 102; funcs[2].struct_type = -1;
-    funcs[3].name = "SaveMgr@save"; funcs[3].address = 0x14; funcs[3].crc = 103; funcs[3].struct_type = 1;
-    funcs[4].name = "SaveMgr@helper"; funcs[4].address = 0x18; funcs[4].crc = 104; funcs[4].struct_type = 1;
-    funcs[5].name = "SYS_ResumeSave"; funcs[5].address = 0x20; funcs[5].crc = 105; funcs[5].struct_type = -1;
+    /* Deliberately keep struct_type = 0 on main to verify entry-point handling is
+     * immune even if a caller constructs a synthetic ain without struct_type = -1. */
+    funcs[0].name = "main";            funcs[0].address = 0x00; funcs[0].crc = 100; funcs[0].struct_type = 0;
+    funcs[1].name = "CADV@Call";       funcs[1].address = 0x04; funcs[1].crc = 101; funcs[1].struct_type = 0;
+    funcs[2].name = "EV_Scene";        funcs[2].address = 0x08; funcs[2].crc = 102; funcs[2].struct_type = -1;
+    funcs[3].name = "SaveMgr@save";    funcs[3].address = 0x0c; funcs[3].crc = 103; funcs[3].struct_type = 1;
+    funcs[4].name = "FreeHelper";      funcs[4].address = 0x10; funcs[4].crc = 104; funcs[4].struct_type = -1;
+    funcs[5].name = "NullTarget@op";   funcs[5].address = 0x14; funcs[5].crc = 105; funcs[5].struct_type = 2;
+    funcs[6].name = "SYS_ResumeSave";  funcs[6].address = 0x24; funcs[6].crc = 106; funcs[6].struct_type = -1;
+    funcs[7].name = "SaveMgr@helper";  funcs[7].address = 0x18; funcs[7].crc = 107; funcs[7].struct_type = 1;
+    funcs[8].name = "<lambda>";        funcs[8].address = 0x1c; funcs[8].crc = 108; funcs[8].struct_type = -1; funcs[8].is_lambda = 1;
 
     struct ain a;
     memset(&a, 0, sizeof(a));
     a.version = 6; a.minor_version = 1;
     a.code = code; a.code_size = sizeof(code);
-    a.nr_functions = 6; a.functions = funcs;
+    a.nr_functions = 9; a.functions = funcs;
     a.main = 0; a.alloc = -1;
     ain = &a;
 
-    /* Build call stack mixing:
+    /* === Part 1: RSM v9 (< v14) ===
      *  [0] main (has_struct_page=true, struct_page=-1)
      *  [1] CADV@Call (valid method, struct_page=10)
-     *  [2] EV_Scene via DG_CALL(obj=-1) (has_struct_page=false, struct_page=-1)
+     *  [2] EV_Scene via DG_CALL(obj=-1) (free fn, has_struct_page=false, struct_page=-1)
      *  [3] SaveMgr@save (valid method, struct_page=11)
-     *  [4] SaveMgr@helper called via CALLFUNC from SaveMgr@save (inherits this=11: has_struct_page=false, struct_page=-1)
-     *  [5] SYS_ResumeSave (even if null-this barrier had has_struct_page=true, struct_page=-1!)
+     *  [4] FreeHelper via CALLFUNC from SaveMgr@save (inherits this=11: has_struct_page=false)
+     *  [5] NullTarget@op via CALLMETHOD(-1) beneath SaveMgr@save (GENUINE null-this barrier!)
+     *  [6] SYS_ResumeSave via CALLFUNC from NullTarget@op (even if runtime had has_struct_page=true, -1)
      */
-    call_stack_ptr = 6;
+    call_stack_ptr = 7;
     call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .page_slot = 1, .struct_page = -1, .has_struct_page = true };
-    call_stack[1] = (struct function_call){ .fno = 1, .return_address = 0x04, .page_slot = 2, .struct_page = 10, .has_struct_page = true };
-    call_stack[2] = (struct function_call){ .fno = 2, .return_address = 0x0c, .page_slot = 3, .struct_page = -1, .has_struct_page = false };
-    call_stack[3] = (struct function_call){ .fno = 3, .return_address = 0x12, .page_slot = 4, .struct_page = 11, .has_struct_page = true };
-    call_stack[4] = (struct function_call){ .fno = 4, .return_address = 0x16, .page_slot = 5, .struct_page = -1, .has_struct_page = false };
-    call_stack[5] = (struct function_call){ .fno = 5, .return_address = 0x1c, .page_slot = 6, .struct_page = -1, .has_struct_page = true };
-    instr_ptr = 0x20;
+    call_stack[1] = (struct function_call){ .fno = 1, .return_address = 0x02, .page_slot = 2, .struct_page = 10, .has_struct_page = true };
+    call_stack[2] = (struct function_call){ .fno = 2, .return_address = 0x06, .page_slot = 3, .struct_page = -1, .has_struct_page = false };
+    call_stack[3] = (struct function_call){ .fno = 3, .return_address = 0x0a, .page_slot = 4, .struct_page = 11, .has_struct_page = true };
+    call_stack[4] = (struct function_call){ .fno = 4, .return_address = 0x0e, .page_slot = 5, .struct_page = -1, .has_struct_page = false };
+    call_stack[5] = (struct function_call){ .fno = 5, .return_address = 0x12, .page_slot = 6, .struct_page = -1, .has_struct_page = true };
+    call_stack[6] = (struct function_call){ .fno = 6, .return_address = 0x16, .page_slot = 7, .struct_page = -1, .has_struct_page = true };
+    instr_ptr = 0x24;
 
     struct rsave rs;
     memset(&rs, 0, sizeof(rs));
     rs.version = 9;
     save_call_stack_to_rsave(&rs);
 
-    assert(rs.nr_call_frames == 7);
+    /* On RSM < v14, ZERO RSAVE_METHOD_CALL frames may have struct_ptr < 0! */
+    assert(rs.nr_call_frames == 8);
     assert(rs.call_frames[0].type == RSAVE_CALL_STACK_BOTTOM);
     assert(rs.call_frames[1].type == RSAVE_ENTRY_POINT && rs.call_frames[1].struct_ptr == -1);
     assert(rs.call_frames[2].type == RSAVE_METHOD_CALL && rs.call_frames[2].struct_ptr == 10);
@@ -1598,38 +1618,46 @@ int main(void) {
     assert(rs.call_frames[4].type == RSAVE_METHOD_CALL && rs.call_frames[4].struct_ptr == 11);
     assert(rs.call_frames[5].type == RSAVE_FUNCTION_CALL && rs.call_frames[5].struct_ptr == -1);
     assert(rs.call_frames[6].type == RSAVE_FUNCTION_CALL && rs.call_frames[6].struct_ptr == -1);
+    assert(rs.call_frames[7].type == RSAVE_FUNCTION_CALL && rs.call_frames[7].struct_ptr == -1);
 
-    /* Reload and verify SaveMgr@helper STILL has has_struct_page == false (inherits struct_page=11!) */
+    /* Reload on v9: FreeHelper inherits 11, while NullTarget@op STILL acts as a null-this barrier (-1)! */
     load_rsave_call_stack(&rs);
-    assert(call_stack_ptr == 6);
-    assert(call_stack[0].has_struct_page == true && call_stack[0].struct_page == -1);
-    assert(call_stack[1].has_struct_page == true && call_stack[1].struct_page == 10);
+    assert(call_stack_ptr == 7);
+    assert(call_stack[0].has_struct_page == true  && call_stack[0].struct_page == -1);
+    assert(call_stack[1].has_struct_page == true  && call_stack[1].struct_page == 10);
     assert(call_stack[2].has_struct_page == false && call_stack[2].struct_page == -1);
-    assert(call_stack[3].has_struct_page == true && call_stack[3].struct_page == 11);
+    assert(call_stack[3].has_struct_page == true  && call_stack[3].struct_page == 11);
     assert(call_stack[4].has_struct_page == false && call_stack[4].struct_page == -1);
-    assert(call_stack[5].has_struct_page == false && call_stack[5].struct_page == -1);
+    assert(call_stack[5].has_struct_page == true  && call_stack[5].struct_page == -1);
+    assert(call_stack[6].has_struct_page == false && call_stack[6].struct_page == -1);
+    assert(struct_page_slot_at_depth(5) == 11); /* FreeHelper inherits SaveMgr@save's 11 */
+    assert(struct_page_slot_at_depth(6) == -1); /* NullTarget@op retains null-this barrier! */
+    assert(struct_page_slot_at_depth(7) == -1); /* SYS_ResumeSave stops at NullTarget@op (-1), does NOT steal 11! */
 
-    /* Now simulate loading a CORRUPTED pre-fix RSM save where main, EV_Scene, SaveMgr@helper,
-     * and SYS_ResumeSave were all tagged RSAVE_METHOD_CALL with struct_ptr = -1: */
+    /* Simulate loading a CORRUPTED pre-fix v9 RSM save where main, EV_Scene, FreeHelper,
+     * NullTarget@op, and SYS_ResumeSave were all tagged RSAVE_METHOD_CALL with struct_ptr = -1: */
     rs.call_frames[1].type = RSAVE_METHOD_CALL; rs.call_frames[1].struct_ptr = -1;
     rs.call_frames[3].type = RSAVE_METHOD_CALL; rs.call_frames[3].struct_ptr = -1;
     rs.call_frames[5].type = RSAVE_METHOD_CALL; rs.call_frames[5].struct_ptr = -1;
     rs.call_frames[6].type = RSAVE_METHOD_CALL; rs.call_frames[6].struct_ptr = -1;
+    rs.call_frames[7].type = RSAVE_METHOD_CALL; rs.call_frames[7].struct_ptr = -1;
 
     load_rsave_call_stack(&rs);
-    assert(call_stack_ptr == 6);
-    assert(call_stack[0].has_struct_page == true && call_stack[0].struct_page == -1);
-    assert(call_stack[1].has_struct_page == true && call_stack[1].struct_page == 10);
+    assert(call_stack_ptr == 7);
+    assert(call_stack[0].has_struct_page == true  && call_stack[0].struct_page == -1);
+    assert(call_stack[1].has_struct_page == true  && call_stack[1].struct_page == 10);
     assert(call_stack[2].has_struct_page == false && call_stack[2].struct_page == -1);
-    assert(call_stack[3].has_struct_page == true && call_stack[3].struct_page == 11);
+    assert(call_stack[3].has_struct_page == true  && call_stack[3].struct_page == 11);
     assert(call_stack[4].has_struct_page == false && call_stack[4].struct_page == -1);
-    assert(call_stack[5].has_struct_page == false && call_stack[5].struct_page == -1);
+    assert(call_stack[5].has_struct_page == true  && call_stack[5].struct_page == -1);
+    assert(call_stack[6].has_struct_page == false && call_stack[6].struct_page == -1);
+    assert(struct_page_slot_at_depth(6) == -1);
 
-    /* Re-saving after loading a corrupted pre-fix save produces a 100% clean call stack */
+    /* Re-saving to v9 after loading a corrupted pre-fix save produces zero RSAVE_METHOD_CALL(-1) */
     struct rsave rs2;
     memset(&rs2, 0, sizeof(rs2));
     rs2.version = 9;
-    instr_ptr = 0x20;
+    instr_ptr = 0x24;
     save_call_stack_to_rsave(&rs2);
     assert(rs2.call_frames[1].type == RSAVE_ENTRY_POINT && rs2.call_frames[1].struct_ptr == -1);
     assert(rs2.call_frames[2].type == RSAVE_METHOD_CALL && rs2.call_frames[2].struct_ptr == 10);
@@ -1637,6 +1665,59 @@ int main(void) {
     assert(rs2.call_frames[4].type == RSAVE_METHOD_CALL && rs2.call_frames[4].struct_ptr == 11);
     assert(rs2.call_frames[5].type == RSAVE_FUNCTION_CALL && rs2.call_frames[5].struct_ptr == -1);
     assert(rs2.call_frames[6].type == RSAVE_FUNCTION_CALL && rs2.call_frames[6].struct_ptr == -1);
+    assert(rs2.call_frames[7].type == RSAVE_FUNCTION_CALL && rs2.call_frames[7].struct_ptr == -1);
+
+    /* === Part 2: RSM v14 (AIN v14) ===
+     * Save-side retains RSAVE_METHOD_CALL(-1) for genuine null-this methods/lambdas while
+     * emitting RSAVE_FUNCTION_CALL for inheriting frames, and load-side preserves both! */
+    a.version = 14; a.minor_version = 0;
+    call_stack_ptr = 6;
+    call_stack[0] = (struct function_call){ .fno = 0, .return_address = 0xffffffffu, .page_slot = 1, .struct_page = -1, .has_struct_page = true };
+    call_stack[1] = (struct function_call){ .fno = 3, .return_address = 0x02, .page_slot = 2, .struct_page = 11, .has_struct_page = true };
+    /* [2] SaveMgr@helper called via CALLFUNC (inherits this=11: has_struct_page=false) */
+    call_stack[2] = (struct function_call){ .fno = 7, .return_address = 0x0e, .page_slot = 3, .struct_page = -1, .has_struct_page = false };
+    /* [3] NullTarget@op called via CALLMETHOD(-1) (genuine null-this barrier!) */
+    call_stack[3] = (struct function_call){ .fno = 5, .return_address = 0x1a, .page_slot = 4, .struct_page = -1, .has_struct_page = true };
+    /* [4] <lambda> called via vm_call(fn, -1) (genuine null-this lambda barrier!) */
+    call_stack[4] = (struct function_call){ .fno = 8, .return_address = 0x16, .page_slot = 5, .struct_page = -1, .has_struct_page = true };
+    /* [5] SYS_ResumeSave (free fn via CALLFUNC) */
+    call_stack[5] = (struct function_call){ .fno = 6, .return_address = 0x1e, .page_slot = 6, .struct_page = -1, .has_struct_page = false };
+    instr_ptr = 0x24;
+
+    struct rsave rs14;
+    memset(&rs14, 0, sizeof(rs14));
+    rs14.version = 14;
+    save_call_stack_to_rsave(&rs14);
+    assert(rs14.nr_call_frames == 7);
+    assert(rs14.call_frames[1].type == RSAVE_ENTRY_POINT   && rs14.call_frames[1].struct_ptr == -1);
+    assert(rs14.call_frames[2].type == RSAVE_METHOD_CALL   && rs14.call_frames[2].struct_ptr == 11);
+    assert(rs14.call_frames[3].type == RSAVE_FUNCTION_CALL && rs14.call_frames[3].struct_ptr == -1);
+    assert(rs14.call_frames[4].type == RSAVE_METHOD_CALL   && rs14.call_frames[4].struct_ptr == -1);
+    assert(rs14.call_frames[5].type == RSAVE_METHOD_CALL   && rs14.call_frames[5].struct_ptr == -1);
+    assert(rs14.call_frames[6].type == RSAVE_FUNCTION_CALL && rs14.call_frames[6].struct_ptr == -1);
+
+    load_rsave_call_stack(&rs14);
+    assert(call_stack_ptr == 6);
+    assert(call_stack[0].has_struct_page == true  && call_stack[0].struct_page == -1);
+    assert(call_stack[1].has_struct_page == true  && call_stack[1].struct_page == 11);
+    assert(call_stack[2].has_struct_page == false && call_stack[2].struct_page == -1);
+    assert(call_stack[3].has_struct_page == true  && call_stack[3].struct_page == -1);
+    assert(call_stack[4].has_struct_page == true  && call_stack[4].struct_page == -1);
+    assert(call_stack[5].has_struct_page == false && call_stack[5].struct_page == -1);
+    assert(struct_page_slot_at_depth(3) == 11); /* SaveMgr@helper inherits 11 */
+    assert(struct_page_slot_at_depth(4) == -1); /* NullTarget@op barrier blocks 11 */
+    assert(struct_page_slot_at_depth(5) == -1); /* <lambda> barrier blocks 11 */
+    assert(struct_page_slot_at_depth(6) == -1); /* SYS_ResumeSave stops at barrier */
+
+    /* Legacy corrupted v14 save: free fn SYS_ResumeSave tagged RSAVE_METHOD_CALL(-1) is stripped,
+     * while genuine null-this method & lambda RSAVE_METHOD_CALL(-1) barriers are preserved! */
+    rs14.call_frames[1].type = RSAVE_METHOD_CALL; rs14.call_frames[1].struct_ptr = -1;
+    rs14.call_frames[6].type = RSAVE_METHOD_CALL; rs14.call_frames[6].struct_ptr = -1;
+    load_rsave_call_stack(&rs14);
+    assert(call_stack[0].has_struct_page == true  && call_stack[0].struct_page == -1);
+    assert(call_stack[3].has_struct_page == true  && call_stack[3].struct_page == -1);
+    assert(call_stack[4].has_struct_page == true  && call_stack[4].struct_page == -1);
+    assert(call_stack[5].has_struct_page == false && call_stack[5].struct_page == -1);
 
     puts("RSAVE_CALL_STACK_STRUCT_PTR_OK");
     return 0;

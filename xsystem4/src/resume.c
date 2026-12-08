@@ -982,13 +982,19 @@ static void save_call_stack_to_rsave(struct rsave *rs)
 	for (int i = 0; i < call_stack_ptr; i++) {
 		struct function_call *call = &call_stack[i];
 		struct ain_function *func = &ain->functions[call->fno];
-		/* Native Windows Sys42/Sys43 VM crashes with "構造体ページ【-1】の取得に失敗しました"
-		 * if any RSAVE_METHOD_CALL frame pushes a negative struct_ptr onto struct_page_stack. */
+		/* Native Windows Sys42/Sys43 VM (< v14) crashes with "構造体ページ【-1】の取得に失敗しました"
+		 * if any RSAVE_METHOD_CALL frame pushes a negative struct_ptr onto struct_page_stack.
+		 * For RSM v14+, preserve genuine null-this method/lambda barriers as RSAVE_METHOD_CALL(-1). */
 		if (call->struct_page >= 0) {
 			rs->call_frames[i + 1].type = RSAVE_METHOD_CALL;
 			rs->call_frames[i + 1].struct_ptr = call->struct_page;
-		} else if (!strcmp(func->name, "main")) {
+		} else if (func->name && !strcmp(func->name, "main")) {
 			rs->call_frames[i + 1].type = RSAVE_ENTRY_POINT;
+			rs->call_frames[i + 1].struct_ptr = -1;
+		} else if (rs->version >= 14 && call->has_struct_page
+				&& (func->struct_type >= 0 || func->is_lambda
+					|| (ain->alloc >= 0 && call->fno == ain->alloc))) {
+			rs->call_frames[i + 1].type = RSAVE_METHOD_CALL;
 			rs->call_frames[i + 1].struct_ptr = -1;
 		} else {
 			rs->call_frames[i + 1].type = RSAVE_FUNCTION_CALL;
@@ -1897,12 +1903,20 @@ static void load_rsave_call_stack(struct rsave *save)
 				VM_ERROR("Failed to load VM image: CRC mismatch for function '%s'", display_sjis0(cfunc));
 			int32_t struct_page = save->call_frames[i].struct_ptr >= 0
 				? save->call_frames[i].struct_ptr : -1;
-			/* RSAVE_FUNCTION_CALL never pushes onto struct_page_stack (inherits caller's `this`).
-			 * Legacy xsystem4 saves could erroneously tag non-method frames as RSAVE_METHOD_CALL
-			 * with struct_ptr == -1; only treat valid struct_page >= 0 or entry-point main as barriers. */
+			bool is_method_or_lambda = (ain->functions[fno].struct_type >= 0)
+				|| ain->functions[fno].is_lambda;
+			/* Preserve genuine null-this barriers for struct methods and lambdas while
+			 * stripping legacy xsystem4 misclassifications (RSAVE_METHOD_CALL with
+			 * struct_ptr == -1 on free functions). For RSM < v14, save_call_stack_to_rsave
+			 * and PC export repair cannot emit RSAVE_METHOD_CALL(-1) because Windows
+			 * Sys42/Sys43 rejects negative struct_page_stack entries, so struct methods /
+			 * lambdas with struct_page == -1 still restore as null-this barriers on load. */
 			bool has_struct_page = (struct_page >= 0)
 				|| (save->call_frames[i].type == RSAVE_ENTRY_POINT)
-				|| (fno == ain->main);
+				|| (fno == ain->main)
+				|| (ain->alloc >= 0 && fno == ain->alloc)
+				|| (is_method_or_lambda
+					&& (save->call_frames[i].type == RSAVE_METHOD_CALL || save->version < 14));
 			call_stack[call_stack_ptr++] = (struct function_call) {
 				.fno             = fno,
 				.call_address    = return_address,

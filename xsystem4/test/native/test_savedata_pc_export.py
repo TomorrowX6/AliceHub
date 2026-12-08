@@ -2486,13 +2486,21 @@ static void write_mock_r03_ain(const char *path) {
     p = emit_i0(code, p, RETURN);
     p = emit_i1(code, p, ENDFUNC, 3);
 
+    /* plain_caller @ 0x100: PUSH 99; PUSH 3 (delegate as plain value, NOT DG_CALL); CALLFUNC 2; RETURN; ENDFUNC 4 */
+    p = 0x100;
+    p = emit_i1(code, p, PUSH, 99);
+    p = emit_i1(code, p, PUSH, 3);
+    p = emit_i1(code, p, CALLFUNC, 2); /* ret = 0x112 (local 0x12) */
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 4);
+
     rb_bytes(&b, "CODE", 4); rb_u32(&b, sizeof(code)); rb_bytes(&b, code, sizeof(code));
-    /* FUNC: 4 functions */
-    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 4);
-    const char *fnames[4] = { "main", "on_click", "on_click_notemp", "on_click_shif" };
-    uint32_t faddrs[4] = { 0x00, 0x40, 0x80, 0xc0 };
-    uint32_t fcrcs[4] = { 111, 222, 333, 444 };
-    for (int i = 0; i < 4; i++) {
+    /* FUNC: 5 functions */
+    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 5);
+    const char *fnames[5] = { "main", "on_click", "on_click_notemp", "on_click_shif", "plain_caller" };
+    uint32_t faddrs[5] = { 0x00, 0x40, 0x80, 0xc0, 0x100 };
+    uint32_t fcrcs[5] = { 111, 222, 333, 444, 555 };
+    for (int i = 0; i < 5; i++) {
         rb_u32(&b, faddrs[i]);
         rb_cstr(&b, fnames[i]);
         rb_u32(&b, 0); /* is_label (version < 7) */
@@ -2542,6 +2550,60 @@ static void write_mock_r03_ain(const char *path) {
     fclose(fp);
     free(comp);
     free(b.data);
+}
+
+static void write_mismatched_r03_ain(const char *path) {
+    struct raw_buf b = {0};
+    rb_bytes(&b, "VERS", 4); rb_u32(&b, 6);
+    rb_bytes(&b, "KEYC", 4); rb_u32(&b, 0);
+    uint8_t code[64];
+    memset(code, 0, sizeof(code));
+    uint32_t p = 0x00;
+    p = emit_i0(code, p, RETURN);
+    p = emit_i1(code, p, ENDFUNC, 0);
+    rb_bytes(&b, "CODE", 4); rb_u32(&b, sizeof(code)); rb_bytes(&b, code, sizeof(code));
+    rb_bytes(&b, "FUNC", 4); rb_u32(&b, 1);
+    rb_u32(&b, 0x00); rb_cstr(&b, "main"); rb_u32(&b, 0);
+    rb_u32(&b, AIN_VOID); rb_u32(&b, (uint32_t)-1); rb_u32(&b, 0); rb_u32(&b, 0); rb_u32(&b, 999);
+    rb_bytes(&b, "GLOB", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "GSET", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "STRT", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MSG0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MAIN", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "MSGF", 4); rb_u32(&b, (uint32_t)-1);
+    rb_bytes(&b, "HLL0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "SWI0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "GVER", 4); rb_u32(&b, 100);
+    rb_bytes(&b, "STR0", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "FNAM", 4); rb_u32(&b, 0);
+    rb_bytes(&b, "DELG", 4);
+    rb_u32(&b, 4 + 9 + 8 + 8 + 5 + 12);
+    rb_u32(&b, 1);
+    rb_cstr(&b, "dg_click");
+    rb_u32(&b, AIN_VOID); rb_u32(&b, (uint32_t)-1);
+    rb_u32(&b, 1); rb_u32(&b, 1);
+    rb_cstr(&b, "arg0"); rb_u32(&b, AIN_INT); rb_u32(&b, (uint32_t)-1); rb_u32(&b, 0);
+    uLongf clen = compressBound((uLong)b.len);
+    uint8_t *comp = malloc(clen);
+    assert(comp && compress(comp, &clen, b.data, (uLong)b.len) == Z_OK);
+    FILE *fp = fopen(path, "wb");
+    assert(fp);
+    uint8_t hdr[16] = { 'A', 'I', '2', 0, 0, 0, 0, 0 };
+    LittleEndian_putDW(hdr, 8, (uint32_t)b.len);
+    LittleEndian_putDW(hdr, 12, (uint32_t)clen);
+    assert(fwrite(hdr, 1, 16, fp) == 16);
+    assert(fwrite(comp, 1, clen, fp) == clen);
+    fclose(fp);
+    free(comp);
+    free(b.data);
+}
+
+static void assert_files_identical(const char *p1, const char *p2) {
+    size_t l1 = 0, l2 = 0;
+    uint8_t *b1 = file_read(p1, &l1);
+    uint8_t *b2 = file_read(p2, &l2);
+    assert(b1 && b2 && l1 == l2 && memcmp(b1, b2, l1) == 0);
+    free(b1); free(b2);
 }
 
 static void append_i32(int32_t **buf, int *len, int *cap, int32_t v) {
@@ -3092,9 +3154,8 @@ int main(int argc, char **argv) {
     assert(out->stack_size == 3 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 0);
     rsave_free(out);
 
-    /* (g) Corrupted pre-fix RSM v9 save with RSAVE_METHOD_CALL + struct_ptr == -1 (on main,
-     * free-function DG_CALL, and top CALLFUNC frames) MUST be flagged by has_xsystem4_only_state
-     * and repaired cleanly both WITH and WITHOUT ain_path, leaving zero -1 entries in struct_page_stack! */
+    /* (g1) Corrupted pre-fix RSM v9 save with RSAVE_METHOD_CALL(-1) and NO delegate on stack:
+     * verified inactive without AIN -> repairs call_frames & converts ADL/XPE cleanly without AIN! */
     struct rsave *rs_badsp = xcalloc(1, sizeof(*rs_badsp));
     rs_badsp->version = 9; rs_badsp->key = xstrdup("R03"); rs_badsp->next_seq = 100;
     rs_badsp->nr_heap_objs = 5; rs_badsp->heap = xcalloc(5, sizeof(void *));
@@ -3105,7 +3166,7 @@ int main(int argc, char **argv) {
     rs_badsp->heap[2] = build_xpe_v37(false);
     struct rsave_heap_delegate *dg9 = xcalloc(1, sizeof(*dg9) + 3 * sizeof(int32_t));
     dg9->tag = RSAVE_DELEGATE; dg9->ref = 1; dg9->seq = 30; dg9->nr_slots = 3;
-    dg9->slots[0] = -1; dg9->slots[1] = 2; dg9->slots[2] = 0; /* on_click_notemp (fno=2) */
+    dg9->slots[0] = -1; dg9->slots[1] = 2; dg9->slots[2] = 0; /* unused heap delegate, NOT on stack */
     rs_badsp->heap[3] = dg9;
     struct rsave_heap_struct *st9 = xcalloc(1, sizeof(*st9));
     st9->tag = RSAVE_STRUCT; st9->ref = 1; st9->seq = 40;
@@ -3113,11 +3174,8 @@ int main(int argc, char **argv) {
     rs_badsp->heap[4] = st9;
     rs_badsp->nr_call_frames = 4; rs_badsp->call_frames = xcalloc(4, sizeof(*rs_badsp->call_frames));
     rs_badsp->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_badsp->call_frames[0].local_ptr = -1; rs_badsp->call_frames[0].struct_ptr = -1;
-    /* Corrupted main: RSAVE_METHOD_CALL with struct_ptr = -1 */
     rs_badsp->call_frames[1].type = RSAVE_METHOD_CALL; rs_badsp->call_frames[1].local_ptr = 0; rs_badsp->call_frames[1].struct_ptr = -1;
-    /* Genuine method frame: RSAVE_METHOD_CALL with struct_ptr = 4 */
     rs_badsp->call_frames[2].type = RSAVE_METHOD_CALL; rs_badsp->call_frames[2].local_ptr = 0; rs_badsp->call_frames[2].struct_ptr = 4;
-    /* Corrupted free-function callback: RSAVE_METHOD_CALL with struct_ptr = -1 */
     rs_badsp->call_frames[3].type = RSAVE_METHOD_CALL; rs_badsp->call_frames[3].local_ptr = 0; rs_badsp->call_frames[3].struct_ptr = -1;
     rs_badsp->nr_return_records = 3; rs_badsp->return_records = xcalloc(3, sizeof(*rs_badsp->return_records));
     rs_badsp->return_records[0].return_addr = -1;
@@ -3128,17 +3186,20 @@ int main(int argc, char **argv) {
     rs_badsp->ip.caller_func = xstrdup("on_click_notemp"); rs_badsp->ip.crc = 333;
     rs_badsp->ip.return_addr = 0x9e; rs_badsp->ip.local_addr = 0x1e;
     rs_badsp->stack_size = 2; rs_badsp->stack = xcalloc(2, sizeof(int32_t));
-    rs_badsp->stack[0] = 99; rs_badsp->stack[1] = 3;
+    rs_badsp->stack[0] = 99; rs_badsp->stack[1] = 42; /* no RSAVE_DELEGATE slot on stack */
     rs_badsp->nr_func_names = 3; rs_badsp->func_names = xcalloc(3, sizeof(char *));
     rs_badsp->func_names[0] = xstrdup("main"); rs_badsp->func_names[1] = xstrdup("on_click");
     rs_badsp->func_names[2] = xstrdup("on_click_notemp");
     char *src_badsp = savedir_path("badsp_src.asd");
     char *dst_badsp = savedir_path("badsp_dst.asd");
     char *dst_badsp_noain = savedir_path("badsp_dst_noain.asd");
+    char *dst_badsp_wrongain = savedir_path("badsp_dst_wrongain.asd");
+    char *wrong_ain_path = savedir_path("r03_wrong.ain");
+    write_mismatched_r03_ain(wrong_ain_path);
     fp = fopen(src_badsp, "wb"); assert(fp && rsave_write(rs_badsp, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
     rsave_free(rs_badsp);
     assert(savedata_file_has_xsystem4_only_state(src_badsp) == true);
-    /* Export without AIN: repairs call_frames & converts ADL/XPE cleanly */
+    /* Export without AIN: verified no active delegate on stack -> repairs call_frames & converts ADL/XPE cleanly */
     assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp_noain, NULL));
     assert(savedata_file_has_xsystem4_only_state(dst_badsp_noain) == false);
     out = rsave_read(dst_badsp_noain, RSAVE_READ_ALL, &err);
@@ -3149,8 +3210,10 @@ int main(int argc, char **argv) {
     assert(out->call_frames[3].type == RSAVE_FUNCTION_CALL && out->call_frames[3].struct_ptr == -1);
     rsave_free(out);
 
-    /* Now build a valid DG_CALL save with corrupted RSAVE_METHOD_CALL(struct_ptr=-1) and NO XPE/ADL at all:
-     * must STILL be detected by has_xsystem4_only_state and repaired WITH ain_path + cursor insertion! */
+    /* (g2) Missing-cursor active-DG_CALL save with corrupted RSAVE_METHOD_CALL(-1) and NO XPE/ADL:
+     * - WITHOUT AIN (or with mismatched AIN): MUST NOT partially rewrite frames as "converted",
+     *   output stays byte-identical to source, and has_xsystem4_only_state stays TRUE!
+     * - WITH matching AIN: repairs frames AND inserts native DG_CALL cursor -> has_xsystem4_only_state FALSE! */
     struct rsave *rs_badsp2 = xcalloc(1, sizeof(*rs_badsp2));
     rs_badsp2->version = 9; rs_badsp2->key = xstrdup("R03"); rs_badsp2->next_seq = 100;
     rs_badsp2->nr_heap_objs = 4; rs_badsp2->heap = xcalloc(4, sizeof(void *));
@@ -3181,6 +3244,22 @@ int main(int argc, char **argv) {
     fp = fopen(src_badsp, "wb"); assert(fp && rsave_write(rs_badsp2, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
     rsave_free(rs_badsp2);
     assert(savedata_file_has_xsystem4_only_state(src_badsp) == true);
+
+    /* Without AIN: must NOT report complete conversion or clear xsystem4-only flag! */
+    assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp_noain, NULL));
+    assert_files_identical(src_badsp, dst_badsp_noain);
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp_noain) == true);
+    out = rsave_read(dst_badsp_noain, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS && out->stack_size == 2);
+    assert(out->call_frames[1].type == RSAVE_METHOD_CALL && out->call_frames[1].struct_ptr == -1);
+    rsave_free(out);
+
+    /* With mismatched AIN: must also refuse incomplete conversion! */
+    assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp_wrongain, wrong_ain_path));
+    assert_files_identical(src_badsp, dst_badsp_wrongain);
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp_wrongain) == true);
+
+    /* With matching AIN: complete conversion (cursor inserted + frames repaired)! */
     assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp, ain_path));
     assert(savedata_file_has_xsystem4_only_state(dst_badsp) == false);
     out = rsave_read(dst_badsp, RSAVE_READ_ALL, &err);
@@ -3189,7 +3268,89 @@ int main(int argc, char **argv) {
     assert(out->call_frames[2].type == RSAVE_FUNCTION_CALL && out->call_frames[2].struct_ptr == -1);
     assert(out->stack_size == 3 && out->stack[0] == 99 && out->stack[1] == 3 && out->stack[2] == 1);
     rsave_free(out);
-    free(src_badsp); free(dst_badsp); free(dst_badsp_noain);
+
+    /* (g3) Missing-cursor active-DG_CALL save WITH ADL v2 + XPE v37 + RSAVE_METHOD_CALL(-1):
+     * WITHOUT AIN must refuse partial conversion so warning stays raised; WITH AIN converts all 3! */
+    assert(savedata_export_pc_file_with_ain(src_path, dst_badsp_noain, NULL));
+    assert_files_identical(src_path, dst_badsp_noain);
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp_noain) == true);
+
+    /* (g4) Pre-delegate RSM v7 save with RSAVE_METHOD_CALL(-1): repairs cleanly WITHOUT AIN! */
+    struct rsave *rs_v7 = xcalloc(1, sizeof(*rs_v7));
+    rs_v7->version = 7; rs_v7->key = xstrdup("R07");
+    rs_v7->nr_heap_objs = 1; rs_v7->heap = xcalloc(1, sizeof(void *));
+    struct rsave_heap_frame *gv7 = xcalloc(1, sizeof(*gv7));
+    gv7->tag = RSAVE_GLOBALS; gv7->ref = 1; gv7->func.id = -1;
+    rs_v7->heap[0] = gv7;
+    rs_v7->nr_call_frames = 3; rs_v7->call_frames = xcalloc(3, sizeof(*rs_v7->call_frames));
+    rs_v7->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_v7->call_frames[0].local_ptr = -1; rs_v7->call_frames[0].struct_ptr = -1;
+    rs_v7->call_frames[1].type = RSAVE_METHOD_CALL; rs_v7->call_frames[1].local_ptr = 0; rs_v7->call_frames[1].struct_ptr = -1;
+    rs_v7->call_frames[2].type = RSAVE_METHOD_CALL; rs_v7->call_frames[2].local_ptr = 0; rs_v7->call_frames[2].struct_ptr = -1;
+    rs_v7->nr_return_records = 2; rs_v7->return_records = xcalloc(2, sizeof(*rs_v7->return_records));
+    rs_v7->return_records[0].return_addr = -1;
+    rs_v7->return_records[1].caller_func = xstrdup("main"); rs_v7->return_records[1].crc = 111;
+    rs_v7->return_records[1].return_addr = 0x10; rs_v7->return_records[1].local_addr = 0x10;
+    rs_v7->ip.caller_func = xstrdup("save_fn"); rs_v7->ip.crc = 222;
+    rs_v7->ip.return_addr = 0x20; rs_v7->ip.local_addr = 0x10;
+    rs_v7->stack_size = 1; rs_v7->stack = xcalloc(1, sizeof(int32_t));
+    rs_v7->stack[0] = 7;
+    rs_v7->nr_func_names = 2; rs_v7->func_names = xcalloc(2, sizeof(char *));
+    rs_v7->func_names[0] = xstrdup("main"); rs_v7->func_names[1] = xstrdup("save_fn");
+    fp = fopen(src_badsp, "wb"); assert(fp && rsave_write(rs_v7, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_v7);
+    assert(savedata_file_has_xsystem4_only_state(src_badsp) == true);
+    assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp_noain, NULL));
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp_noain) == false);
+    out = rsave_read(dst_badsp_noain, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(out->call_frames[1].type == RSAVE_ENTRY_POINT && out->call_frames[1].struct_ptr == -1);
+    assert(out->call_frames[2].type == RSAVE_FUNCTION_CALL && out->call_frames[2].struct_ptr == -1);
+    rsave_free(out);
+
+    /* (g5) RSM v9 save with a delegate handle on stack during a plain CALLFUNC (NOT DG_CALL!)
+     * + RSAVE_METHOD_CALL(-1): unverified without AIN, verified inactive with AIN (repairs frames,
+     * does NOT insert a bogus cursor)! */
+    struct rsave *rs_plain = xcalloc(1, sizeof(*rs_plain));
+    rs_plain->version = 9; rs_plain->key = xstrdup("R03"); rs_plain->next_seq = 100;
+    rs_plain->nr_heap_objs = 4; rs_plain->heap = xcalloc(4, sizeof(void *));
+    struct rsave_heap_frame *gp = xcalloc(1, sizeof(*gp));
+    gp->tag = RSAVE_GLOBALS; gp->ref = 1; gp->seq = 1; gp->func.id = -1;
+    rs_plain->heap[0] = gp;
+    rs_plain->heap[1] = rsave_null;
+    rs_plain->heap[2] = rsave_null;
+    struct rsave_heap_delegate *dgp = xcalloc(1, sizeof(*dgp) + 3 * sizeof(int32_t));
+    dgp->tag = RSAVE_DELEGATE; dgp->ref = 1; dgp->seq = 30; dgp->nr_slots = 3;
+    dgp->slots[0] = -1; dgp->slots[1] = 2; dgp->slots[2] = 0;
+    rs_plain->heap[3] = dgp;
+    rs_plain->nr_call_frames = 3; rs_plain->call_frames = xcalloc(3, sizeof(*rs_plain->call_frames));
+    rs_plain->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_plain->call_frames[0].local_ptr = -1; rs_plain->call_frames[0].struct_ptr = -1;
+    rs_plain->call_frames[1].type = RSAVE_METHOD_CALL; rs_plain->call_frames[1].local_ptr = 0; rs_plain->call_frames[1].struct_ptr = -1;
+    rs_plain->call_frames[2].type = RSAVE_METHOD_CALL; rs_plain->call_frames[2].local_ptr = 0; rs_plain->call_frames[2].struct_ptr = -1;
+    rs_plain->nr_return_records = 2; rs_plain->return_records = xcalloc(2, sizeof(*rs_plain->return_records));
+    rs_plain->return_records[0].return_addr = -1;
+    rs_plain->return_records[1].caller_func = xstrdup("plain_caller"); rs_plain->return_records[1].crc = 555;
+    rs_plain->return_records[1].return_addr = 0x112; rs_plain->return_records[1].local_addr = 0x12;
+    rs_plain->ip.caller_func = xstrdup("on_click_notemp"); rs_plain->ip.crc = 333;
+    rs_plain->ip.return_addr = 0x9e; rs_plain->ip.local_addr = 0x1e;
+    rs_plain->stack_size = 2; rs_plain->stack = xcalloc(2, sizeof(int32_t));
+    rs_plain->stack[0] = 99; rs_plain->stack[1] = 3; /* delegate on stack as plain value */
+    rs_plain->nr_func_names = 5; rs_plain->func_names = xcalloc(5, sizeof(char *));
+    rs_plain->func_names[0] = xstrdup("main"); rs_plain->func_names[1] = xstrdup("on_click");
+    rs_plain->func_names[2] = xstrdup("on_click_notemp"); rs_plain->func_names[3] = xstrdup("on_click_shif");
+    rs_plain->func_names[4] = xstrdup("plain_caller");
+    fp = fopen(src_badsp, "wb"); assert(fp && rsave_write(rs_plain, fp, false, 1) == SAVEFILE_SUCCESS); fclose(fp);
+    rsave_free(rs_plain);
+    assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp_noain, NULL));
+    assert_files_identical(src_badsp, dst_badsp_noain);
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp_noain) == true);
+    assert(savedata_export_pc_file_with_ain(src_badsp, dst_badsp, ain_path));
+    assert(savedata_file_has_xsystem4_only_state(dst_badsp) == false);
+    out = rsave_read(dst_badsp, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS && out->stack_size == 2); /* no bogus cursor! */
+    assert(out->call_frames[1].type == RSAVE_FUNCTION_CALL && out->call_frames[1].struct_ptr == -1);
+    assert(out->call_frames[2].type == RSAVE_FUNCTION_CALL && out->call_frames[2].struct_ptr == -1);
+    rsave_free(out);
+    free(src_badsp); free(dst_badsp); free(dst_badsp_noain); free(dst_badsp_wrongain); free(wrong_ain_path);
 
     free(src_tmp1); free(dst_tmp1); free(src_col); free(dst_col);
     free(src_mv); free(dst_mv_noain); free(dst_mv_ain);
@@ -3425,6 +3586,7 @@ static void build_large_dispatcher_ain(const char *path) {
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
+    snprintf(g_test_savedir, sizeof(g_test_savedir), "%s", argv[1]);
     config.save_dir = argv[1];
     char *ain_path = savedir_path("large_adv.ain");
     build_large_dispatcher_ain(ain_path);
