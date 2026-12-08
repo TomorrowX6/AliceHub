@@ -597,6 +597,10 @@ bool sprite_is_point_in(struct sact_sprite *sp, int x, int y)
 	if (lx < 0 || ly < 0 || lx >= t->w || ly >= t->h)
 		return false;
 
+	int alpha_hit = gfx_texture_test_alpha(t, lx, ly);
+	if (alpha_hit >= 0)
+		return alpha_hit != 0;
+
 	if (sp->hit_cache.valid &&
 	    sp->hit_cache.handle == t->handle &&
 	    sp->hit_cache.ctx_gen == t->ctx_gen &&
