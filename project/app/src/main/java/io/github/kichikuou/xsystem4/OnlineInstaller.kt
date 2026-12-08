@@ -498,7 +498,10 @@ object OnlineInstaller {
     private const val MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
     const val DEFAULT_MIN_SEGMENTED_BYTES = 8L * 1024L * 1024L
     private const val MIN_SEGMENT_SIZE_BYTES = 4L * 1024L * 1024L
-    private const val SEGMENT_META_PERSIST_BYTES = 2L * 1024L * 1024L
+    private const val SEGMENT_META_PERSIST_BYTES = 16L * 1024L * 1024L
+    private const val COPY_SYNC_BATCH_BYTES = 16L * 1024L * 1024L
+    private const val COPY_SYNC_SINGLE_FILE_BYTES = 4L * 1024L * 1024L
+    private val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
 
     private fun monotonicTimeMs(): Long = try {
         SystemClock.elapsedRealtime()
@@ -2329,32 +2332,57 @@ object OnlineInstaller {
     }
 
     private fun copyRecursivelyVerified(src: File, dst: File): Boolean {
-        if (src.isDirectory) {
-            if (!dst.exists() && !dst.mkdirs()) return false
-            val children = src.listFiles() ?: return false
-            for (child in children) {
-                if (!copyRecursivelyVerified(child, File(dst, child.name))) {
-                    return false
-                }
-            }
-            return dst.isDirectory
-        } else if (src.isFile) {
-            dst.parentFile?.mkdirs()
-            val expectedLen = src.length()
-            FileInputStream(src).use { input ->
-                FileOutputStream(dst, false).use { output ->
-                    val buf = ByteArray(256 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        if (n > 0) output.write(buf, 0, n)
+        val state = LongArray(1) // [0] = bytesSinceSync
+        val buf = ByteArray(256 * 1024)
+        var lastWrittenFile: File? = null
+        fun copyInner(s: File, d: File): Boolean {
+            if (s.isDirectory) {
+                if (!d.exists() && !d.mkdirs()) return false
+                val children = s.listFiles() ?: return false
+                for (child in children) {
+                    if (!copyInner(child, File(d, child.name))) {
+                        return false
                     }
-                    output.fd.sync()
+                }
+                return d.isDirectory
+            } else if (s.isFile) {
+                d.parentFile?.mkdirs()
+                val expectedLen = s.length()
+                FileInputStream(s).use { input ->
+                    FileOutputStream(d, false).use { output ->
+                        var written = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (n > 0) {
+                                output.write(buf, 0, n)
+                                written += n
+                            }
+                        }
+                        state[0] += written
+                        if (written >= COPY_SYNC_SINGLE_FILE_BYTES || state[0] >= COPY_SYNC_BATCH_BYTES) {
+                            output.fd.sync()
+                            state[0] = 0L
+                            lastWrittenFile = null
+                        } else {
+                            lastWrittenFile = d
+                        }
+                    }
+                }
+                return d.isFile && d.length() == expectedLen
+            }
+            return false
+        }
+        val ok = copyInner(src, dst)
+        if (ok && state[0] > 0L) {
+            val tail = lastWrittenFile
+            if (tail != null && tail.isFile) {
+                runCatching {
+                    FileOutputStream(tail, true).use { it.fd.sync() }
                 }
             }
-            return dst.isFile && dst.length() == expectedLen
         }
-        return false
+        return ok
     }
 
     fun downloadAndExtractMod(
@@ -4805,8 +4833,7 @@ object OnlineInstaller {
 
     private fun parseContentRangeFull(header: String?): Triple<Long, Long, Long>? {
         if (header.isNullOrBlank()) return null
-        val m = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
-            .find(header.trim()) ?: return null
+        val m = CONTENT_RANGE_REGEX.find(header.trim()) ?: return null
         val start = m.groupValues[1].toLongOrNull() ?: return null
         val end = m.groupValues[2].toLongOrNull() ?: return null
         val total = m.groupValues[3].toLongOrNull() ?: -1L

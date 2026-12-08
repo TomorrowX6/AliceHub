@@ -47,11 +47,80 @@ internal class SaveScreenLoader(private val scope: CoroutineScope) {
 
 data class SaveTargets(val all: List<SaveTarget>, val selected: SaveTarget)
 
-fun discoverSaveTargets(
+/**
+ * Fast-path target resolution when opening SaveManager / GameModifier directly for a known
+ * save directory (e.g. from GameHubActivity): avoids scanning all installed games on disk
+ * until the user actually opens the switcher.
+ */
+fun resolveDirectSaveTarget(
     activity: Activity,
     scopedGameId: String?,
     preferredDirName: String?,
     resolveInstallAlias: Boolean
+): SaveTarget? {
+    val preferred = preferredDirName?.takeIf { it.isNotBlank() } ?: return null
+    val cachedPair = LauncherActivity.peekSavedGameListSnapshot(activity)
+    if (cachedPair != null) {
+        val (_, cachedItems) = cachedPair
+        var aliasMatch: SaveTarget? = null
+        for (item in cachedItems) {
+            val saveDir = item.savedir ?: Item.resolveSaveDir(activity, item.path)
+            val saveKey = saveDir.name
+            if (saveKey == preferred) {
+                saveDir.mkdirs()
+                return SaveTarget(saveKey, saveKey, saveDir, item.path)
+            }
+            if (resolveInstallAlias && aliasMatch == null && item.path.name == preferred) {
+                aliasMatch = SaveTarget(saveKey, saveKey, saveDir, item.path)
+            }
+        }
+        if (aliasMatch != null) {
+            aliasMatch.saveDir.mkdirs()
+            return aliasMatch
+        }
+    }
+
+    val gameRoots = AppStorage.gameScanRoots(activity)
+    val baseGameName = preferred.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX)
+    val extDir = gameRoots.firstNotNullOfOrNull { root ->
+        File(root, preferred).takeIf { it.isDirectory }
+            ?: if (baseGameName != preferred) File(root, baseGameName).takeIf { it.isDirectory } else null
+    }
+    if (extDir != null) {
+        val saveDir = Item.resolveSaveDir(activity, extDir)
+        if (saveDir.name == preferred || resolveInstallAlias) {
+            saveDir.mkdirs()
+            return SaveTarget(saveDir.name, saveDir.name, saveDir, extDir)
+        }
+    }
+
+    val directSaveDir = AppStorage.saveDir(activity, preferred)
+    if (directSaveDir.isDirectory &&
+        !GameCatalog.isAmbiguousOkusamaSaveDir(null, preferred, directSaveDir, preferred)
+    ) {
+        return SaveTarget(preferred, preferred, directSaveDir, null)
+    }
+
+    // Also allow instant open when scopedGameId matches the preferred default save dir name
+    // (e.g., opening SaveManager on an uninstalled built-in game).
+    if (!scopedGameId.isNullOrBlank()) {
+        val desc = GameCatalog.descriptorFor(activity, scopedGameId, cachedPair?.first)
+        if (desc.defaultDirName == preferred) {
+            directSaveDir.mkdirs()
+            return SaveTarget(preferred, preferred, directSaveDir, extDir)
+        }
+    }
+    return null
+}
+
+@JvmOverloads
+fun discoverSaveTargets(
+    activity: Activity,
+    scopedGameId: String?,
+    preferredDirName: String?,
+    resolveInstallAlias: Boolean,
+    cachedItemsOverride: List<Item>? = null,
+    cachedGameListOverride: GameList? = null
 ): SaveTargets {
     val gameRoots = AppStorage.gameScanRoots(activity)
     fun findGameDir(vararg names: String): File? = gameRoots.firstNotNullOfOrNull { root ->
@@ -62,10 +131,27 @@ fun discoverSaveTargets(
     var resolvedPreferredDirName = preferredDirName
     var exactPreferredMatched = false
     var scopedDefaultDirName: String? = null
-    val gameList = GameList(activity)
+
+    val snapshotPair = if (cachedItemsOverride != null) {
+        cachedGameListOverride to cachedItemsOverride
+    } else {
+        LauncherActivity.peekSavedGameListSnapshot(activity)
+    }
+    var ownedGameList: GameList? = null
+    val effectiveGameList: GameList?
+    val itemsToInspect: List<Item>
+    if (snapshotPair != null) {
+        effectiveGameList = snapshotPair.first
+        itemsToInspect = snapshotPair.second
+    } else {
+        val created = GameList(activity)
+        ownedGameList = created
+        effectiveGameList = created
+        itemsToInspect = created.snapshotItems()
+    }
+
     try {
-        for (i in 0 until gameList.size) {
-            val item = gameList[i]
+        for (item in itemsToInspect) {
             val saveDir = item.savedir ?: Item.resolveSaveDir(activity, item.path)
             val saveKey = saveDir.name
             saveDir.mkdirs()
@@ -125,7 +211,7 @@ fun discoverSaveTargets(
                 }
             }
             if (!hasNonAmbiguousTarget) {
-                val desc = GameCatalog.descriptorFor(activity, gid, gameList)
+                val desc = GameCatalog.descriptorFor(activity, gid, effectiveGameList)
                 scopedDefaultDirName = desc.defaultDirName
                 if (!found.containsKey(desc.defaultDirName)) {
                     val defaultDir = AppStorage.saveDir(activity, desc.defaultDirName)
@@ -151,7 +237,7 @@ fun discoverSaveTargets(
             )
         }
     } finally {
-        gameList.close()
+        ownedGameList?.close()
     }
 
     val targets = found.values.toList()
