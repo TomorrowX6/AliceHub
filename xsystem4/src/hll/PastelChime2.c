@@ -377,7 +377,8 @@ static bool PastelChime2_DungeonDataLoad(int id, struct page **dungeon)
 	}
 	struct buffer r;
 	buffer_init(&r, buf, size);
-	if (buffer_read_int32(&r) != 0 ||
+	if (size < 0x20 ||
+	    buffer_read_int32(&r) != 0 ||
 	    buffer_read_int32(&r) != 0 ||
 	    buffer_read_int32(&r) != 0 ||
 	    buffer_read_int32(&r) != 0 ||
@@ -397,23 +398,34 @@ static bool PastelChime2_DungeonDataLoad(int id, struct page **dungeon)
 	int size_x = struct_get_var(map_size, "x")->i;
 	int size_y = struct_get_var(map_size, "y")->i;
 	int size_z = struct_get_var(map_size, "z")->i;
+	if (size_x <= 0 || size_y <= 0 || size_z <= 0) {
+		WARNING("%s: invalid dungeon dimensions (%d, %d, %d)", display_utf0(path), size_x, size_y, size_z);
+		free(buf);
+		free(path);
+		return false;
+	}
 
 	// Read dungeon cells
 	int index = 0;
-	if (ctx->dgn)
-		dgn_free(ctx->dgn);
-	ctx->dgn = dgn_new(size_x, size_y, size_z);
+	struct dgn *dgn = dgn_new(size_x, size_y, size_z);
+	int expected_cells = dgn_nr_cells(dgn);
 
 	while (buffer_remaining(&r) > 0) {
 		int count = buffer_read_u8(&r) + 1;
 		uint8_t cell_buf[128];
 		buffer_read_bytes(&r, cell_buf, sizeof(cell_buf));
 		while (--count >= 0) {
+			if (index >= expected_cells) {
+				dgn_free(dgn);
+				free(buf);
+				free(path);
+				VM_ERROR("expected %d cells, got more", expected_cells);
+			}
 			int y = index / (size_x * size_z);
 			int z = (index / size_x) % size_z;
 			int x = index % size_x;
 			index++;
-			struct dgn_cell *cell = dgn_cell_at(ctx->dgn, x, y, z);
+			struct dgn_cell *cell = dgn_cell_at(dgn, x, y, z);
 			struct buffer cr;
 			buffer_init(&cr, cell_buf, sizeof(cell_buf));
 			cell->x = x;
@@ -449,14 +461,17 @@ static bool PastelChime2_DungeonDataLoad(int id, struct page **dungeon)
 			cell->walked = buffer_read_int32(&cr);
 		}
 	}
-	if (index != dgn_nr_cells(ctx->dgn)) {
-		VM_ERROR("expected %d cells, got %d", dgn_nr_cells(ctx->dgn), index);
+	if (index != expected_cells) {
+		dgn_free(dgn);
+		free(buf);
+		free(path);
+		VM_ERROR("expected %d cells, got %d", expected_cells, index);
 	}
 	free(buf);
 	free(path);
 
-	dungeon_map_init(ctx);
-	struct dgn_cell *cells_end = ctx->dgn->cells + dgn_nr_cells(ctx->dgn);
+	dungeon_set_dgn(ctx, dgn);
+	struct dgn_cell *cells_end = ctx->dgn->cells + expected_cells;
 	for (struct dgn_cell *c = ctx->dgn->cells; c < cells_end; c++) {
 		if (c->walked)
 			dungeon_map_reveal(ctx, c->x, c->y, c->z, true);
@@ -1847,10 +1862,7 @@ static void PastelChime2_AutoDungeonE_Create(
 	struct dgn *dgn = dgn_generate_drawfield(
 		floor, complex, wall_arrange_method, floor_arrange_method,
 		field_size_x, field_size_y, door_lock_percent, seed, cell_flags);
-	if (ctx->dgn)
-		dgn_free(ctx->dgn);
-	ctx->dgn = dgn;
-	dungeon_map_init(ctx);
+	dungeon_set_dgn(ctx, dgn);
 
 	replace_object_slot(*dci, "aposItem", make_pos_t_array(dgn, cell_flags, DF_FLAG_ITEM));
 	replace_object_slot(*dci, "aposEnemy", make_pos_t_array(dgn, cell_flags, DF_FLAG_ENEMY));
