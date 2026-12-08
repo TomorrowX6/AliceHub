@@ -3210,6 +3210,17 @@ void gfx_reset_framebuffer(GLenum target, GLuint fbo)
 	apply_draw_target_color_mask(main_surface.handle);
 }
 
+void gfx_invalidate_texture_alpha(Texture *t)
+{
+	if (!t)
+		return;
+	gfx_remap_texture(t);
+	if (!t->handle)
+		return;
+	t->opaque = false;
+	invalidate_live_texture_alpha(t->handle);
+}
+
 int gfx_texture_test_alpha(Texture *t, int x, int y)
 {
 	if (!t || !t->handle || x < 0 || y < 0 || x >= t->w || y >= t->h)

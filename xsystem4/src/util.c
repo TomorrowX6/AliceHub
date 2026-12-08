@@ -959,6 +959,11 @@ static bool gamedir_resolve_relative_cached(const char *base_dir, const char *ut
 		resolved = with_sep;
 	}
 
+	if (!file_exists(resolved)) {
+		free(resolved);
+		return true; // dangling symlink or vanished target
+	}
+
 	*out_path = resolved;
 	*exists_out = true;
 	return true;

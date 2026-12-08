@@ -632,6 +632,7 @@ class PerfRuntimeGpuRegressionTests(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "system4.h"
 #include "system4/file.h"
@@ -744,6 +745,34 @@ int main(int argc, char **argv) {
     assert(remove_utf8(written) == 0);
     assert(gamedir_path_icase("audio/bgm/dynamic.ogg") == NULL);
 
+    // 8. Dangling symlink must NOT return a positive hit (allows 3D archive fallback, e.g. Game3D.afa -> Data/3D.afa).
+    char *data_dir = path_join(gd, "Data");
+    assert(mkdir(data_dir, 0755) == 0);
+    char *fallback_afa = path_join(data_dir, "3D.afa");
+    touch_file(fallback_afa);
+    char *dangling_afa = path_join(gd, "Game3D.afa");
+    assert(symlink("missing_mod.afa", dangling_afa) == 0);
+    gamedir_cache_invalidate();
+    // Both cold and cached probes must reject the dangling symlink and allow fallback lookup.
+    assert(gamedir_path_icase("Game3D.afa") == NULL);
+    assert(gamedir_path_icase("game3d.afa") == NULL);
+    char *fb = gamedir_path_icase("Data/3D.afa");
+    assert(fb && strcmp(fb, fallback_afa) == 0);
+    free(fb);
+    // Valid symlink to an existing target still resolves cleanly.
+    char *valid_link = path_join(gd, "Valid3D.afa");
+    assert(symlink(fallback_afa, valid_link) == 0);
+    gamedir_cache_invalidate();
+    char *vl = gamedir_path_icase("valid3d.afa");
+    assert(vl && strcmp(vl, valid_link) == 0);
+    free(vl);
+
+    unlink(valid_link);
+    unlink(dangling_afa);
+    free(valid_link);
+    free(dangling_afa);
+    free(fallback_afa);
+    free(data_dir);
     free(written);
     free(extra);
     free(theme);
@@ -1014,7 +1043,45 @@ int main(void) {
     gfx_update_texture_with_pixels(&up_tex, mixed_px);
     assert(gfx_texture_test_alpha(&up_tex, 0, 0) == -1);
 
-    // 8. gfx_delete_texture frees alpha_mask & untracks handle cleanly.
+    // 8. 3D / plugin-bound sprite created transparent (cached alpha 0) rendered via external FBO
+    //    (without gfx_set_framebuffer / gfx_begin_draw_target) must NEVER return stale transparent hits!
+    struct sact_sprite sp_3d = {0};
+    sp_3d.rect = (Rectangle){ 0, 0, 16, 16 };
+    sp_3d.sp.has_alpha = true;
+    gfx_init_texture_rgba(&sp_3d.texture, 16, 16, (SDL_Color){ 0, 0, 0, 0 });
+    struct tracked_tex_entry *e_3d = find_live_texture(sp_3d.texture.handle);
+    assert(e_3d && e_3d->alpha_state == TEX_ALPHA_TRANSPARENT);
+    assert(sprite_is_point_in(&sp_3d, 4, 4) == false);
+    int reads_before_3d = g_read_pixels_calls;
+
+    // Bind a mock ReignEngine-like plugin whose update renders via its own dedicated FBO (alpha -> 255)
+    // and only calls sprite_dirty(sp), bypassing gfx_set_framebuffer/gfx_begin_draw_target.
+    struct draw_plugin mock_3d_plugin = { .name = "Mock3D" };
+    sprite_bind_plugin(&sp_3d, &mock_3d_plugin);
+    assert(e_3d->alpha_state == TEX_ALPHA_UNKNOWN);
+    assert(gfx_texture_test_alpha(&sp_3d.texture, 4, 4) == -1);
+    g_use_read_pixel_override = true;
+    g_read_pixel_override_rgba[3] = 255;
+    sprite_dirty(&sp_3d);
+    assert(sprite_is_point_in(&sp_3d, 4, 4) == true);
+    assert(g_read_pixels_calls == reads_before_3d + 1);
+
+    // Even if texture is reinitialized transparent while plugin is bound, sprite_is_point_in bypasses CPU alpha
+    // cache and sprite_call_plugins / unbind keeps CPU alpha invalidated so post-unbind hits stay accurate!
+    gfx_delete_texture(&sp_3d.texture);
+    gfx_init_texture_rgba(&sp_3d.texture, 16, 16, (SDL_Color){ 0, 0, 0, 0 });
+    assert(find_live_texture(sp_3d.texture.handle)->alpha_state == TEX_ALPHA_TRANSPARENT);
+    sprite_dirty(&sp_3d);
+    assert(sprite_is_point_in(&sp_3d, 5, 5) == true);
+    assert(g_read_pixels_calls == reads_before_3d + 2);
+    sprite_bind_plugin(&sp_3d, NULL);
+    assert(find_live_texture(sp_3d.texture.handle)->alpha_state == TEX_ALPHA_UNKNOWN);
+    assert(sprite_is_point_in(&sp_3d, 6, 6) == true);
+    assert(g_read_pixels_calls == reads_before_3d + 3);
+    g_use_read_pixel_override = false;
+    gfx_delete_texture(&sp_3d.texture);
+
+    // 9. gfx_delete_texture frees alpha_mask & untracks handle cleanly.
     GLuint deleted_handle = amap_tex.handle;
     assert(find_live_texture(deleted_handle) != NULL);
     gfx_delete_texture(&amap_tex);

@@ -150,6 +150,7 @@ void gfx_end_draw_target(void);
 void gfx_flush_draw_target(Texture *t);
 SDL_Color gfx_get_pixel(Texture *t, int x, int y);
 int gfx_texture_test_alpha(Texture *t, int x, int y);
+void gfx_invalidate_texture_alpha(Texture *t);
 void *gfx_get_pixels(Texture *t);
 int gfx_save_texture(Texture *t, const char *path, enum cg_type);
 

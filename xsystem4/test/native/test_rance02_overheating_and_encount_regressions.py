@@ -239,6 +239,7 @@ struct sact_sprite {
     struct sprite sp;
     struct texture texture;
     Rectangle rect;
+    void *plugin;
     struct {
         GLuint handle;
         uint32_t ctx_gen;
