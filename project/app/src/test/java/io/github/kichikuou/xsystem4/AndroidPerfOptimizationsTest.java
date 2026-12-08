@@ -368,6 +368,166 @@ public class AndroidPerfOptimizationsTest {
         assertNull(state.getRoot());
     }
 
+    @Test
+    public void system4BootEntryNestedCodeNameUpdatesReflectImmediately() throws Exception {
+        File dir = tmp.newFolder("NestedCodeNameBootGame");
+        File dataDir = new File(dir, "Data");
+        File patchDir = new File(dataDir, "Patch");
+        assertTrue(patchDir.mkdirs());
+        writeUtf8(new File(dir, "System40.ini"), "GameName = \"Nested\"\nCodeName = \"Main.ain\"\n");
+        writeUtf8(new File(dir, "Main.ain"), "main");
+        writeUtf8(new File(dir, "Alt.ini"), "GameName = \"Alt\"\nCodeName = \"Data/Patch/Alternate.ain\"\n");
+        long topDataMtime = dataDir.lastModified();
+
+        System4BootEntry.invalidateCache(dir);
+
+        // Before adding Data/Patch/Alternate.ain, only System40.ini resolves (no multi-entry picker).
+        assertEquals(Collections.emptyList(), System4BootEntry.listEntries(dir));
+        assertNull("Directory with nested CodeName path must bypass entriesCache",
+                System4BootEntry.getCachedEntries(dir));
+
+        // Add nested script while preserving top-level Data/ mtime so top-level signature is unchanged.
+        File nestedScript = new File(patchDir, "Alternate.ain");
+        writeUtf8(nestedScript, "alt");
+        dataDir.setLastModified(topDataMtime);
+
+        List<String> afterAdd = System4BootEntry.listEntries(dir);
+        assertEquals(Arrays.asList("Alt.ini", "System40.ini"), afterAdd);
+
+        // Remove nested script while preserving top-level Data/ mtime.
+        assertTrue(nestedScript.delete());
+        dataDir.setLastModified(topDataMtime);
+
+        assertEquals(Collections.emptyList(), System4BootEntry.listEntries(dir));
+    }
+
+    @Test
+    public void resolveDirectSaveTargetPreservesLinkedInstallAfterProcessDeath() throws Exception {
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
+        Context app = RuntimeEnvironment.getApplication();
+        LinkedGameStorage.clearAllForTest(app);
+
+        File tfCard = tmp.newFolder("tf_linked_restore");
+        File linkedRance10 = new File(tfCard, "Rance10");
+        assertTrue(linkedRance10.mkdirs());
+        writeUtf8(new File(linkedRance10, "AliceStart.ini"), "GameName = \"Rance10\"\nCodeName = \"Rance10.ain\"\n");
+        writeUtf8(new File(linkedRance10, "Rance10.ain"), "ain");
+
+        LinkApplyResult linkRes = LinkedGameStorage.linkDirectory(app, linkedRance10);
+        assertNull(linkRes.getError());
+
+        String linkedSaveName = LinkedGameStorage.resolveSaveDirBaseName(app, linkedRance10);
+        File linkedSaveDir = AppStorage.INSTANCE.saveDir(app, linkedSaveName);
+        assertTrue(linkedSaveDir.mkdirs());
+
+        try {
+            Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+            // Simulate process death: no savedGameList snapshot for this fresh test filesDir.
+            assertNull(LauncherActivity.Companion.peekSavedGameListSnapshot$app_debug(activity));
+
+            SaveTarget direct = SaveScreenLoaderKt.resolveDirectSaveTarget(
+                    activity, GameCatalog.ID_RANCE10, linkedSaveName, false
+            );
+            // Must NOT return an orphan target with externalGameDir == null.
+            if (direct != null) {
+                assertNotNull(direct.getExternalGameDir());
+                assertEquals(linkedRance10.getCanonicalFile(), direct.getExternalGameDir().getCanonicalFile());
+            }
+
+            // Full SaveManagerActivity fallback flow resolves the linked install with externalGameDir intact.
+            SaveTarget selected = direct != null
+                    ? direct
+                    : SaveScreenLoaderKt.discoverSaveTargets(
+                            activity, GameCatalog.ID_RANCE10, linkedSaveName, false
+                    ).getSelected();
+            assertEquals(linkedSaveName, selected.getDirName());
+            assertNotNull(selected.getExternalGameDir());
+            assertEquals(linkedRance10.getCanonicalFile(), selected.getExternalGameDir().getCanonicalFile());
+        } finally {
+            LinkedGameStorage.clearAllForTest(app);
+            deleteRecursively(linkedSaveDir);
+        }
+    }
+
+    @Test
+    public void resolveDirectSaveTargetPreservesSengokuRanceGameDirAcrossInactiveBootFolders() throws Exception {
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
+        Context app = RuntimeEnvironment.getApplication();
+        LinkedGameStorage.clearAllForTest(app);
+
+        File managedRoot = AppStorage.INSTANCE.gameRoots(app).get(0);
+        File srDir = new File(managedRoot, "SengokuRanceBootTest");
+        assertTrue(srDir.mkdirs());
+        writeUtf8(new File(srDir, "System40.ini"),
+                "GameName = \"戦国ランス\"\nCodeName = \"SengokuRance.ain\"\nSaveFolder = \"SaveData\"\n");
+        writeUtf8(new File(srDir, "SengokuRance.ain"), "vanilla");
+        writeUtf8(new File(srDir, "DaiSengoku.ini"),
+                "GameName = \"大战国ランス\"\nCodeName = \"DaiSengoku.ain\"\nSaveFolder = \"SaveDataDSR\"\n");
+        writeUtf8(new File(srDir, "DaiSengoku.ain"), "dsr");
+
+        String vanillaSaveName = srDir.getName();
+        String dsrSaveName = srDir.getName() + Item.DAISENGOKU_SAVE_DIR_SUFFIX;
+        File vanillaSaveDir = AppStorage.INSTANCE.saveDir(app, vanillaSaveName);
+        File dsrSaveDir = AppStorage.INSTANCE.saveDir(app, dsrSaveName);
+        assertTrue(vanillaSaveDir.mkdirs());
+        assertTrue(dsrSaveDir.mkdirs());
+
+        try {
+            Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+            assertNull(LauncherActivity.Companion.peekSavedGameListSnapshot$app_debug(activity));
+
+            // Direction 1 (cold / no snapshot): vanilla active in hub, restore inactive DaiSengoku folder.
+            System4BootEntry.setSelectedEntry(app, srDir, "System40.ini");
+            SaveTarget coldDsr = SaveScreenLoaderKt.resolveDirectSaveTarget(
+                    activity, GameCatalog.ID_SENGOKU_RANCE, dsrSaveName, false
+            );
+            assertNotNull(coldDsr);
+            assertEquals(dsrSaveName, coldDsr.getDirName());
+            assertNotNull("Inactive DaiSengoku save folder must preserve gameDir", coldDsr.getExternalGameDir());
+            assertEquals(srDir.getCanonicalFile(), coldDsr.getExternalGameDir().getCanonicalFile());
+
+            // Direction 2 (cold / no snapshot): DaiSengoku active in hub, restore inactive vanilla folder.
+            System4BootEntry.setSelectedEntry(app, srDir, "DaiSengoku.ini");
+            SaveTarget coldVanilla = SaveScreenLoaderKt.resolveDirectSaveTarget(
+                    activity, GameCatalog.ID_SENGOKU_RANCE, vanillaSaveName, false
+            );
+            assertNotNull(coldVanilla);
+            assertEquals(vanillaSaveName, coldVanilla.getDirName());
+            assertNotNull("Inactive vanilla save folder must preserve gameDir", coldVanilla.getExternalGameDir());
+            assertEquals(srDir.getCanonicalFile(), coldVanilla.getExternalGameDir().getCanonicalFile());
+
+            // Warm snapshot path: verify both directions preserve gameDir when savedGameList is populated.
+            System4BootEntry.setSelectedEntry(app, srDir, "System40.ini");
+            GameList gl = LauncherActivity.Companion.obtainGameList(activity, true, false);
+            assertNotNull(LauncherActivity.Companion.peekSavedGameListSnapshot$app_debug(activity));
+            SaveTarget warmDsr = SaveScreenLoaderKt.resolveDirectSaveTarget(
+                    activity, GameCatalog.ID_SENGOKU_RANCE, dsrSaveName, false
+            );
+            assertNotNull(warmDsr);
+            assertEquals(dsrSaveName, warmDsr.getDirName());
+            assertNotNull(warmDsr.getExternalGameDir());
+            assertEquals(srDir.getCanonicalFile(), warmDsr.getExternalGameDir().getCanonicalFile());
+
+            System4BootEntry.setSelectedEntry(app, srDir, "DaiSengoku.ini");
+            GameList gl2 = LauncherActivity.Companion.obtainGameList(activity, true, false);
+            SaveTarget warmVanilla = SaveScreenLoaderKt.resolveDirectSaveTarget(
+                    activity, GameCatalog.ID_SENGOKU_RANCE, vanillaSaveName, false
+            );
+            assertNotNull(warmVanilla);
+            assertEquals(vanillaSaveName, warmVanilla.getDirName());
+            assertNotNull(warmVanilla.getExternalGameDir());
+            assertEquals(srDir.getCanonicalFile(), warmVanilla.getExternalGameDir().getCanonicalFile());
+            gl.close();
+            gl2.close();
+        } finally {
+            System4BootEntry.clearSelectedEntry(app, srDir);
+            System4BootEntry.invalidateCache(srDir);
+            deleteRecursively(srDir);
+            deleteRecursively(vanillaSaveDir);
+            deleteRecursively(dsrSaveDir);
+        }
+    }
+
     private static void deleteRecursively(File f) {
         if (f == null || !f.exists()) return;
         File[] children = f.listFiles();

@@ -499,8 +499,6 @@ object OnlineInstaller {
     const val DEFAULT_MIN_SEGMENTED_BYTES = 8L * 1024L * 1024L
     private const val MIN_SEGMENT_SIZE_BYTES = 4L * 1024L * 1024L
     private const val SEGMENT_META_PERSIST_BYTES = 16L * 1024L * 1024L
-    private const val COPY_SYNC_BATCH_BYTES = 16L * 1024L * 1024L
-    private const val COPY_SYNC_SINGLE_FILE_BYTES = 4L * 1024L * 1024L
     private val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
 
     private fun monotonicTimeMs(): Long = try {
@@ -2332,9 +2330,7 @@ object OnlineInstaller {
     }
 
     private fun copyRecursivelyVerified(src: File, dst: File): Boolean {
-        val state = LongArray(1) // [0] = bytesSinceSync
         val buf = ByteArray(256 * 1024)
-        var lastWrittenFile: File? = null
         fun copyInner(s: File, d: File): Boolean {
             if (s.isDirectory) {
                 if (!d.exists() && !d.mkdirs()) return false
@@ -2350,39 +2346,21 @@ object OnlineInstaller {
                 val expectedLen = s.length()
                 FileInputStream(s).use { input ->
                     FileOutputStream(d, false).use { output ->
-                        var written = 0L
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
                             if (n > 0) {
                                 output.write(buf, 0, n)
-                                written += n
                             }
                         }
-                        state[0] += written
-                        if (written >= COPY_SYNC_SINGLE_FILE_BYTES || state[0] >= COPY_SYNC_BATCH_BYTES) {
-                            output.fd.sync()
-                            state[0] = 0L
-                            lastWrittenFile = null
-                        } else {
-                            lastWrittenFile = d
-                        }
+                        output.fd.sync()
                     }
                 }
                 return d.isFile && d.length() == expectedLen
             }
             return false
         }
-        val ok = copyInner(src, dst)
-        if (ok && state[0] > 0L) {
-            val tail = lastWrittenFile
-            if (tail != null && tail.isFile) {
-                runCatching {
-                    FileOutputStream(tail, true).use { it.fd.sync() }
-                }
-            }
-        }
-        return ok
+        return copyInner(src, dst)
     }
 
     fun downloadAndExtractMod(

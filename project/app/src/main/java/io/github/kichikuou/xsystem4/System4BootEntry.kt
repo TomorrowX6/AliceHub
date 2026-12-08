@@ -196,12 +196,25 @@ object System4BootEntry {
         return null
     }
 
+    private data class BootScanResult(
+        val configurations: List<BootConfiguration>,
+        val rawByName: Map<String, ByteArray>,
+        val hasNestedCodeName: Boolean
+    )
+
+    private fun isNestedCodeNamePath(codeName: String): Boolean {
+        val path = codeName.replace('\\', '/')
+        if (path.startsWith("/") || path.contains('\u0000')) return false
+        val components = path.split('/').filter { it.isNotEmpty() && it != "." }
+        return components.size > 1 && !components.first().contains(':') && components.none { it == ".." }
+    }
+
     @JvmStatic
     fun bootConfigurations(dir: File): List<BootConfiguration> {
         if (!dir.isDirectory) return emptyList()
         val rawChildren = dir.listFiles() ?: return emptyList()
         val regularFiles = rawChildren.filter { !it.name.startsWith(".") && isRegularNonSymlink(it) }
-        return bootConfigurationsWithRaw(regularFiles, dir, rawChildren).first
+        return bootConfigurationsWithRaw(regularFiles, dir, rawChildren).configurations
     }
 
     private fun bootConfigurations(
@@ -209,29 +222,34 @@ object System4BootEntry {
         root: File,
         topLevelChildren: Array<out File>? = null
     ): List<BootConfiguration> =
-        bootConfigurationsWithRaw(regularFiles, root, topLevelChildren).first
+        bootConfigurationsWithRaw(regularFiles, root, topLevelChildren).configurations
 
     private fun bootConfigurationsWithRaw(
         regularFiles: List<File>,
         root: File,
         topLevelChildren: Array<out File>? = null
-    ): Pair<List<BootConfiguration>, Map<String, ByteArray>> {
+    ): BootScanResult {
         val rawByName = HashMap<String, ByteArray>()
+        var hasNestedCodeName = false
         val configs = regularFiles
             .filter { isCandidateIniFile(it.name) }
             .sortedBy { it.name }
             .mapNotNull { file ->
                 val raw = readBoundedFile(file) ?: return@mapNotNull null
                 rawByName[file.name] = raw
-                for (code in extractCodeNames(raw)) {
-                    val script = resolveConfiguredScript(code, root, topLevelChildren)
-                    if (script != null) {
-                        return@mapNotNull BootConfiguration(file, script)
+                val codes = extractCodeNames(raw)
+                var matchedScript: File? = null
+                for (code in codes) {
+                    if (isNestedCodeNamePath(code)) {
+                        hasNestedCodeName = true
+                    }
+                    if (matchedScript == null) {
+                        matchedScript = resolveConfiguredScript(code, root, topLevelChildren)
                     }
                 }
-                null
+                matchedScript?.let { BootConfiguration(file, it) }
             }
-        return configs to rawByName
+        return BootScanResult(configs, rawByName, hasNestedCodeName)
     }
 
     @JvmStatic
@@ -389,7 +407,9 @@ object System4BootEntry {
         }
         val regularFiles = allFiles.filter { !it.name.startsWith(".") && isRegularNonSymlink(it) }
         val scripts = system4ScriptFiles(regularFiles)
-        val (configurations, rawIniByName) = bootConfigurationsWithRaw(regularFiles, gameDir, rawChildren)
+        val bootScan = bootConfigurationsWithRaw(regularFiles, gameDir, rawChildren)
+        val configurations = bootScan.configurations
+        val rawIniByName = bootScan.rawByName
         val configuredScripts = configurations.map { canonicalOrAbsolute(it.script) }.toSet()
 
         var hasIsolatedSaves = false
@@ -420,7 +440,13 @@ object System4BootEntry {
         } else {
             emptyList()
         }
-        entriesCache[cacheKey] = CachedBootEntries(sig, result)
+        if (bootScan.hasNestedCodeName) {
+            // Nested CodeName targets live below top-level subdirectories whose additions/removals
+            // don't update top-level directory mtimes, so bypass caching for those directories.
+            entriesCache.remove(cacheKey)
+        } else {
+            entriesCache[cacheKey] = CachedBootEntries(sig, result)
+        }
         return result
     }
 

@@ -18,8 +18,6 @@ object Rance10InstanceManager {
     const val CLONE_STAGING_PREFIX = ".clone_rance10_"
     private const val FREE_SPACE_HEADROOM_BYTES = 64L * 1024L * 1024L
     private const val COPY_BUFFER_BYTES = 256 * 1024
-    private const val SYNC_BATCH_BYTES = 32L * 1024L * 1024L
-    private const val SYNC_SINGLE_FILE_THRESHOLD_BYTES = 4L * 1024L * 1024L
     private const val MAX_DIR_NAME_LENGTH = 80
     private val activeStagingPaths: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -391,11 +389,9 @@ object Rance10InstanceManager {
             onStagingDirCreated?.invoke(stagingDir)
 
             var doneBytes = 0L
-            var bytesSinceSync = 0L
             val buf = ByteArray(COPY_BUFFER_BYTES)
             val total = plan.totalBytes.coerceAtLeast(1L)
-            val lastIdx = plan.entries.lastIndex
-            for ((idx, entry) in plan.entries.withIndex()) {
+            for (entry in plan.entries) {
                 checkCancelled()
                 val dst = File(stagingDir, entry.targetRelPath)
                 dst.parentFile?.mkdirs()
@@ -413,14 +409,7 @@ object Rance10InstanceManager {
                                 onProgress(doneBytes, total, entry.targetRelPath)
                             }
                         }
-                        bytesSinceSync += written
-                        if (written >= SYNC_SINGLE_FILE_THRESHOLD_BYTES ||
-                            bytesSinceSync >= SYNC_BATCH_BYTES ||
-                            idx == lastIdx
-                        ) {
-                            output.fd.sync()
-                            bytesSinceSync = 0L
-                        }
+                        output.fd.sync()
                     }
                 }
                 if (written != entry.sizeBytes) {

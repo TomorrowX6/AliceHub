@@ -59,10 +59,12 @@ fun resolveDirectSaveTarget(
     resolveInstallAlias: Boolean
 ): SaveTarget? {
     val preferred = preferredDirName?.takeIf { it.isNotBlank() } ?: return null
+    val preferredBaseName = preferred.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX)
     val cachedPair = LauncherActivity.peekSavedGameListSnapshot(activity)
     if (cachedPair != null) {
         val (_, cachedItems) = cachedPair
         var aliasMatch: SaveTarget? = null
+        var alternateBootOwner: File? = null
         for (item in cachedItems) {
             val saveDir = item.savedir ?: Item.resolveSaveDir(activity, item.path)
             val saveKey = saveDir.name
@@ -73,18 +75,31 @@ fun resolveDirectSaveTarget(
             if (resolveInstallAlias && aliasMatch == null && item.path.name == preferred) {
                 aliasMatch = SaveTarget(saveKey, saveKey, saveDir, item.path)
             }
+            if (alternateBootOwner == null &&
+                saveKey.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX) == preferredBaseName
+            ) {
+                alternateBootOwner = item.path
+            }
         }
         if (aliasMatch != null) {
             aliasMatch.saveDir.mkdirs()
             return aliasMatch
         }
+        if (alternateBootOwner != null) {
+            val directSaveDir = AppStorage.saveDir(activity, preferred)
+            if (directSaveDir.isDirectory &&
+                !GameCatalog.isAmbiguousOkusamaSaveDir(alternateBootOwner, preferred, directSaveDir, preferred)
+            ) {
+                return SaveTarget(preferred, preferred, directSaveDir, alternateBootOwner)
+            }
+            return null
+        }
     }
 
     val gameRoots = AppStorage.gameScanRoots(activity)
-    val baseGameName = preferred.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX)
     val extDir = gameRoots.firstNotNullOfOrNull { root ->
         File(root, preferred).takeIf { it.isDirectory }
-            ?: if (baseGameName != preferred) File(root, baseGameName).takeIf { it.isDirectory } else null
+            ?: if (preferredBaseName != preferred) File(root, preferredBaseName).takeIf { it.isDirectory } else null
     }
     if (extDir != null) {
         val saveDir = Item.resolveSaveDir(activity, extDir)
@@ -92,6 +107,21 @@ fun resolveDirectSaveTarget(
             saveDir.mkdirs()
             return SaveTarget(saveDir.name, saveDir.name, saveDir, extDir)
         }
+        // Installed game matches preferredBaseName, but its active boot entry uses the sibling save
+        // folder (e.g., Sengoku Rance vanilla <-> DaiSengoku): preserve extDir instead of returning null.
+        val directSaveDir = AppStorage.saveDir(activity, preferred)
+        if (directSaveDir.isDirectory &&
+            !GameCatalog.isAmbiguousOkusamaSaveDir(extDir, preferred, directSaveDir, preferred)
+        ) {
+            return SaveTarget(preferred, preferred, directSaveDir, extDir)
+        }
+        return null
+    }
+
+    // Never return an orphan target (externalGameDir = null) when linked directories exist and no
+    // exact install match was found: fall back to full discoverSaveTargets() to resolve linked installs.
+    if (LinkedGameStorage.getEntries(activity).isNotEmpty()) {
+        return null
     }
 
     val directSaveDir = AppStorage.saveDir(activity, preferred)
@@ -150,11 +180,13 @@ fun discoverSaveTargets(
         itemsToInspect = created.snapshotItems()
     }
 
+    val gameDirBySaveBase = HashMap<String, File>()
     try {
         for (item in itemsToInspect) {
             val saveDir = item.savedir ?: Item.resolveSaveDir(activity, item.path)
             val saveKey = saveDir.name
             saveDir.mkdirs()
+            gameDirBySaveBase.putIfAbsent(saveKey.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX), item.path)
             if (preferredDirName != null && saveKey == preferredDirName) {
                 resolvedPreferredDirName = saveKey
                 exactPreferredMatched = true
@@ -174,7 +206,7 @@ fun discoverSaveTargets(
             .forEach { dir ->
                 if (!found.containsKey(dir.name)) {
                     val baseGameName = dir.name.removeSuffix(Item.DAISENGOKU_SAVE_DIR_SUFFIX)
-                    val extDir = findGameDir(dir.name, baseGameName)
+                    val extDir = findGameDir(dir.name, baseGameName) ?: gameDirBySaveBase[baseGameName]
                     found[dir.name] = SaveTarget(
                         displayName = dir.name,
                         dirName = dir.name,
