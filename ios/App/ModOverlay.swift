@@ -518,20 +518,24 @@ enum ModOverlay {
             for (source, relative) in accepted {
                 try checkCancelled()
                 let resolvedDest = try resolveCaseInsensitiveDest(target, relative, dirCache: &dirCache)
-                let resolvedRel = try ModFiles.relative(resolvedDest, to: target)
-                let normKey = resolvedRel.lowercased()
-                let repairedKey: String? = resolvedRel.unicodeScalars.contains(where: { $0.value >= 0x80 })
-                    ? ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercased()
-                    : nil
                 let destination: URL
-                if let existing = plannedDestByKey[normKey] {
-                    destination = existing
-                } else if let repairedKey, let existing = plannedDestByKey[repairedKey] {
-                    destination = existing
-                } else {
+                if ModFiles.exists(resolvedDest) {
                     destination = resolvedDest
-                    plannedDestByKey[normKey] = destination
-                    if let repairedKey { plannedDestByKey[repairedKey] = destination }
+                } else {
+                    let resolvedRel = try ModFiles.relative(resolvedDest, to: target)
+                    let normKey = resolvedRel.lowercased()
+                    let repairedKey: String? = resolvedRel.unicodeScalars.contains(where: { $0.value >= 0x80 })
+                        ? ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercased()
+                        : nil
+                    if let existing = plannedDestByKey[normKey] {
+                        destination = existing
+                    } else if let repairedKey, let existing = plannedDestByKey[repairedKey] {
+                        destination = existing
+                    } else {
+                        destination = resolvedDest
+                        plannedDestByKey[normKey] = destination
+                        if let repairedKey { plannedDestByKey[repairedKey] = destination }
+                    }
                 }
                 guard !ModFiles.isDirectory(destination) else { throw ModError.message(hubText("MOD 目标路径不是文件：%@", relative)) }
                 let parentDir = destination.deletingLastPathComponent()

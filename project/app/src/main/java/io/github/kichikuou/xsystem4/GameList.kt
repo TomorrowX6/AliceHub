@@ -3794,17 +3794,21 @@ internal fun applyModStagingToGameDirInternal(
     try {
         for ((srcFile, relPath) in acceptedFiles) {
             val resolvedFile = resolveCaseInsensitiveDest(targetDir, relPath, dirListingCache)
-            val resolvedRel = resolvedFile.relativeTo(targetDir).path.replace('\\', '/')
-            val normKey = resolvedRel.lowercase(java.util.Locale.ROOT)
-            val repairedKey = if (resolvedRel.any { it.code >= 0x80 }) {
-                ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercase(java.util.Locale.ROOT)
-            } else null
-            val destFile = plannedDestByKey[normKey]
-                ?: repairedKey?.let { plannedDestByKey[it] }
-                ?: resolvedFile.also { planned ->
-                    plannedDestByKey[normKey] = planned
-                    if (repairedKey != null) plannedDestByKey[repairedKey] = planned
-                }
+            val destFile = if (resolvedFile.exists()) {
+                resolvedFile
+            } else {
+                val resolvedRel = resolvedFile.relativeTo(targetDir).path.replace('\\', '/')
+                val normKey = resolvedRel.lowercase(java.util.Locale.ROOT)
+                val repairedKey = if (resolvedRel.any { it.code >= 0x80 }) {
+                    ArchiveExtractor.repairSjisAsGbkMojibake(resolvedRel).lowercase(java.util.Locale.ROOT)
+                } else null
+                plannedDestByKey[normKey]
+                    ?: repairedKey?.let { plannedDestByKey[it] }
+                    ?: resolvedFile.also { planned ->
+                        plannedDestByKey[normKey] = planned
+                        if (repairedKey != null) plannedDestByKey[repairedKey] = planned
+                    }
+            }
             val parent = destFile.parentFile
             if (parent != null && !parent.exists()) {
                 parent.mkdirs()
