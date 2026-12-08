@@ -272,11 +272,17 @@ static bool VSFile_ReadString(struct string **str)
 	// Read-only game data files opened from game_dir (e.g. Data/Parameter/*.dat) store raw engine lookup keys
 	// that must match VM strings verbatim without heuristic SJIS<->GBK rewriting.
 	if (!vs_from_gamedir && s->size > 0) {
-		int bias = save_text_gbk_bias(s->text);
-		if ((sys4_text_is_gbk && bias <= -12) || (!sys4_text_is_gbk && bias >= 12)) {
-			struct string *conv = save_decode_vm_string(s->text, s->size, !sys4_text_is_gbk);
+		if (save_text_looks_like_utf8_cjk(s->text, (size_t)s->size)) {
+			struct string *conv = save_decode_utf8_vm_string(s->text, (size_t)s->size);
 			free_string(s);
 			s = conv;
+		} else {
+			int bias = save_text_gbk_bias(s->text);
+			if ((sys4_text_is_gbk && bias <= -12) || (!sys4_text_is_gbk && bias >= 12)) {
+				struct string *conv = save_decode_vm_string(s->text, s->size, !sys4_text_is_gbk);
+				free_string(s);
+				s = conv;
+			}
 		}
 	}
 

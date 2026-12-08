@@ -1861,25 +1861,7 @@ static bool rsm_convert_xpe_array(struct rsave *rs, int32_t heap_idx,
 		if (r.err) goto fail_parts;
 		if (has_live) {
 			int32_t na = rsm_ir_i32(&r);
-			if (r.err || na < 0 || na > 10000) goto fail_parts;
-			for (int32_t i = 0; i < na; i++) {
-				rsm_ir_skip_str(&r, NULL);
-				rsm_ir_skip_str(&r, NULL);
-				rsm_ir_skip_str(&r, NULL);
-				(void)rsm_ir_i32(&r);
-				int32_t nk = rsm_ir_i32(&r);
-				if (r.err || nk < 0 || nk > r.n - r.pos) goto fail_parts;
-				r.pos += nk;
-				int32_t np = rsm_ir_i32(&r);
-				if (r.err || np < 0 || np > 100000) goto fail_parts;
-				for (int32_t j = 0; j < np; j++) {
-					rsm_ir_skip_str(&r, NULL);
-					(void)rsm_ir_i32(&r);
-					(void)rsm_ir_i32(&r);
-					(void)rsm_ir_i32(&r);
-				}
-				if (r.err) goto fail_parts;
-			}
+			if (r.err || na != 0) goto fail_parts;
 			(void)rsm_ir_i32(&r); /* input_depth */
 			(void)rsm_ir_i32(&r); /* began_click */
 			if (version >= 34) {

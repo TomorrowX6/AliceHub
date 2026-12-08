@@ -2962,6 +2962,38 @@ void parts_activities_load(struct iarray_reader *r)
 	}
 }
 
+bool parts_has_activities(void)
+{
+	return activities != NULL;
+}
+
+static bool activity_part_is_bound(int no)
+{
+	for (struct activity *a = activities; a; a = a->next) {
+		for (struct activity_part *p = a->parts; p; p = p->next) {
+			if (p->no == no)
+				return true;
+		}
+	}
+	return false;
+}
+
+static bool pact_ex_detect_sjis_under_gbk(struct ex *ex)
+{
+	if (!sys4_text_is_gbk || !ex)
+		return false;
+	const char *gbk_act = parts_utf8_to_cjk_literal_enc("アクティビティ", true);
+	const char *sjis_act = parts_utf8_to_cjk_literal_enc("アクティビティ", false);
+	bool has_gbk_act = false, has_sjis_act = false;
+	for (unsigned i = 0; i < ex->nr_blocks; i++) {
+		if (!strcmp(ex->blocks[i].name->text, gbk_act))
+			has_gbk_act = true;
+		else if (!strcmp(ex->blocks[i].name->text, sjis_act))
+			has_sjis_act = true;
+	}
+	return !has_gbk_act && has_sjis_act;
+}
+
 static void bind_legacy_tree(struct activity *a, struct ex_tree *tree, struct parts *part)
 {
 	if (!part)
@@ -2983,19 +3015,64 @@ static void bind_legacy_tree(struct activity *a, struct ex_tree *tree, struct pa
 		return;
 	struct parts *child_part = TAILQ_FIRST(&part->children);
 	for (unsigned i = 0; i < children->nr_children && child_part; i++) {
-		if (!number(&children->children[i], "エディタ上表示", 1))
+		if (!number2(&children->children[i], "エディタ上表示", "编辑上表示", 1))
 			continue;
 		bind_legacy_tree(a, &children->children[i], child_part);
 		child_part = TAILQ_NEXT(child_part, child_list_entry);
 	}
 }
 
-static void recover_legacy_activity_from_pact(struct string *handle, struct parts *root_part)
+static int legacy_tree_match_score(struct ex_tree *tree, struct parts *part, int depth)
 {
-	struct string *file = string_dup(handle);
+	if (!tree || tree->is_leaf || !part || activity_part_is_bound(part->no))
+		return -1;
+	if (depth > 32)
+		return 0;
+	struct ex_tree *children = child_parts_tree(tree);
+	unsigned vis_cnt = 0;
+	if (children) {
+		for (unsigned i = 0; i < children->nr_children; i++) {
+			if (number2(&children->children[i], "エディタ上表示", "编辑上表示", 1))
+				vis_cnt++;
+		}
+	}
+	unsigned act_cnt = 0;
+	struct parts *cp;
+	TAILQ_FOREACH(cp, &part->children, child_list_entry)
+		act_cnt++;
+	if (act_cnt < vis_cnt)
+		return -1;
+
+	int score = 10 + (act_cnt == vis_cnt ? 5 : 0);
+	if (part->origin_mode == number(tree, "原点座標模式", 1))
+		score += 2;
+	if (part->global.z == item(tree, "座標", 2, 1))
+		score += 2;
+	if (children && vis_cnt > 0) {
+		struct parts *child_part = TAILQ_FIRST(&part->children);
+		for (unsigned i = 0; i < children->nr_children; i++) {
+			if (!number2(&children->children[i], "エディタ上表示", "编辑上表示", 1))
+				continue;
+			if (!child_part)
+				return -1;
+			int sub = legacy_tree_match_score(&children->children[i], child_part, depth + 1);
+			if (sub < 0)
+				return -1;
+			score += sub;
+			child_part = TAILQ_NEXT(child_part, child_list_entry);
+		}
+	}
+	return score;
+}
+
+static struct ex *open_legacy_activity_ex(struct string *handle, struct string *file_hint)
+{
+	struct string *file = (file_hint && file_hint->size > 0)
+		? string_dup(file_hint)
+		: string_dup(handle);
 	if (!PE_IsExistActivityFile(file)) {
-		const char *colon = strrchr(handle->text, ':');
-		if (colon && colon > handle->text && colon[1] != '\0') {
+		const char *colon = strrchr(file->text, ':');
+		if (colon && colon > file->text && colon[1] != '\0') {
 			bool all_digits = true;
 			for (const char *c = colon + 1; *c; c++) {
 				if (!isdigit((unsigned char)*c)) {
@@ -3004,8 +3081,9 @@ static void recover_legacy_activity_from_pact(struct string *handle, struct part
 				}
 			}
 			if (all_digits) {
+				struct string *stripped = make_string(file->text, colon - file->text);
 				free_string(file);
-				file = make_string(handle->text, colon - handle->text);
+				file = stripped;
 			}
 		}
 	}
@@ -3026,26 +3104,110 @@ static void recover_legacy_activity_from_pact(struct string *handle, struct part
 		free(path);
 	}
 	free_string(file);
+	return ex;
+}
+
+static void populate_recovered_activity_meta(struct string *handle, struct ex *ex)
+{
+	struct ex_value *v = block2(ex, "扩大", "扩张");
+	PE_SetActivityEXText(handle, v && v->type == EX_STRING ? v->s : &EMPTY_STRING);
+	v = block2(ex, "背景图片", "背景画像");
+	if (v && v->type == EX_STRING)
+		PE_SetActivityBG(handle, v->s);
+	v = block(ex, "结束キー");
+	if (v && v->type == EX_LIST) {
+		for (unsigned i = 0; i < v->list->nr_items; i++) {
+			struct ex_value *kv = ex_list_get(v->list, i);
+			if (kv && kv->type == EX_INT)
+				PE_SetActivityEndKey(handle, kv->i);
+		}
+	}
+}
+
+static void recover_legacy_activity_from_pact(struct string *handle, struct parts *root_part)
+{
+	struct ex *ex = open_legacy_activity_ex(handle, NULL);
 	if (!ex)
 		return;
+	bool prev_sjis_under_gbk = current_pact_sjis_under_gbk;
+	current_pact_sjis_under_gbk = pact_ex_detect_sjis_under_gbk(ex);
 	struct ex_value *layout = block(ex, "アクティビティ");
 	if (!layout || layout->type != EX_TREE || layout->tree->is_leaf || !PE_CreateActivity(handle)) {
+		current_pact_sjis_under_gbk = prev_sjis_under_gbk;
 		ex_free(ex);
 		return;
 	}
 	struct activity *a = find_activity(handle);
-	struct ex_value *v = block(ex, "扩大");
-	PE_SetActivityEXText(handle, v && v->type == EX_STRING ? v->s : &EMPTY_STRING);
-	v = block(ex, "背景图片");
-	if (v && v->type == EX_STRING)
-		PE_SetActivityBG(handle, v->s);
+	populate_recovered_activity_meta(handle, ex);
 	for (unsigned i = 0; i < layout->tree->nr_children; i++) {
-		if (!number(&layout->tree->children[i], "エディタ上表示", 1))
+		if (!number2(&layout->tree->children[i], "エディタ上表示", "编辑上表示", 1))
 			continue;
 		bind_legacy_tree(a, &layout->tree->children[i], root_part);
 		break;
 	}
+	current_pact_sjis_under_gbk = prev_sjis_under_gbk;
 	ex_free(ex);
+}
+
+static struct parts *find_best_legacy_tree_part(struct ex_tree *root_tree, bool roots_only)
+{
+	if (!parts_current)
+		return NULL;
+	struct parts *best = NULL;
+	int best_score = -1;
+	struct parts *p;
+	PARTS_LIST_FOREACH(p) {
+		if (roots_only && p->parent)
+			continue;
+		if (!roots_only && !p->parent)
+			continue;
+		int score = legacy_tree_match_score(root_tree, p, 0);
+		if (score > best_score || (score >= 0 && score == best_score && (!best || p->no > best->no))) {
+			best_score = score;
+			best = p;
+		}
+	}
+	return best;
+}
+
+static void recover_legacy_cas_activity(struct string *handle, struct string *file_hint)
+{
+	if (!handle || handle->size <= 0 || find_activity(handle))
+		return;
+	struct ex *ex = open_legacy_activity_ex(handle, file_hint);
+	if (!ex) {
+		PE_CreateActivity(handle);
+		return;
+	}
+	bool prev_sjis_under_gbk = current_pact_sjis_under_gbk;
+	current_pact_sjis_under_gbk = pact_ex_detect_sjis_under_gbk(ex);
+	struct ex_value *layout = block(ex, "アクティビティ");
+	if (!PE_CreateActivity(handle)) {
+		current_pact_sjis_under_gbk = prev_sjis_under_gbk;
+		ex_free(ex);
+		return;
+	}
+	struct activity *a = find_activity(handle);
+	populate_recovered_activity_meta(handle, ex);
+	if (layout && layout->type == EX_TREE && !layout->tree->is_leaf) {
+		for (unsigned i = 0; i < layout->tree->nr_children; i++) {
+			struct ex_tree *rt = &layout->tree->children[i];
+			if (!number2(rt, "エディタ上表示", "编辑上表示", 1))
+				continue;
+			struct parts *best = find_best_legacy_tree_part(rt, true);
+			if (!best && child_parts_tree(rt))
+				best = find_best_legacy_tree_part(rt, false);
+			if (best)
+				bind_legacy_tree(a, rt, best);
+		}
+	}
+	current_pact_sjis_under_gbk = prev_sjis_under_gbk;
+	ex_free(ex);
+}
+
+void parts_activity_recover_legacy_named(struct string *name)
+{
+	recover_legacy_cas_activity(name, NULL);
 }
 
 void parts_activities_reconcile_legacy(void)
@@ -3071,33 +3233,70 @@ void parts_activities_reconcile_legacy(void)
 			at = &a->next;
 		}
 	}
-	if (!ain || ain->version < 12 || !heap)
+	if (!ain || !heap)
 		return;
-	int cwrap_s = ain_get_struct(ain, "activity::detail::CActivityWrap");
-	int cparts_s = ain_get_struct(ain, "parts::detail::CParts");
-	if (cwrap_s < 0 || cparts_s < 0)
-		return;
-	for (size_t i = 1; i < heap_size; i++) {
-		if (heap[i].ref <= 0 || heap[i].type != VM_PAGE || !heap[i].page)
-			continue;
-		struct page *pg = heap[i].page;
-		if (pg->type != STRUCT_PAGE || pg->index != cwrap_s || pg->nr_vars < 4)
-			continue;
-		int h_slot = pg->values[2].i;
-		if (!string_index_valid(h_slot) || !heap[h_slot].s || heap[h_slot].s->size <= 0)
-			continue;
-		struct string *handle = heap[h_slot].s;
-		if (find_activity(handle))
-			continue;
-		int r_slot = pg->values[3].i;
-		if (!page_index_valid(r_slot) || !heap[r_slot].page)
-			continue;
-		struct page *rpg = heap[r_slot].page;
-		if (rpg->type != STRUCT_PAGE || rpg->index != cparts_s || rpg->nr_vars < 2)
-			continue;
-		struct parts *root_part = rpg->values[1].i > 0 ? parts_try_get(rpg->values[1].i) : NULL;
-		if (!root_part)
-			continue;
-		recover_legacy_activity_from_pact(handle, root_part);
+	if (ain->version >= 12) {
+		int cwrap_s = ain_get_struct(ain, "activity::detail::CActivityWrap");
+		int cparts_s = ain_get_struct(ain, "parts::detail::CParts");
+		if (cwrap_s >= 0 && cparts_s >= 0) {
+			for (size_t i = 1; i < heap_size; i++) {
+				if (heap[i].ref <= 0 || heap[i].type != VM_PAGE || !heap[i].page)
+					continue;
+				struct page *pg = heap[i].page;
+				if (pg->type != STRUCT_PAGE || pg->index != cwrap_s || pg->nr_vars < 4)
+					continue;
+				int h_slot = pg->values[2].i;
+				if (!string_index_valid(h_slot) || !heap[h_slot].s || heap[h_slot].s->size <= 0)
+					continue;
+				struct string *handle = heap[h_slot].s;
+				if (find_activity(handle))
+					continue;
+				int r_slot = pg->values[3].i;
+				if (!page_index_valid(r_slot) || !heap[r_slot].page)
+					continue;
+				struct page *rpg = heap[r_slot].page;
+				if (rpg->type != STRUCT_PAGE || rpg->index != cparts_s || rpg->nr_vars < 2)
+					continue;
+				struct parts *root_part = rpg->values[1].i > 0 ? parts_try_get(rpg->values[1].i) : NULL;
+				if (!root_part)
+					continue;
+				recover_legacy_activity_from_pact(handle, root_part);
+			}
+		}
+	}
+
+	int cas_s = ain_get_struct(ain, "activity::detail::CASPartsActivity");
+	int pair_s = ain_get_struct(ain, "activity::detail::SActivityNamePair");
+	if (cas_s >= 0 && pair_s >= 0) {
+		for (size_t i = 1; i < heap_size; i++) {
+			if (heap[i].ref <= 0 || heap[i].type != VM_PAGE || !heap[i].page)
+				continue;
+			struct page *pg = heap[i].page;
+			if (pg->type != STRUCT_PAGE || pg->index != cas_s || pg->nr_vars < 1)
+				continue;
+			int arr_slot = pg->values[0].i;
+			if (!page_index_valid(arr_slot) || !heap[arr_slot].page)
+				continue;
+			struct page *arr = heap[arr_slot].page;
+			if (arr->type != ARRAY_PAGE
+					|| (arr->a_type != AIN_ARRAY_STRUCT && arr->a_type != AIN_STRUCT && arr->a_type != AIN_ARRAY)
+					|| arr->array.struct_type != pair_s)
+				continue;
+			for (int j = 0; j < arr->nr_vars; j++) {
+				int item_slot = arr->values[j].i;
+				if (!page_index_valid(item_slot) || !heap[item_slot].page)
+					continue;
+				struct page *item = heap[item_slot].page;
+				if (item->type != STRUCT_PAGE || item->index != pair_s || item->nr_vars < 2)
+					continue;
+				int f_slot = item->values[0].i;
+				int n_slot = item->values[1].i;
+				if (!string_index_valid(n_slot) || !heap[n_slot].s || heap[n_slot].s->size <= 0)
+					continue;
+				struct string *file_s = (string_index_valid(f_slot) && heap[f_slot].s && heap[f_slot].s->size > 0)
+					? heap[f_slot].s : NULL;
+				recover_legacy_cas_activity(heap[n_slot].s, file_s);
+			}
+		}
 	}
 }
