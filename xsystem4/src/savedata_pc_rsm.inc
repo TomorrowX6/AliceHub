@@ -2445,7 +2445,7 @@ static bool rsm_convert_for_pc_export(struct rsave *rs, const struct ain *ext_ai
 	bool modified = (dg_st == RSM_DG_OK_MODIFIED);
 	if (rsm_repair_invalid_method_frames(rs))
 		modified = true;
-	if (rsm_repair_empty_arrays_and_delegates(rs, ext_ain))
+	if (rsm_repair_empty_arrays_and_delegates(rs, ext_ain, true))
 		modified = true;
 
 	struct rsm_pc_profile prof = rsm_detect_pc_profile(rs, ext_ain);

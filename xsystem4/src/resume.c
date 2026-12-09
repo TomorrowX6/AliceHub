@@ -1075,7 +1075,7 @@ static struct rsave *vm_image_to_rsave(const char *key)
 	save_stack_to_rsave(save);
 	save_func_names_to_rsave(save);
 	if (save->version < 14)
-		rsm_repair_empty_arrays_and_delegates(save, ain);
+		rsm_repair_empty_arrays_and_delegates(save, ain, false);
 	return save;
 }
 

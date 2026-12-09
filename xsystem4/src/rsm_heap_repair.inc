@@ -31,6 +31,7 @@
 #include "system4.h"
 #include "system4/ain.h"
 #include "system4/savefile.h"
+#include "system4/utfsjis.h"
 
 enum rsm_hr_kind {
 	RSM_HR_NONE = 0,
@@ -58,6 +59,72 @@ static uint32_t rsm_hr_hash_str(const char *s)
 		h *= 16777619u;
 	}
 	return h;
+}
+
+static bool rsm_hr_has_non_ascii(const char *s)
+{
+	if (!s)
+		return false;
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+		if (*p >= 0x80)
+			return true;
+	}
+	return false;
+}
+
+/* Encoding-aware symbol comparison (handles raw UTF-8 .ain vs GBK/SJIS saved symbols). */
+static bool rsm_hr_symbols_equal(const char *a, const char *b)
+{
+	if (!a || !b)
+		return false;
+	if (strcmp(a, b) == 0)
+		return true;
+	bool a_na = rsm_hr_has_non_ascii(a);
+	bool b_na = rsm_hr_has_non_ascii(b);
+	if (!a_na || !b_na)
+		return false;
+
+	size_t alen = strlen(a);
+	size_t blen = strlen(b);
+
+	char as_buf[256], ag_buf[256], bs_buf[256], bg_buf[256];
+	bool as_ok = false, ag_ok = false, bs_ok = false, bg_ok = false;
+	char *as = cjk2utf_strict_buf(a, alen, false, as_buf, sizeof(as_buf), &as_ok);
+	char *ag = cjk2utf_strict_buf(a, alen, true,  ag_buf, sizeof(ag_buf), &ag_ok);
+	char *bs = cjk2utf_strict_buf(b, blen, false, bs_buf, sizeof(bs_buf), &bs_ok);
+	char *bg = cjk2utf_strict_buf(b, blen, true,  bg_buf, sizeof(bg_buf), &bg_ok);
+
+	const char *a_forms[3];
+	const char *b_forms[3];
+	int na = 0, nb = 0;
+	if (sys4_bytes_look_utf8((const uint8_t *)a, alen))
+		a_forms[na++] = a;
+	if (as_ok && as)
+		a_forms[na++] = as;
+	if (ag_ok && ag)
+		a_forms[na++] = ag;
+	if (sys4_bytes_look_utf8((const uint8_t *)b, blen))
+		b_forms[nb++] = b;
+	if (bs_ok && bs)
+		b_forms[nb++] = bs;
+	if (bg_ok && bg)
+		b_forms[nb++] = bg;
+
+	bool match = false;
+	for (int i = 0; i < na && !match; i++) {
+		for (int j = 0; j < nb; j++) {
+			if (strcmp(a_forms[i], b_forms[j]) == 0) {
+				match = true;
+				break;
+			}
+		}
+	}
+
+	if (as && as != as_buf) free(as);
+	if (ag && ag != ag_buf) free(ag);
+	if (bs && bs != bs_buf) free(bs);
+	if (bg && bg != bg_buf) free(bg);
+	return match;
 }
 
 static bool rsm_hr_ht_init(struct rsm_hr_ht *ht, int count)
@@ -144,17 +211,43 @@ static bool rsm_hr_vars_match(const struct ain_variable *vars, int nr_vars,
 
 static int rsm_hr_find_struct_by_name(const struct ain *a, const struct rsm_hr_ht *st_ht, const char *name)
 {
-	if (!a || !st_ht || !st_ht->slots || !name || !name[0])
+	if (!a || !a->structures || a->nr_structures <= 0 || !name || !name[0])
 		return -1;
-	size_t pos = (size_t)rsm_hr_hash_str(name) & st_ht->mask;
-	for (size_t step = 0; step <= st_ht->mask; step++) {
-		int32_t idx = st_ht->slots[(pos + step) & st_ht->mask];
-		if (idx < 0)
-			return -1;
-		if (a->structures[idx].name && strcmp(a->structures[idx].name, name) == 0)
-			return idx;
+	if (st_ht && st_ht->slots) {
+		size_t pos = (size_t)rsm_hr_hash_str(name) & st_ht->mask;
+		for (size_t step = 0; step <= st_ht->mask; step++) {
+			int32_t idx = st_ht->slots[(pos + step) & st_ht->mask];
+			if (idx < 0)
+				break;
+			if (a->structures[idx].name && strcmp(a->structures[idx].name, name) == 0)
+				return idx;
+		}
 	}
-	return -1;
+	if (!rsm_hr_has_non_ascii(name))
+		return -1;
+	int matched = -1;
+	for (int i = 0; i < a->nr_structures; i++) {
+		if (a->structures[i].name && rsm_hr_symbols_equal(a->structures[i].name, name)) {
+			if (matched >= 0)
+				return -1;
+			matched = i;
+		}
+	}
+	return matched;
+}
+
+static bool rsm_hr_struct_candidates_compatible(const struct ain_struct *prev,
+		const struct ain_struct *cand, int32_t nr_slots)
+{
+	int cmp_n = nr_slots;
+	if (cand->nr_members < cmp_n) cmp_n = cand->nr_members;
+	if (prev->nr_members < cmp_n) cmp_n = prev->nr_members;
+	for (int k = 0; k < cmp_n; k++) {
+		if (prev->members[k].type.data != cand->members[k].type.data
+				|| prev->members[k].type.struc != cand->members[k].type.struc)
+			return false;
+	}
+	return true;
 }
 
 static int rsm_hr_find_struct(const struct ain *a, const struct rsm_hr_ht *st_ht,
@@ -171,35 +264,60 @@ static int rsm_hr_find_struct(const struct ain *a, const struct rsm_hr_ht *st_ht
 		return -1;
 	}
 	const char *name = s->struct_type.name;
-	if (!name || !name[0] || !st_ht || !st_ht->slots)
+	if (!name || !name[0])
 		return -1;
+
+	/* Fast path: exact raw-byte hash lookup */
 	int matched = -1;
-	size_t pos = (size_t)rsm_hr_hash_str(name) & st_ht->mask;
-	for (size_t step = 0; step <= st_ht->mask; step++) {
-		int32_t idx = st_ht->slots[(pos + step) & st_ht->mask];
-		if (idx < 0)
-			break;
+	if (st_ht && st_ht->slots) {
+		size_t pos = (size_t)rsm_hr_hash_str(name) & st_ht->mask;
+		for (size_t step = 0; step <= st_ht->mask; step++) {
+			int32_t idx = st_ht->slots[(pos + step) & st_ht->mask];
+			if (idx < 0)
+				break;
+			const struct ain_struct *cand = &a->structures[idx];
+			if (!cand->name || strcmp(cand->name, name) != 0)
+				continue;
+			if (!rsm_hr_vars_match(cand->members, cand->nr_members, s->types, s->nr_types))
+				continue;
+			if (matched < 0) {
+				matched = idx;
+			} else if (!rsm_hr_struct_candidates_compatible(&a->structures[matched], cand, s->nr_slots)) {
+				return -1;
+			}
+		}
+	}
+	if (matched >= 0 || !rsm_hr_has_non_ascii(name))
+		return matched;
+
+	/* Encoding-aware fallback for UTF-8 .ain vs GBK/SJIS saved symbols */
+	for (int idx = 0; idx < a->nr_structures; idx++) {
 		const struct ain_struct *cand = &a->structures[idx];
-		if (!cand->name || strcmp(cand->name, name) != 0)
+		if (!cand->name || !rsm_hr_symbols_equal(cand->name, name))
 			continue;
 		if (!rsm_hr_vars_match(cand->members, cand->nr_members, s->types, s->nr_types))
 			continue;
 		if (matched < 0) {
 			matched = idx;
-		} else {
-			/* Duplicate struct names with different array@struct member types -> ambiguous */
-			const struct ain_struct *prev = &a->structures[matched];
-			int cmp_n = s->nr_slots;
-			if (cand->nr_members < cmp_n) cmp_n = cand->nr_members;
-			if (prev->nr_members < cmp_n) cmp_n = prev->nr_members;
-			for (int k = 0; k < cmp_n; k++) {
-				if (prev->members[k].type.data != cand->members[k].type.data
-						|| prev->members[k].type.struc != cand->members[k].type.struc)
-					return -1;
-			}
+		} else if (!rsm_hr_struct_candidates_compatible(&a->structures[matched], cand, s->nr_slots)) {
+			return -1;
 		}
 	}
 	return matched;
+}
+
+static bool rsm_hr_func_candidates_compatible(const struct ain_function *prev,
+		const struct ain_function *cand, int32_t nr_slots)
+{
+	int cmp_n = nr_slots;
+	if (cand->nr_vars < cmp_n) cmp_n = cand->nr_vars;
+	if (prev->nr_vars < cmp_n) cmp_n = prev->nr_vars;
+	for (int k = 0; k < cmp_n; k++) {
+		if (prev->vars[k].type.data != cand->vars[k].type.data
+				|| prev->vars[k].type.struc != cand->vars[k].type.struc)
+			return false;
+	}
+	return true;
 }
 
 static int rsm_hr_find_function(const struct ain *a, const struct rsm_hr_ht *fn_ht,
@@ -216,43 +334,170 @@ static int rsm_hr_find_function(const struct ain *a, const struct rsm_hr_ht *fn_
 		return -1;
 	}
 	const char *name = f->func.name;
-	if (!name || !name[0] || !fn_ht || !fn_ht->slots)
+	if (!name || !name[0])
 		return -1;
+
+	/* Fast path: exact raw-byte hash lookup */
 	int matched = -1;
-	size_t pos = (size_t)rsm_hr_hash_str(name) & fn_ht->mask;
-	for (size_t step = 0; step <= fn_ht->mask; step++) {
-		int32_t idx = fn_ht->slots[(pos + step) & fn_ht->mask];
-		if (idx < 0)
-			break;
+	if (fn_ht && fn_ht->slots) {
+		size_t pos = (size_t)rsm_hr_hash_str(name) & fn_ht->mask;
+		for (size_t step = 0; step <= fn_ht->mask; step++) {
+			int32_t idx = fn_ht->slots[(pos + step) & fn_ht->mask];
+			if (idx < 0)
+				break;
+			const struct ain_function *cand = &a->functions[idx];
+			if (!cand->name || strcmp(cand->name, name) != 0)
+				continue;
+			if (!rsm_hr_vars_match(cand->vars, cand->nr_vars, f->types, f->nr_types))
+				continue;
+			if (matched < 0) {
+				matched = idx;
+			} else {
+				const struct ain_function *prev = &a->functions[matched];
+				bool prev_exact = (prev->nr_vars == f->nr_slots);
+				bool cand_exact = (cand->nr_vars == f->nr_slots);
+				if (!prev_exact && cand_exact) {
+					matched = idx;
+				} else if (prev_exact == cand_exact
+						&& !rsm_hr_func_candidates_compatible(prev, cand, f->nr_slots)) {
+					return -1;
+				}
+			}
+		}
+	}
+	if (matched >= 0 || !rsm_hr_has_non_ascii(name))
+		return matched;
+
+	/* Encoding-aware fallback for UTF-8 .ain vs GBK/SJIS saved symbols */
+	for (int idx = 0; idx < a->nr_functions; idx++) {
 		const struct ain_function *cand = &a->functions[idx];
-		if (!cand->name || strcmp(cand->name, name) != 0)
+		if (!cand->name || !rsm_hr_symbols_equal(cand->name, name))
 			continue;
 		if (!rsm_hr_vars_match(cand->vars, cand->nr_vars, f->types, f->nr_types))
 			continue;
 		if (matched < 0) {
 			matched = idx;
 		} else {
-			/* Prefer exact nr_vars == nr_slots match; if ambiguous with different types/struc, bail */
 			const struct ain_function *prev = &a->functions[matched];
 			bool prev_exact = (prev->nr_vars == f->nr_slots);
 			bool cand_exact = (cand->nr_vars == f->nr_slots);
 			if (!prev_exact && cand_exact) {
 				matched = idx;
-				continue;
-			}
-			if (prev_exact && !cand_exact)
-				continue;
-			int cmp_n = f->nr_slots;
-			if (cand->nr_vars < cmp_n) cmp_n = cand->nr_vars;
-			if (prev->nr_vars < cmp_n) cmp_n = prev->nr_vars;
-			for (int k = 0; k < cmp_n; k++) {
-				if (prev->vars[k].type.data != cand->vars[k].type.data
-						|| prev->vars[k].type.struc != cand->vars[k].type.struc)
-					return -1;
+			} else if (prev_exact == cand_exact
+					&& !rsm_hr_func_candidates_compatible(prev, cand, f->nr_slots)) {
+				return -1;
 			}
 		}
 	}
 	return matched;
+}
+
+/* Verify a single return record (ip or call-stack frame) matches a function in `a`
+ * by name (exact or encoding-aware) and exact CRC.
+ * Returns: 1 = verified match, 0 = record absent/sentinel, -1 = mismatch. */
+static int rsm_hr_check_return_record(const struct ain *a, const struct rsm_hr_ht *fn_ht,
+		const struct rsave_return_record *rec)
+{
+	if (!rec || rec->return_addr < 0 || !rec->caller_func || !rec->caller_func[0])
+		return 0;
+	if (!a || !a->functions || a->nr_functions <= 0)
+		return -1;
+
+	const char *name = rec->caller_func;
+	if (fn_ht && fn_ht->slots) {
+		size_t pos = (size_t)rsm_hr_hash_str(name) & fn_ht->mask;
+		for (size_t step = 0; step <= fn_ht->mask; step++) {
+			int32_t idx = fn_ht->slots[(pos + step) & fn_ht->mask];
+			if (idx < 0)
+				break;
+			const struct ain_function *fn = &a->functions[idx];
+			if (!fn->name || strcmp(fn->name, name) != 0)
+				continue;
+			if (fn->crc != rec->crc)
+				continue;
+			if (a->code_size > 0 && rec->local_addr >= 0
+					&& ((uint32_t)rec->local_addr > a->code_size
+						|| fn->address > a->code_size - (uint32_t)rec->local_addr))
+				continue;
+			return 1;
+		}
+	}
+	if (!rsm_hr_has_non_ascii(name))
+		return -1;
+
+	for (int idx = 0; idx < a->nr_functions; idx++) {
+		const struct ain_function *fn = &a->functions[idx];
+		if (!fn->name || !rsm_hr_symbols_equal(fn->name, name))
+			continue;
+		if (fn->crc != rec->crc)
+			continue;
+		if (a->code_size > 0 && rec->local_addr >= 0
+				&& ((uint32_t)rec->local_addr > a->code_size
+					|| fn->address > a->code_size - (uint32_t)rec->local_addr))
+			continue;
+		return 1;
+	}
+	return -1;
+}
+
+/* Verify that external `ext_ain` matches the build that created `rs` before using
+ * its schema to stamp array element struct names or re-tag empty delegates. */
+static bool rsm_hr_ain_matches_save(const struct rsave *rs, const struct ain *a,
+		const struct rsm_hr_ht *fn_ht)
+{
+	if (!rs || !a)
+		return false;
+
+	int verified = 0;
+
+	/* 1. Verify current IP return record (function name + CRC + code range) */
+	int ip_st = rsm_hr_check_return_record(a, fn_ht, &rs->ip);
+	if (ip_st < 0)
+		return false;
+	if (ip_st > 0)
+		verified++;
+
+	/* 2. Verify all saved call-stack return records */
+	if (rs->return_records && rs->nr_return_records > 0) {
+		for (int32_t i = 0; i < rs->nr_return_records; i++) {
+			int st = rsm_hr_check_return_record(a, fn_ht, &rs->return_records[i]);
+			if (st < 0)
+				return false;
+			if (st > 0)
+				verified++;
+		}
+	}
+
+	/* 3. Verify saved function-name table (RSM v6+) aligns 1-to-1 with `a->functions` */
+	if (rs->nr_func_names > 0 && rs->func_names) {
+		if (rs->nr_func_names != a->nr_functions)
+			return false;
+		for (int32_t i = 0; i < rs->nr_func_names; i++) {
+			const char *sn = rs->func_names[i] ? rs->func_names[i] : "";
+			const char *an = a->functions[i].name ? a->functions[i].name : "";
+			if (!rsm_hr_symbols_equal(sn, an))
+				return false;
+		}
+		verified++;
+	}
+
+	/* 4. Verify RSAVE_GLOBALS type vector aligns with `a->globals` */
+	for (int32_t i = 0; i < rs->nr_heap_objs; i++) {
+		enum rsave_heap_tag *tag = rs->heap[i];
+		if (!tag || *tag != RSAVE_GLOBALS)
+			continue;
+		const struct rsave_heap_frame *g = rs->heap[i];
+		if (g->nr_types > 0 && g->types) {
+			if (g->nr_types != a->nr_globals)
+				return false;
+			for (int32_t k = 0; k < g->nr_types; k++) {
+				if (g->types[k] != (int32_t)a->globals[k].type.data)
+					return false;
+			}
+		}
+	}
+
+	return verified > 0;
 }
 
 static bool rsm_hr_record(struct rsm_hr_infer *infer, int32_t nr_heap, int32_t slot,
@@ -319,7 +564,8 @@ static void rsm_hr_scan_vars(struct rsm_hr_infer *infer, int32_t nr_heap,
 	}
 }
 
-static bool rsm_repair_empty_arrays_and_delegates(struct rsave *rs, const struct ain *a)
+static bool rsm_repair_empty_arrays_and_delegates(struct rsave *rs, const struct ain *a,
+		bool verify_alignment)
 {
 	if (!rs || rs->version >= 14 || rs->comments_only)
 		return false;
@@ -329,7 +575,7 @@ static bool rsm_repair_empty_arrays_and_delegates(struct rsave *rs, const struct
 	bool modified = false;
 	int32_t nr_heap = rs->nr_heap_objs;
 
-	/* Even without .ain, normalize AIN_REF_ARRAY_* -> canonical AIN_ARRAY_*
+	/* Schema-independent pass: normalize AIN_REF_ARRAY_* -> canonical AIN_ARRAY_*
 	 * (Rance03.exe GrowArray @ 0x5d4c50 rejects AIN_REF_ARRAY_INT/FLOAT/BOOL/etc.). */
 	for (int32_t i = 0; i < nr_heap; i++) {
 		enum rsave_heap_tag *tag = rs->heap[i];
@@ -346,22 +592,30 @@ static bool rsm_repair_empty_arrays_and_delegates(struct rsave *rs, const struct
 	if (!a || a->version >= 11)
 		return modified;
 
-	struct rsm_hr_infer *infer = calloc((size_t)nr_heap, sizeof(*infer));
-	if (!infer)
-		return modified;
-
 	struct rsm_hr_ht st_ht = {0};
 	struct rsm_hr_ht fn_ht = {0};
 	if (!rsm_hr_ht_init(&st_ht, a->nr_structures) || !rsm_hr_ht_init(&fn_ht, a->nr_functions)) {
 		rsm_hr_ht_free(&st_ht);
 		rsm_hr_ht_free(&fn_ht);
-		free(infer);
-		return false;
+		return modified;
 	}
 	for (int i = 0; i < a->nr_structures; i++)
 		rsm_hr_ht_insert(&st_ht, a->structures[i].name, i);
 	for (int i = 0; i < a->nr_functions; i++)
 		rsm_hr_ht_insert(&fn_ht, a->functions[i].name, i);
+
+	if (verify_alignment && !rsm_hr_ain_matches_save(rs, a, &fn_ht)) {
+		rsm_hr_ht_free(&st_ht);
+		rsm_hr_ht_free(&fn_ht);
+		return modified;
+	}
+
+	struct rsm_hr_infer *infer = calloc((size_t)nr_heap, sizeof(*infer));
+	if (!infer) {
+		rsm_hr_ht_free(&st_ht);
+		rsm_hr_ht_free(&fn_ht);
+		return modified;
+	}
 
 	/* Pass 1: seed types from RSAVE_GLOBALS, RSAVE_LOCALS, RSAVE_STRUCT,
 	 * and already-typed RSAVE_ARRAY objects. */

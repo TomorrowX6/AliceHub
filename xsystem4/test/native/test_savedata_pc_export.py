@@ -3663,31 +3663,32 @@ static void write_ain_var_v6(struct buffer *b, const char *name, int32_t dt, int
     buffer_write_int32(b, rk);
 }
 
-static void write_r03_empty_arr_ain(const char *path) {
+static void write_r03_empty_arr_ain_ex(const char *path, const char *struct_name,
+        const char *func_name, int32_t func_crc) {
     struct buffer b;
     buffer_init(&b, NULL, 0);
     buffer_write_bytes(&b, (const uint8_t *)"VERS", 4); buffer_write_int32(&b, 6);
     buffer_write_bytes(&b, (const uint8_t *)"KEYC", 4); buffer_write_int32(&b, 0);
 
-    /* Minimal valid CODE: main -> EOF */
+    /* Minimal valid CODE: func -> RETURN */
     uint8_t code_buf[8];
     LittleEndian_putW(code_buf, 0, FUNC); LittleEndian_putDW(code_buf, 2, 0);
     LittleEndian_putW(code_buf, 6, RETURN);
     buffer_write_bytes(&b, (const uint8_t *)"CODE", 4); buffer_write_int32(&b, 8);
     buffer_write_bytes(&b, code_buf, 8);
 
-    /* 1 function: main(local 0: array@int, local 1: delegate) */
+    /* 1 function: func_name(local 0: array@int, local 1: delegate) */
     buffer_write_bytes(&b, (const uint8_t *)"FUNC", 4); buffer_write_int32(&b, 1);
     buffer_write_int32(&b, 6); /* addr */
-    buffer_write_cstringz(&b, "main");
+    buffer_write_cstringz(&b, func_name);
     buffer_write_int32(&b, 0); /* is_label */
     buffer_write_int32(&b, AIN_VOID); buffer_write_int32(&b, -1); /* ret */
     buffer_write_int32(&b, 0); buffer_write_int32(&b, 2); /* nr_args, nr_vars */
-    buffer_write_int32(&b, 777); /* crc */
+    buffer_write_int32(&b, func_crc); /* crc */
     write_ain_var_v6(&b, "l_arr", AIN_ARRAY_INT, -1, 1);
     write_ain_var_v6(&b, "l_dg", AIN_DELEGATE, 0, 0);
 
-    /* 5 globals: array@int, array@struct(Unit), delegate, struct(Unit), array@int(adl) */
+    /* 5 globals: array@int, array@struct(struct_name), delegate, struct(struct_name), array@int */
     buffer_write_bytes(&b, (const uint8_t *)"GLOB", 4); buffer_write_int32(&b, 5);
     write_ain_var_v6(&b, "g_ints", AIN_ARRAY_INT, -1, 1); buffer_write_int32(&b, 0);
     write_ain_var_v6(&b, "g_units", AIN_ARRAY_STRUCT, 0, 1); buffer_write_int32(&b, 0);
@@ -3695,9 +3696,9 @@ static void write_r03_empty_arr_ain(const char *path) {
     write_ain_var_v6(&b, "g_unit", AIN_STRUCT, 0, 0); buffer_write_int32(&b, 0);
     write_ain_var_v6(&b, "g_adl", AIN_ARRAY_INT, -1, 1); buffer_write_int32(&b, 0);
 
-    /* 1 struct: Unit { array@string names; delegate on_hit; } */
+    /* 1 struct: struct_name { array@string names; delegate on_hit; } */
     buffer_write_bytes(&b, (const uint8_t *)"STRT", 4); buffer_write_int32(&b, 1);
-    buffer_write_cstringz(&b, "Unit");
+    buffer_write_cstringz(&b, struct_name);
     buffer_write_int32(&b, -1); buffer_write_int32(&b, -1);
     buffer_write_int32(&b, 2);
     write_ain_var_v6(&b, "names", AIN_ARRAY_STRING, -1, 1);
@@ -3723,6 +3724,10 @@ static void write_r03_empty_arr_ain(const char *path) {
     fclose(fp);
     free(enc);
     free(b.buf);
+}
+
+static void write_r03_empty_arr_ain(const char *path) {
+    write_r03_empty_arr_ain_ex(path, "Unit", "main", 777);
 }
 
 static struct rsave_heap_array *make_legacy_empty_arr(int32_t ref, int32_t seq) {
@@ -3853,6 +3858,104 @@ int main(int argc, char **argv) {
     /* Idempotency check */
     assert(savedata_export_pc_file_with_ain(dst, dst2, ain_p));
     assert_files_identical(dst, dst2);
+
+    /* (B) Mismatched/patched .ain (declares struct "OtherUnit" and different CRC=888):
+     * MUST NOT stamp wrong struct name "OtherUnit" into the older save, while still performing
+     * schema-independent AIN_REF_ARRAY_INT -> AIN_ARRAY_INT normalization. Re-exporting that
+     * output with the original matching .ain MUST still recover "Unit"! */
+    char *patched_ain = savedir_path("empty_arr_patched.ain");
+    write_r03_empty_arr_ain_ex(patched_ain, "OtherUnit", "main", 888);
+    char *dst_mismatch = savedir_path("legacy_empty_mismatch.asd");
+    char *dst_recovered = savedir_path("legacy_empty_recovered.asd");
+    assert(savedata_export_pc_file_with_ain(src, dst_mismatch, patched_ain));
+    assert(savedata_file_has_xsystem4_only_state(dst_mismatch) == true);
+    out = rsave_read(dst_mismatch, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(((struct rsave_heap_array *)out->heap[2])->data_type == AIN_VOID);
+    assert(strcmp(((struct rsave_heap_array *)out->heap[2])->struct_type.name, "") == 0);
+    assert(((struct rsave_heap_array *)out->heap[7])->data_type == AIN_ARRAY_INT);
+    rsave_free(out);
+    assert(savedata_export_pc_file_with_ain(dst_mismatch, dst_recovered, ain_p));
+    assert(savedata_file_has_xsystem4_only_state(dst_recovered) == false);
+    out = rsave_read(dst_recovered, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS);
+    assert(((struct rsave_heap_array *)out->heap[2])->data_type == AIN_ARRAY_STRUCT
+        && strcmp(((struct rsave_heap_array *)out->heap[2])->struct_type.name, "Unit") == 0);
+    rsave_free(out);
+    free(patched_ain); free(dst_mismatch); free(dst_recovered);
+
+    /* (C) Standalone PC export with UTF-8 .ain and GBK-encoded saved struct/function names:
+     * UTF-8 "队伍" = E9 98 9F E4 BC 8D; GBK "队伍" = B6 D3 CE E9
+     * UTF-8 "队伍@保存" = E9 98 9F E4 BC 8D 40 E4 BF 9D E5 AD 98
+     * GBK   "队伍@保存" = B6 D3 CE E9 40 B1 A3 B4 E6 */
+    const char *st_utf8 = "\xe9\x98\x9f\xe4\xbc\x8d";
+    const char *fn_utf8 = "\xe9\x98\x9f\xe4\xbc\x8d@\xe4\xbf\x9d\xe5\xad\x98";
+    const char *st_gbk  = "\xb6\xd3\xce\xe9";
+    const char *fn_gbk  = "\xb6\xd3\xce\xe9@\xb1\xa3\xb4\xe6";
+    sys4_set_source_utf8(false);
+    sys4_set_text_gbk(false);
+    char *utf8_ain = savedir_path("utf8_symbols.ain");
+    write_r03_empty_arr_ain_ex(utf8_ain, st_utf8, fn_utf8, 999);
+
+    struct rsave *rs_gbk = xcalloc(1, sizeof(*rs_gbk));
+    rs_gbk->version = 9; rs_gbk->key = xstrdup("R03"); rs_gbk->next_seq = 50;
+    rs_gbk->nr_heap_objs = 8; rs_gbk->heap = xcalloc(8, sizeof(void *));
+    struct rsave_heap_frame *gg = xcalloc(1, sizeof(*gg) + 5 * sizeof(int32_t));
+    gg->tag = RSAVE_GLOBALS; gg->ref = 1; gg->seq = 1; gg->func.id = -1;
+    gg->nr_types = 5; gg->types = xcalloc(5, sizeof(int32_t));
+    gg->types[0] = AIN_ARRAY_INT; gg->types[1] = AIN_ARRAY_STRUCT;
+    gg->types[2] = AIN_DELEGATE;  gg->types[3] = AIN_STRUCT; gg->types[4] = AIN_ARRAY_INT;
+    gg->nr_slots = 5;
+    gg->slots[0] = -1; gg->slots[1] = 1; gg->slots[2] = -1; gg->slots[3] = 2; gg->slots[4] = -1;
+    rs_gbk->heap[0] = gg;
+    rs_gbk->heap[1] = make_legacy_empty_arr(1, 2);
+    struct rsave_heap_struct *sg = xcalloc(1, sizeof(*sg) + 2 * sizeof(int32_t));
+    sg->tag = RSAVE_STRUCT; sg->ref = 1; sg->seq = 3;
+    sg->ctor.name = xstrdup(""); sg->dtor.name = xstrdup("");
+    sg->struct_type.name = xstrdup(st_gbk);
+    sg->nr_types = 2; sg->types = xcalloc(2, sizeof(int32_t));
+    sg->types[0] = AIN_ARRAY_STRING; sg->types[1] = AIN_DELEGATE;
+    sg->nr_slots = 2; sg->slots[0] = 3; sg->slots[1] = 4;
+    rs_gbk->heap[2] = sg;
+    rs_gbk->heap[3] = make_legacy_empty_arr(1, 4);
+    rs_gbk->heap[4] = make_legacy_empty_arr(2, 5);
+    struct rsave_heap_frame *lg = xcalloc(1, sizeof(*lg) + 2 * sizeof(int32_t));
+    lg->tag = RSAVE_LOCALS; lg->ref = 1; lg->seq = 6;
+    lg->func.name = xstrdup(fn_gbk); lg->struct_ptr = -1;
+    lg->nr_types = 2; lg->types = xcalloc(2, sizeof(int32_t));
+    lg->types[0] = AIN_ARRAY_INT; lg->types[1] = AIN_DELEGATE;
+    lg->nr_slots = 2; lg->slots[0] = 6; lg->slots[1] = 7;
+    rs_gbk->heap[5] = lg;
+    rs_gbk->heap[6] = make_legacy_empty_arr(1, 7);
+    rs_gbk->heap[7] = make_legacy_empty_arr(3, 8);
+    rs_gbk->nr_call_frames = 2; rs_gbk->call_frames = xcalloc(2, sizeof(*rs_gbk->call_frames));
+    rs_gbk->call_frames[0].type = RSAVE_CALL_STACK_BOTTOM; rs_gbk->call_frames[0].local_ptr = -1; rs_gbk->call_frames[0].struct_ptr = -1;
+    rs_gbk->call_frames[1].type = RSAVE_ENTRY_POINT; rs_gbk->call_frames[1].local_ptr = 5; rs_gbk->call_frames[1].struct_ptr = -1;
+    rs_gbk->nr_return_records = 1; rs_gbk->return_records = xcalloc(1, sizeof(*rs_gbk->return_records));
+    rs_gbk->return_records[0].return_addr = -1;
+    rs_gbk->ip.caller_func = xstrdup(fn_gbk); rs_gbk->ip.crc = 999; rs_gbk->ip.return_addr = 6; rs_gbk->ip.local_addr = 0;
+    rs_gbk->nr_func_names = 1; rs_gbk->func_names = xcalloc(1, sizeof(char *)); rs_gbk->func_names[0] = xstrdup(fn_gbk);
+
+    char *src_gbk = savedir_path("gbk_save_src.asd");
+    char *dst_gbk = savedir_path("gbk_save_dst.asd");
+    fp = fopen(src_gbk, "wb");
+    assert(fp && rsave_write(rs_gbk, fp, false, 1) == SAVEFILE_SUCCESS);
+    fclose(fp);
+    rsave_free(rs_gbk);
+
+    assert(savedata_file_has_xsystem4_only_state(src_gbk) == true);
+    assert(savedata_export_pc_file_with_ain(src_gbk, dst_gbk, utf8_ain));
+    assert(savedata_file_has_xsystem4_only_state(dst_gbk) == false);
+    out = rsave_read(dst_gbk, RSAVE_READ_ALL, &err);
+    assert(out && err == SAVEFILE_SUCCESS && out->nr_heap_objs == 8);
+    assert(((struct rsave_heap_array *)out->heap[1])->data_type == AIN_ARRAY_STRUCT
+        && strcmp(((struct rsave_heap_array *)out->heap[1])->struct_type.name, st_utf8) == 0);
+    assert(((struct rsave_heap_array *)out->heap[3])->data_type == AIN_ARRAY_STRING);
+    assert(((struct rsave_heap_delegate *)out->heap[4])->tag == RSAVE_DELEGATE);
+    assert(((struct rsave_heap_array *)out->heap[6])->data_type == AIN_ARRAY_INT);
+    assert(((struct rsave_heap_delegate *)out->heap[7])->tag == RSAVE_DELEGATE);
+    rsave_free(out);
+    free(utf8_ain); free(src_gbk); free(dst_gbk);
 
     free(ain_p); free(src); free(dst_noain); free(dst); free(dst2);
     puts("LEGACY_EMPTY_ARRAY_DELEGATE_EXPORT_OK");

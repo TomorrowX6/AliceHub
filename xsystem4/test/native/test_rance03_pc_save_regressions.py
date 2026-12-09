@@ -1956,7 +1956,7 @@ static void test_v9_full_graph(void) {
     rs->heap[16] = make_empty_arr(4, 26, 9);
     rs->heap[17] = make_empty_arr(1, 27, 9);
 
-    assert(rsm_repair_empty_arrays_and_delegates(rs, &a) == true);
+    assert(rsm_repair_empty_arrays_and_delegates(rs, &a, false) == true);
 
     /* Verify every single repaired slot */
     struct rsave_heap_array *r1 = rs->heap[1];
@@ -1990,7 +1990,7 @@ static void test_v9_full_graph(void) {
     assert(r17->tag == RSAVE_ARRAY && r17->data_type == AIN_ARRAY_BOOL);
 
     /* Idempotency: second pass makes zero further changes */
-    assert(rsm_repair_empty_arrays_and_delegates(rs, &a) == false);
+    assert(rsm_repair_empty_arrays_and_delegates(rs, &a, false) == false);
     rsave_free(rs);
 }
 
@@ -2026,12 +2026,12 @@ static void test_v4_symbol_ids(void) {
     rs->heap[1] = make_empty_arr(1, 0, 4);
     rs->heap[2] = make_empty_arr(1, 0, 4);
 
-    assert(rsm_repair_empty_arrays_and_delegates(rs, &a) == true);
+    assert(rsm_repair_empty_arrays_and_delegates(rs, &a, false) == true);
     struct rsave_heap_array *r1 = rs->heap[1];
     assert(r1->data_type == AIN_ARRAY_STRUCT && r1->struct_type.name == NULL && r1->struct_type.id == 1);
     struct rsave_heap_array *r2 = rs->heap[2];
     assert(r2->data_type == AIN_ARRAY_INT && r2->struct_type.name == NULL && r2->struct_type.id == -1);
-    assert(rsm_repair_empty_arrays_and_delegates(rs, &a) == false);
+    assert(rsm_repair_empty_arrays_and_delegates(rs, &a, false) == false);
     rsave_free(rs);
 }
 
