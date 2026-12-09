@@ -222,8 +222,20 @@ object AppStorage {
         }
     }
 
+    private fun activeManagedRootCanonicalPaths(context: Context): List<String> {
+        val roots = ArrayList<String>(4)
+        publicGamesRoot(context)?.let { root ->
+            runCatching { root.canonicalPath }.getOrNull()?.let { roots.add(it) }
+        }
+        for (legacy in mountedLegacyGameRoots(context)) {
+            runCatching { legacy.canonicalPath }.getOrNull()?.let { roots.add(it) }
+        }
+        runCatching { File(context.filesDir, GAMES).canonicalPath }.getOrNull()?.let { roots.add(it) }
+        return roots
+    }
+
     private fun collectNoMediaExclusions(context: Context): Pair<List<String>, Set<String>> {
-        val excludedPrefixes = ArrayList<String>(4)
+        val excludedPrefixes = ArrayList<String>(8)
         val exactExcluded = HashSet<String>(4)
         runCatching { context.filesDir.canonicalPath }.getOrNull()?.let { excludedPrefixes.add(it) }
         runCatching { Environment.getExternalStorageDirectory().canonicalPath }.getOrNull()?.let { exactExcluded.add(it) }
@@ -233,6 +245,31 @@ object AppStorage {
             runCatching { root.canonicalPath }.getOrNull()?.let { exactExcluded.add(it) }
             runCatching { File(root, Environment.DIRECTORY_PICTURES).canonicalPath }
                 .getOrNull()?.let { excludedPrefixes.add(it) }
+        }
+        // Preserve LinkedGameStorage's safety invariant: never write/touch .nomedia inside
+        // user-owned linked game or linked library subtrees (including links pointing into an
+        // inactive shared AliceHub/ directory when prefersPublicStorage is false).
+        val activeManagedRoots = activeManagedRootCanonicalPaths(context)
+        fun isInsideActiveManaged(path: String): Boolean = activeManagedRoots.any { root ->
+            path == root || path.startsWith(root + File.separator)
+        }
+        for (entry in LinkedGameStorage.getEntries(context)) {
+            val entryFile = File(entry.path)
+            val canonical = runCatching { entryFile.canonicalPath }.getOrNull()
+                ?: LinkedGameStorage.normalizePathString(entry.path)
+            if (canonical.isNotEmpty() && !isInsideActiveManaged(canonical)) {
+                excludedPrefixes.add(canonical)
+            }
+            if (entry.type == LinkedEntryType.LIBRARY && entryFile.isDirectory) {
+                entryFile.listFiles()?.forEach { child ->
+                    if (!child.name.startsWith(".") && child.isDirectory) {
+                        val childCanonical = runCatching { child.canonicalPath }.getOrNull()
+                        if (!childCanonical.isNullOrEmpty() && !isInsideActiveManaged(childCanonical)) {
+                            excludedPrefixes.add(childCanonical)
+                        }
+                    }
+                }
+            }
         }
         return excludedPrefixes to exactExcluded
     }
@@ -415,6 +452,7 @@ object AppStorage {
      */
     fun ensureNoMediaForPublicStorage(context: Context) {
         val shared = existingWritableSharedRoot(context) ?: return
+        val (excludedPrefixes, exactExcluded) = collectNoMediaExclusions(context)
         val targets = listOf(
             shared,
             File(shared, GAMES),
@@ -425,9 +463,10 @@ object AppStorage {
         )
         val createdDirs = ArrayList<File>(targets.size)
         for (dir in targets) {
-            if (isRealDirectory(dir) && dir.canWrite() &&
-                ensureNoMediaMarkerOnly(dir, touchExisting = false) == NoMediaMarkerStatus.CREATED
-            ) {
+            if (!isRealDirectory(dir) || !dir.canWrite()) continue
+            val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: continue
+            if (isNoMediaPathExcluded(canonical, excludedPrefixes, exactExcluded)) continue
+            if (ensureNoMediaMarkerOnly(dir, touchExisting = false) == NoMediaMarkerStatus.CREATED) {
                 createdDirs.add(dir)
             }
         }

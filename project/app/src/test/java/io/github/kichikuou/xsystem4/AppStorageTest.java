@@ -1103,4 +1103,86 @@ public class AppStorageTest {
         assertFalse(new File(userTfDir, AppStorage.NOMEDIA).exists());
         assertFalse(new File(userTfSub, AppStorage.NOMEDIA).exists());
     }
+
+    @Test
+    public void backfillSkipsRegisteredLinkedGamesAndLibrariesInsideInactiveSharedAliceHub() throws IOException {
+        Context context = RuntimeEnvironment.getApplication();
+        File volume = tmp.newFolder();
+        ShadowEnvironment.setExternalStorageDirectory(volume.toPath());
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
+        setStorageAccess(context, AppOpsManager.MODE_ALLOWED);
+        AppSettings.INSTANCE.setPublicStorage(context, false);
+        AppStorage storage = AppStorage.INSTANCE;
+
+        File aliceHub = new File(volume, "AliceHub");
+        File sharedGames = new File(aliceHub, "games");
+        File linkedGame = new File(sharedGames, "LinkedGame");
+        File linkedGameSub = new File(linkedGame, "Manual/img");
+        File linkedGameWithMarker = new File(sharedGames, "LinkedGameExisting");
+        File linkedLib = new File(sharedGames, "LinkedLibrary");
+        File linkedLibGameA = new File(linkedLib, "GameA");
+        File linkedLibGameB = new File(linkedLib, "GameB");
+        File unlinkedOldGame = new File(sharedGames, "UnlinkedOldGame");
+        File unlinkedSub = new File(unlinkedOldGame, "CG");
+
+        write(new File(linkedGame, "System40.ini"), "GameName=LinkedGame");
+        write(new File(linkedGame, "LinkedGame.ain"), "ain");
+        write(new File(linkedGameSub, "page.jpg"), "jpg");
+
+        write(new File(linkedGameWithMarker, "System40.ini"), "GameName=LinkedExisting");
+        write(new File(linkedGameWithMarker, "LinkedExisting.ain"), "ain");
+        File existingLinkedMarker = new File(linkedGameWithMarker, AppStorage.NOMEDIA);
+        assertTrue(existingLinkedMarker.createNewFile());
+        long oldMarkerTime = ((System.currentTimeMillis() - 3_600_000L) / 1000L) * 1000L;
+        assertTrue(existingLinkedMarker.setLastModified(oldMarkerTime));
+
+        write(new File(linkedLibGameA, "System40.ini"), "GameName=GameA");
+        write(new File(linkedLibGameA, "GameA.ain"), "ain");
+        write(new File(linkedLibGameA, "Movie/op.mp4"), "mp4");
+        write(new File(linkedLibGameB, "System40.ini"), "GameName=GameB");
+        write(new File(linkedLibGameB, "GameB.ain"), "ain");
+
+        write(new File(unlinkedOldGame, "System40.ini"), "GameName=Unlinked");
+        write(new File(unlinkedSub, "cg.png"), "png");
+
+        List<String> scanned = new ArrayList<>();
+        storage.setMediaScanInvoker$app_debug((ctx, paths) -> {
+            Collections.addAll(scanned, paths);
+            return Unit.INSTANCE;
+        });
+        try {
+            // Private storage is active, so AliceHub/games is inactive and LinkedGameStorage accepts these links.
+            assertNull(LinkedGameStorage.linkDirectory(context, linkedGame).getError());
+            assertNull(LinkedGameStorage.linkDirectory(context, linkedGameWithMarker).getError());
+            LinkApplyResult libRes = LinkedGameStorage.linkDirectory(context, linkedLib);
+            assertNull(libRes.getError());
+            assertTrue(libRes.getLibraryAdded());
+
+            storage.ensureNoMediaForPublicStorage(context);
+            assertTrue(storage.backfillNoMediaIfNeeded(context));
+
+            // Unlinked legacy shared folders still get .nomedia recursively.
+            assertTrue(new File(aliceHub, AppStorage.NOMEDIA).isFile());
+            assertTrue(new File(sharedGames, AppStorage.NOMEDIA).isFile());
+            assertTrue(new File(unlinkedOldGame, AppStorage.NOMEDIA).isFile());
+            assertTrue(new File(unlinkedSub, AppStorage.NOMEDIA).isFile());
+
+            // Linked game and linked library subtrees MUST remain completely untouched.
+            assertFalse(new File(linkedGame, AppStorage.NOMEDIA).exists());
+            assertFalse(new File(linkedGameSub, AppStorage.NOMEDIA).exists());
+            assertFalse(new File(linkedLib, AppStorage.NOMEDIA).exists());
+            assertFalse(new File(linkedLibGameA, AppStorage.NOMEDIA).exists());
+            assertFalse(new File(linkedLibGameA, "Movie/" + AppStorage.NOMEDIA).exists());
+            assertFalse(new File(linkedLibGameB, AppStorage.NOMEDIA).exists());
+
+            // Pre-existing marker inside a linked folder must NOT be touched or rescanned.
+            assertEquals(oldMarkerTime, existingLinkedMarker.lastModified());
+            assertFalse(scanned.contains(storage.noMediaScanPath(linkedGameWithMarker)));
+            assertFalse(scanned.contains(storage.noMediaScanPath(linkedGame)));
+            assertFalse(scanned.contains(storage.noMediaScanPath(linkedLib)));
+        } finally {
+            storage.resetMediaScanInvokerForTest$app_debug();
+            LinkedGameStorage.clearAllForTest(context);
+        }
+    }
 }
