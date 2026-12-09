@@ -1307,6 +1307,9 @@ object OnlineInstaller {
         } ?: return false
         val baseRelease = releases[baseIdx]
         val installedIdx = matchInstalledIndex(releases, installed)
+        if (installedIdx in 0 until patchIdx && sameReleaseGroup(patch, releases[installedIdx])) {
+            return false
+        }
         if (installedIdx in patchIdx..baseIdx && sameReleaseGroup(patch, releases[installedIdx])) return true
         return isInstalledMatchingBaseRelease(baseRelease, installed)
     }
@@ -1691,13 +1694,14 @@ object OnlineInstaller {
         fun commitEntry(item: PreparedEntry, committedBytesBefore: Long) {
             checkCancelled()
             if (item.entry.extract) {
+                val extractPermille = if (manifest.totalBytes > 0L) {
+                    (((committedBytesBefore + item.entry.size) * 1000L) / manifest.totalBytes)
+                        .toInt().coerceIn(0, 1000)
+                } else null
                 onProgress(
                     OnlineProgressUpdate(
                         context.getString(R.string.online_verifying_extracting, item.cleanPath),
-                        if (manifest.totalBytes > 0L) {
-                            (((committedBytesBefore + item.entry.size) * 1000L) / manifest.totalBytes)
-                                .toInt().coerceIn(0, 1000)
-                        } else null
+                        extractPermille
                     )
                 )
                 ArchiveExtractor.extractFileToDirectory(
@@ -1705,7 +1709,15 @@ object OnlineInstaller {
                     destDir = stagingDir,
                     shouldSkip = { rel -> NativeGameImport.skip(rel) },
                     throwInstallFailureOnNoSpace = true,
-                    checkCancelled = checkCancelled
+                    checkCancelled = checkCancelled,
+                    onProgress = { extractedBytes, entryPath ->
+                        val msg = context.getString(
+                            R.string.import_extract_progress,
+                            extractedBytes / (1024L * 1024L),
+                            entryPath
+                        )
+                        onProgress(OnlineProgressUpdate(msg, extractPermille))
+                    }
                 )
                 AppStorage.ensureNoMediaForStagingDirectory(context, stagingDir, recursive = true)
                 markerFileForExtractEntry(stagingDir, item.entry).writeText(item.entry.sha256)
@@ -2595,6 +2607,7 @@ object OnlineInstaller {
                                 output.write(buf, 0, n)
                             }
                         }
+                        output.flush()
                         output.fd.sync()
                     }
                 }
@@ -2704,13 +2717,16 @@ object OnlineInstaller {
         } catch (e: CancellationException) {
             throw e
         } catch (e: GameList.InstallFailureException) {
-            if (!extractedOk) {
+            if (!extractedOk && e.msgId != R.string.import_no_space) {
                 partFile.delete()
                 metaFile.delete()
             }
             throw e
         } catch (e: Exception) {
-            if (!extractedOk) {
+            val msg = e.message.orEmpty()
+            val isNoSpace = msg.contains("ENOSPC", ignoreCase = true) ||
+                msg.contains("No space left", ignoreCase = true)
+            if (!extractedOk && !isNoSpace) {
                 partFile.delete()
                 metaFile.delete()
             }
@@ -4258,13 +4274,15 @@ object OnlineInstaller {
         fun runSegmentLoop(
             seg: SegmentProgress,
             initialStallDetector: LowSpeedStallDetector? = null,
-            initialForceFresh: Boolean = false
+            initialForceFresh: Boolean = false,
+            initialAttempt: Int = 0,
+            initialLastErr: Exception? = null
         ) {
             val stallDetector = initialStallDetector ?: LowSpeedStallDetector(lowSpeedStallConfig)
             var forceFreshConnection = initialForceFresh
             var stallReconnects = if (initialForceFresh) 1 else 0
-            var lastErr: Exception? = null
-            var attempt = 0
+            var lastErr: Exception? = initialLastErr
+            var attempt = initialAttempt
             while (attempt < MAX_HTTP_RETRIES && !seg.isComplete) {
                 segCheckCancelled()
                 val reqStart = seg.start + seg.done
@@ -4346,14 +4364,15 @@ object OnlineInstaller {
                 } catch (e: Exception) {
                     if (fileAbort.isAborted || batchAbort.isAborted) throw CancellationException()
                     checkCancelled()
+                    if (e is java.io.SyncFailedException) throw e
                     lastErr = e
                     val bytesAdvanced = (seg.done - doneBeforeConn).coerceAtLeast(0L)
                     if (bytesAdvanced >= PROGRESS_RETRY_RESET_BYTES) {
                         attempt = 0
-                        sleepCancellable(1000L, ::segCheckCancelled)
+                        sleepCancellable(retryBackoffBaseMs, ::segCheckCancelled)
                     } else {
                         if (attempt + 1 < MAX_HTTP_RETRIES) {
-                            sleepCancellable(1000L * (attempt + 1).coerceAtMost(5), ::segCheckCancelled)
+                            sleepCancellable(retryBackoffBaseMs * (attempt + 1).coerceAtMost(5), ::segCheckCancelled)
                         }
                         attempt++
                     }
@@ -4717,12 +4736,24 @@ object OnlineInstaller {
                     var segErr: Throwable? = null
                     try {
                         val probeStallDetector = LowSpeedStallDetector(lowSpeedStallConfig)
+                        val probeDoneBeforeConn = probeSeg.done
                         var probeStalled = false
+                        var probeIoErr: Exception? = null
                         try {
                             streamIntoSegment(probeConn, probeSeg, probeStallDetector, enableLowSpeedAbort = true)
                             probeCompleted = true
                         } catch (_: LowSpeedStallException) {
                             probeStalled = true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: GameList.InstallFailureException) {
+                            throw e
+                        } catch (e: java.io.SyncFailedException) {
+                            throw e
+                        } catch (e: IOException) {
+                            if (fileAbort.isAborted || batchAbort.isAborted) throw CancellationException()
+                            checkCancelled()
+                            probeIoErr = e
                         } finally {
                             fileAbort.unregister(probeConn)
                             if (!probeCompleted && (fileAbort.isAborted || batchAbort.isAborted)) {
@@ -4733,13 +4764,22 @@ object OnlineInstaller {
                             probeConn = null
                         }
                         if (!probeSeg.isComplete) {
-                            if (probeStalled) {
+                            val probeAttempt = if (probeStalled) {
                                 sleepCancellable(stallReconnectDelayMs, ::segCheckCancelled)
+                                0
+                            } else if (probeIoErr != null) {
+                                val bytesAdvanced = (probeSeg.done - probeDoneBeforeConn).coerceAtLeast(0L)
+                                sleepCancellable(retryBackoffBaseMs, ::segCheckCancelled)
+                                if (bytesAdvanced >= PROGRESS_RETRY_RESET_BYTES) 0 else 1
+                            } else {
+                                0
                             }
                             runSegmentLoop(
                                 seg = probeSeg,
                                 initialStallDetector = probeStallDetector,
-                                initialForceFresh = probeStalled
+                                initialForceFresh = probeStalled,
+                                initialAttempt = probeAttempt,
+                                initialLastErr = probeIoErr
                             )
                         }
                         if (probeSeg.isComplete) {

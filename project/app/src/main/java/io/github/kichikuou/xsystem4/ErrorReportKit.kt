@@ -204,6 +204,10 @@ internal object ErrorReportKit {
     }
 
     fun checkAndShowPendingCrash(activity: Activity) {
+        checkAndShowPendingCrashInternal(activity, retryAttempt = 0)
+    }
+
+    private fun checkAndShowPendingCrashInternal(activity: Activity, retryAttempt: Int) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (activeStandaloneDialog?.isShowing == true) return
         latestCrashCheckHostRef = java.lang.ref.WeakReference(activity)
@@ -212,8 +216,17 @@ internal object ErrorReportKit {
         val appCtx = activity.applicationContext
         val activityRef = java.lang.ref.WeakReference(activity)
         crashScanExecutor.execute {
+            var scheduleRetry = false
             try {
-                if (isGameProcessRunning(appCtx)) return@execute
+                if (isGameProcessRunning(appCtx)) {
+                    // Right after a native crash in :game, ActivityManager can still report
+                    // the dying :game process for ~100-600ms while the launcher resumes.
+                    // If a new unseen crash log already exists, retry briefly instead of dropping it.
+                    if (retryAttempt < 3 && findPendingCrashFile(appCtx) != null) {
+                        scheduleRetry = true
+                    }
+                    return@execute
+                }
                 val (targetFile, newestEffectiveTime) = findPendingCrashFile(appCtx) ?: return@execute
                 val report = buildFromLogFile(appCtx, targetFile)
                 Handler(Looper.getMainLooper()).post {
@@ -230,6 +243,15 @@ internal object ErrorReportKit {
                 Log.w(TAG, "Background pending crash check failed", t)
             } finally {
                 pendingCrashCheckInFlight.set(false)
+                if (scheduleRetry) {
+                    val delayMs = 400L * (retryAttempt + 1)
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        val host = activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                            ?: latestCrashCheckHostRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                            ?: return@postDelayed
+                        checkAndShowPendingCrashInternal(host, retryAttempt + 1)
+                    }, delayMs)
+                }
             }
         }
     }
@@ -1303,6 +1325,95 @@ internal object ErrorReportKit {
             ?: context.packageName
     }
 
+    fun recordOnlineInstallError(
+        context: Context,
+        targetGameId: String?,
+        cdnBaseUrl: String?,
+        storageDir: File?,
+        stagingDir: File?,
+        throwable: Throwable
+    ) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            val lctx = AppSettings.wrapThemeContext(appCtx)
+            val now = System.currentTimeMillis()
+            val tsHuman = formatHumanTime(now)
+            val gameTitle = targetGameId?.takeIf { it.isNotBlank() }?.let { gid ->
+                runCatching { GameCatalog.descriptorFor(lctx, gid).title }.getOrNull()
+            }
+            val sw = StringWriter()
+            throwable.printStackTrace(PrintWriter(sw))
+            val stagingSummary = runCatching {
+                stagingDir?.takeIf { it.isDirectory }?.let { dir ->
+                    val all = dir.listFiles()?.sortedBy { it.name }.orEmpty()
+                    var partCount = 0
+                    var scanned = 0
+                    for (f in dir.walkTopDown()) {
+                        if (++scanned > 512) break
+                        if (f.isFile && f.name.endsWith(".part")) partCount++
+                    }
+                    val shown = all.take(32).joinToString(", ") { f ->
+                        if (f.isDirectory) "${f.name}/" else "${f.name} (${f.length()} B)"
+                    }
+                    val suffix = if (all.size > 32) ", ... (+${all.size - 32} more)" else ""
+                    val partNote = if (scanned > 512) "$partCount+" else partCount.toString()
+                    "entries=${all.size}, partFiles=$partNote: $shown$suffix"
+                }
+            }.getOrNull()
+            val availBytes = runCatching {
+                val statTarget = storageDir?.takeIf { it.exists() } ?: appCtx.filesDir
+                android.os.StatFs(statTarget.path).availableBytes
+            }.getOrNull()
+            val report = buildString {
+                append("============================================================\n")
+                append("AliceHub Error Report\n")
+                append("============================================================\n")
+                append("Timestamp   : ").append(tsHuman).append('\n')
+                append("App         : AliceHub ").append(appVersionName(lctx)).append('\n')
+                append("Device      : ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                    .append(" · Android ").append(Build.VERSION.RELEASE)
+                    .append(" · SDK ").append(Build.VERSION.SDK_INT).append('\n')
+                if (!gameTitle.isNullOrBlank()) {
+                    append("Game        : ").append(gameTitle).append('\n')
+                }
+                if (!targetGameId.isNullOrBlank()) {
+                    append("Game ID     : ").append(targetGameId).append('\n')
+                }
+                if (!cdnBaseUrl.isNullOrBlank()) {
+                    append("Source URL  : ").append(cdnBaseUrl).append('\n')
+                }
+                if (storageDir != null) {
+                    append("Storage Dir : ").append(storageDir.absolutePath).append('\n')
+                }
+                if (stagingDir != null) {
+                    append("Staging Dir : ").append(stagingDir.absolutePath)
+                        .append(" (exists=").append(stagingDir.exists()).append(")\n")
+                }
+                if (availBytes != null) {
+                    append("Free Space  : ").append(OnlineInstaller.formatSize(availBytes))
+                        .append(" (").append(availBytes).append(" B)\n")
+                }
+                append("Concurrency : ").append(AppSettings.getDownloadConcurrency(lctx)).append('\n')
+                append("Crash Type  : ONLINE INSTALL ERROR\n")
+                append("Exception   : ").append(throwable.javaClass.name)
+                val msg = throwable.message?.trim()
+                if (!msg.isNullOrEmpty()) {
+                    append(" - ").append(msg)
+                }
+                append('\n')
+                if (!stagingSummary.isNullOrEmpty()) {
+                    append("\n[Staging Contents]\n")
+                    append(stagingSummary).append('\n')
+                }
+                append("\n[JVM Stack Trace]\n")
+                append(sw.toString().trimEnd()).append('\n')
+                append("============================================================\n")
+            }
+            writeLastErrorLog(appCtx, report)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun writeLastErrorLog(context: Context, text: String) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         try {
@@ -1469,7 +1580,13 @@ internal object ErrorReportKit {
         "thread",
         "device",
         "game",
+        "game id",
         "game root",
+        "source url",
+        "storage dir",
+        "staging dir",
+        "free space",
+        "concurrency",
         "pid",
         "crash type"
     )
