@@ -3274,6 +3274,11 @@ bool PE_SetPartsCGThread(int parts_no, struct string *cg_name, int state)
 	target->state = state;
 	target->gen = gen;
 
+	/* Pre-allocate job outside cg_async.mutex so a fatal OOM exit cannot invoke
+	 * atexit(parts_cg_async_shutdown) while this thread still holds the mutex. */
+	struct parts_cg_async_job *new_job = xcalloc(1, sizeof(*new_job));
+	new_job->cg_name = xstrdup(cg_name->text);
+
 	SDL_LockMutex(cg_async.mutex);
 	struct parts_cg_async_job *job = cg_async_find_job_locked(cg_name->text, archive_gen);
 	if (job) {
@@ -3283,8 +3288,8 @@ bool PE_SetPartsCGThread(int parts_no, struct string *cg_name, int state)
 			job->targets = target;
 		job->targets_tail = target;
 	} else {
-		job = xcalloc(1, sizeof(*job));
-		job->cg_name = xstrdup(cg_name->text);
+		job = new_job;
+		new_job = NULL;
 		job->archive_gen = archive_gen;
 		job->state = CG_JOB_QUEUED;
 		job->targets = job->targets_tail = target;
@@ -3294,6 +3299,10 @@ bool PE_SetPartsCGThread(int parts_no, struct string *cg_name, int state)
 		SDL_CondSignal(cg_async.work_cond);
 	}
 	SDL_UnlockMutex(cg_async.mutex);
+	if (new_job) {
+		free(new_job->cg_name);
+		free(new_job);
+	}
 	return true;
 }
 

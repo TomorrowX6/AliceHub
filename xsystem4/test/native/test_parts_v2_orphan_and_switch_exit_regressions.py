@@ -522,6 +522,15 @@ class TestPartsV2OrphanAndSwitchExitRegressions(unittest.TestCase):
         pos_next_load = return_to_hub.index("envSetNextLoad(HUB_NRO")
         self.assertLess(pos_sdl_quit, pos_next_load)
 
+        # 5. No fatal x* allocations while holding cg_async.mutex (prevents OOM -> exit() ->
+        #    atexit(parts_cg_async_shutdown) deadlocking against the worker on Switch).
+        enqueue_fn = extract_function("xsystem4/src/parts/parts.c", "PE_SetPartsCGThread")
+        lock_pos = enqueue_fn.index("SDL_LockMutex(cg_async.mutex);")
+        unlock_pos = enqueue_fn.index("SDL_UnlockMutex(cg_async.mutex);", lock_pos)
+        critical = enqueue_fn[lock_pos:unlock_pos]
+        for fatal_alloc in ("xmalloc(", "xcalloc(", "xrealloc(", "xstrdup("):
+            self.assertNotIn(fatal_alloc, critical)
+
 
 if __name__ == "__main__":
     unittest.main()
