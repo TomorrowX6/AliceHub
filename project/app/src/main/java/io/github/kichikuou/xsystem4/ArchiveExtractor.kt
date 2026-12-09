@@ -773,6 +773,7 @@ object ArchiveExtractor {
         destDir.mkdirs()
         val destCanonical = destDir.canonicalFile
         val rootPrefix = destCanonical.path + File.separator
+        val markSubdirsWithNoMedia = File(destCanonical, AppStorage.NOMEDIA).isFile
 
         var lastProgressMs = 0L
         var currentRelPath = ""
@@ -797,6 +798,9 @@ object ArchiveExtractor {
             }
             if (createdDirs.add(dirFile.path)) {
                 dirFile.mkdirs()
+                if (markSubdirsWithNoMedia) {
+                    AppStorage.ensureNoMediaAncestors(dirFile, destCanonical)
+                }
             }
             verifiedParentDirs[key] = dirFile
             return dirFile
