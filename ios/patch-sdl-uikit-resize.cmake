@@ -25,6 +25,25 @@ set(video_new [=[                /* Generate a mode change event here */
                     if (SDL_strcmp(_this->name, "Android") != 0 && SDL_strcmp(_this->name, "windows") != 0 && SDL_strcmp(_this->name, "uikit") != 0) {]=])
 patch_file_checked("src/video/SDL_video.c" "${video_old}" "${video_new}" "SDL video fullscreen resize")
 
+# SDL creates a separate UIWindow before AliceHub attaches it to the game scene.
+set(layout_old [=[    if (!UIKit_IsSystemVersionAtLeast(9.0)) {
+        self.frame = self.screen.bounds;
+    }]=])
+set(layout_new [=[    if (self.windowScene) {
+        CGRect sceneBounds = self.windowScene.coordinateSpace.bounds;
+        if (!CGRectIsEmpty(sceneBounds) && !CGRectEqualToRect(self.frame, sceneBounds)) {
+            self.frame = sceneBounds;
+        }
+    } else if (!UIKit_IsSystemVersionAtLeast(9.0)) {
+        self.frame = self.screen.bounds;
+    }]=])
+patch_file_checked("src/video/uikit/SDL_uikitwindow.m" "${layout_old}" "${layout_new}" "SDL scene window frame")
+
+set(view_old [=[    viewcontroller.view.frame = UIKit_ComputeViewFrame(window, data.uiwindow.screen);]=])
+set(view_new [=[    viewcontroller.view.frame = data.uiwindow.windowScene ? data.uiwindow.bounds :
+        UIKit_ComputeViewFrame(window, data.uiwindow.screen);]=])
+patch_file_checked("src/video/uikit/SDL_uikitwindow.m" "${view_old}" "${view_new}" "SDL scene view frame")
+
 # 2. Keep SDL_Window dimensions synchronized with live UIKit view bounds whenever
 #    UIKit_UpdateWindowBorder runs (e.g., on fullscreen restore from background).
 set(uikit_old [=[#endif
@@ -46,3 +65,28 @@ set(uikit_new [=[#endif
     }
 }]=])
 patch_file_checked("src/video/uikit/SDL_uikitwindow.m" "${uikit_old}" "${uikit_new}" "SDL UIKit window border")
+
+# UIKit releases the Objective-C display data before the generic SDL cleanup.
+set(disconnect_old [=[            CFRelease(SDL_GetDisplayDriverData(i));
+            SDL_DelVideoDisplay(i);]=])
+set(disconnect_new [=[            CFRelease(SDL_GetDisplayDriverData(i));
+            SDL_GetDisplay(i)->driverdata = NULL;
+            SDL_DelVideoDisplay(i);]=])
+patch_file_checked("src/video/uikit/SDL_uikitmodes.m" "${disconnect_old}" "${disconnect_new}" "UIKit display disconnect")
+
+# UIKit broadcasts keyboard notifications to all observers. Only adjust SDL's
+# game view for an editing session explicitly opened by this controller.
+set(keyboard_old [=[    BOOL shouldStartTextInput = NO;
+
+    if (!SDL_IsTextInputActive() && !hidingKeyboard && !rotatingOrientation) {
+        shouldStartTextInput = YES;
+    }]=])
+set(keyboard_new [=[    if (!keyboardVisible || !textField.isFirstResponder) {
+        return;
+    }]=])
+set(start_old [=[    if (shouldStartTextInput) {
+        SDL_StartTextInput();
+    }]=])
+set(start_new [=[    /* Text input is started explicitly by the game. */]=])
+patch_file_checked("src/video/uikit/SDL_uikitviewcontroller.m" "${keyboard_old}" "${keyboard_new}" "SDL keyboard notification ownership")
+patch_file_checked("src/video/uikit/SDL_uikitviewcontroller.m" "${start_old}" "${start_new}" "SDL implicit text session")
