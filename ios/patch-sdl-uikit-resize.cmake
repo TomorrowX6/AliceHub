@@ -6,6 +6,10 @@ function(patch_file_checked rel old new label)
     return()
   endif()
   string(FIND "${source}" "${old}" position)
+  if(position EQUAL -1 AND ARGC EQUAL 5)
+    set(old "${ARGV4}")
+    string(FIND "${source}" "${old}" position)
+  endif()
   if(position EQUAL -1)
     message(FATAL_ERROR "Unexpected ${label} source")
   endif()
@@ -81,6 +85,9 @@ set(keyboard_old [=[    BOOL shouldStartTextInput = NO;
     if (!SDL_IsTextInputActive() && !hidingKeyboard && !rotatingOrientation) {
         shouldStartTextInput = YES;
     }]=])
+set(keyboard_previous [=[    if (!keyboardVisible || !textField.isFirstResponder) {
+        return;
+    }]=])
 set(keyboard_new [=[    if (!SDL_IsTextInputActive() || !textField.isFirstResponder) {
         return;
     }]=])
@@ -88,5 +95,5 @@ set(start_old [=[    if (shouldStartTextInput) {
         SDL_StartTextInput();
     }]=])
 set(start_new [=[    /* Text input is started explicitly by the game. */]=])
-patch_file_checked("src/video/uikit/SDL_uikitviewcontroller.m" "${keyboard_old}" "${keyboard_new}" "SDL keyboard notification ownership")
+patch_file_checked("src/video/uikit/SDL_uikitviewcontroller.m" "${keyboard_old}" "${keyboard_new}" "SDL keyboard notification ownership" "${keyboard_previous}")
 patch_file_checked("src/video/uikit/SDL_uikitviewcontroller.m" "${start_old}" "${start_new}" "SDL implicit text session")

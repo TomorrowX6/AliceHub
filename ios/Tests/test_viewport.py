@@ -198,8 +198,17 @@ int main(void) {
             self.assertIn('SDL_strcmp(_this->name, "uikit") != 0', video_patched)
             self.assertIn('SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, w, h);', uikit_patched)
 
+            expected = controller.read_text()
+            guard = '!SDL_IsTextInputActive() || !textField.isFirstResponder'
+            self.assertIn(guard, expected)
+            controller.write_text(expected.replace(guard, '!keyboardVisible || !textField.isFirstResponder'))
+            migrated = run_patch()
+            self.assertEqual(migrated.returncode, 0, migrated.stderr)
+            self.assertEqual(controller.read_text(), expected)
+
             second = run_patch()
             self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(controller.read_text(), expected)
             self.assertEqual(video_path.read_text(), video_patched)
             self.assertEqual(uikit_path.read_text(), uikit_patched)
 
