@@ -81,7 +81,7 @@ set(keyboard_old [=[    BOOL shouldStartTextInput = NO;
     if (!SDL_IsTextInputActive() && !hidingKeyboard && !rotatingOrientation) {
         shouldStartTextInput = YES;
     }]=])
-set(keyboard_new [=[    if (!keyboardVisible || !textField.isFirstResponder) {
+set(keyboard_new [=[    if (!SDL_IsTextInputActive() || !textField.isFirstResponder) {
         return;
     }]=])
 set(start_old [=[    if (shouldStartTextInput) {
