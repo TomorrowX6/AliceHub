@@ -829,7 +829,10 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         bindLibraryLayout()
         findViewById<ImageButton>(R.id.library_layout_toggle).setOnClickListener {
             val first = if (adapter.gridMode) gridView.firstVisiblePosition else listView.firstVisiblePosition
-            val anchor = adapter.getGameEntry(first)?.descriptor?.id
+            // Section labels have no equivalent tile. Keep the first game below the label in view.
+            val anchor = (first until adapter.count).firstNotNullOfOrNull { position ->
+                adapter.getGameEntry(position)?.descriptor?.id
+            }
             listView.adapter = null
             gridView.adapter = null
             adapter.toggleLayout()

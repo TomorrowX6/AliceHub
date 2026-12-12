@@ -124,6 +124,40 @@ public class LauncherCategoryFilterTest {
     }
 
     @Test
+    public void gridKeepsFirstGameBelowVisibleSectionHeader() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        for (String id : GameCatalog.builtInSelectOrder().subList(0, 12)) {
+            AppSettings.INSTANCE.setGameFavorite(host, id, true);
+        }
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            LauncherActivity launcher = controller.get();
+            ListView list = launcher.findViewById(R.id.list);
+            int width = View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY);
+            int height = View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY);
+            list.measure(width, height);
+            list.layout(0, 0, 720, 900);
+            // The section header is not selectable. Scroll until it is the top row.
+            while (list.getFirstVisiblePosition() < 13) {
+                int first = list.getFirstVisiblePosition();
+                list.scrollListBy(list.getChildAt(1).getTop() - list.getPaddingTop() + 1);
+                assertTrue(list.getFirstVisiblePosition() > first);
+            }
+            assertEquals(13, list.getFirstVisiblePosition());
+            assertFalse(list.getItemAtPosition(13) instanceof GameSelectEntry);
+            Object firstGame = list.getItemAtPosition(14);
+
+            launcher.findViewById(R.id.library_layout_toggle).performClick();
+            GridView grid = launcher.findViewById(R.id.library_grid);
+            grid.measure(width, height);
+            grid.layout(0, 0, 720, 900);
+            assertTrue(grid.getFirstVisiblePosition() > 0);
+            assertTrue(grid.getFirstVisiblePosition() <= 12 && grid.getLastVisiblePosition() >= 12);
+            assertEquals(firstGame, grid.getItemAtPosition(12));
+        }
+    }
+
+    @Test
     public void gridSharesFiltersAndFavoritesWithoutSectionHeaders() {
         try (ActivityController<LauncherActivity> controller =
                      Robolectric.buildActivity(LauncherActivity.class).setup()) {
