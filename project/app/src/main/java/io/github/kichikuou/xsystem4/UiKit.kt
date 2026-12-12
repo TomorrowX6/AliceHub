@@ -120,16 +120,30 @@ internal object UiKit {
         )
     }
 
-    /**
-     * A game's accent color tuned for use as a foreground (icons, text) on the current
-     * surface: the catalog colors are picked for light backgrounds and get too dim on dark.
-     */
     fun accentOnSurface(context: Context, accent: Int): Int =
-        if (isNight(context)) blend(accent, Color.WHITE, 0.38f) else accent
+        readableAccent(accent, surfaceColor(context))
 
-    fun contrastOn(color: Int): Int {
-        val luma = (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f
-        return if (luma > 0.62f) 0xFF10141C.toInt() else Color.WHITE
+    /** Pick the more legible foreground for an opaque fill, using relative luminance. */
+    fun contrastOn(color: Int): Int =
+        if (Color.luminance(color) + 0.05 > kotlin.math.sqrt(0.0525)) Color.BLACK else Color.WHITE
+
+    /** Keep the catalog hue and adjust only as much as the actual container requires. */
+    fun readableAccent(accent: Int, background: Int): Int {
+        val base = Color.luminance(background) + 0.05
+        fun readable(color: Int): Boolean {
+            val ink = Color.luminance(color) + 0.05
+            return maxOf(ink, base) >= 4.5 * minOf(ink, base)
+        }
+        val opaque = withAlpha(accent, 255)
+        if (readable(opaque)) return opaque
+        val target = contrastOn(background)
+        var low = 0f
+        var high = 1f
+        repeat(8) {
+            val mid = (low + high) / 2
+            if (readable(blend(opaque, target, mid))) high = mid else low = mid
+        }
+        return blend(opaque, target, high)
     }
 
     fun resolveGameAccentColor(
@@ -262,9 +276,9 @@ internal object UiKit {
 
     fun styleTonalAccentButton(button: Button, accent: Int) {
         val ctx = button.context
-        val onColor = accentOnSurface(ctx, accent)
         val radius = ctx.resources.getDimension(R.dimen.ui_radius_button)
         val bgTint = blend(surfaceColor(ctx), accent, if (isNight(ctx)) 0.22f else 0.11f)
+        val onColor = readableAccent(accent, bgTint)
         val bgStates = android.graphics.drawable.StateListDrawable().apply {
             addState(
                 intArrayOf(-android.R.attr.state_enabled),
@@ -289,6 +303,26 @@ internal object UiKit {
                 arrayOf(intArrayOf(-android.R.attr.state_enabled), IntArray(0)),
                 intArrayOf(ctx.getColor(R.color.ui_text_disabled), onColor)
             )
+        )
+    }
+
+    fun styleModifierAction(button: Button, iconRes: Int, accent: Int) {
+        val ctx = button.context
+        val background = surfaceColor(ctx)
+        val ink = readableAccent(accent, background)
+        val shape = GradientDrawable().apply {
+            cornerRadius = ctx.resources.getDimension(R.dimen.ui_radius_button)
+            setColor(background)
+            setStroke(dpInt(ctx, 1), withAlpha(ink, 0x30))
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(ink, 0x22)), shape, null)
+        val icon = ctx.getDrawable(iconRes)!!.mutate()
+        val size = dpInt(ctx, 20)
+        icon.setBounds(0, 0, size, size)
+        button.setCompoundDrawablesRelative(icon, null, null, null)
+        button.compoundDrawableTintList = ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), IntArray(0)),
+            intArrayOf(ctx.getColor(R.color.ui_text_disabled), ink)
         )
     }
 
@@ -334,8 +368,8 @@ internal object UiKit {
 
     fun styleAccentChip(view: TextView, accent: Int, dot: Boolean = false) {
         val ctx = view.context
-        val fg = accentOnSurface(ctx, accent)
         val bg = blend(surfaceColor(ctx), accent, if (isNight(ctx)) 0.30f else 0.15f)
+        val fg = readableAccent(accent, bg)
         view.setTextColor(fg)
         view.background = GradientDrawable().apply {
             cornerRadius = dp(ctx, 100f)

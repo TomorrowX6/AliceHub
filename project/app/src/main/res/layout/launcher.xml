@@ -108,118 +108,194 @@
                 android:tint="@color/ui_text_secondary" />
         </LinearLayout>
 
-        <HorizontalScrollView
-            android:id="@+id/engine_filter_scroll"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:clipToPadding="false"
-            android:overScrollMode="ifContentScrolls"
-            android:paddingStart="@dimen/ui_screen_padding_h"
-            android:paddingTop="6dp"
-            android:paddingEnd="@dimen/ui_screen_padding_h"
-            android:paddingBottom="4dp"
-            android:scrollbars="none">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <HorizontalScrollView
+                android:id="@+id/engine_filter_scroll"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:clipToPadding="false"
+                android:overScrollMode="ifContentScrolls"
+                android:paddingStart="@dimen/ui_screen_padding_h"
+                android:paddingTop="6dp"
+                android:paddingEnd="@dimen/ui_screen_padding_h"
+                android:paddingBottom="4dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/engine_filter_container"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/filter_chip_all"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:minWidth="56dp"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_all"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_favorites"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:minWidth="56dp"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_favorites"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_installed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:minWidth="56dp"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_installed"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_engine"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:minWidth="56dp"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/library_engine"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_system4"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_system4"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_system35"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_system35"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/filter_chip_system13"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/launcher_filter_system13"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </HorizontalScrollView>
+
+            <ImageButton
+                android:id="@+id/library_layout_toggle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/library_grid"
+                android:src="@drawable/ic_view_grid"
+                android:tint="@color/ui_text_primary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/library_recent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/ui_screen_padding_h"
+            android:layout_marginVertical="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="14dp"
+            android:visibility="gone">
 
             <LinearLayout
-                android:id="@+id/engine_filter_container"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/filter_chip_all"
+                    android:id="@+id/recent_label"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:minWidth="56dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_all"
-                    android:textSize="13sp" />
+                    android:layout_height="wrap_content"
+                    android:text="@string/library_recent"
+                    android:textAppearance="@style/TextAppearance.Launcher.Caption" />
 
                 <TextView
-                    android:id="@+id/filter_chip_favorites"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:minWidth="56dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_favorites"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/filter_chip_installed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:minWidth="56dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_installed"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/filter_chip_system4"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_system4"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/filter_chip_system35"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_system35"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/filter_chip_system13"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:text="@string/launcher_filter_system13"
-                    android:textSize="13sp" />
+                    android:id="@+id/recent_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Launcher.CardTitle" />
             </LinearLayout>
-        </HorizontalScrollView>
+
+            <ImageButton
+                android:id="@+id/recent_play"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:contentDescription="@string/hub_btn_start_game"
+                android:src="@drawable/ic_play_arrow" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/search_empty_view"
@@ -236,6 +312,25 @@
             android:clipToPadding="false"
             android:divider="@android:color/transparent"
             android:dividerHeight="@dimen/ui_card_gap"
+            android:listSelector="@android:color/transparent"
+            android:paddingStart="@dimen/ui_screen_padding_h"
+            android:paddingTop="8dp"
+            android:paddingEnd="@dimen/ui_screen_padding_h"
+            android:paddingBottom="88dp"
+            android:scrollbarStyle="outsideOverlay" />
+
+        <GridView
+            android:id="@+id/library_grid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:columnWidth="136dp"
+            android:horizontalSpacing="@dimen/ui_card_gap"
+            android:numColumns="auto_fit"
+            android:stretchMode="columnWidth"
+            android:verticalSpacing="@dimen/ui_card_gap"
+            android:visibility="gone"
             android:listSelector="@android:color/transparent"
             android:paddingStart="@dimen/ui_screen_padding_h"
             android:paddingTop="8dp"

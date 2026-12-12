@@ -1,0 +1,8 @@
+<resources>
+    <string name="hub_expand">起動設定</string>
+    <string name="hub_collapse">起動設定を閉じる</string>
+    <string name="library_grid">グリッド表示</string>
+    <string name="library_list">リスト表示</string>
+    <string name="library_engine">エンジン</string>
+    <string name="library_recent">最近プレイ</string>
+</resources>

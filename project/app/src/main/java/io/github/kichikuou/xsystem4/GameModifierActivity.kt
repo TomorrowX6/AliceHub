@@ -667,14 +667,14 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
 
     private fun renderUiScaleButtons(fontPct: Int, sbPct: Int) {
         findViewById<Button>(R.id.btn_mod_font_size).text = tr(
-            "字体大小 · $fontPct%",
-            "文字サイズ · $fontPct%",
-            "Font · $fontPct%"
+            "字体大小\n$fontPct%",
+            "文字サイズ\n$fontPct%",
+            "Font\n$fontPct%"
         )
         findViewById<Button>(R.id.btn_mod_scrollbar).text = tr(
-            "滚动条 · $sbPct%",
-            "スクロールバー · $sbPct%",
-            "Scrollbar · $sbPct%"
+            "滚动条\n$sbPct%",
+            "スクロールバー\n$sbPct%",
+            "Scrollbar\n$sbPct%"
         )
     }
 
@@ -781,17 +781,17 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = false)
         findViewById<Switch>(R.id.switch_floating_modifier)?.let { UiKit.tintSwitch(it, accent) }
         findViewById<Switch>(R.id.switch_ctrl_overlay)?.let { UiKit.tintSwitch(it, accent) }
-        listOf(
-            R.id.btn_mod_full_unlock,
-            R.id.btn_mod_global_save,
-            R.id.btn_mod_floating_cfg,
-            R.id.btn_mod_switch_dir,
-            R.id.btn_mod_font_size,
-            R.id.btn_mod_scrollbar,
-            R.id.btn_mod_gamepad
-        ).forEach { id ->
-            findViewById<Button>(id)?.let { UiKit.styleTonalAccentButton(it, accent) }
+        fun action(id: Int, icon: Int) {
+            UiKit.styleModifierAction(findViewById(id), icon, accent)
         }
+        action(R.id.btn_mod_full_unlock, R.drawable.ic_ai_unlock)
+        action(R.id.btn_mod_global_save, R.drawable.ic_save)
+        action(R.id.btn_mod_floating_cfg, R.drawable.ic_ai_lock)
+        action(R.id.btn_mod_switch_dir, R.drawable.ic_folder_open)
+        action(R.id.btn_mod_font_size, R.drawable.ic_font)
+        action(R.id.btn_mod_scrollbar, R.drawable.ic_tune)
+        action(R.id.btn_mod_gamepad, R.drawable.ic_gamepad)
+        UiKit.styleTonalAccentButton(findViewById(R.id.btn_mod_switch_dir), accent)
     }
 
     private fun openGamepadSettings() {

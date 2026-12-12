@@ -123,115 +123,130 @@
             </LinearLayout>
 
             <!-- Only shown when the selected installation is loaded directly from an external path / TF card. -->
-            <LinearLayout
-                android:id="@+id/hub_linked_path_row"
+            <Button
+                android:id="@+id/hub_advanced_toggle"
+                style="@style/Widget.Launcher.Button.Text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_row_action"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
                 android:minHeight="48dp"
-                android:orientation="horizontal"
-                android:visibility="gone">
+                android:visibility="gone" />
 
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_folder_open"
-                    android:tint="@color/ui_text_secondary" />
-
-                <TextView
-                    android:id="@+id/hub_linked_path_value"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:ellipsize="middle"
-                    android:fontFamily="monospace"
-                    android:singleLine="true"
-                    android:textColor="@color/ui_text_secondary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/hub_linked_path_chip"
-                    style="@style/Widget.Launcher.Chip"
-                    android:text="@string/linked_path_tag"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <!-- Only shown when a System 4 installation has selectable alternate launch entries. -->
             <LinearLayout
-                android:id="@+id/hub_boot_entry_row"
+                android:id="@+id/hub_advanced"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="56dp"
-                android:orientation="horizontal"
+                android:orientation="vertical"
                 android:visibility="gone">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_play_arrow"
-                    android:tint="@color/ui_text_secondary" />
-
-                <TextView
-                    android:id="@+id/hub_boot_entry_value"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:id="@+id/hub_linked_path_row"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:ellipsize="middle"
-                    android:singleLine="true"
-                    android:textAppearance="@style/TextAppearance.Launcher.Body" />
+                    android:background="@drawable/bg_row_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
 
-                <Button
-                    android:id="@+id/btn_hub_switch_boot_entry"
-                    style="@style/Widget.Launcher.Button.Small"
-                    android:layout_width="wrap_content"
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_folder_open"
+                        android:tint="@color/ui_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/hub_linked_path_value"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:ellipsize="middle"
+                        android:fontFamily="monospace"
+                        android:singleLine="true"
+                        android:textColor="@color/ui_text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/hub_linked_path_chip"
+                        style="@style/Widget.Launcher.Chip"
+                        android:text="@string/linked_path_tag"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Only shown when a System 4 installation has selectable alternate launch entries. -->
+                <LinearLayout
+                    android:id="@+id/hub_boot_entry_row"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="@string/hub_boot_entry" />
-            </LinearLayout>
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
 
-            <!-- Shown for installed System 3.5 / System 4 games to override script text encoding when needed. -->
-            <LinearLayout
-                android:id="@+id/hub_text_encoding_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="56dp"
-                android:orientation="horizontal"
-                android:visibility="gone">
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_play_arrow"
+                        android:tint="@color/ui_text_secondary" />
 
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_language"
-                    android:tint="@color/ui_text_secondary" />
+                    <TextView
+                        android:id="@+id/hub_boot_entry_value"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:ellipsize="middle"
+                        android:singleLine="true"
+                        android:textAppearance="@style/TextAppearance.Launcher.Body" />
 
-                <TextView
-                    android:id="@+id/hub_text_encoding_value"
-                    android:layout_width="0dp"
+                    <Button
+                        android:id="@+id/btn_hub_switch_boot_entry"
+                        style="@style/Widget.Launcher.Button.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:text="@string/hub_boot_entry" />
+                </LinearLayout>
+
+                <!-- Shown for installed System 3.5 / System 4 games to override script text encoding when needed. -->
+                <LinearLayout
+                    android:id="@+id/hub_text_encoding_row"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:singleLine="true"
-                    android:textAppearance="@style/TextAppearance.Launcher.Body" />
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
 
-                <Button
-                    android:id="@+id/btn_hub_text_encoding"
-                    style="@style/Widget.Launcher.Button.Small"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="@string/hub_text_encoding" />
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_language"
+                        android:tint="@color/ui_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/hub_text_encoding_value"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textAppearance="@style/TextAppearance.Launcher.Body" />
+
+                    <Button
+                        android:id="@+id/btn_hub_text_encoding"
+                        style="@style/Widget.Launcher.Button.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:text="@string/hub_text_encoding" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -248,6 +263,60 @@
             android:textAllCaps="false"
             android:textSize="17sp"
             android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/hub_tools_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/ui_card_gap"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_hub_save_manager"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/action_save_manager" />
+
+                <Button
+                    android:id="@+id/btn_hub_ai_translate"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/action_ai_translate" />
+
+                <Button
+                    android:id="@+id/btn_hub_touch_guide"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/settings_touch_guide" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_hub_font_settings"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/action_font_settings" />
+
+                <Button
+                    android:id="@+id/btn_hub_game_modifier"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/action_game_modifier" />
+
+                <Button
+                    android:id="@+id/btn_hub_gamepad_settings"
+                    style="@style/Widget.Launcher.Button.Tool"
+                    android:text="@string/settings_gamepad" />
+            </LinearLayout>
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/hub_install_card"
@@ -288,60 +357,6 @@
                 android:layout_height="wrap_content"
                 android:text="@string/uncensored_patch_title"
                 android:visibility="gone" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/hub_tools_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/ui_card_gap"
-            android:background="@drawable/bg_card"
-            android:divider="@drawable/divider_line"
-            android:dividerPadding="16dp"
-            android:orientation="vertical"
-            android:showDividers="middle">
-
-            <Button
-                android:id="@+id/btn_hub_save_manager"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/action_save_manager" />
-
-            <Button
-                android:id="@+id/btn_hub_font_settings"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/action_font_settings" />
-
-            <Button
-                android:id="@+id/btn_hub_ai_translate"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/action_ai_translate" />
-
-            <Button
-                android:id="@+id/btn_hub_game_modifier"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/action_game_modifier" />
-
-            <Button
-                android:id="@+id/btn_hub_gamepad_settings"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_gamepad" />
-
-            <Button
-                android:id="@+id/btn_hub_touch_guide"
-                style="@style/Widget.Launcher.ActionRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_touch_guide" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

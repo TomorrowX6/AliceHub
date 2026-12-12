@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.os.Looper;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.GridView;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -120,6 +121,35 @@ public class LauncherCategoryFilterTest {
         assertTrue(new File(sys4Dir, "Custom.ain").createNewFile());
         Item sys4Item = new Item("custom_sys4", sys4Dir, root, null, null, null);
         assertEquals(GameEngine.SYSTEM4, GameCatalog.resolveEngine(customDesc, sys4Item));
+    }
+
+    @Test
+    public void gridSharesFiltersAndFavoritesWithoutSectionHeaders() {
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            LauncherActivity launcher = controller.get();
+            AppSettings.INSTANCE.setGameFavorite(launcher, GameCatalog.ID_RANCE10, true);
+            View toggle = launcher.findViewById(R.id.library_layout_toggle);
+            GridView grid = launcher.findViewById(R.id.library_grid);
+            ListView list = launcher.findViewById(R.id.list);
+            toggle.performClick();
+            assertTrue(AppSettings.INSTANCE.showLibraryGrid(launcher));
+            assertEquals(View.GONE, list.getVisibility());
+            assertEquals(View.VISIBLE, grid.getVisibility());
+            assertEquals(GameCatalog.builtInSelectOrder().size(), grid.getCount());
+            ListAdapter adapter = grid.getAdapter();
+            View tile = adapter.getView(0, null, grid);
+            assertEquals(View.VISIBLE, tile.findViewById(R.id.tile_favorite).getVisibility());
+            tile = adapter.getView(1, tile, grid);
+            assertEquals(View.GONE, tile.findViewById(R.id.tile_favorite).getVisibility());
+            launcher.findViewById(R.id.filter_chip_engine).performClick();
+            launcher.findViewById(R.id.filter_chip_system35).performClick();
+            assertEquals(53, grid.getCount());
+            toggle.performClick();
+            assertFalse(AppSettings.INSTANCE.showLibraryGrid(launcher));
+            assertEquals(53, list.getCount());
+            assertEquals(View.VISIBLE, list.getVisibility());
+        }
     }
 
     @Test
