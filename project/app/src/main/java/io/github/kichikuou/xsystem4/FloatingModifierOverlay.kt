@@ -166,6 +166,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
     fun detach() {
         dismissTrackedDialogs()
         GamepadConfigDialog.dismissForContext(activity)
+        floatingBtn?.animate()?.cancel()
+        rootOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
         speedBadge = null
         floatingBtn = null
         rootOverlay = null
@@ -231,7 +233,9 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val sizePx = dp(40)
         val padPx = dp(6)
         val wrapper = FrameLayout(activity).apply {
-            alpha = 0.8f
+            alpha = 0.64f
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
             clipChildren = false
             clipToPadding = false
             contentDescription = tr("悬浮窗修改器", "改造", "Modifier")
@@ -288,6 +292,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         var startTop = 0
         var dragging = false
 
+        wrapper.setOnClickListener { showMainModifierDialog() }
         wrapper.setOnTouchListener { v, event ->
             val params = v.layoutParams as FrameLayout.LayoutParams
             when (event.actionMasked) {
@@ -297,6 +302,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     startLeft = params.leftMargin
                     startTop = params.topMargin
                     dragging = false
+                    v.animate().cancel()
                     v.alpha = 1.0f
                     true
                 }
@@ -317,20 +323,23 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    v.alpha = 0.8f
                     if (!dragging) {
-                        showMainModifierDialog()
+                        v.performClick()
                     } else {
-                        params.leftMargin = startLeft + v.translationX.toInt()
+                        val maxLeft = ((rootOverlay?.width ?: 0) - v.width).coerceAtLeast(0)
+                        val inset = minOf(dp(6), maxLeft / 2)
+                        val released = startLeft + v.translationX.toInt()
+                        params.leftMargin = if (released <= maxLeft / 2) inset else maxLeft - inset
                         params.topMargin = startTop + v.translationY.toInt()
-                        v.translationX = 0f
+                        v.translationX = (released - params.leftMargin).toFloat()
                         v.translationY = 0f
                         v.layoutParams = params
                     }
+                    v.animate().translationX(0f).alpha(0.64f).setDuration(220).start()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    v.alpha = 0.8f
+                    v.alpha = 0.64f
                     v.translationX = 0f
                     v.translationY = 0f
                     dragging = false
@@ -457,9 +466,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         }
 
         if (isLegacySystem3 && legacySys3Spec == null) {
-            val sys3Entries = mutableListOf<Pair<String, () -> Unit>>(
-                aiItemLabel to aiItemAction
-            )
+            val sys3Entries = mutableListOf<Pair<String, () -> Unit>>()
             if (showTransparentToggle || aiCfg.overlayTransparent) {
                 sys3Entries.add(transparentItemLabel to transparentItemAction)
             }
@@ -486,13 +493,10 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     }
                 )
             )
-            dialogBuilder()
-                .setTitle(tr("修改器", "ゲームメニュー", "Menu"))
-                .setItems(sys3Entries.map { it.first }.toTypedArray()) { _, which ->
-                    sys3Entries.getOrNull(which)?.second?.invoke()
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
+            showQuickMenu(
+                tr("修改器", "ゲームメニュー", "Menu"), sys3Entries,
+                aiItemLabel to aiItemAction, null
+            )
             return
         }
 
@@ -895,7 +899,6 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 )
             }
         )
-        menuEntries.add(aiItemLabel to aiItemAction)
         if (showTransparentToggle || aiCfg.overlayTransparent) {
             menuEntries.add(transparentItemLabel to transparentItemAction)
         }
@@ -1006,15 +1009,24 @@ class FloatingModifierOverlay(private val activity: Activity) {
             }
         )
 
-        val items = menuEntries.map { it.first }.toTypedArray()
+        showQuickMenu(
+            titleText, menuEntries, aiItemLabel to aiItemAction,
+            if (isLegacySystem3) null else speedPct
+        )
+    }
 
-        dialogBuilder()
-            .setTitle(titleText)
-            .setItems(items) { _, which ->
-                menuEntries.getOrNull(which)?.second?.invoke()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+    private fun showQuickMenu(
+        title: String,
+        entries: List<Pair<String, () -> Unit>>,
+        translation: Pair<String, () -> Unit>,
+        speedPct: Int?
+    ) {
+        val menu = GameQuickMenu(AppSettings.wrapDialogContext(activity), currentGameAccentColor())
+        val dialog = menu.show(title, entries, translation, speedPct) { pct ->
+            GameModifierBridge.setGameSpeedPercent(activity, currentUiScaleGameKey(), pct)
+            refreshSpeedBadge(pct)
+        }
+        trackDialog(dialog)
     }
 
     private fun showGamepadSensitivityDialog(initialProfile: GamepadProfile, xsAct: XSystem4Activity?) {
