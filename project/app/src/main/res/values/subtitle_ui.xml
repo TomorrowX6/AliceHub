@@ -1,0 +1,31 @@
+<resources>
+    <string name="subtitle_advanced">Advanced settings</string>
+    <string name="subtitle_collapse">Hide advanced settings</string>
+    <string name="subtitle_cinema">Cinema</string>
+    <string name="subtitle_bilingual">Bilingual</string>
+    <string name="subtitle_minimal">Minimal</string>
+    <string name="subtitle_bold">Bold</string>
+    <string name="subtitle_outline">Outline</string>
+    <string name="subtitle_center">Center text</string>
+    <string name="subtitle_transparent">Transparent background</string>
+    <string name="subtitle_restore">Long press an unlocked subtitle to restore the toolbar, or use the game menu.</string>
+    <string name="subtitle_sample">Let’s meet again under the cherry trees.</string>
+    <string name="subtitle_original" translatable="false">桜の木の下で、また会おう。</string>
+    <style name="Widget.Launcher.Button.SubtitlePreset">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginHorizontal">2dp</item>
+        <item name="android:paddingStart">3dp</item>
+        <item name="android:paddingEnd">3dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="SubtitleSwitch" parent="android:Widget.Material.CompoundButton.Switch">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/ui_text_primary</item>
+    </style>
+</resources>

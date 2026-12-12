@@ -403,6 +403,39 @@ public class AiTranslateTest {
     }
 
     @Test
+    public void subtitlePresetsPreviewBeforeSavingAndRoundTrip() {
+        Context context = RuntimeEnvironment.getApplication();
+        Intent intent = new Intent(context, AiTranslateSettingsActivity.class);
+        intent.putExtra(AiTranslateSettingsActivity.EXTRA_GAME_KEY, "SubtitleTest");
+        AiTranslateSettingsActivity activity = Robolectric
+                .buildActivity(AiTranslateSettingsActivity.class, intent).setup().get();
+        View advanced = activity.findViewById(R.id.ai_advanced);
+        assertEquals(View.GONE, advanced.getVisibility());
+        activity.findViewById(R.id.btn_ai_advanced).performClick();
+        assertEquals(View.VISIBLE, advanced.getVisibility());
+        assertFalse(activity.hasUnsavedChanges$app_debug());
+        activity.findViewById(R.id.btn_ai_mode_overlay).performClick();
+        activity.findViewById(R.id.btn_subtitle_bilingual).performClick();
+        View original = activity.findViewById(R.id.subtitle_preview_original);
+        assertEquals(View.VISIBLE, original.getVisibility());
+        activity.findViewById(R.id.btn_subtitle_minimal).performClick();
+        assertEquals(View.GONE, original.getVisibility());
+        activity.findViewById(R.id.btn_subtitle_cinema).performClick();
+        assertFalse(activity.findViewById(R.id.seek_ai_alpha).isEnabled());
+        assertTrue(activity.hasUnsavedChanges$app_debug());
+        assertFalse(AiTranslateConfig.INSTANCE.load(context).getOverlayOutline());
+        activity.findViewById(R.id.btn_ai_save).performClick();
+        assertFalse(activity.hasUnsavedChanges$app_debug());
+        AiTranslateConfig.EffectiveConfig config =
+                AiTranslateConfig.INSTANCE.load(context).effectiveForGame("SubtitleTest");
+        assertTrue(config.getOverlayTransparent());
+        assertTrue(config.getOverlayBold());
+        assertTrue(config.getOverlayOutline());
+        assertTrue(config.getOverlayCentered());
+        assertEquals(20, config.getOverlayFontSizeSp());
+    }
+
+    @Test
     public void settingsActivitySavesPerGameToggleAndAppliesGameAccent() {
         Context context = RuntimeEnvironment.getApplication();
         Intent intent = new Intent(context, AiTranslateSettingsActivity.class);

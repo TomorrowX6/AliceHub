@@ -56,6 +56,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         val glossary: String = "",
         val customPrompt: String = "",
         val showOriginalText: Boolean = true,
+        val overlayTransparent: Boolean = false,
+        val overlayBold: Boolean = false,
+        val overlayOutline: Boolean = false,
+        val overlayCentered: Boolean = false,
         val overlayFontSizeSp: Int = AiTranslateConfig.DEFAULT_FONT_SIZE_SP,
         val overlayAlphaPercent: Int = AiTranslateConfig.DEFAULT_ALPHA_PERCENT
     )
@@ -100,6 +104,13 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
     private lateinit var inputGlossary: EditText
     private lateinit var inputCustomPrompt: EditText
     private lateinit var switchShowOriginal: Switch
+    private lateinit var transparent: Switch
+    private lateinit var bold: Switch
+    private lateinit var outline: Switch
+    private lateinit var centered: Switch
+    private lateinit var preview: View
+    private lateinit var previewSource: TextView
+    private lateinit var previewText: SubtitleTextView
     private lateinit var labelFontSize: TextView
     private lateinit var seekFontSize: SeekBar
     private lateinit var labelAlpha: TextView
@@ -143,12 +154,14 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
             }
         }
         applyAccent()
+        showAdvanced(savedInstanceState?.getBoolean("advanced") == true)
         wireListeners()
         registerModernBackCallback()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("advanced", findViewById<View>(R.id.ai_advanced).visibility == View.VISIBLE)
         outState.putString(STATE_GAME_KEY, gameKey)
         outState.putString(STATE_DISPLAY_MODE, selectedDisplayMode)
         outState.putString(STATE_TARGET_LANG, selectedTargetLang)
@@ -271,6 +284,13 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         inputGlossary = findViewById(R.id.input_ai_glossary)
         inputCustomPrompt = findViewById(R.id.input_ai_custom_prompt)
         switchShowOriginal = findViewById(R.id.switch_ai_show_original)
+        transparent = findViewById(R.id.subtitle_transparent)
+        bold = findViewById(R.id.subtitle_bold)
+        outline = findViewById(R.id.subtitle_outline)
+        centered = findViewById(R.id.subtitle_center)
+        preview = findViewById(R.id.subtitle_preview)
+        previewSource = findViewById(R.id.subtitle_preview_original)
+        previewText = findViewById(R.id.subtitle_preview_translation)
         labelFontSize = findViewById(R.id.label_ai_font_size)
         seekFontSize = findViewById(R.id.seek_ai_font_size)
         labelAlpha = findViewById(R.id.label_ai_alpha)
@@ -349,6 +369,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         glossary = game.glossary.trim(),
         customPrompt = game.customPrompt.trim(),
         showOriginalText = config.showOriginalText,
+        overlayTransparent = config.overlayTransparent,
+        overlayBold = config.overlayBold,
+        overlayOutline = config.overlayOutline,
+        overlayCentered = config.overlayCentered,
         overlayFontSizeSp = config.overlayFontSizeSp.coerceIn(
             AiTranslateConfig.MIN_FONT_SIZE_SP,
             AiTranslateConfig.MAX_FONT_SIZE_SP
@@ -376,6 +400,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         glossary = inputGlossary.text?.toString()?.trim().orEmpty(),
         customPrompt = inputCustomPrompt.text?.toString()?.trim().orEmpty(),
         showOriginalText = switchShowOriginal.isChecked,
+        overlayTransparent = transparent.isChecked,
+        overlayBold = bold.isChecked,
+        overlayOutline = outline.isChecked,
+        overlayCentered = centered.isChecked,
         overlayFontSizeSp = (AiTranslateConfig.MIN_FONT_SIZE_SP + seekFontSize.progress)
             .coerceIn(AiTranslateConfig.MIN_FONT_SIZE_SP, AiTranslateConfig.MAX_FONT_SIZE_SP),
         overlayAlphaPercent = (AiTranslateConfig.MIN_ALPHA_PERCENT + seekAlpha.progress)
@@ -407,6 +435,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         inputCustomPrompt.setText(savedSnapshot.customPrompt)
 
         switchShowOriginal.isChecked = savedSnapshot.showOriginalText
+        transparent.isChecked = savedSnapshot.overlayTransparent
+        bold.isChecked = savedSnapshot.overlayBold
+        outline.isChecked = savedSnapshot.overlayOutline
+        centered.isChecked = savedSnapshot.overlayCentered
         seekFontSize.progress = (savedSnapshot.overlayFontSizeSp - AiTranslateConfig.MIN_FONT_SIZE_SP)
             .coerceIn(0, seekFontSize.max)
         seekAlpha.progress = (savedSnapshot.overlayAlphaPercent - AiTranslateConfig.MIN_ALPHA_PERCENT)
@@ -421,7 +453,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         findViewById<View>(R.id.ai_header_card)?.background =
             UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = false)
         UiKit.tintSwitch(switchEnabled, accent)
-        UiKit.tintSwitch(switchShowOriginal, accent)
+        listOf(switchShowOriginal, transparent, bold, outline, centered).forEach { UiKit.tintSwitch(it, accent) }
+        listOf(R.id.btn_subtitle_cinema, R.id.btn_subtitle_bilingual, R.id.btn_subtitle_minimal).forEach {
+            UiKit.styleTonalAccentButton(findViewById(it), accent)
+        }
         listOf(seekContextTurns, seekPrefetch, seekTimeout, seekFontSize, seekAlpha).forEach {
             UiKit.tintSeekBar(it, accent)
         }
@@ -452,7 +487,52 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         }
     }
 
+    private fun showAdvanced(expanded: Boolean) {
+        findViewById<View>(R.id.ai_advanced).visibility = if (expanded) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.btn_ai_advanced).setText(
+            if (expanded) R.string.subtitle_collapse else R.string.subtitle_advanced
+        )
+    }
+
+    private fun updatePreview() {
+        val clear = transparent.isChecked
+        val font = AiTranslateConfig.MIN_FONT_SIZE_SP + seekFontSize.progress
+        val alpha = AiTranslateConfig.MIN_ALPHA_PERCENT + seekAlpha.progress
+        preview.background = if (clear) null else SubtitleTextView.plate(this, alpha)
+        previewSource.visibility = if (!clear && switchShowOriginal.isChecked) View.VISIBLE else View.GONE
+        previewText.style(previewSource, font, clear, bold.isChecked, outline.isChecked, centered.isChecked)
+        switchShowOriginal.isEnabled = !clear
+        seekAlpha.isEnabled = !clear
+        labelAlpha.isEnabled = !clear
+        findViewById<View>(R.id.subtitle_restore_hint).visibility = if (clear) View.VISIBLE else View.GONE
+    }
+
+    private fun applySubtitlePreset(cinema: Boolean, bilingual: Boolean, fontSp: Int, alpha: Int) {
+        transparent.isChecked = cinema
+        switchShowOriginal.isChecked = bilingual
+        bold.isChecked = cinema
+        outline.isChecked = cinema
+        centered.isChecked = cinema
+        seekFontSize.progress = fontSp - AiTranslateConfig.MIN_FONT_SIZE_SP
+        seekAlpha.progress = alpha - AiTranslateConfig.MIN_ALPHA_PERCENT
+    }
+
     private fun wireListeners() {
+        findViewById<Button>(R.id.btn_ai_advanced).setOnClickListener {
+            showAdvanced(findViewById<View>(R.id.ai_advanced).visibility != View.VISIBLE)
+        }
+        listOf(switchShowOriginal, transparent, bold, outline, centered).forEach {
+            it.setOnCheckedChangeListener { _, _ -> updatePreview() }
+        }
+        findViewById<Button>(R.id.btn_subtitle_cinema).setOnClickListener {
+            applySubtitlePreset(cinema = true, bilingual = false, fontSp = 20, alpha = 75)
+        }
+        findViewById<Button>(R.id.btn_subtitle_bilingual).setOnClickListener {
+            applySubtitlePreset(cinema = false, bilingual = true, fontSp = 17, alpha = 82)
+        }
+        findViewById<Button>(R.id.btn_subtitle_minimal).setOnClickListener {
+            applySubtitlePreset(cinema = false, bilingual = false, fontSp = 15, alpha = 65)
+        }
         btnToggleKey.setOnClickListener {
             apiKeyVisible = !apiKeyVisible
             val sel = inputApiKey.selectionEnd.coerceAtLeast(0)
@@ -524,6 +604,7 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         labelTimeout.text = getString(R.string.ai_translate_timeout_fmt, timeout)
         labelFontSize.text = getString(R.string.ai_translate_font_size_fmt, fontSp)
         labelAlpha.text = getString(R.string.ai_translate_alpha_fmt, alphaPct)
+        updatePreview()
     }
 
     private fun refreshHeaderSummary() {
@@ -562,6 +643,10 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
             prefetchCount = AiTranslateConfig.MIN_PREFETCH_COUNT + seekPrefetch.progress,
             timeoutSeconds = AiTranslateConfig.MIN_TIMEOUT_SECONDS + seekTimeout.progress,
             showOriginalText = switchShowOriginal.isChecked,
+            overlayTransparent = transparent.isChecked,
+            overlayBold = bold.isChecked,
+            overlayOutline = outline.isChecked,
+            overlayCentered = centered.isChecked,
             overlayFontSizeSp = AiTranslateConfig.MIN_FONT_SIZE_SP + seekFontSize.progress,
             overlayAlphaPercent = AiTranslateConfig.MIN_ALPHA_PERCENT + seekAlpha.progress,
             games = updatedGames
