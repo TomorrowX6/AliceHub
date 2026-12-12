@@ -1,0 +1,13 @@
+<resources>
+    <string name="subtitle_advanced">高级设置</string>
+    <string name="subtitle_collapse">收起高级设置</string>
+    <string name="subtitle_cinema">影院</string>
+    <string name="subtitle_bilingual">双语</string>
+    <string name="subtitle_minimal">简约</string>
+    <string name="subtitle_bold">粗体</string>
+    <string name="subtitle_outline">描边</string>
+    <string name="subtitle_center">文字居中</string>
+    <string name="subtitle_transparent">透明背景</string>
+    <string name="subtitle_restore">长按未锁定的字幕，或从游戏菜单恢复工具栏。</string>
+    <string name="subtitle_sample">我们在樱花树下再见吧。</string>
+</resources>

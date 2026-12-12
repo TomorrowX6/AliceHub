@@ -186,7 +186,10 @@ object AiTranslateConfig {
         val overlayPosYFraction: Float = UNSET_OVERLAY_POS,
         val games: Map<String, GameSettings> = emptyMap(),
         val prefetchCount: Int = DEFAULT_PREFETCH_COUNT,
-        val overlayLocked: Boolean = false
+        val overlayLocked: Boolean = false,
+        val overlayBold: Boolean = false,
+        val overlayOutline: Boolean = false,
+        val overlayCentered: Boolean = false
     ) {
         fun forGame(gameKey: String?): GameSettings {
             val norm = normalizeGameKey(gameKey) ?: return GameSettings()
@@ -218,7 +221,10 @@ object AiTranslateConfig {
                 overlayPosXFraction = overlayPosXFraction,
                 overlayPosYFraction = overlayPosYFraction,
                 prefetchCount = prefetchCount.coerceIn(MIN_PREFETCH_COUNT, MAX_PREFETCH_COUNT),
-                overlayLocked = overlayLocked
+                overlayLocked = overlayLocked,
+                overlayBold = overlayBold,
+                overlayOutline = overlayOutline,
+                overlayCentered = overlayCentered
             )
         }
     }
@@ -245,7 +251,10 @@ object AiTranslateConfig {
         val overlayPosXFraction: Float,
         val overlayPosYFraction: Float,
         val prefetchCount: Int = DEFAULT_PREFETCH_COUNT,
-        val overlayLocked: Boolean = false
+        val overlayLocked: Boolean = false,
+        val overlayBold: Boolean = false,
+        val overlayOutline: Boolean = false,
+        val overlayCentered: Boolean = false
     ) {
         fun isEndpointConfigured(): Boolean =
             apiBaseUrl.isNotBlank() && model.isNotBlank()
@@ -463,6 +472,9 @@ object AiTranslateConfig {
         root.put("temperature", config.temperature)
         root.put("showOriginalText", config.showOriginalText)
         root.put("overlayTransparent", config.overlayTransparent)
+        root.put("overlayBold", config.overlayBold)
+        root.put("overlayOutline", config.overlayOutline)
+        root.put("overlayCentered", config.overlayCentered)
         root.put("overlayLocked", config.overlayLocked)
         root.put("overlayFontSizeSp", config.overlayFontSizeSp)
         root.put("overlayAlphaPercent", config.overlayAlphaPercent)
@@ -516,6 +528,9 @@ object AiTranslateConfig {
             temperature = root.optDouble("temperature", DEFAULT_TEMPERATURE).coerceIn(0.0, 1.5),
             showOriginalText = root.optBoolean("showOriginalText", true),
             overlayTransparent = root.optBoolean("overlayTransparent", false),
+            overlayBold = root.optBoolean("overlayBold", false),
+            overlayOutline = root.optBoolean("overlayOutline", false),
+            overlayCentered = root.optBoolean("overlayCentered", false),
             overlayFontSizeSp = root.optInt("overlayFontSizeSp", DEFAULT_FONT_SIZE_SP)
                 .coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP),
             overlayAlphaPercent = root.optInt("overlayAlphaPercent", DEFAULT_ALPHA_PERCENT)

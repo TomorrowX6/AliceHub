@@ -265,7 +265,7 @@ internal class FloatingTranslatorOverlay(
     private var btnRetry: ImageView? = null
     private var btnPause: ImageView? = null
     private var originalTextView: TextView? = null
-    private var translatedTextView: TextView? = null
+    private var translatedTextView: SubtitleTextView? = null
 
     @Volatile
     private var config: AiTranslateConfig.EffectiveConfig =
@@ -1435,36 +1435,28 @@ internal class FloatingTranslatorOverlay(
             card.setPadding(dp(8), dp(4), dp(8), dp(4))
         } else {
             headerRow?.visibility = View.VISIBLE
-            val alphaByte = ((config.overlayAlphaPercent / 100f) * 255f).roundToInt().coerceIn(80, 255)
-            val bgColor = (alphaByte shl 24) or 0x10141B
-            card.background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(bgColor)
-                setStroke(dp(1), 0x44FFFFFF)
-            }
+            card.background = SubtitleTextView.plate(activity, config.overlayAlphaPercent)
             card.elevation = dp(6).toFloat()
             card.setPadding(dp(12), dp(8), dp(12), dp(10))
         }
 
-        val sp = config.overlayFontSizeSp.toFloat()
-        translatedTextView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-        originalTextView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp - 3f).coerceAtLeast(10f))
-
-        val shadowRadius = if (transparent) dp(3).toFloat().coerceAtLeast(4f) else 0f
-        val shadowDy = if (transparent) dp(1).toFloat().coerceAtLeast(1f) else 0f
-        val shadowColor = if (transparent) 0xF5000000.toInt() else Color.TRANSPARENT
-        translatedTextView?.setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
-
+        originalTextView?.let { original ->
+            translatedTextView?.style(
+                original, config.overlayFontSizeSp, transparent, config.overlayBold,
+                config.overlayOutline, config.overlayCentered
+            )
+        }
         renderOriginalText(currentSourceText)
         updateControlButtonStyles()
     }
 
     private fun updateControlButtonStyles() {
         listOfNotNull(btnToggleOriginal, btnToggleTransparent, btnToggleLock, btnRetry, btnPause).forEach { btn ->
-            btn.background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
+            val fill = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
                 setColor(0x28FFFFFF)
             }
+            btn.background = android.graphics.drawable.InsetDrawable(fill, dp(4))
         }
         btnToggleOriginal?.alpha = if (config.showOriginalText) 1.0f else 0.45f
         btnToggleTransparent?.alpha = if (config.overlayTransparent) 1.0f else 0.55f
@@ -1578,13 +1570,37 @@ internal class FloatingTranslatorOverlay(
         }
         btnPause = pauseBtn
 
-        header.addView(dot)
-        header.addView(statusTv)
-        header.addView(origBtn)
-        header.addView(transparentBtn)
-        header.addView(lockBtn)
-        header.addView(retryBtn)
-        header.addView(pauseBtn)
+        val status = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(dot)
+            addView(statusTv)
+        }
+        val controls = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(origBtn)
+            addView(transparentBtn)
+            addView(lockBtn)
+            addView(retryBtn)
+            addView(pauseBtn)
+        }
+        header.addView(status)
+        header.addView(controls)
+        fun fitControls(width: Int) {
+            val compact = width < dp(352)
+            header.orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            status.layoutParams = if (compact) {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            } else {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            controls.layoutParams = LinearLayout.LayoutParams(
+                if (compact) ViewGroup.LayoutParams.MATCH_PARENT else dp(240), dp(48)
+            )
+        }
+        fitControls(minOf(activity.resources.displayMetrics.widthPixels - dp(52), dp(556)))
+        header.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) fitControls(right - left)
+        }
 
         val origTv = TextView(activity).apply {
             setTextColor(0xFFD5DFEC.toInt())
@@ -1602,7 +1618,7 @@ internal class FloatingTranslatorOverlay(
         }
         originalTextView = origTv
 
-        val transTv = TextView(activity).apply {
+        val transTv = SubtitleTextView(activity).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, config.overlayFontSizeSp.toFloat())
             setLineSpacing(0f, 1.22f)
@@ -1664,14 +1680,8 @@ internal class FloatingTranslatorOverlay(
             setImageResource(iconRes)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = desc
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(0x28FFFFFF)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(24)).apply {
-                marginStart = dp(6)
-            }
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
             setOnClickListener { onClick() }
         }
     }

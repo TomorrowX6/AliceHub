@@ -1,0 +1,13 @@
+<resources>
+    <string name="subtitle_advanced">詳細設定</string>
+    <string name="subtitle_collapse">詳細設定を閉じる</string>
+    <string name="subtitle_cinema">シネマ</string>
+    <string name="subtitle_bilingual">対訳</string>
+    <string name="subtitle_minimal">シンプル</string>
+    <string name="subtitle_bold">太字</string>
+    <string name="subtitle_outline">縁取り</string>
+    <string name="subtitle_center">中央揃え</string>
+    <string name="subtitle_transparent">背景を透明にする</string>
+    <string name="subtitle_restore">ロック解除後に字幕を長押しするか、ゲームメニューからツールバーを戻せます。</string>
+    <string name="subtitle_sample">桜の木の下でまた会おう。</string>
+</resources>
