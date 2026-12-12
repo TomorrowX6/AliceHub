@@ -376,12 +376,24 @@ internal class FloatingTranslatorOverlay(
         isDestroyed = false
     }
 
+    // A revision also changes on a drag, lock or appearance edit. Only changes to
+    // the translation session invalidate active requests and dialogue history.
+    private fun AiTranslateConfig.EffectiveConfig.sameTranslationAs(other: AiTranslateConfig.EffectiveConfig): Boolean =
+        this === other || (
+            gameKey == other.gameKey && enabled == other.enabled && displayMode == other.displayMode &&
+                apiBaseUrl == other.apiBaseUrl && apiKey == other.apiKey && model == other.model &&
+                sourceLanguage == other.sourceLanguage && targetLanguage == other.targetLanguage &&
+                glossary == other.glossary && customPrompt == other.customPrompt &&
+                contextTurns == other.contextTurns && timeoutSeconds == other.timeoutSeconds &&
+                temperature == other.temperature && prefetchCount == other.prefetchCount
+            )
+
     fun reloadConfigAndSync() {
         if (isDestroyed) return
         val gameKey = activity.currentAiTranslateGameKey()
         val next = AiTranslateConfig.load(activity).effectiveForGame(gameKey)
         val prevEnabled = config.enabled
-        val changed = next != config
+        val changed = !next.sameTranslationAs(config)
         config = next
         if (changed || !next.enabled) cancelInFlight()
         if (changed) {
@@ -754,7 +766,7 @@ internal class FloatingTranslatorOverlay(
 
     private fun isInjectActive(cfg: AiTranslateConfig.EffectiveConfig): Boolean =
         !isDestroyed && isResumed && !isPausedByUser && cfg.enabled && cfg.isInjectMode &&
-            config == cfg && cache?.invalidated != true
+            config.sameTranslationAs(cfg) && cache?.invalidated != true
 
     private fun ownsSlot(key: String, slot: PendingSlot): Boolean =
         !slot.completed && inFlightSlots[key] === slot

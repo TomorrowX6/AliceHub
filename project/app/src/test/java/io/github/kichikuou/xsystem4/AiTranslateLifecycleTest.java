@@ -38,6 +38,7 @@ import static org.junit.Assert.*;
 public class AiTranslateLifecycleTest {
     private static final String GAME = "translation-lifecycle";
     private final AtomicInteger requests = new AtomicInteger();
+    private volatile CountDownLatch allowResponse = new CountDownLatch(0);
     private ServerSocket server;
     private Thread responder;
     private XSystem4Activity activity;
@@ -72,12 +73,16 @@ public class AiTranslateLifecycleTest {
                 }
                 for (int i = 0; i < length && in.read() != -1; i++) { /* consume request */ }
                 boolean first = requests.incrementAndGet() == 1;
+                if (!allowResponse.await(5, TimeUnit.SECONDS)) return;
                 byte[] body = (first ? "{\"choices\":[{\"message\":{\"content\":\"辛苦你了。\"}}]}"
                         : "{\"error\":\"verification failed\"}").getBytes(StandardCharsets.UTF_8);
                 String header = "HTTP/1.1 " + (first ? "200 OK" : "500 Server Error")
                         + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
                 socket.getOutputStream().write(header.getBytes(StandardCharsets.US_ASCII));
                 socket.getOutputStream().write(body);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
             } catch (IOException ignored) {
                 // Pausing the overlay may disconnect a request before its reply.
             }
@@ -98,6 +103,7 @@ public class AiTranslateLifecycleTest {
     }
 
     @After public void teardown() throws Exception {
+        allowResponse.countDown();
         if (overlay != null) overlay.destroy();
         if (server != null) server.close();
         if (responder != null) responder.join(1000);
@@ -221,6 +227,33 @@ public class AiTranslateLifecycleTest {
     private void capture(String line) {
         ReflectionHelpers.callInstanceMethod(overlay, "handleUtterance",
                 ClassParameter.from(String.class, line), ClassParameter.from(boolean.class, false));
+    }
+
+    @Test public void appearanceUpdatesKeepPendingSubtitleAndPreviousDialogue() {
+        allowResponse = new CountDownLatch(1);
+        configure(AiTranslateConfig.MODE_OVERLAY, 4);
+        overlay.attach(true);
+        seed("こんにちは", "你好");
+        capture("こんにちは");
+        capture("次の台詞");
+        Object job = ReflectionHelpers.getField(overlay, "activeJob");
+        assertNotNull(job);
+        java.util.Collection<?> history = ReflectionHelpers.getField(overlay, "recentContext");
+        assertEquals(1, history.size());
+
+        AiTranslateConfig.INSTANCE.updateOverlayTransparent(activity, false);
+        overlay.reloadConfigAndSync();
+        AiTranslateConfig.INSTANCE.updateOverlayLocked(activity, true);
+        overlay.reloadConfigAndSync();
+        AiTranslateConfig.INSTANCE.updateOverlayPosition(activity, 0.35f, 0.6f);
+        overlay.reloadConfigAndSync();
+        assertSame(job, ReflectionHelpers.getField(overlay, "activeJob"));
+        assertEquals(1, history.size());
+
+        AiTranslateConfig.INSTANCE.updateDisplayModeForGame(activity, GAME, AiTranslateConfig.MODE_INJECT);
+        overlay.reloadConfigAndSync();
+        assertNull(ReflectionHelpers.getField(overlay, "activeJob"));
+        assertTrue(history.isEmpty());
     }
 
     @Test public void transparentSubtitlesReplaceOldTextAndResumeInterruptedLine() {
