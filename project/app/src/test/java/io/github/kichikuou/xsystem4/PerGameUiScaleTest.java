@@ -284,6 +284,20 @@ public class PerGameUiScaleTest {
             assertNotNull(badge);
             assertEquals(View.GONE, badge.getVisibility());
 
+            // The menu shortcuts apply immediately, while the detailed slider still previews.
+            overlay.openMainMenu();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog shortcuts = ShadowAlertDialog.getLatestAlertDialog();
+            Button quickSpeed = findButtonWithText(shortcuts.getWindow().getDecorView(), "2x");
+            assertNotNull(quickSpeed);
+            quickSpeed.performClick();
+            assertFalse(shortcuts.isShowing());
+            assertEquals("2x", badge.getText().toString());
+            overlay.openMainMenu();
+            AlertDialog resetMenu = ShadowAlertDialog.getLatestAlertDialog();
+            findButtonWithText(resetMenu.getWindow().getDecorView(), "1x").performClick();
+            assertEquals(View.GONE, badge.getVisibility());
+
             // 1. Floating main menu lists Game Speed as the first entry
             overlay.openMainMenu();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
