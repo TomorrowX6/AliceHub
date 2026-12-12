@@ -12271,5 +12271,6 @@ object GameCatalog {
             putExtra(XSystem4Activity.EXTRA_GAME_FONT, gameFont.orEmpty())
         }
         context.startActivity(i)
+        AppSettings.recordGameLaunch(context, gameRoot)
     }
 }

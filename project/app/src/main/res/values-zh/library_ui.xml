@@ -1,0 +1,8 @@
+<resources>
+    <string name="hub_expand">启动设置</string>
+    <string name="hub_collapse">收起启动设置</string>
+    <string name="library_grid">网格视图</string>
+    <string name="library_list">列表视图</string>
+    <string name="library_engine">引擎</string>
+    <string name="library_recent">最近游玩</string>
+</resources>

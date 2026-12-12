@@ -3,7 +3,6 @@ package io.github.kichikuou.xsystem4
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
@@ -122,6 +121,18 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
             (cur != null && gameList.isInstallingInto(cur))
     }
 
+    private var launchSettingsExpanded = false
+
+    private fun renderLaunchSettings() {
+        val toggle = findViewById<Button>(R.id.hub_advanced_toggle)
+        val available = findViewById<View>(R.id.hub_linked_path_row).visibility == View.VISIBLE ||
+            findViewById<View>(R.id.hub_text_encoding_row).visibility == View.VISIBLE
+        toggle.visibility = if (available) View.VISIBLE else View.GONE
+        toggle.setText(if (launchSettingsExpanded) R.string.hub_collapse else R.string.hub_expand)
+        findViewById<View>(R.id.hub_advanced).visibility =
+            if (available && launchSettingsExpanded) View.VISIBLE else View.GONE
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.clearLegacyDownloadRoutePref(this)
@@ -131,6 +142,11 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         findViewById<View>(R.id.hub_install_card).clipToOutline = true
         findViewById<View>(R.id.hub_tools_card).clipToOutline = true
 
+        launchSettingsExpanded = savedInstanceState?.getBoolean("launchSettingsExpanded") == true
+        findViewById<Button>(R.id.hub_advanced_toggle).setOnClickListener {
+            launchSettingsExpanded = !launchSettingsExpanded
+            renderLaunchSettings()
+        }
         gameId = savedInstanceState?.getString(STATE_HUB_GAME_ID)?.takeIf { it.isNotBlank() }
             ?: intent.getStringExtra(EXTRA_GAME_ID)?.takeIf { it.isNotBlank() }
             ?: GameCatalog.ID_RANCE10
@@ -176,6 +192,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("launchSettingsExpanded", launchSettingsExpanded)
         outState.putString(STATE_HUB_GAME_ID, gameId)
         outState.putBoolean(STATE_PENDING_LINK_PERMISSION, pendingLinkAfterStoragePermission)
         selectedPath?.takeIf { it.isNotBlank() }?.let {
@@ -555,21 +572,19 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         UiKit.styleChip(statusView, statusTone, dot = true)
 
         val playBtn = findViewById<Button>(R.id.btn_hub_play)
-        playBtn.setTextColor(Color.WHITE)
-        if (curItem != null) {
+        if (curItem == null) {
+            UiKit.styleTonalAccentButton(playBtn, descriptor.accentColor)
             playBtn.text = UiKit.iconLabel(
-                this, R.drawable.ic_play_arrow, Color.WHITE,
+                this, R.drawable.ic_download, playBtn.currentTextColor, getString(R.string.hub_btn_install_first)
+            )
+        } else {
+            val foreground = UiKit.contrastOn(descriptor.accentColor)
+            playBtn.setTextColor(foreground)
+            playBtn.text = UiKit.iconLabel(
+                this, R.drawable.ic_play_arrow, foreground,
                 getString(if (isRunning) R.string.hub_btn_resume_game else R.string.hub_btn_start_game)
             )
             playBtn.background = UiKit.accentButtonBackground(this, descriptor.accentColor, 18f)
-        } else {
-            playBtn.text = UiKit.iconLabel(
-                this, R.drawable.ic_download, Color.WHITE,
-                getString(R.string.hub_btn_install_first)
-            )
-            playBtn.background = UiKit.accentButtonBackground(
-                this, UiKit.withAlpha(descriptor.accentColor, 215), 18f
-            )
         }
     }
 
@@ -669,6 +684,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
             encodingValue.text = ""
         }
 
+        renderLaunchSettings()
         val onlineBtn = findViewById<Button>(R.id.btn_hub_online_install)
         val localBtn = findViewById<Button>(R.id.btn_hub_local_install)
         val modMgrBtn = findViewById<Button>(R.id.btn_hub_mod_manager)
@@ -707,12 +723,17 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         fontBtn.visibility = if (isLegacySystem3) View.GONE else View.VISIBLE
         aiTranslateBtn.visibility = View.VISIBLE
         aiTranslateBtn.text = getString(R.string.action_ai_translate)
-        UiKit.styleActionRow(findViewById(R.id.btn_hub_save_manager), R.drawable.ic_save, rowAccent)
-        UiKit.styleActionRow(fontBtn, R.drawable.ic_font, rowAccent)
-        UiKit.styleActionRow(aiTranslateBtn, R.drawable.ic_language, rowAccent)
-        UiKit.styleActionRow(modBtn, R.drawable.ic_tune, rowAccent)
-        UiKit.styleActionRow(padBtn, R.drawable.ic_gamepad, rowAccent)
-        UiKit.styleActionRow(findViewById(R.id.btn_hub_touch_guide), R.drawable.ic_touch_guide, rowAccent)
+        fun tool(button: Button, icon: Int) {
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                null, UiKit.tonalIcon(this, icon, rowAccent), null, null
+            )
+        }
+        tool(findViewById(R.id.btn_hub_save_manager), R.drawable.ic_save)
+        tool(fontBtn, R.drawable.ic_font)
+        tool(aiTranslateBtn, R.drawable.ic_language)
+        tool(modBtn, R.drawable.ic_tune)
+        tool(padBtn, R.drawable.ic_gamepad)
+        tool(findViewById(R.id.btn_hub_touch_guide), R.drawable.ic_touch_guide)
 
         // Run filesystem directory probes (boot entries, uncensored patch, exact launch target)
         // off the UI thread with a generation token to discard stale results.

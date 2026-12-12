@@ -1,0 +1,32 @@
+<resources>
+    <style name="Widget.Launcher.Button.Modifier">
+        <item name="android:textColor">@color/mod_action_label</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingVertical">10dp</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:maxLines">3</item>
+    </style>
+
+    <style name="Widget.Launcher.Button.Tool">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:textColor">@color/ui_text_primary</item>
+        <item name="android:paddingStart">3dp</item>
+        <item name="android:paddingEnd">3dp</item>
+        <item name="android:drawablePadding">5dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:maxLines">3</item>
+        <item name="android:minHeight">82dp</item>
+    </style>
+
+    <string name="hub_expand">Launch settings</string>
+    <string name="hub_collapse">Hide launch settings</string>
+    <string name="library_grid">Grid view</string>
+    <string name="library_list">List view</string>
+    <string name="library_engine">Engine</string>
+    <string name="library_recent">Recently played</string>
+</resources>

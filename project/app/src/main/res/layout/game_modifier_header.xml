@@ -94,26 +94,25 @@
                 android:checked="true" />
         </LinearLayout>
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="6dp"
-            android:background="@color/ui_divider" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:baselineAligned="false"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_mod_full_unlock"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="4dp"
@@ -122,7 +121,7 @@
 
             <Button
                 android:id="@+id/btn_mod_global_save"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="4dp"
@@ -135,13 +134,11 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:baselineAligned="false"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_mod_floating_cfg"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="4dp"
@@ -150,7 +147,7 @@
 
             <Button
                 android:id="@+id/btn_mod_switch_dir"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="4dp"
@@ -163,13 +160,11 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:baselineAligned="false"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_mod_font_size"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="4dp"
@@ -178,7 +173,7 @@
 
             <Button
                 android:id="@+id/btn_mod_scrollbar"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="4dp"
@@ -190,13 +185,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_mod_gamepad"
-                style="@style/Widget.Launcher.Button"
+                style="@style/Widget.Launcher.Button.Modifier"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_gamepad" />

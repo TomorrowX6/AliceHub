@@ -511,6 +511,18 @@ object AppSettings {
         prefs(context).edit().putString(KEY_DEFAULT_HOME_FILTER, filter.key).apply()
     }
 
+    fun showLibraryGrid(context: Context) = prefs(context).getBoolean("library_grid", false)
+
+    fun setLibraryGrid(context: Context, grid: Boolean) {
+        prefs(context).edit().putBoolean("library_grid", grid).apply()
+    }
+
+    fun recentGameRoot(context: Context): String? = prefs(context).getString("recent_game_root", null)
+
+    fun recordGameLaunch(context: Context, root: String) {
+        prefs(context).edit().putString("recent_game_root", root).apply()
+    }
+
     fun getFavoriteGameIds(context: Context): Set<String> {
         val raw = try {
             prefs(context).getStringSet(KEY_FAVORITE_GAME_IDS, null)

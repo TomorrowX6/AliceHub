@@ -198,9 +198,19 @@ public class MonetThemeAndSettingsTest {
             int gameAccent = GameCatalog.INSTANCE.descriptorFor(activity, GameCatalog.ID_RANCE02, null).getAccentColor();
             int expectedAccent = UiKit.INSTANCE.accentOnSurface(activity, gameAccent);
 
-            // Header action buttons follow Rance02 accent
-            assertEquals(expectedAccent, ((Button) activity.findViewById(R.id.btn_mod_floating_cfg)).getCurrentTextColor());
-            assertEquals(expectedAccent, ((Button) activity.findViewById(R.id.btn_mod_switch_dir)).getCurrentTextColor());
+            // Neutral actions carry the game color on their icons. Filled labels must
+            // match the tint of the actual button container, including in night mode.
+            Button locks = activity.findViewById(R.id.btn_mod_floating_cfg);
+            assertNotNull(locks.getCompoundDrawablesRelative()[0]);
+            assertEquals(expectedAccent, locks.getCompoundDrawableTintList().getDefaultColor());
+            assertEquals(activity.getColor(R.color.ui_text_primary), locks.getCurrentTextColor());
+            Button directory = activity.findViewById(R.id.btn_mod_switch_dir);
+            android.graphics.drawable.RippleDrawable ripple =
+                    (android.graphics.drawable.RippleDrawable) directory.getBackground();
+            android.graphics.drawable.GradientDrawable fill =
+                    (android.graphics.drawable.GradientDrawable) ripple.getDrawable(0).getCurrent();
+            int tonalInk = UiKit.INSTANCE.readableAccent(gameAccent, fill.getColor().getDefaultColor());
+            assertEquals(tonalInk, directory.getCurrentTextColor());
 
             // 1. Font size dialog: SeekBar, preset/step buttons, and dialog action buttons follow Rance02 accent
             activity.findViewById(R.id.btn_mod_font_size).performClick();
@@ -215,10 +225,10 @@ public class MonetThemeAndSettingsTest {
             assertEquals(expectedAccent, fontSeek.getThumbTintList().getDefaultColor());
             Button stepMinus = findButtonWithText(fontDialog.getWindow().getDecorView(), "-5%");
             assertNotNull(stepMinus);
-            assertEquals(expectedAccent, stepMinus.getCurrentTextColor());
+            assertEquals(tonalInk, stepMinus.getCurrentTextColor());
             Button preset100 = findButtonWithText(fontDialog.getWindow().getDecorView(), "100%");
             assertNotNull(preset100);
-            assertEquals(expectedAccent, preset100.getCurrentTextColor());
+            assertEquals(tonalInk, preset100.getCurrentTextColor());
             fontDialog.dismiss();
 
             // 2. Scrollbar dialog follows Rance02 accent
@@ -232,7 +242,7 @@ public class MonetThemeAndSettingsTest {
             assertEquals(expectedAccent, sbSeek.getProgressTintList().getDefaultColor());
             Button preset200 = findButtonWithText(sbDialog.getWindow().getDecorView(), "200%");
             assertNotNull(preset200);
-            assertEquals(expectedAccent, preset200.getCurrentTextColor());
+            assertEquals(tonalInk, preset200.getCurrentTextColor());
             sbDialog.dismiss();
 
             // 3. Live locks dialog: action buttons and multi-choice checkmarks follow Rance02 accent

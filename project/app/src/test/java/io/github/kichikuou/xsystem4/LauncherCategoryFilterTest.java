@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.os.Looper;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.GridView;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -120,6 +121,69 @@ public class LauncherCategoryFilterTest {
         assertTrue(new File(sys4Dir, "Custom.ain").createNewFile());
         Item sys4Item = new Item("custom_sys4", sys4Dir, root, null, null, null);
         assertEquals(GameEngine.SYSTEM4, GameCatalog.resolveEngine(customDesc, sys4Item));
+    }
+
+    @Test
+    public void gridKeepsFirstGameBelowVisibleSectionHeader() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        for (String id : GameCatalog.builtInSelectOrder().subList(0, 12)) {
+            AppSettings.INSTANCE.setGameFavorite(host, id, true);
+        }
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            LauncherActivity launcher = controller.get();
+            ListView list = launcher.findViewById(R.id.list);
+            int width = View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY);
+            int height = View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY);
+            list.measure(width, height);
+            list.layout(0, 0, 720, 900);
+            // The section header is not selectable. Scroll until it is the top row.
+            while (list.getFirstVisiblePosition() < 13) {
+                int first = list.getFirstVisiblePosition();
+                list.scrollListBy(list.getChildAt(1).getTop() - list.getPaddingTop() + 1);
+                assertTrue(list.getFirstVisiblePosition() > first);
+            }
+            assertEquals(13, list.getFirstVisiblePosition());
+            assertFalse(list.getItemAtPosition(13) instanceof GameSelectEntry);
+            Object firstGame = list.getItemAtPosition(14);
+
+            launcher.findViewById(R.id.library_layout_toggle).performClick();
+            GridView grid = launcher.findViewById(R.id.library_grid);
+            grid.measure(width, height);
+            grid.layout(0, 0, 720, 900);
+            assertTrue(grid.getFirstVisiblePosition() > 0);
+            assertTrue(grid.getFirstVisiblePosition() <= 12 && grid.getLastVisiblePosition() >= 12);
+            assertEquals(firstGame, grid.getItemAtPosition(12));
+        }
+    }
+
+    @Test
+    public void gridSharesFiltersAndFavoritesWithoutSectionHeaders() {
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            LauncherActivity launcher = controller.get();
+            AppSettings.INSTANCE.setGameFavorite(launcher, GameCatalog.ID_RANCE10, true);
+            View toggle = launcher.findViewById(R.id.library_layout_toggle);
+            GridView grid = launcher.findViewById(R.id.library_grid);
+            ListView list = launcher.findViewById(R.id.list);
+            toggle.performClick();
+            assertTrue(AppSettings.INSTANCE.showLibraryGrid(launcher));
+            assertEquals(View.GONE, list.getVisibility());
+            assertEquals(View.VISIBLE, grid.getVisibility());
+            assertEquals(GameCatalog.builtInSelectOrder().size(), grid.getCount());
+            ListAdapter adapter = grid.getAdapter();
+            View tile = adapter.getView(0, null, grid);
+            assertEquals(View.VISIBLE, tile.findViewById(R.id.tile_favorite).getVisibility());
+            tile = adapter.getView(1, tile, grid);
+            assertEquals(View.GONE, tile.findViewById(R.id.tile_favorite).getVisibility());
+            launcher.findViewById(R.id.filter_chip_engine).performClick();
+            launcher.findViewById(R.id.filter_chip_system35).performClick();
+            assertEquals(53, grid.getCount());
+            toggle.performClick();
+            assertFalse(AppSettings.INSTANCE.showLibraryGrid(launcher));
+            assertEquals(53, list.getCount());
+            assertEquals(View.VISIBLE, list.getVisibility());
+        }
     }
 
     @Test

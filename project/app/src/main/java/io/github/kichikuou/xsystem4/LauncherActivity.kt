@@ -24,6 +24,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import android.widget.AdapterView
+import android.widget.GridView
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -98,7 +100,8 @@ private class GameSelectAdapter(
         val icon: ImageView,
         val title: TextView,
         val badge: TextView,
-        val translationBadge: TextView
+        val translationBadge: TextView,
+        val star: ImageView?
     ) {
         var boundAccent: Int = 0
         var boundNight: Boolean? = null
@@ -113,7 +116,25 @@ private class GameSelectAdapter(
     private var allRows: List<BoundRow> = buildRows(GameCatalog.buildSelectEntries(activity, gameList))
     private var filterQuery: String = ""
     private var categoryFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
-    private var displayItems: List<AdapterItem> = buildDisplayItems(allRows, AppSettings.getFavoriteGameIds(context))
+    private var favorites = AppSettings.getFavoriteGameIds(context)
+    var gridMode = AppSettings.showLibraryGrid(context)
+        private set
+    private var displayItems: List<AdapterItem> = buildDisplayItems(allRows, favorites)
+
+    fun toggleLayout() {
+        gridMode = !gridMode
+        AppSettings.setLibraryGrid(context, gridMode)
+        applyFilter()
+    }
+
+    fun recentGame(): Pair<GameSelectEntry, Item>? {
+        val root = runningRoot ?: AppSettings.recentGameRoot(context) ?: return null
+        for (row in allRows) {
+            val item = row.entry.items.firstOrNull { it.path.path == root } ?: continue
+            if (item.error == null && item.savedir != null) return row.entry to item
+        }
+        return null
+    }
 
     fun updateGameList(newGameList: GameList, runningGameRoot: String? = GameCatalog.getRunningGameRoot(context)) {
         gameList = newGameList
@@ -219,6 +240,7 @@ private class GameSelectAdapter(
                     matchesQuery(it.entry, filterQuery)
             }
         }
+        favorites = favoriteIds
         displayItems = buildDisplayItems(filtered, favoriteIds)
         notifyDataSetChanged()
     }
@@ -232,6 +254,7 @@ private class GameSelectAdapter(
         if (favRows.isEmpty()) {
             return filtered.map { AdapterItem.GameRow(it) }
         }
+        if (gridMode) return (favRows + otherRows).map { AdapterItem.GameRow(it) }
         val built = ArrayList<AdapterItem>(filtered.size + 2)
         built.add(AdapterItem.SectionHeader(R.string.launcher_section_favorites, favRows.size, isFavorites = true))
         for (row in favRows) {
@@ -482,14 +505,16 @@ private class GameSelectAdapter(
                     view = convertView
                     holder = view.tag as RowViewHolder
                 } else {
-                    view = inflater.inflate(R.layout.launcher_item, parent, false)
+                    val layout = if (gridMode) R.layout.launcher_tile else R.layout.launcher_item
+                    view = inflater.inflate(layout, parent, false)
                     holder = RowViewHolder(
                         card = view.findViewById(R.id.card_container),
                         iconFrame = view.findViewById(R.id.icon_frame),
                         icon = view.findViewById(R.id.icon),
                         title = view.findViewById(R.id.title),
                         badge = view.findViewById(R.id.status_badge),
-                        translationBadge = view.findViewById(R.id.translation_badge)
+                        translationBadge = view.findViewById(R.id.translation_badge),
+                        star = view.findViewById(R.id.tile_favorite)
                     )
                     view.tag = holder
                 }
@@ -499,6 +524,7 @@ private class GameSelectAdapter(
                     holder.card.background = UiKit.accentCard(
                         context, desc.accentColor, R.dimen.ui_radius_card, clickable = true
                     )
+                    holder.star?.setColorFilter(UiKit.accentOnSurface(context, desc.accentColor))
                     holder.boundAccent = desc.accentColor
                 }
 
@@ -513,6 +539,10 @@ private class GameSelectAdapter(
                     holder.boundIconKey = row.iconKey
                 }
 
+                holder.star?.let {
+                    it.visibility = if (desc.id in favorites) View.VISIBLE else View.GONE
+                    holder.iconFrame.alpha = if (primary == null) 0.60f else 1f
+                }
                 if (holder.title.text != desc.title) {
                     holder.title.text = desc.title
                 }
@@ -607,6 +637,9 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
     private lateinit var gameList: GameList
     private lateinit var adapter: GameSelectAdapter
     private lateinit var listView: ListView
+    private lateinit var gridView: GridView
+    private val engines = setOf(LauncherHomeFilter.SYSTEM4, LauncherHomeFilter.SYSTEM35, LauncherHomeFilter.SYSTEM13)
+    private var enginesExpanded = false
     private lateinit var searchBarContainer: View
     private lateinit var searchInput: EditText
     private lateinit var searchEmptyView: TextView
@@ -664,6 +697,11 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
 
     private fun bindFilterChipViews() {
         filterScrollView = findViewById(R.id.engine_filter_scroll)
+        findViewById<TextView>(R.id.filter_chip_engine).setOnClickListener {
+            enginesExpanded = !enginesExpanded
+            renderFilterChips()
+            if (enginesExpanded) filterScrollView.post { filterScrollView.fullScroll(View.FOCUS_RIGHT) }
+        }
         filterChips = linkedMapOf(
             LauncherHomeFilter.ALL to findViewById(R.id.filter_chip_all),
             LauncherHomeFilter.FAVORITES to findViewById(R.id.filter_chip_favorites),
@@ -676,13 +714,22 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
 
     private fun renderFilterChips() {
         for ((filter, chip) in filterChips) {
+            if (filter in engines) chip.visibility = if (enginesExpanded) View.VISIBLE else View.GONE
             UiKit.styleFilterChip(chip, filter == activeFilter)
+        }
+        findViewById<TextView>(R.id.filter_chip_engine).apply {
+            val engine = activeFilter in engines && !enginesExpanded
+            val label = if (engine) filterChips.getValue(activeFilter).text else getString(R.string.library_engine)
+            text = label.toString() + if (enginesExpanded) "  ▴" else "  ▾"
+            UiKit.styleFilterChip(this, engine)
         }
     }
 
     private fun scrollSelectedFilterChipIntoView() {
         if (!::filterScrollView.isInitialized) return
-        val chip = filterChips[activeFilter] ?: return
+        val chip = if (!enginesExpanded && activeFilter in engines) {
+            findViewById<TextView>(R.id.filter_chip_engine)
+        } else filterChips[activeFilter] ?: return
         filterScrollView.post {
             val targetX = (chip.left - (filterScrollView.width - chip.width) / 2).coerceAtLeast(0)
             filterScrollView.smoothScrollTo(targetX, 0)
@@ -691,11 +738,12 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
 
     private fun selectCategoryFilter(filter: LauncherHomeFilter, scrollChip: Boolean = false) {
         activeFilter = filter
+        enginesExpanded = false
         renderFilterChips()
         if (::adapter.isInitialized) {
             adapter.setCategoryFilter(filter)
             if (::listView.isInitialized) {
-                listView.setSelection(0)
+                if (adapter.gridMode) gridView.setSelection(0) else listView.setSelection(0)
             }
             updateSearchEmptyState()
         }
@@ -731,6 +779,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         searchInput = findViewById(R.id.search_input)
         searchEmptyView = findViewById(R.id.search_empty_view)
         listView = findViewById(R.id.list)
+        gridView = findViewById(R.id.library_grid)
         UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_search, getString(R.string.search_empty))
 
         searchInput.addTextChangedListener(object : TextWatcher {
@@ -777,9 +826,27 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             onImportOtherGameClicked()
         }
 
-        listView.adapter = adapter
+        bindLibraryLayout()
+        findViewById<ImageButton>(R.id.library_layout_toggle).setOnClickListener {
+            val first = if (adapter.gridMode) gridView.firstVisiblePosition else listView.firstVisiblePosition
+            // Section labels have no equivalent tile. Keep the first game below the label in view.
+            val anchor = (first until adapter.count).firstNotNullOfOrNull { position ->
+                adapter.getGameEntry(position)?.descriptor?.id
+            }
+            listView.adapter = null
+            gridView.adapter = null
+            adapter.toggleLayout()
+            bindLibraryLayout()
+            updateSearchEmptyState()
+            if (anchor != null) {
+                val position = (0 until adapter.count).firstOrNull { adapter.getGameEntry(it)?.descriptor?.id == anchor }
+                if (position != null) {
+                    if (adapter.gridMode) gridView.setSelection(position) else listView.setSelection(position)
+                }
+            }
+        }
         for ((filter, chip) in filterChips) {
-            chip.setOnClickListener { selectCategoryFilter(filter) }
+            chip.setOnClickListener { selectCategoryFilter(filter, scrollChip = true) }
         }
         adapter.setCategoryFilter(activeFilter)
         renderFilterChips()
@@ -787,8 +854,8 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         if (activeFilter != LauncherHomeFilter.ALL) {
             scrollSelectedFilterChipIntoView()
         }
-        listView.setOnItemClickListener { _, _, pos, _ ->
-            val entry = adapter.getGameEntry(pos) ?: return@setOnItemClickListener
+        val openEntry = AdapterView.OnItemClickListener { _, _, pos, _ ->
+            val entry = adapter.getGameEntry(pos) ?: return@OnItemClickListener
             val explicitPath = if (!GameCatalog.isBuiltInGameId(entry.descriptor.id)) {
                 entry.primaryItem?.path?.path
             } else {
@@ -800,6 +867,9 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
                 restoreInstallDialog = gameList.isInstallingForGame(entry.descriptor.id)
             )
         }
+
+        listView.onItemClickListener = openEntry
+        gridView.onItemClickListener = openEntry
 
         if (savedInstanceState != null) {
             val savedVisible = savedInstanceState.getBoolean(STATE_SEARCH_VISIBLE, false)
@@ -899,6 +969,47 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         updateSearchEmptyState()
     }
 
+    private fun bindLibraryLayout() {
+        val grid = adapter.gridMode
+        if (grid) gridView.adapter = adapter else listView.adapter = adapter
+        findViewById<ImageButton>(R.id.library_layout_toggle).apply {
+            setImageResource(if (grid) R.drawable.ic_view_list else R.drawable.ic_view_grid)
+            contentDescription = getString(if (grid) R.string.library_list else R.string.library_grid)
+        }
+    }
+
+    private fun renderRecentGame() {
+        val card = findViewById<View>(R.id.library_recent)
+        card.visibility = View.GONE
+        if (activeFilter != LauncherHomeFilter.ALL || searchBarContainer.visibility == View.VISIBLE ||
+            resources.configuration.screenHeightDp < 540 || gameList.installState is InstallState.Installing
+        ) return
+        val (entry, item) = adapter.recentGame() ?: return
+        val accent = entry.descriptor.accentColor
+        card.visibility = View.VISIBLE
+        card.background = UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = true)
+        card.findViewById<TextView>(R.id.recent_title).text = entry.descriptor.title
+        val running = lastRenderedRunningRoot == item.path.path
+        card.findViewById<TextView>(R.id.recent_label).setText(
+            if (running) R.string.game_status_running else R.string.library_recent
+        )
+        card.setOnClickListener { openGameHub(entry.descriptor.id, item.path.path) }
+        card.findViewById<ImageButton>(R.id.recent_play).apply {
+            background = UiKit.accentButtonBackground(context, accent, 26f)
+            setColorFilter(UiKit.contrastOn(accent))
+            contentDescription = getString(if (running) R.string.hub_btn_resume_game else R.string.hub_btn_start_game)
+            setOnClickListener {
+                if (gameList.installState is InstallState.Installing || gameList.isRestoringMod ||
+                    UncensoredPatchManager.isAnyDownloading()
+                ) {
+                    openGameHub(entry.descriptor.id, item.path.path)
+                } else {
+                    GameCatalog.launchGameItem(this@LauncherActivity, item)
+                }
+            }
+        }
+    }
+
     private fun updateSearchEmptyState() {
         val showEmpty = adapter.count == 0 && (adapter.hasQuery() || activeFilter != LauncherHomeFilter.ALL)
         if (showEmpty) {
@@ -914,7 +1025,9 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             }
         }
         searchEmptyView.visibility = if (showEmpty) View.VISIBLE else View.GONE
-        listView.visibility = if (showEmpty) View.GONE else View.VISIBLE
+        listView.visibility = if (showEmpty || adapter.gridMode) View.GONE else View.VISIBLE
+        gridView.visibility = if (showEmpty || !adapter.gridMode) View.GONE else View.VISIBLE
+        renderRecentGame()
     }
 
     private fun cancelPendingSearchDebounce() {
@@ -935,6 +1048,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
     private fun setSearchVisible(visible: Boolean) {
         if (visible) {
             searchBarContainer.visibility = View.VISIBLE
+            renderRecentGame()
             syncSearchBackCallback(true)
             searchInput.requestFocus()
             searchInput.post {
@@ -1211,6 +1325,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
                 renderFilterChips()
             }
             renderInstallState(gameList.installState)
+            renderRecentGame()
         }
         gameList.syncFromDiskAsync {
             if (!isFinishing && !isDestroyed) {
