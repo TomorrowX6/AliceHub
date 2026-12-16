@@ -2923,9 +2923,9 @@ static void parts_release_internal(int parts_no, bool detach_activity)
 		if (reparent) {
 			TAILQ_INSERT_TAIL(&reparent->children, child, child_list_entry);
 			parts_mark_subtree_dirty(reparent);
-			parts_component_dirty(child);
 			parts_component_dirty(reparent);
 		}
+		parts_component_dirty(child);
 	}
 	if (parts->parent) {
 		struct parts *old_parent = parts->parent;
