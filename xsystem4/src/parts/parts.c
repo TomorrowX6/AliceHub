@@ -242,6 +242,7 @@ struct parts *parts_get(int parts_no)
 		if (parent) {
 			parts->parent = parent;
 			TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
+			parts_mark_subtree_dirty(parent);
 			parts_component_dirty(parts);
 		}
 	}
@@ -2921,6 +2922,7 @@ static void parts_release_internal(int parts_no, bool detach_activity)
 		child->parent = reparent;
 		if (reparent) {
 			TAILQ_INSERT_TAIL(&reparent->children, child, child_list_entry);
+			parts_mark_subtree_dirty(reparent);
 			parts_component_dirty(child);
 			parts_component_dirty(reparent);
 		}
@@ -3261,6 +3263,7 @@ void PE_UpdateComponent(possibly_unused int passed_time)
 				}
 				parts->parent = parent;
 				TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
+				parts_mark_subtree_dirty(parent);
 				parts_mark_transform_dirty(parts);
 
 				// if parent is layout box, mark it dirty so that it can re-layout its children

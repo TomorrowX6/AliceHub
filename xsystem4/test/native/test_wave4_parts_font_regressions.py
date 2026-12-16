@@ -676,6 +676,22 @@ static void test_dirty_subtree_and_layout(void)
 	assert(fabsf(s_children[0]->committed_matrix[3][1] - 220.f) < 1e-4f);
 	parts_set_global_pos((Point){ 0, 0 });
 	PE_UpdateComponent(16);
+
+	// Attaching a newly-created (already subtree_dirty) child under an already-clean parent
+	// MUST propagate subtree_dirty up through the clean ancestor chain!
+	assert(!root->subtree_dirty && !dyn_box->subtree_dirty);
+	struct parts *late_child = parts_get(399);
+	assert(late_child->subtree_dirty);
+	late_child->parent = dyn_box;
+	TAILQ_INSERT_TAIL(&dyn_box->children, late_child, child_list_entry);
+	parts_mark_subtree_dirty(late_child);
+	assert(dyn_box->subtree_dirty && root->subtree_dirty);
+	parts_set_dims(late_child, &late_child->states[0].common, 25, 20);
+	PE_UpdateComponent(16);
+	assert(!root->subtree_dirty && !dyn_box->subtree_dirty && !late_child->subtree_dirty);
+	assert(fabsf(late_child->committed_matrix[3][0] - 80.f) < 1e-4f); // 50 + d2(30)
+	parts_release(399);
+	PE_UpdateComponent(16);
 	printf("PASS: dirty_subtree_and_layout\n");
 }
 

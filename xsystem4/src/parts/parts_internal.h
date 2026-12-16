@@ -788,7 +788,10 @@ static inline void parts_scrollbars_ensure_init(struct parts_context *ctx)
 
 static inline void parts_mark_subtree_dirty(struct parts *parts)
 {
-	for (struct parts *p = parts; p && !p->subtree_dirty; p = p->parent)
+	if (!parts)
+		return;
+	parts->subtree_dirty = true;
+	for (struct parts *p = parts->parent; p && !p->subtree_dirty; p = p->parent)
 		p->subtree_dirty = true;
 }
 
