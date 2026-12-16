@@ -603,6 +603,9 @@ static void parts_render_texture_deform(struct texture *texture, mat4 mw_transfo
 			&& !in_flat_render
 			&& !pass_flash_blend
 			&& quad_shader.program != 0
+			&& fabsf(sub_mw[0][2]) < 1e-6f
+			&& fabsf(sub_mw[1][2]) < 1e-6f
+			&& fabsf(sub_mw[3][2]) < 1e-6f
 			&& fabsf(sub_mw[0][3]) < 1e-6f
 			&& fabsf(sub_mw[1][3]) < 1e-6f
 			&& fabsf(sub_mw[3][3] - 1.0f) < 1e-6f);
