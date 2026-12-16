@@ -57,6 +57,9 @@ void parts_scrollbar_free(struct parts *parts)
 {
 	struct parts_scrollbar *s = parts->scrollbar;
 	if (!s) return;
+	if (parts_current)
+		parts_current->full_tree_dirty = true;
+	parts_engine_dirty();
 	if (parts->in_scrollbar_list && parts_current) {
 		parts_scrollbars_ensure_init(parts_current);
 		TAILQ_REMOVE(&parts_current->scrollbars, parts, scrollbar_list_entry);

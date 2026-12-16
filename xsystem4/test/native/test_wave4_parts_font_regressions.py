@@ -739,8 +739,11 @@ static void test_intrusive_scrollbar_list(void)
 	parts_scrollbar_update_links();
 	assert(PE_GetVScrollbarTotalSize(5001) == 800);
 
-	// Release 2 scrollbars -> intrusive list shrinks cleanly to 1
+	// Release 2 scrollbars -> intrusive list shrinks cleanly to 1 and linked component snaps back to y=100!
 	parts_release(5001);
+	assert(parts_current->full_tree_dirty == true);
+	PE_UpdateComponent(16);
+	assert(fabsf(linked->committed_matrix[3][1] - 100.f) < 1e-4f);
 	parts_release(5002);
 	sb_cnt = 0;
 	TAILQ_FOREACH(p, &parts_current->scrollbars, scrollbar_list_entry) {
