@@ -833,6 +833,31 @@ internal static class TranslationTests
             check(sseTruncThrew && cachedAfterSseTrunc == "" && finishOnlyResult == "完整译文",
                 "SSE requires [DONE] or finish_reason before caching/returning, rejecting truncated EOF streams");
 
+            // finish_reason="length" (token budget exhausted) MUST be rejected even when followed by [DONE]
+            using var sseLenHttp = new HttpClient(new StubHttpHandler((_, _, _) =>
+                ScriptedReadStream.CreateSseResponse(
+                [
+                    ("data: {\"choices\":[{\"delta\":{\"content\":\"被截断\"}}]}\n\n", 0),
+                    ("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n", 0),
+                    ("data: [DONE]\n\n", 0),
+                ], clock)));
+            var sseLenClient = new TranslationClient(
+                data, "sse-finish-length",
+                new TranslationSettings { Endpoint = "http://127.0.0.1:8080/v1", Model = "sse-len-model" },
+                game, "", sseLenHttp, clock);
+            bool sseLenThrew = false;
+            try
+            {
+                _ = await sseLenClient.TranslateStreamingAsync("超长台词", _ => { }, token);
+            }
+            catch (InvalidDataException)
+            {
+                sseLenThrew = true;
+            }
+            string cachedAfterLen = await sseLenClient.TranslateAsync("超长台词", cacheOnly: true, token);
+            check(sseLenThrew && cachedAfterLen == "",
+                "SSE finish_reason=length rejects truncated output instead of caching it");
+
             // Older in-flight 200 success MUST NOT cancel an active HTTP 429 Retry-After cooldown
             var overlapClock = new FakeTimeProvider();
             var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

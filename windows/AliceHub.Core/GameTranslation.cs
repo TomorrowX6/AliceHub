@@ -2625,10 +2625,16 @@ public sealed class TranslationClient
 
             JsonElement choice = choices[0];
             if (choice.TryGetProperty("finish_reason", out var finishReason) &&
-                finishReason.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrEmpty(finishReason.GetString()))
+                finishReason.ValueKind == JsonValueKind.String)
             {
-                completed = true;
+                string reason = finishReason.GetString() ?? "";
+                if (string.Equals(reason, "length", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(reason, "content_filter", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"The streaming endpoint stopped prematurely (finish_reason={reason}).");
+                }
+                if (reason.Length > 0)
+                    completed = true;
             }
 
             if (choice.TryGetProperty("delta", out var delta) &&

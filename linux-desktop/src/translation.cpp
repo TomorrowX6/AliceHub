@@ -489,7 +489,7 @@ private:
                 const QString journalPath = cacheRoot + QStringLiteral("/cache.jsonl");
 
                 bool needLeadingNewline = false;
-                qint64 written = 0;
+                bool writeOk = false;
                 {
                     std::lock_guard<std::mutex> flock(fileMu);
                     if (diskIndexGen == gen) {
@@ -515,21 +515,25 @@ private:
                             if (needLeadingNewline) combined.append('\n');
                             for (const auto &item : batch) combined.append(item.jsonLine);
 
-                            written = f.write(combined);
-                            f.flush();
+                            const qint64 written = f.write(combined);
+                            const bool flushed = (written == combined.size()) && f.flush();
                             f.close();
-                            if (written == combined.size()) {
+                            if (flushed) {
+                                writeOk = true;
                                 qint64 itemOffset = baseOffset + (needLeadingNewline ? 1 : 0);
                                 for (const auto &item : batch) {
                                     diskIndex.insert(item.key, itemOffset);
                                     itemOffset += item.jsonLine.size();
                                 }
+                            } else {
+                                // A partial write may have left an unterminated line on disk; re-check next time.
+                                checkedTrailingNewline = false;
                             }
                         }
                     }
                 }
 
-                if (written > 0) {
+                if (writeOk) {
                     journalExists = true;
                     journalLineCount += int(batch.size());
                     if (needLeadingNewline)
@@ -1309,8 +1313,15 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
         if (choices.isEmpty()) return;
         const QJsonObject c0 = choices.at(0).toObject();
         const QJsonValue finishReasonVal = c0.value(QStringLiteral("finish_reason"));
-        if (finishReasonVal.isString() && !finishReasonVal.toString().isEmpty()) {
-            replyState->sseDone = true;
+        if (finishReasonVal.isString()) {
+            const QString reason = finishReasonVal.toString();
+            if (reason.compare(QStringLiteral("length"), Qt::CaseInsensitive) == 0 ||
+                reason.compare(QStringLiteral("content_filter"), Qt::CaseInsensitive) == 0) {
+                replyState->sseError = QStringLiteral("Streaming response truncated (finish_reason=%1).").arg(reason);
+                if (flushTimer) flushTimer->stop();
+                return;
+            }
+            if (!reason.isEmpty()) replyState->sseDone = true;
         }
         QString piece;
         const QJsonValue deltaVal = c0.value(QStringLiteral("delta"));

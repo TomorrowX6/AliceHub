@@ -1563,6 +1563,11 @@ object OpenAiTranslateClient {
             val first = choices.optJSONObject(0) ?: continue
             val finishReason = first.opt("finish_reason")
             if (finishReason is String && finishReason.isNotEmpty()) {
+                if (finishReason.equals("length", ignoreCase = true) ||
+                    finishReason.equals("content_filter", ignoreCase = true)
+                ) {
+                    throw TranslateException(0, "流式响应被长度或内容策略截断 ($finishReason)")
+                }
                 streamCompleted = true
             }
             val delta = first.optJSONObject("delta")
