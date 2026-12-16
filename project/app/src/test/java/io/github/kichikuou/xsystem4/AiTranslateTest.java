@@ -1918,6 +1918,44 @@ public class AiTranslateTest {
             assertTrue(expected instanceof OpenAiTranslateClient.TranslateException);
         }
 
+        // 2c. A stream that leaves the body open after data: [DONE] must return immediately without blocking or failing.
+        byte[] openBodyBytes = ("data: {\"choices\":[{\"delta\":{\"content\":\"立刻完成\"}}]}\n\ndata: [DONE]\n\n")
+                .getBytes(StandardCharsets.UTF_8);
+        java.io.InputStream hangingAfterDone = new java.io.InputStream() {
+            private int pos = 0;
+
+            @Override
+            public int available() {
+                return openBodyBytes.length - pos;
+            }
+
+            @Override
+            public int read() throws java.io.IOException {
+                if (pos < openBodyBytes.length) return openBodyBytes[pos++] & 0xFF;
+                throw new java.net.SocketTimeoutException("simulated open body after [DONE]");
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                if (pos < openBodyBytes.length) {
+                    int n = Math.min(len, openBodyBytes.length - pos);
+                    System.arraycopy(openBodyBytes, pos, b, off, n);
+                    pos += n;
+                    return n;
+                }
+                throw new java.net.SocketTimeoutException("simulated open body after [DONE]");
+            }
+        };
+        kotlin.Pair<String, Boolean> openBodyParsed = OpenAiTranslateClient.INSTANCE.parseSseStream$app_debug(
+                hangingAfterDone,
+                "text/event-stream; charset=utf-8",
+                null,
+                0L,
+                System::nanoTime,
+                text -> kotlin.Unit.INSTANCE
+        );
+        assertEquals("立刻完成", openBodyParsed.getFirst());
+
         // 3. Transparent non-SSE application/json fallback in parseSseStream.
         final java.util.List<String> jsonPartials = new java.util.ArrayList<>();
         String jsonResp = "{\"choices\":[{\"message\":{\"content\":\"非流式结果\"}}]}";

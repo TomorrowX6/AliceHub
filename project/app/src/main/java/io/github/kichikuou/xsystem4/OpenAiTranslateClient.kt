@@ -1541,16 +1541,22 @@ object OpenAiTranslateClient {
             if (payload.isEmpty()) continue
             if (payload == "[DONE]") {
                 streamCompleted = true
-                // Drain trailing empty lines / HTTP chunked terminator so HttpURLConnection can reuse keep-alive.
-                var drained = 0
-                while (drained < 4096) {
-                    if (cancelHandle?.cancelled == true) break
-                    val trailing = reader.readLine()
-                    if (trailing == null) {
-                        reachedEof = true
-                        break
+                // Best-effort non-blocking drain of any already-buffered trailing bytes so
+                // HttpURLConnection can reuse the keep-alive socket without ever blocking on a
+                // proxy that leaves the response body open after [DONE].
+                try {
+                    var drained = 0
+                    while (drained < 4096 && reader.ready()) {
+                        if (cancelHandle?.cancelled == true) break
+                        val trailing = reader.readLine()
+                        if (trailing == null) {
+                            reachedEof = true
+                            break
+                        }
+                        drained += trailing.length + 1
                     }
-                    drained += trailing.length + 1
+                } catch (_: Throwable) {
+                    // Best-effort drain failure must never invalidate an already-completed stream.
                 }
                 break
             }
@@ -1622,7 +1628,10 @@ object OpenAiTranslateClient {
         if (cleaned.isEmpty()) {
             throw TranslateException(0, "API 返回了空译文")
         }
-        return cleaned to (reachedEof && totalCharsRead < MAX_SSE_BYTES)
+        // On normal SSE completion ([DONE] or terminal finish_reason) within the byte budget, let
+        // HttpURLConnection's stream.close() return the socket to the keep-alive pool instead of
+        // forcing conn.disconnect().
+        return cleaned to ((reachedEof || streamCompleted) && totalCharsRead < MAX_SSE_BYTES)
     }
 
     private fun extractMessageContent(msg: JSONObject): String {
@@ -1910,15 +1919,23 @@ object OpenAiTranslateClient {
                 val detail = extractApiErrorMessageFromBody(errBody)
                 throw TranslateException(code, formatHttpError(code, detail))
             }
-            val (cleaned, cleanEof) = conn.inputStream.use { stream ->
+            val stream = conn.inputStream
+            var streamCloseFailed = false
+            val (cleaned, cleanCompletion) = try {
                 parseSseStream(
                     input = stream,
                     contentType = conn.contentType,
                     cancelHandle = cancelHandle,
                     onPartial = onPartial
                 )
+            } finally {
+                try {
+                    stream.close()
+                } catch (_: Throwable) {
+                    streamCloseFailed = true
+                }
             }
-            keepAliveReusable = cleanEof
+            keepAliveReusable = cleanCompletion && !streamCloseFailed
             val elapsed = maxOf(1L, (System.nanoTime() / 1_000_000L) - startMs)
             return cleaned to elapsed
         } catch (e: TranslateException) {
