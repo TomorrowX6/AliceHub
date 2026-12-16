@@ -888,6 +888,43 @@ internal static class TranslationTests
                   !File.Exists(legacyFile1) && !File.Exists(legacyFile2) &&
                   File.Exists(Path.Combine(legacyDir, TranslationDiskJournal.JournalFileName)),
                 "Legacy single-file <sha256> entries fall back transparently, migrate to cache.jsonl, and clean up legacy flat files");
+
+            // Concurrent clients sharing the same cache.jsonl serialize appends & compactions without losing writes
+            string sharedData = Path.Combine(root, "translation-shared-journal");
+            var journalA = new TranslationDiskJournal(TranslationClient.CacheRoot(sharedData), maxEntries: 64);
+            var journalB = new TranslationDiskJournal(TranslationClient.CacheRoot(sharedData), maxEntries: 64);
+            // Trigger multiple compactions while two separate clients write overlapping & distinct keys concurrently
+            var writerA = Task.Run(async () =>
+            {
+                for (int i = 0; i < 40; i++)
+                    await journalA.PutAsync($"a-{i:D2}", $"valA-{i:D2}", null, token);
+                for (int i = 0; i < 20; i++)
+                    await journalA.PutAsync($"a-{i:D2}", $"valA2-{i:D2}", null, token);
+            }, token);
+            var writerB = Task.Run(async () =>
+            {
+                for (int i = 0; i < 40; i++)
+                    await journalB.PutAsync($"b-{i:D2}", $"valB-{i:D2}", null, token);
+                for (int i = 0; i < 20; i++)
+                    await journalB.PutAsync($"b-{i:D2}", $"valB2-{i:D2}", null, token);
+            }, token);
+            await Task.WhenAll(writerA, writerB);
+            // Verify the latest 20 entries from each client (total 40 <= 64 maxEntries) are readable by a fresh journal
+            var verifier = new TranslationDiskJournal(TranslationClient.CacheRoot(sharedData), maxEntries: 64);
+            bool allLatestIntact = true;
+            for (int i = 0; i < 20; i++)
+            {
+                var (va, _) = await verifier.TryGetAsync($"a-{i:D2}", token);
+                var (vb, _) = await verifier.TryGetAsync($"b-{i:D2}", token);
+                var (vaFromB, _) = await journalB.TryGetAsync($"a-{i:D2}", token);
+                var (vbFromA, _) = await journalA.TryGetAsync($"b-{i:D2}", token);
+                if (va != $"valA2-{i:D2}" || vb != $"valB2-{i:D2}" || vaFromB != va || vbFromA != vb)
+                {
+                    allLatestIntact = false;
+                    break;
+                }
+            }
+            check(allLatestIntact, "Concurrent TranslationDiskJournal instances sharing cache.jsonl serialize appends and compactions without losing entries");
         }
 
         Console.WriteLine("Portable translation checks exercised: fast-thinking hints, 400/422 fallback, batch parsing, coalescing, PrefetchWindowPlanner, KV static system prompt, max_tokens, 401/403/429 backoff, per-key TTL, SSE streaming, LRU, JSONL journal/compaction, and legacy cache migration.");

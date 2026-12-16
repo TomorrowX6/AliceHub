@@ -345,16 +345,27 @@ public sealed class TranslationDiskJournal
     public const int DefaultMaxEntries = 20_000;
     private const int MaxLineBytes = 128 * 1024;
 
+    private sealed class SharedJournalGate
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public long Generation;
+    }
+
+    private static readonly ConcurrentDictionary<string, SharedJournalGate> SharedGates =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private readonly string _cacheRoot;
     private readonly string _journalPath;
     private readonly int _maxEntries;
-    private readonly SemaphoreSlim _ioGate = new(1, 1);
+    private readonly SharedJournalGate _sharedGate;
+    private readonly SemaphoreSlim _ioGate;
     private readonly object _indexLock = new();
     private Dictionary<string, (long Offset, LinkedListNode<string> Node)> _entries = new(StringComparer.Ordinal);
     private LinkedList<string> _order = new();
     private bool _loaded;
     private int _lineCount;
     private long _lastKnownFileLength;
+    private long _observedGeneration = -1;
     private bool _needsLeadingNewline;
 
     public TranslationDiskJournal(string cacheRoot, int maxEntries = DefaultMaxEntries)
@@ -362,6 +373,9 @@ public sealed class TranslationDiskJournal
         _cacheRoot = cacheRoot;
         _journalPath = Path.Combine(cacheRoot, JournalFileName);
         _maxEntries = Math.Max(1, maxEntries);
+        string normalizedPath = Path.GetFullPath(_journalPath);
+        _sharedGate = SharedGates.GetOrAdd(normalizedPath, static _ => new SharedJournalGate());
+        _ioGate = _sharedGate.Gate;
     }
 
     public string JournalPath => _journalPath;
@@ -522,7 +536,14 @@ public sealed class TranslationDiskJournal
             }
             _lastKnownFileLength = 0;
             _needsLeadingNewline = false;
+            _observedGeneration = Volatile.Read(ref _sharedGate.Generation);
             return hadEntries;
+        }
+
+        if (_observedGeneration != Volatile.Read(ref _sharedGate.Generation))
+        {
+            ReloadFromDiskLocked();
+            return false;
         }
 
         long currentLength;
@@ -556,6 +577,7 @@ public sealed class TranslationDiskJournal
         if (File.Exists(_journalPath))
             ScanFromOffsetLocked(0);
 
+        _observedGeneration = Volatile.Read(ref _sharedGate.Generation);
         Volatile.Write(ref _loaded, true);
     }
 
@@ -707,6 +729,7 @@ public sealed class TranslationDiskJournal
             }
 
             File.Move(tempPath, _journalPath, overwrite: true);
+            long nextGeneration = Interlocked.Increment(ref _sharedGate.Generation);
             lock (_indexLock)
             {
                 _entries = newEntries;
@@ -714,6 +737,7 @@ public sealed class TranslationDiskJournal
                 _lineCount = newEntries.Count;
             }
             _lastKnownFileLength = newFileLength;
+            _observedGeneration = nextGeneration;
             _needsLeadingNewline = false;
         }
         finally

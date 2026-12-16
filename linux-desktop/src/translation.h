@@ -264,6 +264,7 @@ private:
     void recordAuthFailure(int status, const QString &error);
     void recordRateLimitFailure(const QByteArray &retryAfterHeader);
     QString lookupMemoryCache(const QString &key);
+    QString lookupJournalCache(const QString &key, bool promoteToMemory = true);
     void storeCacheEntry(const QString &key, const QString &text, const QString &legacyFileToRemove = {});
     void onCacheScanCompleted(quint64 gen, const QList<QPair<QString, QString>> &loaded);
     friend class TranslationSession;

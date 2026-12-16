@@ -67,12 +67,14 @@ static bool isLegacyCacheFileName(const QString &name)
     return true;
 }
 
-static int readJournalIntoCache(const QString &journalPath, TranslationLruCache &cache)
+static int readJournalIntoCache(const QString &journalPath, TranslationLruCache &cache,
+                                QHash<QString, qint64> *outOffsets = nullptr)
 {
     QFile f(journalPath);
     if (!f.open(QIODevice::ReadOnly)) return 0;
     int lineCount = 0;
     while (!f.atEnd()) {
+        const qint64 lineOffset = f.pos();
         const QByteArray rawLine = f.readLine().trimmed();
         if (rawLine.isEmpty()) continue;
         ++lineCount;
@@ -82,18 +84,38 @@ static int readJournalIntoCache(const QString &journalPath, TranslationLruCache 
         const QJsonObject obj = doc.object();
         const QString k = obj.value(QStringLiteral("k")).toString();
         const QString v = obj.value(QStringLiteral("v")).toString();
-        if (!k.isEmpty() && !v.isEmpty()) cache.put(k, v);
+        if (!k.isEmpty() && !v.isEmpty()) {
+            cache.put(k, v);
+            if (outOffsets) outOffsets->insert(k, lineOffset);
+        }
     }
     return lineCount;
 }
 
+static QString readJournalEntryAtOffset(const QString &journalPath, qint64 offset, const QString &expectedKey)
+{
+    if (offset < 0 || expectedKey.isEmpty()) return {};
+    QFile f(journalPath);
+    if (!f.open(QIODevice::ReadOnly) || !f.seek(offset)) return {};
+    const QByteArray rawLine = f.readLine().trimmed();
+    if (rawLine.isEmpty()) return {};
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(rawLine, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) return {};
+    const QJsonObject obj = doc.object();
+    if (obj.value(QStringLiteral("k")).toString() != expectedKey) return {};
+    return obj.value(QStringLiteral("v")).toString();
+}
+
 static void scanAndLoadCacheDir(const QString &cacheRoot,
                                 QList<QPair<QString, QString>> &outEntries,
+                                QHash<QString, qint64> &outOffsets,
                                 qint64 &outTotalBytes,
                                 int &outJournalLines,
                                 bool &outHasJournal)
 {
     outEntries.clear();
+    outOffsets.clear();
     outTotalBytes = 0;
     outJournalLines = 0;
     outHasJournal = false;
@@ -111,12 +133,15 @@ static void scanAndLoadCacheDir(const QString &cacheRoot,
     if (QFileInfo::exists(journalPath)) {
         outHasJournal = true;
         TranslationLruCache loaded(kMaxMemCacheEntries);
-        outJournalLines = readJournalIntoCache(journalPath, loaded);
+        outJournalLines = readJournalIntoCache(journalPath, loaded, &outOffsets);
         outEntries = loaded.entriesOldestFirst();
     }
 }
 
-static bool compactJournal(const QString &cacheRoot, int maxDiskEntries, qint64 &outBytes, int &outLines)
+static bool compactJournal(const QString &cacheRoot, int maxDiskEntries,
+                           std::mutex &fileMu, quint64 expectedGen, const quint64 &diskIndexGen,
+                           QHash<QString, qint64> &diskIndex,
+                           qint64 &outBytes, int &outLines)
 {
     const QString journalPath = cacheRoot + QStringLiteral("/cache.jsonl");
     TranslationLruCache dedup(std::max(1, maxDiskEntries));
@@ -143,6 +168,9 @@ static bool compactJournal(const QString &cacheRoot, int maxDiskEntries, qint64 
     QDir().mkpath(cacheRoot);
     QSaveFile out(journalPath);
     if (!out.open(QIODevice::WriteOnly)) return false;
+    QHash<QString, qint64> newOffsets;
+    newOffsets.reserve(int(entries.size()));
+    qint64 nextOffset = 0;
     for (const auto &entry : entries) {
         QByteArray line = QJsonDocument(QJsonObject{
             {QStringLiteral("k"), entry.first},
@@ -153,8 +181,18 @@ static bool compactJournal(const QString &cacheRoot, int maxDiskEntries, qint64 
             out.cancelWriting();
             return false;
         }
+        newOffsets.insert(entry.first, nextOffset);
+        nextOffset += line.size();
     }
-    if (!out.commit()) return false;
+    {
+        std::lock_guard<std::mutex> flock(fileMu);
+        if (diskIndexGen != expectedGen) {
+            out.cancelWriting();
+            return false;
+        }
+        if (!out.commit()) return false;
+        diskIndex = std::move(newOffsets);
+    }
 
     for (const QString &legacyPath : legacyFiles) QFile::remove(legacyPath);
 
@@ -241,6 +279,8 @@ PrefetchPlan PrefetchWindowPlanner::plan(int targetCount, const QList<bool> &rea
 // ------------------------------------------------------------------ Background JSONL CacheWorker
 struct TranslationManager::CacheWorker {
     struct PendingEntry {
+        QString key;
+        QString value;
         QByteArray jsonLine;
         QString legacyFileToRemove;
     };
@@ -249,6 +289,7 @@ struct TranslationManager::CacheWorker {
     TranslationManager *owner = nullptr;
 
     std::mutex mu;
+    std::mutex fileMu; // Never nested with mu (lock order: acquire independently)
     std::condition_variable cv;
     std::condition_variable flushDoneCv;
     std::thread thread;
@@ -259,9 +300,11 @@ struct TranslationManager::CacheWorker {
     bool clearRequested = false;
     bool flushRequested = false;
     quint64 generation = 0;
+    quint64 diskIndexGen = 0;
     int maxDiskEntries = kDefaultMaxDiskCacheEntries;
     int compactThreshold = kDefaultMaxDiskCacheEntries * 2;
     std::vector<PendingEntry> pending;
+    QHash<QString, qint64> diskIndex;
 
     std::atomic<qint64> cacheBytes{0};
 
@@ -284,13 +327,14 @@ struct TranslationManager::CacheWorker {
         if (thread.joinable()) thread.join();
     }
 
-    void enqueueWrite(const QByteArray &jsonLine, const QString &legacyFileToRemove)
+    void enqueueWrite(const QString &key, const QString &value, const QByteArray &jsonLine,
+                      const QString &legacyFileToRemove)
     {
         {
             std::lock_guard<std::mutex> lock(mu);
             if (stop) return;
             cacheBytes.fetch_add(jsonLine.size(), std::memory_order_relaxed);
-            pending.push_back(PendingEntry{jsonLine, legacyFileToRemove});
+            pending.push_back(PendingEntry{key, value, jsonLine, legacyFileToRemove});
         }
         cv.notify_one();
     }
@@ -305,7 +349,28 @@ struct TranslationManager::CacheWorker {
             scanRequested = false;
             cacheBytes.store(0, std::memory_order_relaxed);
         }
+        {
+            std::lock_guard<std::mutex> flock(fileMu);
+            diskIndexGen = newGen;
+            diskIndex.clear();
+        }
         cv.notify_all();
+    }
+
+    QString lookupDisk(const QString &key)
+    {
+        if (key.isEmpty()) return {};
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            for (auto it = pending.rbegin(); it != pending.rend(); ++it) {
+                if (it->key == key) return it->value;
+            }
+            if (clearRequested) return {};
+        }
+        std::lock_guard<std::mutex> flock(fileMu);
+        const auto it = diskIndex.constFind(key);
+        if (it == diskIndex.constEnd()) return {};
+        return readJournalEntryAtOffset(cacheRoot + QStringLiteral("/cache.jsonl"), it.value(), key);
     }
 
     void setCompactionCap(int maxEntries)
@@ -367,7 +432,11 @@ private:
             }
 
             if (doClear) {
-                QDir(cacheRoot).removeRecursively();
+                {
+                    std::lock_guard<std::mutex> flock(fileMu);
+                    diskIndex.clear();
+                    QDir(cacheRoot).removeRecursively();
+                }
                 journalExists = false;
                 checkedTrailingNewline = false;
                 journalLineCount = 0;
@@ -378,14 +447,24 @@ private:
 
             if (doScan) {
                 QList<QPair<QString, QString>> loaded;
+                QHash<QString, qint64> scannedOffsets;
                 qint64 totalBytes = 0;
                 int lines = 0;
                 bool hasJournal = false;
-                scanAndLoadCacheDir(cacheRoot, loaded, totalBytes, lines, hasJournal);
+                scanAndLoadCacheDir(cacheRoot, loaded, scannedOffsets, totalBytes, lines, hasJournal);
 
                 journalExists = hasJournal;
                 checkedTrailingNewline = false;
                 journalLineCount = lines;
+
+                {
+                    std::lock_guard<std::mutex> flock(fileMu);
+                    if (diskIndexGen == gen) {
+                        for (auto it = scannedOffsets.cbegin(); it != scannedOffsets.cend(); ++it) {
+                            if (!diskIndex.contains(it.key())) diskIndex.insert(it.key(), it.value());
+                        }
+                    }
+                }
 
                 bool publish = false;
                 {
@@ -410,55 +489,71 @@ private:
                 const QString journalPath = cacheRoot + QStringLiteral("/cache.jsonl");
 
                 bool needLeadingNewline = false;
-                if (!checkedTrailingNewline) {
-                    QFile check(journalPath);
-                    if (check.exists() && check.size() > 0 && check.open(QIODevice::ReadOnly)) {
-                        if (check.seek(check.size() - 1)) {
-                            char lastCh = '\n';
-                            if (check.read(&lastCh, 1) == 1 && lastCh != '\n')
-                                needLeadingNewline = true;
+                qint64 written = 0;
+                {
+                    std::lock_guard<std::mutex> flock(fileMu);
+                    if (diskIndexGen == gen) {
+                        if (!checkedTrailingNewline) {
+                            QFile check(journalPath);
+                            if (check.exists() && check.size() > 0 && check.open(QIODevice::ReadOnly)) {
+                                if (check.seek(check.size() - 1)) {
+                                    char lastCh = '\n';
+                                    if (check.read(&lastCh, 1) == 1 && lastCh != '\n')
+                                        needLeadingNewline = true;
+                                }
+                            }
+                            checkedTrailingNewline = true;
+                        }
+
+                        QFile f(journalPath);
+                        if (f.open(QIODevice::WriteOnly | QIODevice::Append)) {
+                            const qint64 baseOffset = f.size();
+                            QByteArray combined;
+                            qsizetype total = needLeadingNewline ? 1 : 0;
+                            for (const auto &item : batch) total += item.jsonLine.size();
+                            combined.reserve(total);
+                            if (needLeadingNewline) combined.append('\n');
+                            for (const auto &item : batch) combined.append(item.jsonLine);
+
+                            written = f.write(combined);
+                            f.flush();
+                            f.close();
+                            if (written == combined.size()) {
+                                qint64 itemOffset = baseOffset + (needLeadingNewline ? 1 : 0);
+                                for (const auto &item : batch) {
+                                    diskIndex.insert(item.key, itemOffset);
+                                    itemOffset += item.jsonLine.size();
+                                }
+                            }
                         }
                     }
-                    checkedTrailingNewline = true;
                 }
 
-                QFile f(journalPath);
-                if (f.open(QIODevice::WriteOnly | QIODevice::Append)) {
-                    QByteArray combined;
-                    qsizetype total = needLeadingNewline ? 1 : 0;
-                    for (const auto &item : batch) total += item.jsonLine.size();
-                    combined.reserve(total);
-                    if (needLeadingNewline) combined.append('\n');
-                    for (const auto &item : batch) combined.append(item.jsonLine);
+                if (written > 0) {
+                    journalExists = true;
+                    journalLineCount += int(batch.size());
+                    if (needLeadingNewline)
+                        cacheBytes.fetch_add(1, std::memory_order_relaxed);
 
-                    const qint64 written = f.write(combined);
-                    f.flush();
-                    f.close();
-                    if (written > 0) {
-                        journalExists = true;
-                        journalLineCount += int(batch.size());
-                        if (needLeadingNewline)
-                            cacheBytes.fetch_add(1, std::memory_order_relaxed);
-
-                        qint64 removedLegacyBytes = 0;
-                        for (const auto &item : batch) {
-                            if (item.legacyFileToRemove.isEmpty()) continue;
-                            QFileInfo fi(item.legacyFileToRemove);
-                            const qint64 sz = fi.exists() ? fi.size() : 0;
-                            if (QFile::remove(item.legacyFileToRemove))
-                                removedLegacyBytes += sz;
-                        }
-                        if (removedLegacyBytes > 0) {
-                            qint64 cur = cacheBytes.load(std::memory_order_relaxed);
-                            cacheBytes.store(std::max<qint64>(0, cur - removedLegacyBytes), std::memory_order_relaxed);
-                        }
+                    qint64 removedLegacyBytes = 0;
+                    for (const auto &item : batch) {
+                        if (item.legacyFileToRemove.isEmpty()) continue;
+                        QFileInfo fi(item.legacyFileToRemove);
+                        const qint64 sz = fi.exists() ? fi.size() : 0;
+                        if (QFile::remove(item.legacyFileToRemove))
+                            removedLegacyBytes += sz;
+                    }
+                    if (removedLegacyBytes > 0) {
+                        qint64 cur = cacheBytes.load(std::memory_order_relaxed);
+                        cacheBytes.store(std::max<qint64>(0, cur - removedLegacyBytes), std::memory_order_relaxed);
                     }
                 }
 
                 if (journalLineCount > compactCap) {
                     qint64 compactedBytes = 0;
                     int compactedLines = 0;
-                    if (compactJournal(cacheRoot, diskCap, compactedBytes, compactedLines)) {
+                    if (compactJournal(cacheRoot, diskCap, fileMu, gen, diskIndexGen, diskIndex,
+                                       compactedBytes, compactedLines)) {
                         journalLineCount = compactedLines;
                         journalExists = compactedLines > 0;
                         checkedTrailingNewline = true;
@@ -764,7 +859,7 @@ QString TranslationManager::buildSystemPrompt(const TranslationGameConfig &game,
 int TranslationManager::computeSingleMaxTokens(const QString &source)
 {
     const qsizetype est = source.size() * 4 + 192;
-    return int(qBound<qsizetype>(256, est, 2048));
+    return int(std::clamp<qsizetype>(est, 256, 2048));
 }
 
 int TranslationManager::computeBatchMaxTokens(const QStringList &items)
@@ -772,7 +867,7 @@ int TranslationManager::computeBatchMaxTokens(const QStringList &items)
     qsizetype totalChars = 0;
     for (const QString &item : items) totalChars += item.size();
     const qsizetype est = totalChars * 4 + items.size() * 64 + 256;
-    return int(qBound<qsizetype>(512, est, 4096));
+    return int(std::clamp<qsizetype>(est, 512, 4096));
 }
 
 QString TranslationManager::stripStreamingThink(const QString &raw)
@@ -1465,6 +1560,14 @@ QString TranslationManager::lookupMemoryCache(const QString &key)
     return m_memCache.get(key);
 }
 
+QString TranslationManager::lookupJournalCache(const QString &key, bool promoteToMemory)
+{
+    if (!m_cacheWorker || key.isEmpty()) return {};
+    const QString text = m_cacheWorker->lookupDisk(key);
+    if (!text.isEmpty() && promoteToMemory) m_memCache.put(key, text);
+    return text;
+}
+
 void TranslationManager::storeCacheEntry(const QString &key, const QString &text, const QString &legacyFileToRemove)
 {
     if (key.isEmpty() || text.isEmpty()) return;
@@ -1475,7 +1578,7 @@ void TranslationManager::storeCacheEntry(const QString &key, const QString &text
             {QStringLiteral("v"), text}
         }).toJson(QJsonDocument::Compact);
         line.append('\n');
-        m_cacheWorker->enqueueWrite(line, legacyFileToRemove);
+        m_cacheWorker->enqueueWrite(key, text, line, legacyFileToRemove);
     }
 }
 
@@ -1633,7 +1736,22 @@ QString TranslationSession::lookupCache(const QString &source, const QString &ke
     QString cached = m_mgr->lookupMemoryCache(key);
     if (!cached.isEmpty()) return cached;
 
-    // Read fallback for legacy single-file <sha256> entries, migrating hits into the JSONL journal.
+    cached = m_mgr->lookupJournalCache(key, /*promoteToMemory=*/true);
+    if (!cached.isEmpty()) return cached;
+
+    // Check legacy key (including Endpoint/ContextTurns) in memory + journal so entries imported
+    // during compaction remain accessible and migrate cleanly to the normalized key.
+    const QString oldKey = legacyCacheKey(source);
+    if (oldKey != key) {
+        cached = m_mgr->lookupMemoryCache(oldKey);
+        if (cached.isEmpty()) cached = m_mgr->lookupJournalCache(oldKey, /*promoteToMemory=*/false);
+        if (!cached.isEmpty()) {
+            m_mgr->storeCacheEntry(key, cached);
+            return cached;
+        }
+    }
+
+    // Read fallback for standalone legacy single-file <sha256> entries, migrating hits into cache.jsonl.
     const QString root = m_mgr->cacheRoot();
     auto tryLegacyFile = [&](const QString &fileKey) -> QString {
         const QString path = root + QLatin1Char('/') + fileKey;
@@ -1649,7 +1767,6 @@ QString TranslationSession::lookupCache(const QString &source, const QString &ke
     cached = tryLegacyFile(key);
     if (!cached.isEmpty()) return cached;
 
-    const QString oldKey = legacyCacheKey(source);
     if (oldKey != key) {
         cached = tryLegacyFile(oldKey);
         if (!cached.isEmpty()) return cached;

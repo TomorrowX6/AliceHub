@@ -6,6 +6,7 @@
 #include "runtimecontrol.h"
 #include "secretstore.h"
 #include "translation.h"
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1189,6 +1190,64 @@ private slots:
         QCOMPARE(countJournalLines(), 4);
         QCOMPARE(m2.memoryCacheSize(), 4);
         QCOMPARE(m2.cacheBytes(), QFileInfo(journalPath).size());
+
+        // 4. Memory-cache misses still hit persisted journal entries via diskIndex (0 HTTP calls).
+        m2.setMemoryCacheCapacityForTesting(2);
+        m2.setJournalCompactionCapForTesting(20);
+        // Compaction kept 圧縮テスト行2..5 in cache.jsonl, while memory LRU now holds only the 2 newest.
+        const int callsBeforeEvictedLookup = llm.bodies.size();
+        {
+            bool done = false;
+            QString out;
+            s2->translate(QStringLiteral("圧縮テスト行2"), true, false, [&](const QString &t, const QString &) { out = t; done = true; });
+            QVERIFY(waitFor([&] { return done; }));
+            QCOMPARE(out, QStringLiteral("译:圧縮テスト行2"));
+        }
+        QCOMPARE(llm.bodies.size(), callsBeforeEvictedLookup);
+
+        // 5. Legacy v1 key (includes Endpoint/ContextTurns) imported into cache.jsonl during compaction
+        //    stays accessible even after its standalone legacy file is removed.
+        m2.setJournalCompactionCapForTesting(6);
+        const QString compactedLegacySource = QStringLiteral("圧縮後レガシー行");
+        const QJsonObject oldV1Obj{
+            {"instanceId", QStringLiteral("local:xsystem4:CacheTest")},
+            {"Endpoint", llm.url()},
+            {"Model", QStringLiteral("cache-model")},
+            {"Target", QStringLiteral("简体中文")},
+            {"ContextTurns", m2.contextTurns()},
+            {"SourceLanguage", QStringLiteral("auto")},
+            {"TargetOverride", QStringLiteral("简体中文")},
+            {"Glossary", QString()},
+            {"Instructions", QString()},
+            {"Text", compactedLegacySource}
+        };
+        const QString oldV1Hash = QString::fromLatin1(
+            QCryptographicHash::hash(QJsonDocument(oldV1Obj).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256)
+                .toHex()
+                .toUpper());
+        QVERIFY(oldV1Hash != s2->cacheKey(compactedLegacySource));
+        const QString compactedLegacyPath = root + QLatin1Char('/') + oldV1Hash;
+        QVERIFY(TestUtil::put(compactedLegacyPath, QByteArrayLiteral("圧縮後レガシー訳")));
+
+        // Force-refresh a single key repeatedly to exceed 2*6 = 12 journal lines while keeping <= 6 unique keys
+        // so compaction folds compactedLegacyPath into cache.jsonl and deletes the standalone file.
+        for (int i = 0; i < 10; ++i) {
+            bool done = false;
+            s2->translate(QStringLiteral("圧縮テスト行5"), false, true, [&](const QString &, const QString &) { done = true; });
+            QVERIFY(waitFor([&] { return done; }));
+        }
+        m2.flushCache();
+        QVERIFY(!QFileInfo::exists(compactedLegacyPath));
+
+        const int callsBeforeCompactedLegacy = llm.bodies.size();
+        {
+            bool done = false;
+            QString out;
+            s2->translate(compactedLegacySource, true, false, [&](const QString &t, const QString &) { out = t; done = true; });
+            QVERIFY(waitFor([&] { return done; }));
+            QCOMPARE(out, QStringLiteral("圧縮後レガシー訳"));
+        }
+        QCOMPARE(llm.bodies.size(), callsBeforeCompactedLegacy);
         m2.endSession(s2);
     }
 };
