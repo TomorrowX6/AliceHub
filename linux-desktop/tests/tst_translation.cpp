@@ -8,6 +8,7 @@
 #include "translation.h"
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -849,7 +850,7 @@ private slots:
         QCOMPARE(TranslationManager::parseRetryAfterMs("0"), qint64(1000));
         QCOMPARE(TranslationManager::parseRetryAfterMs("120"), qint64(30000));
         QCOMPARE(TranslationManager::parseRetryAfterMs("invalid"), qint64(-1));
-        const qint64 baseUtc = QDateTime::fromString(QStringLiteral("Wed, 21 Oct 2015 07:28:00 GMT"), Qt::RFC2822Date).toMSecsSinceEpoch();
+        const qint64 baseUtc = QDateTime(QDate(2015, 10, 21), QTime(7, 28, 0), QTimeZone::utc()).toMSecsSinceEpoch();
         QCOMPARE(TranslationManager::parseRetryAfterMs("Wed, 21 Oct 2015 07:28:10 GMT", baseUtc), qint64(10000));
 
         FakeLlm llm;
@@ -1019,6 +1020,32 @@ private slots:
         for (const QString &t : emittedTexts) {
             QVERIFY(!t.contains(QStringLiteral("think"), Qt::CaseInsensitive));
             QVERIFY(!t.contains(QStringLiteral("reasoning"), Qt::CaseInsensitive));
+        }
+
+        // Mid-stream SSE {"error": ...} fails instead of caching truncated partial text.
+        llm.sseMode = true;
+        llm.sseChunkDelayMs = 0;
+        llm.sseChunks = {
+            QByteArrayLiteral("data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n"),
+            QByteArrayLiteral("data: {\"error\":{\"message\":\"upstream stream aborted\"}}\n\n")
+        };
+        {
+            bool done = false;
+            QString out, err;
+            s->translate(QStringLiteral("ストリーム途中エラー"), false, false,
+                         [&](const QString &t, const QString &e) { out = t; err = e; done = true; },
+                         [&](const QString &) {});
+            QVERIFY(waitFor([&] { return done; }));
+            QVERIFY(out.isEmpty());
+            QVERIFY(err.contains(QStringLiteral("upstream stream aborted")));
+        }
+        {
+            bool done = false;
+            QString cached;
+            s->translate(QStringLiteral("ストリーム途中エラー"), true, false,
+                         [&](const QString &t, const QString &) { cached = t; done = true; });
+            QVERIFY(waitFor([&] { return done; }));
+            QVERIFY(cached.isEmpty());
         }
 
         // Transparent non-SSE application/json fallback even when client requested stream:true.

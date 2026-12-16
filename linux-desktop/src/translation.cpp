@@ -603,10 +603,12 @@ struct StreamReplyState {
     QByteArray sseLineBuf;
     QString accumulatedRaw;
     QString lastEmitted;
+    QString sseError;
     QElapsedTimer throttle;
     qint64 bytesRead = 0;
     bool sawSseData = false;
     bool sseDone = false;
+    bool sseEventIsError = false;
     bool finished = false;
 };
 }
@@ -936,6 +938,12 @@ qint64 TranslationManager::parseRetryAfterMs(const QByteArray &headerValue, qint
     }
 
     QDateTime dt = QDateTime::fromString(trimmed, Qt::RFC2822Date);
+    if (!dt.isValid() && (trimmed.endsWith(QStringLiteral(" GMT")) || trimmed.endsWith(QStringLiteral(" UTC")))) {
+        QString normalized = trimmed;
+        normalized.chop(4);
+        normalized.append(QStringLiteral(" +0000"));
+        dt = QDateTime::fromString(normalized, Qt::RFC2822Date);
+    }
     if (!dt.isValid()) {
         dt = QLocale::c().toDateTime(trimmed, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'"));
         if (dt.isValid()) dt.setTimeZone(QTimeZone::utc());
@@ -1140,11 +1148,16 @@ void TranslationManager::resetCircuitBreaker()
 
 void TranslationManager::recordApiSuccess()
 {
-    m_authBlocked = false;
-    m_authBlockedUntilMs = 0;
-    m_authErrorMessage.clear();
-    m_rateLimitUntilMs = 0;
-    m_rateLimitStreak = 0;
+    const qint64 now = nowMs();
+    if (now >= m_authBlockedUntilMs) {
+        m_authBlocked = false;
+        m_authBlockedUntilMs = 0;
+        m_authErrorMessage.clear();
+    }
+    if (now >= m_rateLimitUntilMs) {
+        m_rateLimitUntilMs = 0;
+        m_rateLimitStreak = 0;
+    }
 }
 
 void TranslationManager::recordAuthFailure(int status, const QString &error)
@@ -1253,10 +1266,19 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
     }
 
     auto processSseLine = [replyState, attempt, flushTimer, rawAccumCap](const QByteArray &rawLine) {
+        if (!replyState->sseError.isEmpty()) return;
         QByteArray line = rawLine;
         if (line.endsWith('\r')) line.chop(1);
-        if (line.isEmpty() || line.startsWith(':')) return;   // blank separator or SSE keepalive comment
-        if (!line.startsWith("data:")) return;               // ignore event:/id:/retry:
+        if (line.isEmpty()) {
+            replyState->sseEventIsError = false;
+            return;
+        }
+        if (line.startsWith(':')) return;                    // SSE keepalive comment
+        if (line.startsWith("event:")) {
+            replyState->sseEventIsError = (line.mid(6).trimmed().toLower() == "error");
+            return;
+        }
+        if (!line.startsWith("data:")) return;               // ignore id:/retry:
         const QByteArray data = line.mid(5).trimmed();
         if (data.isEmpty()) return;
         if (data == "[DONE]") {
@@ -1265,8 +1287,25 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
         }
         replyState->sawSseData = true;
         const QJsonDocument doc = QJsonDocument::fromJson(data);
-        if (!doc.isObject()) return;
-        const QJsonArray choices = doc.object().value(QStringLiteral("choices")).toArray();
+        if (!doc.isObject()) {
+            if (replyState->sseEventIsError)
+                replyState->sseError = QStringLiteral("Streaming error event: ") + QString::fromUtf8(data);
+            return;
+        }
+        const QJsonObject obj = doc.object();
+        const QJsonValue errVal = obj.value(QStringLiteral("error"));
+        if (replyState->sseEventIsError ||
+            (!errVal.isUndefined() && !errVal.isNull() && (!errVal.isBool() || errVal.toBool()))) {
+            QString msg;
+            if (errVal.isObject()) msg = errVal.toObject().value(QStringLiteral("message")).toString();
+            else if (errVal.isString()) msg = errVal.toString();
+            replyState->sseError = msg.isEmpty()
+                ? QStringLiteral("Streaming endpoint returned an error event.")
+                : msg;
+            if (flushTimer) flushTimer->stop();
+            return;
+        }
+        const QJsonArray choices = obj.value(QStringLiteral("choices")).toArray();
         if (choices.isEmpty()) return;
         const QJsonObject c0 = choices.at(0).toObject();
         QString piece;
@@ -1430,6 +1469,11 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
             attempt->done({}, reply->errorString().isEmpty()
                 ? QStringLiteral("HTTP %1").arg(status)
                 : reply->errorString());
+            return;
+        }
+
+        if (!replyState->sseError.isEmpty()) {
+            attempt->done({}, replyState->sseError);
             return;
         }
 

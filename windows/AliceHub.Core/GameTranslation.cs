@@ -1691,15 +1691,22 @@ public sealed class TranslationClient
 
     private void RecordRequestSuccess()
     {
+        DateTimeOffset now = _time.GetUtcNow();
         bool notifyClear = false;
         lock (_stateLock)
         {
-            _authFailureCount = 0;
-            _authPausedUntilUtc = DateTimeOffset.MinValue;
-            _lastAuthStatusCode = null;
-            _rateLimitStreak = 0;
-            _rateLimitUntilUtc = DateTimeOffset.MinValue;
-            if (_lastStatusMessage is not null)
+            if (now >= _authPausedUntilUtc)
+            {
+                _authFailureCount = 0;
+                _authPausedUntilUtc = DateTimeOffset.MinValue;
+                _lastAuthStatusCode = null;
+            }
+            if (now >= _rateLimitUntilUtc)
+            {
+                _rateLimitStreak = 0;
+                _rateLimitUntilUtc = DateTimeOffset.MinValue;
+            }
+            if (_lastStatusMessage is not null && now >= _authPausedUntilUtc && now >= _rateLimitUntilUtc)
             {
                 _lastStatusMessage = null;
                 notifyClear = true;
@@ -2486,6 +2493,7 @@ public sealed class TranslationClient
         DateTimeOffset lastEmitUtc = DateTimeOffset.MinValue;
         string lastEmitted = "";
         bool sawAnyNonEmptyLine = false;
+        bool isErrorEvent = false;
 
         while (true)
         {
@@ -2517,8 +2525,18 @@ public sealed class TranslationClient
                 }
             }
 
-            if (line.Length == 0 || line[0] == ':')
+            if (line.Length == 0)
+            {
+                isErrorEvent = false;
                 continue;
+            }
+            if (line[0] == ':')
+                continue;
+            if (line.StartsWith("event:", StringComparison.OrdinalIgnoreCase))
+            {
+                isErrorEvent = string.Equals(line[6..].Trim(), "error", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -2528,7 +2546,7 @@ public sealed class TranslationClient
             if (string.Equals(data, "[DONE]", StringComparison.Ordinal))
                 break;
 
-            string deltaText = ExtractSseDeltaText(data);
+            string deltaText = ExtractSseDeltaText(data, isErrorEvent);
             if (deltaText.Length == 0)
                 continue;
 
@@ -2559,11 +2577,37 @@ public sealed class TranslationClient
         return assembled;
     }
 
-    private static string ExtractSseDeltaText(string dataJson)
+    private static string ExtractSseDeltaText(string dataJson, bool isErrorEvent)
     {
         try
         {
             using var doc = JsonDocument.Parse(dataJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("error", out var errorProp) &&
+                errorProp.ValueKind is not JsonValueKind.Null and not JsonValueKind.False)
+            {
+                string detail = "";
+                if (errorProp.ValueKind == JsonValueKind.Object &&
+                    errorProp.TryGetProperty("message", out var msgProp) &&
+                    msgProp.ValueKind == JsonValueKind.String)
+                {
+                    detail = msgProp.GetString() ?? "";
+                }
+                else if (errorProp.ValueKind == JsonValueKind.String)
+                {
+                    detail = errorProp.GetString() ?? "";
+                }
+                else
+                {
+                    detail = errorProp.GetRawText();
+                }
+                throw new InvalidDataException(string.IsNullOrWhiteSpace(detail)
+                    ? "The streaming endpoint returned an error event."
+                    : $"The streaming endpoint returned an error: {detail}");
+            }
+            if (isErrorEvent)
+                throw new InvalidDataException($"The streaming endpoint returned an error event: {dataJson}");
+
             if (!doc.RootElement.TryGetProperty("choices", out var choices) ||
                 choices.ValueKind != JsonValueKind.Array ||
                 choices.GetArrayLength() == 0)
@@ -2586,7 +2630,11 @@ public sealed class TranslationClient
                 return msgContent.GetString() ?? "";
             }
         }
-        catch (JsonException) { }
+        catch (JsonException)
+        {
+            if (isErrorEvent)
+                throw new InvalidDataException($"The streaming endpoint returned an error event: {dataJson}");
+        }
         catch (InvalidOperationException) { }
         return "";
     }

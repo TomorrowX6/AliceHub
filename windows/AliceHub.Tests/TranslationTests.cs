@@ -81,6 +81,18 @@ internal static class TranslationTests
         }
     }
 
+    private sealed class AsyncStubHttpHandler(Func<HttpRequestMessage, string, CancellationToken, Task<HttpResponseMessage>> responder)
+        : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is null
+                ? ""
+                : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return await responder(request, body, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static HttpResponseMessage JsonReply(HttpStatusCode status, string content) =>
         new(status) { Content = new StringContent(content, Encoding.UTF8, "application/json") };
 
@@ -762,6 +774,68 @@ internal static class TranslationTests
                   rejectStreamBodies[1].ContainsKey("max_tokens") &&
                   rejectStreamBodies[2]["stream"]?.GetValue<bool>() == false,
                 "HTTP 400 on stream=true falls back cleanly to stream=false (preserving max_tokens) and caches streaming unsupported");
+
+            // Mid-stream SSE {"error": ...} fails the request and MUST NOT cache truncated partial text
+            using var sseErrHttp = new HttpClient(new StubHttpHandler((_, _, _) =>
+                ScriptedReadStream.CreateSseResponse(
+                [
+                    ("data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n", 0),
+                    ("data: {\"error\":{\"message\":\"upstream stream aborted\"}}\n\n", 10),
+                ], clock)));
+            var sseErrClient = new TranslationClient(
+                data, "sse-midstream-error",
+                new TranslationSettings { Endpoint = "http://127.0.0.1:8080/v1", Model = "sse-err-model" },
+                game, "", sseErrHttp, clock);
+            bool sseErrThrew = false;
+            try
+            {
+                _ = await sseErrClient.TranslateStreamingAsync("中断台词", _ => { }, token);
+            }
+            catch (InvalidDataException)
+            {
+                sseErrThrew = true;
+            }
+            string cachedAfterSseErr = await sseErrClient.TranslateAsync("中断台词", cacheOnly: true, token);
+            check(sseErrThrew && cachedAfterSseErr == "",
+                "Mid-stream SSE error event fails the request instead of caching truncated partial translation");
+
+            // Older in-flight 200 success MUST NOT cancel an active HTTP 429 Retry-After cooldown
+            var overlapClock = new FakeTimeProvider();
+            var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseSlow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int overlapCalls = 0;
+            using var overlapHttp = new HttpClient(new AsyncStubHttpHandler(async (_, body, ct) =>
+            {
+                int call = Interlocked.Increment(ref overlapCalls);
+                if (call == 1)
+                {
+                    slowStarted.TrySetResult();
+                    await releaseSlow.Task.WaitAsync(ct);
+                    return JsonReply(HttpStatusCode.OK, OpenAiReply("慢响应成功"));
+                }
+                var r429 = JsonReply(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""");
+                r429.Headers.Add("Retry-After", "15");
+                return r429;
+            }));
+            var overlapClient = new TranslationClient(
+                data, "overlap-429",
+                new TranslationSettings { Endpoint = "https://api.openai.com/v1", Model = "overlap-model", PrefetchCount = 8 },
+                game, "key", overlapHttp, overlapClock);
+            // Fire prefetch (call #1 stays in flight), then foreground request hits HTTP 429 (call #2 sets 15s deadline),
+            // then call #1 completes with 200 — cooldown MUST remain active until 15s elapse!
+            Task slowPrefetch = overlapClient.PrefetchBatchAsync("慢预取1\x1e慢预取2\x1e慢预取3\x1e慢预取4", token);
+            await slowStarted.Task.WaitAsync(token);
+            bool got429 = false;
+            try { _ = await overlapClient.TranslateAsync("触发限流", false, token); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { got429 = true; }
+            releaseSlow.TrySetResult();
+            await slowPrefetch;
+            bool stillRateLimited = false;
+            try { _ = await overlapClient.TranslateAsync("限流期间新请求", false, token); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { stillRateLimited = true; }
+            check(got429 && stillRateLimited && overlapCalls == 2,
+                "In-flight HTTP 200 completion preserves an active HTTP 429 Retry-After cooldown instead of clearing it");
+
             TranslationClient.ResetUnsupportedThinkingHints();
         }
 
