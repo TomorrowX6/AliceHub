@@ -858,6 +858,26 @@ internal static class TranslationTests
             check(sseLenThrew && cachedAfterLen == "",
                 "SSE finish_reason=length rejects truncated output instead of caching it");
 
+            // Non-streaming JSON response with finish_reason="length" MUST also be rejected without caching
+            using var jsonLenHttp = new HttpClient(new StubHttpHandler((_, _, _) =>
+                JsonReply(HttpStatusCode.OK, """{"choices":[{"message":{"content":"半截非流式"},"finish_reason":"length"}]}""")));
+            var jsonLenClient = new TranslationClient(
+                data, "json-finish-length",
+                new TranslationSettings { Endpoint = "http://127.0.0.1:8080/v1", Model = "json-len-model" },
+                game, "", jsonLenHttp, clock);
+            bool jsonLenThrew = false;
+            try
+            {
+                _ = await jsonLenClient.TranslateAsync("非流式超长台词", false, token);
+            }
+            catch (InvalidDataException)
+            {
+                jsonLenThrew = true;
+            }
+            string cachedAfterJsonLen = await jsonLenClient.TranslateAsync("非流式超长台词", cacheOnly: true, token);
+            check(jsonLenThrew && cachedAfterJsonLen == "",
+                "Non-streaming JSON finish_reason=length rejects truncated output instead of caching it");
+
             // Older in-flight 200 success MUST NOT cancel an active HTTP 429 Retry-After cooldown
             var overlapClock = new FakeTimeProvider();
             var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1058,6 +1078,23 @@ internal static class TranslationTests
                 }
             }
             check(allLatestIntact, "Concurrent TranslationDiskJournal instances sharing cache.jsonl serialize appends and compactions without losing entries");
+
+            // Compaction prefers the latest persisted journal value over another client's stale memory value
+            string staleMemDir = Path.Combine(root, "translation-stale-mem-compact");
+            var cjA = new TranslationDiskJournal(TranslationClient.CacheRoot(staleMemDir), maxEntries: 3);
+            var cjB = new TranslationDiskJournal(TranslationClient.CacheRoot(staleMemDir), maxEntries: 3);
+            await cjA.PutAsync("k1", "stale-v1", null, token);
+            await cjA.PutAsync("k2", "v2", null, token);
+            await cjA.PutAsync("k3", "v3", null, token);
+            await cjB.PutAsync("k1", "fresh-v2", null, token);
+            await cjA.PutAsync("k2", "v2b", k => k == "k1" ? (true, "stale-v1") : (false, ""), token);
+            await cjA.PutAsync("k3", "v3b", k => k == "k1" ? (true, "stale-v1") : (false, ""), token);
+            // 7th write exceeds 2*3=6 -> compacts keeping k1, k2, k3
+            await cjA.PutAsync("k2", "v2c", k => k == "k1" ? (true, "stale-v1") : (false, ""), token);
+            var cjCheck = new TranslationDiskJournal(TranslationClient.CacheRoot(staleMemDir), maxEntries: 3);
+            var (k1AfterCompact, _) = await cjCheck.TryGetAsync("k1", token);
+            check(k1AfterCompact == "fresh-v2",
+                "Compaction prefers the latest persisted journal record over a stale local memory value");
         }
 
         Console.WriteLine("Portable translation checks exercised: fast-thinking hints, 400/422 fallback, batch parsing, coalescing, PrefetchWindowPlanner, KV static system prompt, max_tokens, 401/403/429 backoff, per-key TTL, SSE streaming, LRU, JSONL journal/compaction, and legacy cache migration.");

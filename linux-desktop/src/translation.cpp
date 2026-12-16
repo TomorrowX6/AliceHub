@@ -1502,22 +1502,44 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
             return;
         }
 
-        if (self) self->recordApiSuccess();
-
         QString raw;
+        auto parseNonStreamingChoice = [](const QJsonObject &o, QString &outText, QString &outErr) -> bool {
+            const QJsonArray choices = o.value(QStringLiteral("choices")).toArray();
+            if (choices.isEmpty()) return true;
+            const QJsonObject c0 = choices.at(0).toObject();
+            const QJsonValue frVal = c0.value(QStringLiteral("finish_reason"));
+            if (frVal.isString()) {
+                const QString reason = frVal.toString();
+                if (reason.compare(QStringLiteral("length"), Qt::CaseInsensitive) == 0 ||
+                    reason.compare(QStringLiteral("content_filter"), Qt::CaseInsensitive) == 0) {
+                    outErr = QStringLiteral("Response truncated (finish_reason=%1).").arg(reason);
+                    return false;
+                }
+            }
+            outText = c0.value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
+            return true;
+        };
+
+        QString parseErr;
         if (attempt->tryStream) {
             if (replyState->mode == StreamReplyState::Mode::Sse || replyState->sawSseData) {
                 raw = replyState->accumulatedRaw;
             } else {
                 const QJsonObject o = QJsonDocument::fromJson(replyState->rawBuffer).object();
-                raw = o.value(QStringLiteral("choices")).toArray().at(0).toObject()
-                          .value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
+                if (!parseNonStreamingChoice(o, raw, parseErr)) {
+                    attempt->done({}, parseErr);
+                    return;
+                }
             }
         } else {
             const QJsonObject o = QJsonDocument::fromJson(reply->read(readCap)).object();
-            raw = o.value(QStringLiteral("choices")).toArray().at(0).toObject()
-                      .value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
+            if (!parseNonStreamingChoice(o, raw, parseErr)) {
+                attempt->done({}, parseErr);
+                return;
+            }
         }
+
+        if (self) self->recordApiSuccess();
 
         const QString out = cleanModelOutput(raw);
         if (out.isEmpty() || out.contains(QChar(0)) || out.toUtf8().size() > attempt->maxContentBytes) {

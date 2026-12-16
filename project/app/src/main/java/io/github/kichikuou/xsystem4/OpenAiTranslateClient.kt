@@ -1376,6 +1376,13 @@ object OpenAiTranslateClient {
         }
         val first = choices.optJSONObject(0)
             ?: throw TranslateException(0, "API 返回的 choices[0] 无效")
+        val finishReason = first.opt("finish_reason")
+        if (finishReason is String &&
+            (finishReason.equals("length", ignoreCase = true) ||
+                finishReason.equals("content_filter", ignoreCase = true))
+        ) {
+            throw TranslateException(0, "API 响应被长度或内容策略截断 ($finishReason)")
+        }
         val msg = first.optJSONObject("message")
         val rawContent: String = when {
             msg != null -> extractMessageContent(msg)

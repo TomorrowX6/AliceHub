@@ -707,14 +707,16 @@ public sealed class TranslationDiskJournal
                 foreach (var (key, oldOffset) in survivors)
                 {
                     string value = "";
-                    if (peekMemory is not null)
+                    // Prefer the latest persisted journal record at oldOffset so another client's
+                    // newer write to the shared journal is never overwritten by a stale local cache entry.
+                    if (reader is not null)
+                        TryReadValueAtOffset(reader, oldOffset, key, out value);
+                    if (value.Length == 0 && peekMemory is not null)
                     {
                         var mem = peekMemory(key);
                         if (mem.Found)
                             value = mem.Value;
                     }
-                    if (value.Length == 0 && reader is not null)
-                        TryReadValueAtOffset(reader, oldOffset, key, out value);
                     if (value.Length == 0)
                         continue;
 
@@ -2407,7 +2409,18 @@ public sealed class TranslationClient
         try
         {
             using var json = JsonDocument.Parse(payloadBytes);
-            string? output = json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim();
+            JsonElement choice = json.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finishReason) &&
+                finishReason.ValueKind == JsonValueKind.String)
+            {
+                string reason = finishReason.GetString() ?? "";
+                if (string.Equals(reason, "length", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(reason, "content_filter", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"The endpoint stopped prematurely (finish_reason={reason}).");
+                }
+            }
+            string? output = choice.GetProperty("message").GetProperty("content").GetString()?.Trim();
             if (!string.IsNullOrEmpty(output) && !output.Contains('\0') && StrictUtf8.GetByteCount(output) <= maxContentBytes)
                 return output;
         }
