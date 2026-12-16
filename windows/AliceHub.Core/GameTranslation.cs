@@ -493,15 +493,23 @@ public sealed class TranslationDiskJournal
             long newFileLength;
             using (var fs = new FileStream(_journalPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite, 4096, useAsync: false))
             {
-                if (_needsLeadingNewline && fs.Length > 0)
+                try
                 {
-                    fs.WriteByte((byte)'\n');
-                    _needsLeadingNewline = false;
+                    if (_needsLeadingNewline && fs.Length > 0)
+                    {
+                        fs.WriteByte((byte)'\n');
+                        _needsLeadingNewline = false;
+                    }
+                    offset = fs.Position;
+                    fs.Write(recordBytes, 0, recordBytes.Length);
+                    fs.Flush();
+                    newFileLength = fs.Length;
                 }
-                offset = fs.Position;
-                fs.Write(recordBytes, 0, recordBytes.Length);
-                fs.Flush();
-                newFileLength = fs.Length;
+                catch
+                {
+                    _needsLeadingNewline = true;
+                    throw;
+                }
             }
 
             _lastKnownFileLength = newFileLength;

@@ -455,9 +455,23 @@ class AiTranslateCache private constructor(
                     return@withPublicationLock
                 }
                 val existed = journalFile.exists()
+                val preAppendLength = if (existed) journalFile.length() else 0L
+                val writeBytes = if (prependNewline && preAppendLength == 0L && bytes.isNotEmpty() && bytes[0] == '\n'.code.toByte()) {
+                    bytes.copyOfRange(1, bytes.size)
+                } else {
+                    bytes
+                }
                 FileOutputStream(journalFile, true).use { fos ->
-                    fos.write(bytes)
-                    fos.flush()
+                    try {
+                        fos.write(writeBytes)
+                        fos.flush()
+                    } catch (writeErr: Throwable) {
+                        try {
+                            fos.channel.truncate(preAppendLength)
+                        } catch (_: Throwable) {
+                        }
+                        throw writeErr
+                    }
                 }
                 if (!existed) {
                     applyPrivatePermissions(journalFile)
@@ -476,6 +490,10 @@ class AiTranslateCache private constructor(
                         if (!pendingJournalOps.containsKey(k)) {
                             pendingJournalOps[k] = v
                         }
+                    }
+                    // Force a newline boundary check/prefix on retry in case a partial write could not be truncated.
+                    if (journalFile.exists() && journalFile.length() > 0L) {
+                        journalNeedsLeadingNewline = true
                     }
                     dirty = true
                 }

@@ -1530,7 +1530,8 @@ internal class FloatingTranslatorOverlay(
                                 overlayGeneration.get() == generation
                             ) {
                                 handler.post {
-                                    if (!isDestroyed && !cancelHandle.cancelled &&
+                                    if (!isDestroyed && !activity.isFinishing && !activity.isDestroyed &&
+                                        !cancelHandle.cancelled &&
                                         overlayGeneration.get() == generation &&
                                         currentSourceText == source
                                     ) {
@@ -1544,7 +1545,7 @@ internal class FloatingTranslatorOverlay(
                     Result.failure(e)
                 }
             }
-            if (isDestroyed || cancelHandle.cancelled ||
+            if (isDestroyed || activity.isFinishing || activity.isDestroyed || cancelHandle.cancelled ||
                 overlayGeneration.get() != generation || currentSourceText != source
             ) return@launch
             activeCancelHandle = null
