@@ -359,6 +359,7 @@ internal class FloatingTranslatorOverlay(
     private var consecutiveIdlePolls = 0
     private var currentPollIntervalMs = OverlayPollBackoff.ACTIVE_INTERVAL_MS
     private var pollingActive = false
+    private var inPollRunnable = false
 
     private val recentContext = ArrayDeque<Pair<String, String>>()
     private val inFlightSlots = HashMap<String, PendingSlot>()
@@ -370,13 +371,23 @@ internal class FloatingTranslatorOverlay(
                 pollingActive = false
                 return
             }
-            val hadNewText = pollOnce()
+            inPollRunnable = true
+            val hadNewText = try {
+                pollOnce()
+            } finally {
+                inPollRunnable = false
+            }
+            if (!pollingActive || isDestroyed || !isResumed || !config.enabled || config.isInjectMode || isPausedByUser) {
+                pollingActive = false
+                return
+            }
             if (hadNewText) {
                 consecutiveIdlePolls = 0
             } else {
                 consecutiveIdlePolls = (consecutiveIdlePolls + 1).coerceAtMost(1000)
             }
             currentPollIntervalMs = OverlayPollBackoff.intervalForIdlePolls(consecutiveIdlePolls)
+            handler.removeCallbacks(this)
             handler.postDelayed(this, currentPollIntervalMs)
         }
     }
@@ -1381,7 +1392,7 @@ internal class FloatingTranslatorOverlay(
         val wasBackedOff = currentPollIntervalMs > OverlayPollBackoff.ACTIVE_INTERVAL_MS
         consecutiveIdlePolls = 0
         currentPollIntervalMs = OverlayPollBackoff.ACTIVE_INTERVAL_MS
-        if (rescheduleIfBackedOff && wasBackedOff && pollingActive &&
+        if (rescheduleIfBackedOff && wasBackedOff && pollingActive && !inPollRunnable &&
             !isDestroyed && isResumed && config.enabled && !config.isInjectMode && !isPausedByUser
         ) {
             handler.removeCallbacks(pollRunnable)

@@ -796,8 +796,15 @@ internal static class TranslationTests
                 sseErrThrew = true;
             }
             string cachedAfterSseErr = await sseErrClient.TranslateAsync("中断台词", cacheOnly: true, token);
-            check(sseErrThrew && cachedAfterSseErr == "",
-                "Mid-stream SSE error event fails the request instead of caching truncated partial translation");
+            // TranslationSession subtitle path catches InvalidDataException cleanly, clears partial text, and keeps accepting subsequent subtitles
+            var errSubEvents = new List<(string Src, string Out)>();
+            var errSubSession = new TranslationSession();
+            await errSubSession.CaptureSubtitleAsync("中断字幕1", sseErrClient, (s, o) => errSubEvents.Add((s, o)), token);
+            await errSubSession.CaptureSubtitleAsync("中断字幕2", sseClient, (s, o) => errSubEvents.Add((s, o)), token);
+            check(sseErrThrew && cachedAfterSseErr == "" &&
+                  errSubEvents.Any(e => e == ("中断字幕1", "")) &&
+                  errSubEvents.Last() == ("中断字幕2", "你好，世界！"),
+                "Mid-stream SSE error event fails the request instead of caching truncated partial translation and cleans up subtitle session state");
 
             // Truncated SSE EOF (no [DONE] and no finish_reason) fails instead of caching partial prefix
             using var sseTruncHttp = new HttpClient(new StubHttpHandler((_, _, _) =>

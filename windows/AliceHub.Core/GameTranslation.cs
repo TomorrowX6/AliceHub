@@ -2739,32 +2739,43 @@ public sealed class TranslationSession
         {
             using (work)
             {
-                string lastPublished = "";
-                void OnPartial(string partial)
+                try
+                {
+                    string lastPublished = "";
+                    void OnPartial(string partial)
+                    {
+                        lock (_subtitleGate)
+                        {
+                            if (_subtitleWork != work || work.IsCancellationRequested || partial.Length == 0)
+                                return;
+                            if (string.Equals(partial, lastPublished, StringComparison.Ordinal))
+                                return;
+                            lastPublished = partial;
+                            subtitle(source, partial);
+                        }
+                    }
+
+                    string output = await TryTranslateStreamingAsync(client, source, OnPartial, work.Token, forceRefresh).ConfigureAwait(false);
+                    lock (_subtitleGate)
+                    {
+                        if (_subtitleWork != work)
+                            return;
+                        _subtitleWork = null;
+                        if (!work.IsCancellationRequested)
+                        {
+                            _subtitlePending = false;
+                            if ((!forceRefresh || output.Length != 0) &&
+                                (output.Length == 0 || !string.Equals(output, lastPublished, StringComparison.Ordinal)))
+                                subtitle(source, output);
+                        }
+                    }
+                }
+                finally
                 {
                     lock (_subtitleGate)
                     {
-                        if (_subtitleWork != work || work.IsCancellationRequested || partial.Length == 0)
-                            return;
-                        if (string.Equals(partial, lastPublished, StringComparison.Ordinal))
-                            return;
-                        lastPublished = partial;
-                        subtitle(source, partial);
-                    }
-                }
-
-                string output = await TryTranslateStreamingAsync(client, source, OnPartial, work.Token, forceRefresh).ConfigureAwait(false);
-                lock (_subtitleGate)
-                {
-                    if (_subtitleWork != work)
-                        return;
-                    _subtitleWork = null;
-                    if (!work.IsCancellationRequested)
-                    {
-                        _subtitlePending = false;
-                        if ((!forceRefresh || output.Length != 0) &&
-                            (output.Length == 0 || !string.Equals(output, lastPublished, StringComparison.Ordinal)))
-                            subtitle(source, output);
+                        if (_subtitleWork == work)
+                            _subtitleWork = null;
                     }
                 }
             }
@@ -2775,7 +2786,11 @@ public sealed class TranslationSession
     {
         var work = _subtitleWork;
         _subtitleWork = null;
-        work?.Cancel();
+        if (work is not null)
+        {
+            try { work.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     private void StartPrefetch(TranslationClient client, string payload, CancellationToken token)
@@ -2795,7 +2810,7 @@ public sealed class TranslationSession
     private static async Task<string> TryTranslateAsync(TranslationClient client, string source, bool cacheOnly, CancellationToken token, bool forceRefresh = false)
     {
         try { return await client.TranslateAsync(source, cacheOnly, token, forceRefresh).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or OperationCanceledException)
         {
             return "";
         }
@@ -2809,7 +2824,7 @@ public sealed class TranslationSession
         bool forceRefresh = false)
     {
         try { return await client.TranslateStreamingAsync(source, onPartial, token, forceRefresh).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or OperationCanceledException)
         {
             return "";
         }
