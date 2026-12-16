@@ -1269,7 +1269,16 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
         });
     }
 
-    auto processSseLine = [replyState, attempt, flushTimer, rawAccumCap](const QByteArray &rawLine) {
+    QTimer *doneGraceTimer = nullptr;
+    if (attempt->tryStream) {
+        doneGraceTimer = new QTimer(reply);
+        doneGraceTimer->setSingleShot(true);
+        connect(doneGraceTimer, &QTimer::timeout, reply, [reply, replyState] {
+            if (!replyState->finished) reply->abort();
+        });
+    }
+
+    auto processSseLine = [replyState, attempt, flushTimer, doneGraceTimer, rawAccumCap](const QByteArray &rawLine) {
         if (!replyState->sseError.isEmpty()) return;
         QByteArray line = rawLine;
         if (line.endsWith('\r')) line.chop(1);
@@ -1286,7 +1295,17 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
         const QByteArray data = line.mid(5).trimmed();
         if (data.isEmpty()) return;
         if (data == "[DONE]") {
+            if (replyState->sseEventIsError) {
+                replyState->sseError = QStringLiteral("Streaming endpoint returned an error event.");
+                if (flushTimer) flushTimer->stop();
+                return;
+            }
             replyState->sseDone = true;
+            // Allow normal servers a brief grace window to finish EOF cleanly for HTTP keep-alive
+            // reuse, while ensuring a proxy that keeps the body open after [DONE] finalizes promptly.
+            if (doneGraceTimer && !replyState->finished && !doneGraceTimer->isActive()) {
+                doneGraceTimer->start(100);
+            }
             return;
         }
         replyState->sawSseData = true;
@@ -1424,10 +1443,11 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
 
     QPointer<TranslationManager> self(this);
     connect(reply, &QNetworkReply::finished, this,
-            [self, reply, attempt, replyState, flushTimer, sentHint, sentMaxTokens, consumeChunk, readCap] {
+            [self, reply, attempt, replyState, flushTimer, doneGraceTimer, sentHint, sentMaxTokens, consumeChunk, readCap] {
         reply->deleteLater();
         replyState->finished = true;
         if (flushTimer) flushTimer->stop();
+        if (doneGraceTimer) doneGraceTimer->stop();
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
@@ -1481,10 +1501,14 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
             consumeChunk(reply, true);
         }
 
+        const QNetworkReply::NetworkError netErr = reply->error();
         const bool cleanSseClose = attempt->tryStream && replyState->sseDone &&
+                                   replyState->sseError.isEmpty() &&
                                    status >= 200 && status < 300 &&
-                                   reply->error() == QNetworkReply::RemoteHostClosedError;
-        if ((!cleanSseClose && reply->error() != QNetworkReply::NoError) || status < 200 || status >= 300) {
+                                   (netErr == QNetworkReply::RemoteHostClosedError ||
+                                    netErr == QNetworkReply::OperationCanceledError ||
+                                    netErr == QNetworkReply::TimeoutError);
+        if ((!cleanSseClose && netErr != QNetworkReply::NoError) || status < 200 || status >= 300) {
             attempt->done({}, reply->errorString().isEmpty()
                 ? QStringLiteral("HTTP %1").arg(status)
                 : reply->errorString());
