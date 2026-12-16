@@ -1956,6 +1956,27 @@ public class AiTranslateTest {
         );
         assertEquals("立刻完成", openBodyParsed.getFirst());
 
+        // 2d. Named `event: error` with non-`error` JSON payload followed by [DONE] must fail instead of returning prefix.
+        String namedErrSse = ""
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n"
+                + "event: error\n"
+                + "data: {\"message\":\"upstream failed\"}\n\n"
+                + "data: [DONE]\n\n";
+        try {
+            OpenAiTranslateClient.INSTANCE.parseSseStream$app_debug(
+                    new java.io.ByteArrayInputStream(namedErrSse.getBytes(StandardCharsets.UTF_8)),
+                    "text/event-stream; charset=utf-8",
+                    null,
+                    0L,
+                    System::nanoTime,
+                    text -> kotlin.Unit.INSTANCE
+            );
+            fail("Expected TranslateException on named SSE event: error");
+        } catch (Throwable expected) {
+            assertTrue(expected instanceof OpenAiTranslateClient.TranslateException);
+            assertTrue(expected.getMessage().contains("upstream failed"));
+        }
+
         // 3. Transparent non-SSE application/json fallback in parseSseStream.
         final java.util.List<String> jsonPartials = new java.util.ArrayList<>();
         String jsonResp = "{\"choices\":[{\"message\":{\"content\":\"非流式结果\"}}]}";

@@ -1494,6 +1494,7 @@ object OpenAiTranslateClient {
         var lastEmitted = ""
         var reachedEof = false
         var streamCompleted = false
+        var isErrorEvent = false
 
         while (true) {
             if (cancelHandle?.cancelled == true) {
@@ -1534,12 +1535,23 @@ object OpenAiTranslateClient {
                 }
             }
 
-            if (line.isEmpty() || line.startsWith(":")) continue
+            if (line.isEmpty()) {
+                isErrorEvent = false
+                continue
+            }
+            if (line.startsWith(":")) continue
+            if (line.startsWith("event:", ignoreCase = true)) {
+                isErrorEvent = line.substring(6).trim().equals("error", ignoreCase = true)
+                continue
+            }
             if (!line.startsWith("data:")) continue
 
             val payload = line.substring(5).trim()
             if (payload.isEmpty()) continue
             if (payload == "[DONE]") {
+                if (isErrorEvent) {
+                    throw TranslateException(0, "API 流式返回错误事件")
+                }
                 streamCompleted = true
                 // Best-effort non-blocking drain of any already-buffered trailing bytes so
                 // HttpURLConnection can reuse the keep-alive socket without ever blocking on a
@@ -1564,13 +1576,18 @@ object OpenAiTranslateClient {
             val obj = try {
                 JSONObject(payload)
             } catch (_: Throwable) {
+                if (isErrorEvent) {
+                    throw TranslateException(0, "API 流式返回错误：$payload")
+                }
                 continue
+            }
+            val errVal = obj.opt("error")
+            val hasTopLevelError = errVal != null && errVal !== JSONObject.NULL && errVal != false
+            if (isErrorEvent || hasTopLevelError) {
+                throw TranslateException(0, extractApiErrorMessage(obj) ?: "API 流式返回错误")
             }
             val choices = obj.optJSONArray("choices")
             if (choices == null || choices.length() == 0) {
-                if (obj.has("error")) {
-                    throw TranslateException(0, extractApiErrorMessage(obj) ?: "API 流式返回错误")
-                }
                 continue
             }
             val first = choices.optJSONObject(0) ?: continue
