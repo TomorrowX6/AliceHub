@@ -2494,6 +2494,7 @@ public sealed class TranslationClient
         string lastEmitted = "";
         bool sawAnyNonEmptyLine = false;
         bool isErrorEvent = false;
+        bool streamCompleted = false;
 
         while (true)
         {
@@ -2544,9 +2545,14 @@ public sealed class TranslationClient
             if (data.Length == 0)
                 continue;
             if (string.Equals(data, "[DONE]", StringComparison.Ordinal))
+            {
+                streamCompleted = true;
                 break;
+            }
 
-            string deltaText = ExtractSseDeltaText(data, isErrorEvent);
+            string deltaText = ExtractSseDeltaText(data, isErrorEvent, out bool chunkCompleted);
+            if (chunkCompleted)
+                streamCompleted = true;
             if (deltaText.Length == 0)
                 continue;
 
@@ -2570,6 +2576,9 @@ public sealed class TranslationClient
             }
         }
 
+        if (!streamCompleted)
+            throw new InvalidDataException("The streaming response closed before completion.");
+
         string assembled = rawBuilder.ToString();
         if (assembled.Length == 0)
             throw new InvalidDataException("The endpoint did not return a usable translation.");
@@ -2577,8 +2586,9 @@ public sealed class TranslationClient
         return assembled;
     }
 
-    private static string ExtractSseDeltaText(string dataJson, bool isErrorEvent)
+    private static string ExtractSseDeltaText(string dataJson, bool isErrorEvent, out bool completed)
     {
+        completed = false;
         try
         {
             using var doc = JsonDocument.Parse(dataJson);
@@ -2614,6 +2624,13 @@ public sealed class TranslationClient
                 return "";
 
             JsonElement choice = choices[0];
+            if (choice.TryGetProperty("finish_reason", out var finishReason) &&
+                finishReason.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrEmpty(finishReason.GetString()))
+            {
+                completed = true;
+            }
+
             if (choice.TryGetProperty("delta", out var delta) &&
                 delta.ValueKind == JsonValueKind.Object &&
                 delta.TryGetProperty("content", out var deltaContent) &&
@@ -2627,6 +2644,7 @@ public sealed class TranslationClient
                 message.TryGetProperty("content", out var msgContent) &&
                 msgContent.ValueKind == JsonValueKind.String)
             {
+                completed = true;
                 return msgContent.GetString() ?? "";
             }
         }

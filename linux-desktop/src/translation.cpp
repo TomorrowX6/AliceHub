@@ -1308,12 +1308,20 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
         const QJsonArray choices = obj.value(QStringLiteral("choices")).toArray();
         if (choices.isEmpty()) return;
         const QJsonObject c0 = choices.at(0).toObject();
+        const QJsonValue finishReasonVal = c0.value(QStringLiteral("finish_reason"));
+        if (finishReasonVal.isString() && !finishReasonVal.toString().isEmpty()) {
+            replyState->sseDone = true;
+        }
         QString piece;
         const QJsonValue deltaVal = c0.value(QStringLiteral("delta"));
         if (deltaVal.isObject()) {
             piece = deltaVal.toObject().value(QStringLiteral("content")).toString();
         } else {
-            piece = c0.value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
+            const QJsonValue msgVal = c0.value(QStringLiteral("message"));
+            if (msgVal.isObject()) {
+                replyState->sseDone = true;
+                piece = msgVal.toObject().value(QStringLiteral("content")).toString();
+            }
         }
         if (piece.isEmpty()) return;
         if (replyState->accumulatedRaw.size() < rawAccumCap) {
@@ -1474,6 +1482,12 @@ void TranslationManager::sendChatAttempt(const std::shared_ptr<ChatAttempt> &att
 
         if (!replyState->sseError.isEmpty()) {
             attempt->done({}, replyState->sseError);
+            return;
+        }
+        if (attempt->tryStream &&
+            (replyState->mode == StreamReplyState::Mode::Sse || replyState->sawSseData) &&
+            !replyState->sseDone) {
+            attempt->done({}, QStringLiteral("The streaming response closed before completion."));
             return;
         }
 

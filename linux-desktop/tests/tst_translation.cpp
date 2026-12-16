@@ -1048,6 +1048,30 @@ private slots:
             QVERIFY(cached.isEmpty());
         }
 
+        // Truncated SSE EOF (no [DONE] and no finish_reason) fails instead of caching partial text.
+        llm.sseMode = true;
+        llm.sseChunks = {
+            QByteArrayLiteral("data: {\"choices\":[{\"delta\":{\"content\":\"残缺一半\"}}]}\n\n")
+        };
+        {
+            bool done = false;
+            QString out, err;
+            s->translate(QStringLiteral("ストリーム途中切断"), false, false,
+                         [&](const QString &t, const QString &e) { out = t; err = e; done = true; },
+                         [&](const QString &) {});
+            QVERIFY(waitFor([&] { return done; }));
+            QVERIFY(out.isEmpty());
+            QVERIFY(!err.isEmpty());
+        }
+        {
+            bool done = false;
+            QString cached;
+            s->translate(QStringLiteral("ストリーム途中切断"), true, false,
+                         [&](const QString &t, const QString &) { cached = t; done = true; });
+            QVERIFY(waitFor([&] { return done; }));
+            QVERIFY(cached.isEmpty());
+        }
+
         // Transparent non-SSE application/json fallback even when client requested stream:true.
         llm.sseMode = false;
         llm.sseChunkDelayMs = 0;

@@ -799,6 +799,40 @@ internal static class TranslationTests
             check(sseErrThrew && cachedAfterSseErr == "",
                 "Mid-stream SSE error event fails the request instead of caching truncated partial translation");
 
+            // Truncated SSE EOF (no [DONE] and no finish_reason) fails instead of caching partial prefix
+            using var sseTruncHttp = new HttpClient(new StubHttpHandler((_, _, _) =>
+                ScriptedReadStream.CreateSseResponse(
+                [
+                    ("data: {\"choices\":[{\"delta\":{\"content\":\"残缺一半\"}}]}\n\n", 0),
+                ], clock)));
+            var sseTruncClient = new TranslationClient(
+                data, "sse-truncated-eof",
+                new TranslationSettings { Endpoint = "http://127.0.0.1:8080/v1", Model = "sse-trunc-model" },
+                game, "", sseTruncHttp, clock);
+            bool sseTruncThrew = false;
+            try
+            {
+                _ = await sseTruncClient.TranslateStreamingAsync("截断台词", _ => { }, token);
+            }
+            catch (InvalidDataException)
+            {
+                sseTruncThrew = true;
+            }
+            string cachedAfterSseTrunc = await sseTruncClient.TranslateAsync("截断台词", cacheOnly: true, token);
+            // Provider omitting [DONE] but sending finish_reason="stop" still succeeds cleanly
+            using var sseFinishOnlyHttp = new HttpClient(new StubHttpHandler((_, _, _) =>
+                ScriptedReadStream.CreateSseResponse(
+                [
+                    ("data: {\"choices\":[{\"delta\":{\"content\":\"完整译文\"},\"finish_reason\":\"stop\"}]}\n\n", 0),
+                ], clock)));
+            var sseFinishOnlyClient = new TranslationClient(
+                data, "sse-finish-reason-only",
+                new TranslationSettings { Endpoint = "http://127.0.0.1:8080/v1", Model = "sse-finish-model" },
+                game, "", sseFinishOnlyHttp, clock);
+            string finishOnlyResult = await sseFinishOnlyClient.TranslateStreamingAsync("无DONE台词", _ => { }, token);
+            check(sseTruncThrew && cachedAfterSseTrunc == "" && finishOnlyResult == "完整译文",
+                "SSE requires [DONE] or finish_reason before caching/returning, rejecting truncated EOF streams");
+
             // Older in-flight 200 success MUST NOT cancel an active HTTP 429 Retry-After cooldown
             var overlapClock = new FakeTimeProvider();
             var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

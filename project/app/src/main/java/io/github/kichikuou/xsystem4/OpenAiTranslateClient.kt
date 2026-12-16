@@ -1486,6 +1486,7 @@ object OpenAiTranslateClient {
         var lastEmitNs = 0L
         var lastEmitted = ""
         var reachedEof = false
+        var streamCompleted = false
 
         while (true) {
             if (cancelHandle?.cancelled == true) {
@@ -1531,7 +1532,21 @@ object OpenAiTranslateClient {
 
             val payload = line.substring(5).trim()
             if (payload.isEmpty()) continue
-            if (payload == "[DONE]") break
+            if (payload == "[DONE]") {
+                streamCompleted = true
+                // Drain trailing empty lines / HTTP chunked terminator so HttpURLConnection can reuse keep-alive.
+                var drained = 0
+                while (drained < 4096) {
+                    if (cancelHandle?.cancelled == true) break
+                    val trailing = reader.readLine()
+                    if (trailing == null) {
+                        reachedEof = true
+                        break
+                    }
+                    drained += trailing.length + 1
+                }
+                break
+            }
 
             val obj = try {
                 JSONObject(payload)
@@ -1546,10 +1561,17 @@ object OpenAiTranslateClient {
                 continue
             }
             val first = choices.optJSONObject(0) ?: continue
+            val finishReason = first.opt("finish_reason")
+            if (finishReason is String && finishReason.isNotEmpty()) {
+                streamCompleted = true
+            }
             val delta = first.optJSONObject("delta")
             val chunk = when {
                 delta != null -> extractDeltaContent(delta)
-                first.optJSONObject("message") != null -> extractMessageContent(first.getJSONObject("message"))
+                first.optJSONObject("message") != null -> {
+                    streamCompleted = true
+                    extractMessageContent(first.getJSONObject("message"))
+                }
                 first.has("text") -> first.optString("text", "")
                 else -> ""
             }
@@ -1580,6 +1602,9 @@ object OpenAiTranslateClient {
                 onPartial(cleaned)
             }
             return cleaned to (reachedEof && fallback.length < MAX_RESPONSE_BYTES)
+        }
+        if (!streamCompleted) {
+            throw TranslateException(0, "流式响应未完整结束")
         }
         val cleaned = cleanModelOutput(rawBuilder.toString())
         if (cleaned.isEmpty()) {

@@ -1896,9 +1896,26 @@ public class AiTranslateTest {
                 }
         );
         assertEquals("你好，世界！", parsed.getFirst());
+        assertTrue("Normal [DONE] SSE stream must preserve HTTP keep-alive reuse", parsed.getSecond());
         assertEquals(java.util.Arrays.asList("你", "你好，世界！"), partials);
         for (String p : partials) {
             assertFalse("Reasoning must never leak into partials: " + p, p.contains("hidden") || p.contains("secret"));
+        }
+
+        // 2b. Truncated SSE stream closing at EOF without [DONE] or finish_reason must fail instead of caching prefix.
+        String truncatedSse = "data: {\"choices\":[{\"delta\":{\"content\":\"残缺一半\"}}]}\n\n";
+        try {
+            OpenAiTranslateClient.INSTANCE.parseSseStream$app_debug(
+                    new java.io.ByteArrayInputStream(truncatedSse.getBytes(StandardCharsets.UTF_8)),
+                    "text/event-stream; charset=utf-8",
+                    null,
+                    0L,
+                    System::nanoTime,
+                    text -> kotlin.Unit.INSTANCE
+            );
+            fail("Expected TranslateException on truncated SSE EOF without [DONE] or finish_reason");
+        } catch (Throwable expected) {
+            assertTrue(expected instanceof OpenAiTranslateClient.TranslateException);
         }
 
         // 3. Transparent non-SSE application/json fallback in parseSseStream.
