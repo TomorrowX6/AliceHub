@@ -202,10 +202,15 @@ static void (*alicehub_surface_destroyed_cb)(void) = NULL;
 
 SDL_DECLSPEC void SDLCALL SDL_OpenHarmonySetSurfaceCallbacks(void (*on_created)(void), void (*on_destroyed)(void))
 {
+    bool already_valid = false;
     SDL_OpenHarmonyLockActivityMutex();
     alicehub_surface_created_cb = on_created;
     alicehub_surface_destroyed_cb = on_destroyed;
+    already_valid = (on_created != NULL) && SDL_OpenHarmonyHasValidSurface();
     SDL_OpenHarmonyUnlockActivityMutex();
+    if (already_valid) {
+        on_created();
+    }
 }
 
 // Callbacks into our custom XComponent.
@@ -237,7 +242,10 @@ static void SDL_XComponent_OnSurfaceChangedCallback(OH_NativeXComponent* compone
 
 static void SDL_XComponent_OnSurfaceDestroyedCallback(OH_NativeXComponent* component, void* window)
 {
-    SDL_OpenHarmonyVideoSurfaceDestroyed(component, window);  // this is in src/video/openharmony/SDL_openharmonyvideo.c
+    const bool matched_active = SDL_OpenHarmonyVideoSurfaceDestroyedMatched(component, window);  // this is in src/video/openharmony/SDL_openharmonyvideo.c
+    if (!matched_active) {
+        return;
+    }
     SDL_OpenHarmonyLockActivityMutex();
     void (*cb)(void) = alicehub_surface_destroyed_cb;
     SDL_OpenHarmonyUnlockActivityMutex();
@@ -663,7 +671,8 @@ extern void SDL_OpenHarmonyUnlockActivityMutex(void);
 extern void SDL_OpenHarmonySetBackgroundState(bool in_background);
 extern bool SDL_OpenHarmonyIsInBackground(void);
 extern bool SDL_OpenHarmonyHasValidSurface(void);
-extern bool SDL_OpenHarmonyConsumeSurfaceChanged(void);]=])
+extern bool SDL_OpenHarmonyConsumeSurfaceChanged(void);
+extern bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window);]=])
 
 set(ohos_video_c "${SOURCE_DIR}/src/video/openharmony/SDL_openharmonyvideo.c")
 sdl3_patch_exact("${ohos_video_c}" "Fix 5: Include pthread.h in SDL_openharmonyvideo.c"
@@ -757,10 +766,13 @@ void SDL_OpenHarmonyGetNativeWindowPointers(void **xcomponent, void **window)
     pthread_mutex_unlock(&ohos_activity_mutex);
 }
 
-void SDL_OpenHarmonyVideoSurfaceDestroyed(void *component, void *window)
+bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window)
 {
+    bool matched = false;
     pthread_mutex_lock(&ohos_activity_mutex);
-    if (native_xcomponent == ((OH_NativeXComponent *) component) || native_window == window) {
+    if ((component != NULL && native_xcomponent == ((OH_NativeXComponent *) component)) ||
+        (window != NULL && native_window == window)) {
+        matched = true;
         native_xcomponent = NULL;
         native_window = NULL;
         ohos_surface_valid = false;
@@ -772,6 +784,12 @@ void SDL_OpenHarmonyVideoSurfaceDestroyed(void *component, void *window)
         }
     }
     pthread_mutex_unlock(&ohos_activity_mutex);
+    return matched;
+}
+
+void SDL_OpenHarmonyVideoSurfaceDestroyed(void *component, void *window)
+{
+    (void) SDL_OpenHarmonyVideoSurfaceDestroyedMatched(component, window);
 }
 
 void SDL_OpenHarmonyVideoSurfaceChanged(void *component, void *window)
