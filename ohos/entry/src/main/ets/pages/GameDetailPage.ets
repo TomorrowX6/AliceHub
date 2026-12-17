@@ -1593,6 +1593,7 @@ struct GameDetailPage {
           fontPath: this.gameSettings.fontPath,
           fontName: this.gameSettings.fontName,
           fontScale: this.gameSettings.fontScale,
+          scrollbarScale: this.gameSettings.scrollbarScale,
           customFonts: this.customFonts,
           palette: this.palette(),
           onClose: () => {
@@ -1610,6 +1611,11 @@ struct GameDetailPage {
           onUpdateFontScale: (scale: number) => {
             const next: PerGameSettings = clonePerGameSettings(this.gameSettings);
             next.fontScale = scale;
+            this.persistSettings(next);
+          },
+          onUpdateScrollbarScale: (scale: number) => {
+            const next: PerGameSettings = clonePerGameSettings(this.gameSettings);
+            next.scrollbarScale = scale;
             this.persistSettings(next);
           }
         })

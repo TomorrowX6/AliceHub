@@ -86,6 +86,7 @@ interface RawPerGameSettings {
   fontPath?: string;
   fontName?: string;
   fontScale?: number;
+  scrollbarScale?: number;
   audioMixer?: RawAudioMixerConfig;
   gamepadOverlayEnabled?: boolean;
   floatingOverlayEnabled?: boolean;
@@ -395,10 +396,10 @@ export class SettingsService {
       const defMix: AudioMixerConfig = createDefaultAudioMixer();
       const rawMix: RawAudioMixerConfig | undefined = parsed.audioMixer;
       const audioMixer: AudioMixerConfig = {
-        master: clampNumber(rawMix !== undefined ? rawMix.master : undefined, 0, 100, defMix.master),
-        bgm: clampNumber(rawMix !== undefined ? rawMix.bgm : undefined, 0, 100, defMix.bgm),
-        se: clampNumber(rawMix !== undefined ? rawMix.se : undefined, 0, 100, defMix.se),
-        voice: clampNumber(rawMix !== undefined ? rawMix.voice : undefined, 0, 100, defMix.voice),
+        master: clampNumber(rawMix !== undefined ? rawMix.master : undefined, 0, 200, defMix.master),
+        bgm: clampNumber(rawMix !== undefined ? rawMix.bgm : undefined, 0, 200, defMix.bgm),
+        se: clampNumber(rawMix !== undefined ? rawMix.se : undefined, 0, 200, defMix.se),
+        voice: clampNumber(rawMix !== undefined ? rawMix.voice : undefined, 0, 200, defMix.voice),
         muteMask: rawMix !== undefined && rawMix.muteMask !== undefined ? rawMix.muteMask : 0
       };
 
@@ -410,6 +411,7 @@ export class SettingsService {
         fontPath: parsed.fontPath !== undefined ? parsed.fontPath : '',
         fontName: parsed.fontName !== undefined ? parsed.fontName : '',
         fontScale: clampNumber(parsed.fontScale, 75, 160, 100),
+        scrollbarScale: clampNumber(parsed.scrollbarScale, 75, 300, 100),
         audioMixer: audioMixer,
         gamepadOverlayEnabled: parsed.gamepadOverlayEnabled !== undefined ? parsed.gamepadOverlayEnabled : true,
         floatingOverlayEnabled: parsed.floatingOverlayEnabled !== undefined ? parsed.floatingOverlayEnabled : true,
@@ -417,7 +419,7 @@ export class SettingsService {
         virtualGamepadScale: clampNumber(parsed.virtualGamepadScale, 70, 140, 100),
         aiTranslateEnabled: parsed.aiTranslateEnabled === true,
         modifierOverlayEnabled: parsed.modifierOverlayEnabled === true,
-        gameSpeedPercent: clampNumber(parsed.gameSpeedPercent, 25, 400, 100)
+        gameSpeedPercent: clampNumber(parsed.gameSpeedPercent, 50, 500, 100)
       };
       this.gameCache.set(normKey, loaded);
       return clonePerGameSettings(loaded);
@@ -433,7 +435,12 @@ export class SettingsService {
     copy.virtualGamepadOpacity = clampNumber(copy.virtualGamepadOpacity, 20, 100, 72);
     copy.virtualGamepadScale = clampNumber(copy.virtualGamepadScale, 70, 140, 100);
     copy.fontScale = clampNumber(copy.fontScale, 75, 160, 100);
-    copy.gameSpeedPercent = clampNumber(copy.gameSpeedPercent, 25, 400, 100);
+    copy.scrollbarScale = clampNumber(copy.scrollbarScale, 75, 300, 100);
+    copy.gameSpeedPercent = clampNumber(copy.gameSpeedPercent, 50, 500, 100);
+    copy.audioMixer.master = clampNumber(copy.audioMixer.master, 0, 200, 100);
+    copy.audioMixer.bgm = clampNumber(copy.audioMixer.bgm, 0, 200, 100);
+    copy.audioMixer.se = clampNumber(copy.audioMixer.se, 0, 200, 100);
+    copy.audioMixer.voice = clampNumber(copy.audioMixer.voice, 0, 200, 100);
     this.gameCache.set(normKey, copy);
     if (this.prefStore === null) {
       return;

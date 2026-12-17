@@ -42,6 +42,7 @@ export interface GameLaunchParams {
   upscalerVibrance?: number;
   upscalerGamma?: number;
   fontScale?: number;
+  scrollbarScale?: number;
   mixerMaster?: number;
   mixerBgm?: number;
   mixerSe?: number;
@@ -107,6 +108,7 @@ struct GamePage {
   @State upscalerVibrance: number = 0;
   @State upscalerGamma: number = 100;
   @State fontScale: number = 100;
+  @State scrollbarScale: number = 100;
 
   @State mixerMaster: number = 100;
   @State mixerBgm: number = 100;
@@ -366,6 +368,7 @@ struct GamePage {
         this.upscalerVibrance = saved.upscaler.vibrance;
         this.upscalerGamma = saved.upscaler.gamma;
         this.fontScale = saved.fontScale;
+        this.scrollbarScale = saved.scrollbarScale;
         this.mixerMaster = saved.audioMixer.master;
         this.mixerBgm = saved.audioMixer.bgm;
         this.mixerSe = saved.audioMixer.se;
@@ -414,6 +417,9 @@ struct GamePage {
       }
       if (rawParams.fontScale !== undefined) {
         this.fontScale = rawParams.fontScale;
+      }
+      if (rawParams.scrollbarScale !== undefined) {
+        this.scrollbarScale = rawParams.scrollbarScale;
       }
       if (rawParams.mixerMaster !== undefined) {
         this.mixerMaster = rawParams.mixerMaster;
@@ -481,6 +487,7 @@ struct GamePage {
       next.virtualGamepadScale = this.gamepadScale;
       next.gameSpeedPercent = this.gameSpeedPct;
       next.fontScale = this.fontScale;
+      next.scrollbarScale = this.scrollbarScale;
       next.upscaler = {
         mode: toUpscalerMode(this.upscalerMode),
         strength: this.upscalerStrength,
@@ -511,7 +518,7 @@ struct GamePage {
         this.mixerVoice,
         this.mixerMuteMask
       );
-      alicehub.setFontScale(this.fontScale);
+      alicehub.setFontScale(this.fontScale, this.scrollbarScale);
       alicehub.setUpscaler(
         this.upscalerMode,
         this.upscalerStrength,

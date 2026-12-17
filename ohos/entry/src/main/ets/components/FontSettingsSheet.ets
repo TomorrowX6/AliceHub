@@ -1,5 +1,3 @@
-import { common } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
 import {
   accentCardWashStart,
   accentOnSurface,
@@ -18,44 +16,10 @@ import {
   TonalIconBox
 } from './AndroidUiKit';
 
-const UI_EXTRAS_PREFS: string = 'alicehub_ui_extras';
-const SCROLLBAR_SCALE_PREFIX: string = 'scrollbar_scale_v1_';
-
-function loadScrollbarScale(gameKey: string): number {
-  const ctx: common.UIAbilityContext | undefined =
-    AppStorage.get<common.UIAbilityContext>('alicehub_context');
-  if (ctx === undefined) {
-    return 100;
-  }
-  try {
-    const store: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: UI_EXTRAS_PREFS });
-    const key: string = SCROLLBAR_SCALE_PREFIX + gameKey.trim().toLowerCase();
-    const raw: preferences.ValueType = store.getSync(key, 100);
-    const num: number = typeof raw === 'number' ? raw : 100;
-    return Math.max(50, Math.min(200, Math.round(num)));
-  } catch (_err) {
-    return 100;
-  }
-}
-
-function saveScrollbarScale(gameKey: string, scale: number): void {
-  const ctx: common.UIAbilityContext | undefined =
-    AppStorage.get<common.UIAbilityContext>('alicehub_context');
-  if (ctx === undefined) {
-    return;
-  }
-  const clamped: number = Math.max(50, Math.min(200, Math.round(scale)));
-  try {
-    const store: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: UI_EXTRAS_PREFS });
-    const key: string = SCROLLBAR_SCALE_PREFIX + gameKey.trim().toLowerCase();
-    store.putSync(key, clamped);
-    store.flush().catch((_e: Error) => {
-      // Ignore flush error
-    });
-  } catch (_err) {
-    // Ignore
-  }
-}
+const FONT_SCALE_MIN: number = 75;
+const FONT_SCALE_MAX: number = 160;
+const SCROLLBAR_SCALE_MIN: number = 75;
+const SCROLLBAR_SCALE_MAX: number = 300;
 
 @Component
 export struct FontSettingsSheet {
@@ -65,6 +29,7 @@ export struct FontSettingsSheet {
   @Prop fontPath: string = '';
   @Prop fontName: string = '';
   @Prop @Watch('onExternalFontScaleChange') fontScale: number = 100;
+  @Prop @Watch('onExternalScrollbarScaleChange') scrollbarScale: number = 100;
   @Prop customFonts: FontFileEntry[] = [];
   @Prop palette: ThemePalette = createDefaultLightPalette();
 
@@ -72,17 +37,22 @@ export struct FontSettingsSheet {
   onSelectFont: (path: string, name: string) => void = (_path: string, _name: string) => {};
   onImportFont: () => void = () => {};
   onUpdateFontScale: (scale: number) => void = (_scale: number) => {};
+  onUpdateScrollbarScale: (scale: number) => void = (_scale: number) => {};
 
   @State private localFontScale: number = 100;
-  @State private scrollbarScale: number = 100;
+  @State private localScrollbarScale: number = 100;
 
   aboutToAppear(): void {
-    this.localFontScale = Math.max(60, Math.min(180, Math.round(this.fontScale)));
-    this.scrollbarScale = loadScrollbarScale(this.gameKey);
+    this.localFontScale = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, Math.round(this.fontScale)));
+    this.localScrollbarScale = Math.max(SCROLLBAR_SCALE_MIN, Math.min(SCROLLBAR_SCALE_MAX, Math.round(this.scrollbarScale)));
   }
 
   private onExternalFontScaleChange(): void {
-    this.localFontScale = Math.max(60, Math.min(180, Math.round(this.fontScale)));
+    this.localFontScale = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, Math.round(this.fontScale)));
+  }
+
+  private onExternalScrollbarScaleChange(): void {
+    this.localScrollbarScale = Math.max(SCROLLBAR_SCALE_MIN, Math.min(SCROLLBAR_SCALE_MAX, Math.round(this.scrollbarScale)));
   }
 
   private resolvedAccent(): string {
@@ -110,15 +80,15 @@ export struct FontSettingsSheet {
   }
 
   private previewScrollbarWidth(): number {
-    return Math.max(3, Math.min(16, Math.round(6.0 * (this.scrollbarScale / 100.0))));
+    return Math.max(4, Math.min(18, Math.round(6.0 * (this.localScrollbarScale / 100.0))));
   }
 
   private handleResetDefaults(): void {
     this.localFontScale = 100;
-    this.scrollbarScale = 100;
-    saveScrollbarScale(this.gameKey, 100);
+    this.localScrollbarScale = 100;
     this.onSelectFont('', '');
     this.onUpdateFontScale(100);
+    this.onUpdateScrollbarScale(100);
   }
 
   build() {
@@ -435,7 +405,7 @@ export struct FontSettingsSheet {
 
             CardDivider({ palette: this.palette, insetHorizontal: 16 })
 
-            // Font Scale Slider (60%~180%)
+            // Font Scale Slider (75%~160%, matching xsystem4 native bounds)
             Column({ space: 6 }) {
               Row() {
                 Text('字体缩放比例')
@@ -453,8 +423,8 @@ export struct FontSettingsSheet {
 
               Slider({
                 value: this.localFontScale,
-                min: 60,
-                max: 180,
+                min: FONT_SCALE_MIN,
+                max: FONT_SCALE_MAX,
                 step: 5,
                 style: SliderStyle.OutSet
               })
@@ -462,12 +432,12 @@ export struct FontSettingsSheet {
                 .trackColor(this.palette.surfaceVariant)
                 .blockColor('#FFFFFF')
                 .onChange((val: number, _mode: SliderChangeMode) => {
-                  const rounded: number = Math.round(val);
+                  const rounded: number = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, Math.round(val)));
                   this.localFontScale = rounded;
                   this.onUpdateFontScale(rounded);
                 })
 
-              Text('调整游戏对话框文字渲染大小 (60% ~ 180%)，默认 100%。')
+              Text('调整游戏对话框文字渲染大小 (75% ~ 160%)，默认 100%。')
                 .fontSize(11.5)
                 .fontColor(this.palette.textMuted)
                 .width('100%')
@@ -477,7 +447,7 @@ export struct FontSettingsSheet {
 
             CardDivider({ palette: this.palette, insetHorizontal: 16 })
 
-            // Scrollbar Scale Slider (50%~200%)
+            // Scrollbar Scale Slider (75%~300%, matching xsystem4 native bounds)
             Column({ space: 6 }) {
               Row() {
                 Text('滚动条缩放比例')
@@ -485,7 +455,7 @@ export struct FontSettingsSheet {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.textPrimary)
                   .layoutWeight(1)
-                Text(this.scrollbarScale.toString() + '%')
+                Text(this.localScrollbarScale.toString() + '%')
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .fontFamily('monospace')
@@ -494,9 +464,9 @@ export struct FontSettingsSheet {
               .width('100%')
 
               Slider({
-                value: this.scrollbarScale,
-                min: 50,
-                max: 200,
+                value: this.localScrollbarScale,
+                min: SCROLLBAR_SCALE_MIN,
+                max: SCROLLBAR_SCALE_MAX,
                 step: 5,
                 style: SliderStyle.OutSet
               })
@@ -504,12 +474,12 @@ export struct FontSettingsSheet {
                 .trackColor(this.palette.surfaceVariant)
                 .blockColor('#FFFFFF')
                 .onChange((val: number, _mode: SliderChangeMode) => {
-                  const rounded: number = Math.round(val);
-                  this.scrollbarScale = rounded;
-                  saveScrollbarScale(this.gameKey, rounded);
+                  const rounded: number = Math.max(SCROLLBAR_SCALE_MIN, Math.min(SCROLLBAR_SCALE_MAX, Math.round(val)));
+                  this.localScrollbarScale = rounded;
+                  this.onUpdateScrollbarScale(rounded);
                 })
 
-              Text('在触屏设备上放大历史对话与列表滚动条以便手指拖动 (50% ~ 200%)。')
+              Text('在触屏设备上放大历史对话与列表滚动条以便手指拖动 (75% ~ 300%)。')
                 .fontSize(11.5)
                 .fontColor(this.palette.textMuted)
                 .width('100%')

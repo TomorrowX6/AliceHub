@@ -119,6 +119,7 @@ export interface PerGameSettings {
   fontPath: string;
   fontName: string;
   fontScale: number;
+  scrollbarScale: number;
   audioMixer: AudioMixerConfig;
   gamepadOverlayEnabled: boolean;
   floatingOverlayEnabled: boolean;
@@ -384,6 +385,7 @@ export function createDefaultPerGameSettings(): PerGameSettings {
     fontPath: '',
     fontName: '',
     fontScale: 100,
+    scrollbarScale: 100,
     audioMixer: createDefaultAudioMixer(),
     gamepadOverlayEnabled: true,
     floatingOverlayEnabled: true,
@@ -409,6 +411,7 @@ export function clonePerGameSettings(src: PerGameSettings): PerGameSettings {
     fontPath: src.fontPath,
     fontName: src.fontName,
     fontScale: src.fontScale,
+    scrollbarScale: src.scrollbarScale,
     audioMixer: {
       master: src.audioMixer.master,
       bgm: src.audioMixer.bgm,

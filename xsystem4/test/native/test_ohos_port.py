@@ -311,6 +311,29 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertNotIn("g_cached = CachedRuntimeOptions", m.group(1))
 
+    def test_scrollbar_scale_and_font_scale_bounds_wired_to_native(self) -> None:
+        napi_src = (OHOS_DIR / "cpp/alicehub_ohos_napi.cpp").read_text(encoding="utf-8")
+        self.assertIn("scrollbar_scale_set", napi_src)
+        self.assertIn("g_cached.scrollbar_scale", napi_src)
+
+        game_page = GAME_PAGE_ETS.read_text(encoding="utf-8")
+        self.assertIn("alicehub.setFontScale(this.fontScale, this.scrollbarScale)", game_page)
+
+        font_sheet = (ETS_DIR / "components/FontSettingsSheet.ets").read_text(encoding="utf-8")
+        self.assertNotIn("alicehub_ui_extras", font_sheet)
+        self.assertIn("FONT_SCALE_MIN: number = 75", font_sheet)
+        self.assertIn("FONT_SCALE_MAX: number = 160", font_sheet)
+        self.assertIn("SCROLLBAR_SCALE_MIN: number = 75", font_sheet)
+        self.assertIn("SCROLLBAR_SCALE_MAX: number = 300", font_sheet)
+
+        display_panel = (OVERLAY_DIR / "DisplaySettingsPanel.ets").read_text(encoding="utf-8")
+        self.assertIn("FONT_SCALE_MIN: number = 75", display_panel)
+        self.assertIn("FONT_SCALE_MAX: number = 160", display_panel)
+
+        settings_svc = (ETS_DIR / "services/SettingsService.ets").read_text(encoding="utf-8")
+        self.assertIn("clampNumber(parsed.scrollbarScale, 75, 300, 100)", settings_svc)
+        self.assertIn("clampNumber(copy.scrollbarScale, 75, 300, 100)", settings_svc)
+
     def test_background_hooks_dispatch_onto_engine_thread(self) -> None:
         napi_src = (OHOS_DIR / "cpp/alicehub_ohos_napi.cpp").read_text(encoding="utf-8")
         m_napi = re.search(r"napi_value NapiNotifyBackground\b(.*?)^\}", napi_src, re.S | re.M)
@@ -541,8 +564,8 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
             "xbrz",
             "sharp_bilinear",
             "nearest",
-            "FONT_SCALE_MIN: number = 60",
-            "FONT_SCALE_MAX: number = 180",
+            "FONT_SCALE_MIN: number = 75",
+            "FONT_SCALE_MAX: number = 160",
             "accentOnDarkSurface",
             "重置",
         ):

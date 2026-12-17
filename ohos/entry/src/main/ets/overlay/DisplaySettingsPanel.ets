@@ -11,8 +11,8 @@ import {
 const LOG_DOMAIN: number = 0xA11C;
 const LOG_TAG: string = 'AliceHubDisplay';
 const CARD_SURFACE_DARK: string = '#1C202B';
-const FONT_SCALE_MIN: number = 60;
-const FONT_SCALE_MAX: number = 180;
+const FONT_SCALE_MIN: number = 75;
+const FONT_SCALE_MAX: number = 160;
 
 export interface DisplaySettingsSnapshot {
   upscalerMode: string;
@@ -46,7 +46,7 @@ const UPSCALER_OPTIONS: UpscalerOption[] = [
   new UpscalerOption('nearest', '最近邻', '纯像素点对点放大')
 ];
 
-const FONT_PRESETS: number[] = [75, 100, 115, 130, 150, 180];
+const FONT_PRESETS: number[] = [75, 100, 115, 130, 145, 160];
 
 @Component
 export struct DisplaySettingsPanel {
@@ -326,7 +326,7 @@ export struct DisplaySettingsPanel {
         .borderRadius(16)
         .border({ width: 1, color: '#22FFFFFF' })
 
-        // Font scale card (60%~180%) with Reset button
+        // Font scale card (75%~160%) with Reset button
         Column() {
           Column({ space: 8 }) {
             Row({ space: 8 }) {
@@ -361,7 +361,7 @@ export struct DisplaySettingsPanel {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            Text('范围 60%~180%，默认 100%（实时作用于当前游戏文本渲染）')
+            Text('范围 75%~160%，默认 100%（实时作用于当前游戏文本渲染）')
               .fontSize(11)
               .fontColor('#8F9AB0')
               .width('100%')
