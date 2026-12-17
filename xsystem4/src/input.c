@@ -3941,7 +3941,6 @@ void handle_events(void)
 			            e.key.keysym.scancode == SDL_SCANCODE_F7) &&
 			           !e.key.repeat &&
 			           !text_handlers &&
-			           !SDL_IsTextInputActive() &&
 			           (e.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI)) == 0) {
 				emit_emu_cmd_to_ui(e.key.keysym.scancode == SDL_SCANCODE_F5
 					? INPUT_EMU_QUICKSAVE : INPUT_EMU_QUICKLOAD);

@@ -527,7 +527,7 @@ static bool png_zlib_inflate(const uint8_t *src, size_t src_len, uint8_t *out, s
             uint16_t len = (uint16_t)b.data[b.pos] | ((uint16_t)b.data[b.pos + 1] << 8);
             uint16_t nlen = (uint16_t)b.data[b.pos + 2] | ((uint16_t)b.data[b.pos + 3] << 8);
             b.pos += 4;
-            if ((uint16_t)(len ^ 0xffffu) != nlen)
+            if (((uint32_t)len ^ (uint32_t)nlen) != 0xffffu)
                 return false;
             if (len > b.len - b.pos || len > out_expected - out_pos)
                 return false;

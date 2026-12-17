@@ -151,7 +151,10 @@ int main(void)
 	sdl.w = 640;
 	sdl.h = 480;
 	sdl.viewport = (SDL_Rect){ 0, 0, 640, 480 };
-	SDL_StopTextInput();
+	// Simulate SDL2's default desktop startup where SDL_IsTextInputActive() is true before any
+	// text control has been opened/closed: F5/F7 must still fire whenever text_handlers == NULL.
+	SDL_StartTextInput();
+	assert(SDL_IsTextInputActive());
 
 	// 1. Pre-existing async result from runtime_menu is NOT stolen when direct_quicksave_pending is false.
 	qs_async_ready = true;
@@ -355,7 +358,10 @@ int main(void)
 	sdl.w = 640;
 	sdl.h = 480;
 	sdl.viewport = (SDL_Rect){ 0, 0, 640, 480 };
-	SDL_StopTextInput();
+	// Simulate SDL2's default desktop startup where SDL_IsTextInputActive() is true before any
+	// text control has been opened/closed: F5/F7 must still fire whenever text_handlers == NULL.
+	SDL_StartTextInput();
+	assert(SDL_IsTextInputActive());
 
 	// Gamepad buttons on iOS emit directly to UI bridge (no direct quicksave_enqueue_async link dependency).
 	input_set_virtual_button(0, INPUT_ACTION_EMU_CMD, INPUT_EMU_QUICKSAVE, 0, false, true);
