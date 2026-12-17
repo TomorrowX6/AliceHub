@@ -74,6 +74,11 @@ bool gfx_text_advance_edges = false;
 // It only stretches the gap between glyphs; the glyphs themselves keep their size.
 static int s_modifier_letter_spacing_pct = 100;
 
+static int s_modifier_line_spacing_pct = 100;
+// User-controlled text overflow guard: when disabled none of the automatic wrap/fit
+// protections that are normally enabled for enlarged/scaled text are applied.
+static int s_overflow_guard_enabled = 1;
+
 static inline float letter_spacing_scale(void)
 {
 	return (float)__atomic_load_n(&s_modifier_letter_spacing_pct, __ATOMIC_RELAXED) / 100.0f;
@@ -1202,8 +1207,6 @@ int gfx_get_letter_spacing_pct(void)
 	return __atomic_load_n(&s_modifier_letter_spacing_pct, __ATOMIC_RELAXED);
 }
 
-static int s_modifier_line_spacing_pct = 100;
-
 void gfx_set_line_spacing_pct(int pct)
 {
 	if (pct < 50)
@@ -1230,10 +1233,6 @@ float gfx_scale_line_pitch(float pitch)
 		return pitch;
 	return pitch * (float)pct / 100.0f;
 }
-// User-controlled text overflow guard: when disabled none of the automatic wrap/fit
-// protections that are normally enabled for enlarged/scaled text are applied.
-static int s_overflow_guard_enabled = 1;
-
 void gfx_set_overflow_guard_enabled(int enabled)
 {
 	__atomic_store_n(&s_overflow_guard_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
