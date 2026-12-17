@@ -714,6 +714,11 @@ void RuntimeSession::restartGame()
     });
 }
 
+void RuntimeSession::closeGame()
+{
+    emit closeRequested();
+}
+
 void RuntimeSession::setHidden(bool hidden)
 {
     QPointer<RuntimeSession> self(this);

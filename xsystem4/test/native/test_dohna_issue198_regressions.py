@@ -853,6 +853,21 @@ int main(void)
 	assert(quit_calls == 1);
 	assert(!nact->is_quit);
 
+	/* sys35_quit_game uses the same deferred path with nact_quit(false). */
+	nact->is_quit = false;
+	xsystem35_modifier_apply_action("sys35_quit_game");
+	escalayer_modifier_tick();
+	assert(quit_calls == 2);
+	assert(last_restart == false);
+	assert(nact->is_quit && !nact->restart);
+
+	/* Session reset clears a queued quit as well. */
+	nact->is_quit = false;
+	xsystem35_modifier_apply_action("sys35_quit_game");
+	escalayer_modifier_reset(true);
+	escalayer_modifier_tick();
+	assert(quit_calls == 2);
+
 	puts("OK");
 	return 0;
 }

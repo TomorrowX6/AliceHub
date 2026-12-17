@@ -80,6 +80,7 @@ static int last_applied_locks = -1;
 static char pending_actions[MAX_PENDING_ACTIONS][64];
 static int pending_action_count = 0;
 static bool pending_restart = false;
+static bool pending_quit = false;
 
 static pthread_mutex_t esc_cache_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
@@ -2246,6 +2247,14 @@ void xsystem35_modifier_apply_action(const char *action)
 		gfx_android_wake_idle();
 		return;
 	}
+	if (strcmp(action, "sys35_quit_game") == 0) {
+		pending_quit = true;
+		pending_action_count = 0;
+		pthread_mutex_unlock(&action_lock);
+		atomic_store_explicit(&has_active_work, true, memory_order_seq_cst);
+		gfx_android_wake_idle();
+		return;
+	}
 	if (pending_action_count < MAX_PENDING_ACTIONS) {
 		snprintf(pending_actions[pending_action_count], sizeof(pending_actions[0]), "%s", action);
 		pending_action_count++;
@@ -2290,6 +2299,13 @@ void escalayer_modifier_tick(void)
 
 	char actions[MAX_PENDING_ACTIONS][sizeof(pending_actions[0])];
 	pthread_mutex_lock(&action_lock);
+	if (pending_quit) {
+		pending_quit = false;
+		pending_action_count = 0;
+		pthread_mutex_unlock(&action_lock);
+		nact_quit(false);
+		return;
+	}
 	if (pending_restart) {
 		pending_restart = false;
 		pending_action_count = 0;
@@ -2335,6 +2351,7 @@ void escalayer_modifier_reset(bool active)
 	pthread_mutex_lock(&action_lock);
 	pending_action_count = 0;
 	pending_restart = false;
+	pending_quit = false;
 	int initial_locks = 0;
 	if (active) {
 		const char *env_locks = SDL_getenv("XSYSTEM35_MODIFIER_LOCKS");

@@ -82,6 +82,7 @@ const state = {
   qsConfirmDeleteSlot: null,
   modConfirmActionKey: null,
   modConfirmRestart: false,
+  modConfirmClose: false,
   editingGameId: null,
   editingGameFontInfo: null,
   confirmDeleteGameId: null,
@@ -1382,6 +1383,7 @@ function openPanelModal(tab = 'audio') {
   state.qsConfirmDeleteSlot = null;
   state.modConfirmActionKey = null;
   state.modConfirmRestart = false;
+  state.modConfirmClose = false;
   els.panelModal.hidden = false;
   selectPanelTab(tab);
 }
@@ -1392,6 +1394,7 @@ function closePanelModal() {
   state.qsConfirmDeleteSlot = null;
   state.modConfirmActionKey = null;
   state.modConfirmRestart = false;
+  state.modConfirmClose = false;
   revokeQuickSaveThumbUrls();
   els.canvas?.focus?.();
 }
@@ -1674,6 +1677,11 @@ function renderModifierTab() {
     els.btnModRestart.className = state.modConfirmRestart ? 'btn btn-danger' : 'btn btn-ghost btn-remove';
     els.btnModRestart.textContent = t(state.modConfirmRestart ? 'mod.restartConfirm' : 'mod.restart');
   }
+  if (els.btnModClose) {
+    els.btnModClose.hidden = false;
+    els.btnModClose.className = state.modConfirmClose ? 'btn btn-danger' : 'btn btn-ghost btn-remove';
+    els.btnModClose.textContent = t(state.modConfirmClose ? 'mod.closeConfirm' : 'mod.close');
+  }
   if (els.btnModSkipMovie) {
     els.btnModSkipMovie.hidden = !rt.isMoviePlaying?.();
   }
@@ -1870,6 +1878,7 @@ function initDomRefs() {
   els.uiscaleScrollbarVal = $('uiscale-scrollbar-val');
   els.btnModSkipMovie = $('btn-mod-skip-movie');
   els.btnModRestart = $('btn-mod-restart');
+  els.btnModClose = $('btn-mod-close');
   els.modGameLabel = $('mod-game-label');
   els.modUnsupported = $('mod-unsupported');
   els.modContent = $('mod-content');
@@ -2158,6 +2167,24 @@ function bindEvents() {
       showToast(t('mod.restarted'));
       closePanelModal();
     }
+  });
+  els.btnModClose?.addEventListener('click', async () => {
+    if (!state.activeRuntime) return;
+    if (!state.modConfirmClose) {
+      state.modConfirmClose = true;
+      renderModifierTab();
+      setTimeout(() => {
+        if (state.modConfirmClose) {
+          state.modConfirmClose = false;
+          if (!els.panelModal.hidden && state.panelActiveTab === 'modifier') renderModifierTab();
+        }
+      }, 4000);
+      return;
+    }
+    state.modConfirmClose = false;
+    // Same teardown the HUD's back button uses: sync saves, dispose the runtime and
+    // reload so the engine/WASM/WebGL state is reset and the game can be launched again.
+    await exitToLibrary();
   });
 
   // Per-Game Launch Settings Modal

@@ -91,6 +91,12 @@ void alicehub_ios_end_game(void)
     launcher_window = nil;
 }
 
+void alicehub_ios_quit_game(void)
+{
+    SDL_Event event = { .type = SDL_QUIT };
+    SDL_PushEvent(&event);
+}
+
 void alicehub_ios_request_quit(void)
 {
     UIViewController *host = game_window.rootViewController;
@@ -103,8 +109,7 @@ void alicehub_ios_request_quit(void)
         style:UIAlertActionStyleCancel handler:nil]];
     [dialog addAction:[UIAlertAction actionWithTitle:hub_text("退出")
         style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            SDL_Event event = {.type = SDL_QUIT};
-            SDL_PushEvent(&event);
+            alicehub_ios_quit_game();
         }]];
     [host presentViewController:dialog animated:YES completion:nil];
 }
@@ -118,8 +123,7 @@ static void add_quit_button(UIView *view)
     quit.layer.cornerRadius = 20;
     quit.accessibilityLabel = hub_text("退出游戏");
     [quit addAction:[UIAction actionWithHandler:^(UIAction *action) {
-        SDL_Event event = {.type = SDL_QUIT};
-        SDL_PushEvent(&event);
+        alicehub_ios_quit_game();
     }] forControlEvents:UIControlEventTouchUpInside];
     quit.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:quit];

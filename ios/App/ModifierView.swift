@@ -250,6 +250,17 @@ struct ModifierView: View {
                     } label: {
                         Label("快速重启游戏", systemImage: "arrow.counterclockwise")
                     }
+                    Button(role: .destructive) {
+                        pendingConfirmation = PendingModifierConfirmation(
+                            title: localized("快速关闭游戏"),
+                            message: localized("要关闭当前游戏吗？未保存的进度将会丢失。"),
+                            perform: {
+                                ModifierBridge.closeGame(engine: engine)
+                            }
+                        )
+                    } label: {
+                        Label("快速关闭游戏", systemImage: "xmark.circle")
+                    }
                 } header: { Text("操作") }
 #if !os(macOS)
                 if engine == .system4 || engine == .system35 {

@@ -178,6 +178,7 @@ QString EngineLauncher::start(int engine, const QString &name)
 
     auto *session = new RuntimeSession(name, engine, plan.gameDir, req.instanceId, req.root, req.ipcDir, req.perfFile, this);
     const QString key = plan.gameDir, errFile = plan.errorFile, ipc = req.ipcDir;
+    connect(session, &RuntimeSession::closeRequested, this, [this, key]() { stop(key); });
     connect(proc, &QProcess::finished, this, [this, proc, key, name, engine, errFile, ipc](int code, QProcess::ExitStatus st) {
         QString err;
         QFile f(errFile);
