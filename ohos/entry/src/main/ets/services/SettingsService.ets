@@ -1,0 +1,570 @@
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
+import { window } from '@kit.ArkUI';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import {
+  AppLanguage,
+  AudioMixerConfig,
+  CatalogFilter,
+  CatalogSort,
+  cloneGlobalSettings,
+  clonePerGameSettings,
+  ColorPaletteKey,
+  createDefaultAudioMixer,
+  createDefaultGlobalSettings,
+  createDefaultPerGameSettings,
+  createDefaultUpscaler,
+  DEFAULT_CUSTOM_PALETTE_COLOR,
+  FontFileEntry,
+  GlobalSettings,
+  PerGameSettings,
+  TextEncoding,
+  ThemeMode,
+  UpscalerConfig,
+  UpscalerMode
+} from '../model/Types';
+import { resolveActivePalette, sanitizeHexColor, ThemePalette } from '../model/Theme';
+import {
+  baseName,
+  calculateDirSizeSync,
+  copyFileStreamSync,
+  ensureDirSync,
+  isDirectoryPath,
+  isFilePath,
+  joinPath,
+  removeRecursiveSync,
+  uriToLocalPath
+} from './FileUtil';
+
+const PREFS_NAME: string = 'alicehub_settings';
+const KEY_GLOBAL: string = 'global_settings_v1';
+const KEY_GAME_PREFIX: string = 'game_settings_v1_';
+const LOG_DOMAIN: number = 0xA11C;
+const LOG_TAG: string = 'SettingsService';
+
+interface RawGlobalSettings {
+  language?: string;
+  themeMode?: string;
+  colorPalette?: string;
+  customPaletteColor?: string;
+  defaultSort?: string;
+  defaultHomeFilter?: string;
+  highRefreshRate?: boolean;
+  onlineDisclaimerAgreed?: boolean;
+  onlineInstallEnabled?: boolean;
+  autoCheckUpdates?: boolean;
+  aiProviderPreset?: string;
+  aiApiUrl?: string;
+  aiApiKey?: string;
+  aiModel?: string;
+  aiPrompt?: string;
+  aiPrefetch?: boolean;
+  downloadConcurrency?: number;
+}
+
+interface RawUpscalerConfig {
+  mode?: string;
+  strength?: number;
+  vibrance?: number;
+  gamma?: number;
+}
+
+interface RawAudioMixerConfig {
+  master?: number;
+  bgm?: number;
+  se?: number;
+  voice?: number;
+  muteMask?: number;
+}
+
+interface RawPerGameSettings {
+  favorite?: boolean;
+  lastPlayedMs?: number;
+  encoding?: string;
+  upscaler?: RawUpscalerConfig;
+  fontPath?: string;
+  fontName?: string;
+  fontScale?: number;
+  scrollbarScale?: number;
+  audioMixer?: RawAudioMixerConfig;
+  gamepadOverlayEnabled?: boolean;
+  floatingOverlayEnabled?: boolean;
+  virtualGamepadOpacity?: number;
+  virtualGamepadScale?: number;
+  aiTranslateEnabled?: boolean;
+  modifierOverlayEnabled?: boolean;
+  gameSpeedPercent?: number;
+}
+
+function normalizeLanguage(raw: string | undefined): AppLanguage {
+  if (raw === 'zh' || raw === 'en' || raw === 'ja') {
+    return raw;
+  }
+  return 'system';
+}
+
+function normalizeThemeMode(raw: string | undefined): ThemeMode {
+  if (raw === 'light' || raw === 'dark') {
+    return raw;
+  }
+  return 'auto';
+}
+
+function normalizeColorPalette(raw: string | undefined): ColorPaletteKey {
+  if (
+    raw === 'sakura' ||
+    raw === 'ocean' ||
+    raw === 'forest' ||
+    raw === 'amber' ||
+    raw === 'violet' ||
+    raw === 'custom'
+  ) {
+    return raw;
+  }
+  return 'indigo';
+}
+
+function normalizeCatalogSort(raw: string | undefined): CatalogSort {
+  if (raw === 'name' || raw === 'releaseDate' || raw === 'recent') {
+    return raw;
+  }
+  return 'default';
+}
+
+function normalizeCatalogFilter(raw: string | undefined): CatalogFilter {
+  if (
+    raw === 'favorite' ||
+    raw === 'installed' ||
+    raw === 'xsystem4' ||
+    raw === 'xsystem35' ||
+    raw === 'system3'
+  ) {
+    return raw;
+  }
+  return 'all';
+}
+
+function normalizeEncoding(raw: string | undefined): TextEncoding {
+  if (raw === 'sjis' || raw === 'gbk' || raw === 'utf8') {
+    return raw;
+  }
+  return 'auto';
+}
+
+function normalizeUpscalerMode(raw: string | undefined): UpscalerMode {
+  if (
+    raw === 'anime4k' ||
+    raw === 'fsr' ||
+    raw === 'cas' ||
+    raw === 'sharp_bilinear' ||
+    raw === 'lanczos' ||
+    raw === 'catmull_rom' ||
+    raw === 'xbrz' ||
+    raw === 'nearest'
+  ) {
+    return raw;
+  }
+  return 'default';
+}
+
+function clampNumber(val: number | undefined, min: number, max: number, fallback: number): number {
+  if (val === undefined || Number.isNaN(val)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+function isSupportedFontExtension(name: string): boolean {
+  const lower: string = name.toLowerCase();
+  return lower.endsWith('.ttf') || lower.endsWith('.otf') || lower.endsWith('.ttc') || lower.endsWith('.otc');
+}
+
+export class SettingsService {
+  private static instance: SettingsService | null = null;
+  private context: common.UIAbilityContext | null = null;
+  private prefStore: preferences.Preferences | null = null;
+  private globalCache: GlobalSettings = createDefaultGlobalSettings();
+  private gameCache: Map<string, PerGameSettings> = new Map<string, PerGameSettings>();
+
+  public static getInstance(): SettingsService {
+    if (SettingsService.instance === null) {
+      SettingsService.instance = new SettingsService();
+    }
+    return SettingsService.instance;
+  }
+
+  public ensureInit(ctx?: common.UIAbilityContext): void {
+    const resolved: common.UIAbilityContext | undefined =
+      ctx !== undefined ? ctx : AppStorage.get<common.UIAbilityContext>('alicehub_context');
+    if (resolved === undefined) {
+      return;
+    }
+    if (this.context === resolved && this.prefStore !== null) {
+      return;
+    }
+    this.context = resolved;
+    try {
+      const opt: preferences.Options = { name: PREFS_NAME };
+      this.prefStore = preferences.getPreferencesSync(resolved, opt);
+      this.loadGlobalFromPrefs();
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : String(err);
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'Failed to open preferences: %{public}s', msg);
+      this.syncReactiveAppStorage(false);
+    }
+  }
+
+  private syncReactiveAppStorage(incrementRev: boolean): void {
+    AppStorage.setOrCreate<string>('alicehub_theme_mode', this.globalCache.themeMode);
+    AppStorage.setOrCreate<string>('alicehub_color_palette', this.globalCache.colorPalette);
+    AppStorage.setOrCreate<string>('alicehub_custom_palette_color', this.globalCache.customPaletteColor);
+
+    const existingRev: number | undefined = AppStorage.get<number>('alicehub_settings_rev');
+    if (incrementRev) {
+      const nextRev: number = existingRev !== undefined ? existingRev + 1 : 1;
+      AppStorage.setOrCreate<number>('alicehub_settings_rev', nextRev);
+    } else if (existingRev === undefined) {
+      AppStorage.setOrCreate<number>('alicehub_settings_rev', 0);
+    }
+
+    this.refreshWindowSystemBars();
+  }
+
+  private refreshWindowSystemBars(): void {
+    const win: window.Window | undefined = AppStorage.get<window.Window>('alicehub_window');
+    if (win === undefined) {
+      return;
+    }
+    const sysMode: number | undefined = AppStorage.get<number>('alicehub_color_mode');
+    const resolvedSysMode: number = sysMode !== undefined
+      ? sysMode
+      : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+    const palette: ThemePalette = resolveActivePalette(
+      resolvedSysMode,
+      this.globalCache.themeMode,
+      this.globalCache.colorPalette,
+      this.globalCache.customPaletteColor
+    );
+    const props: window.SystemBarProperties = {
+      statusBarColor: palette.background,
+      statusBarContentColor: palette.isDark ? '#ECEEF4' : '#171A21',
+      navigationBarColor: palette.background,
+      navigationBarContentColor: palette.isDark ? '#ECEEF4' : '#171A21'
+    };
+    win.setWindowSystemBarProperties(props).catch((_err: Error) => {
+      // Ignore transient system bar update warnings
+    });
+  }
+
+  private loadGlobalFromPrefs(): void {
+    if (this.prefStore === null) {
+      this.syncReactiveAppStorage(false);
+      return;
+    }
+    try {
+      const rawVal: preferences.ValueType = this.prefStore.getSync(KEY_GLOBAL, '');
+      const rawStr: string = typeof rawVal === 'string' ? rawVal : '';
+      if (rawStr.length === 0) {
+        this.globalCache = createDefaultGlobalSettings();
+        this.syncReactiveAppStorage(false);
+        return;
+      }
+      const parsed: RawGlobalSettings = JSON.parse(rawStr) as RawGlobalSettings;
+      const defaults: GlobalSettings = createDefaultGlobalSettings();
+      const onlineEnabled: boolean = parsed.onlineInstallEnabled !== undefined
+        ? parsed.onlineInstallEnabled === true
+        : parsed.onlineDisclaimerAgreed === true;
+
+      this.globalCache = {
+        language: normalizeLanguage(parsed.language),
+        themeMode: normalizeThemeMode(parsed.themeMode),
+        colorPalette: normalizeColorPalette(parsed.colorPalette),
+        customPaletteColor: parsed.customPaletteColor !== undefined
+          ? sanitizeHexColor(parsed.customPaletteColor, DEFAULT_CUSTOM_PALETTE_COLOR)
+          : defaults.customPaletteColor,
+        defaultSort: normalizeCatalogSort(parsed.defaultSort),
+        defaultHomeFilter: normalizeCatalogFilter(parsed.defaultHomeFilter),
+        highRefreshRate: parsed.highRefreshRate !== undefined ? parsed.highRefreshRate : defaults.highRefreshRate,
+        onlineDisclaimerAgreed: onlineEnabled,
+        onlineInstallEnabled: onlineEnabled,
+        autoCheckUpdates: parsed.autoCheckUpdates !== undefined ? parsed.autoCheckUpdates : defaults.autoCheckUpdates,
+        aiProviderPreset: parsed.aiProviderPreset !== undefined && parsed.aiProviderPreset.length > 0
+          ? parsed.aiProviderPreset
+          : defaults.aiProviderPreset,
+        aiApiUrl: parsed.aiApiUrl !== undefined ? parsed.aiApiUrl : defaults.aiApiUrl,
+        aiApiKey: parsed.aiApiKey !== undefined ? parsed.aiApiKey : '',
+        aiModel: parsed.aiModel !== undefined ? parsed.aiModel : defaults.aiModel,
+        aiPrompt: parsed.aiPrompt !== undefined ? parsed.aiPrompt : '',
+        aiPrefetch: parsed.aiPrefetch !== undefined ? parsed.aiPrefetch : defaults.aiPrefetch,
+        downloadConcurrency: clampNumber(parsed.downloadConcurrency, 1, 16, defaults.downloadConcurrency)
+      };
+    } catch (_err) {
+      this.globalCache = createDefaultGlobalSettings();
+    }
+    this.syncReactiveAppStorage(false);
+  }
+
+  public getGlobalSettings(): GlobalSettings {
+    this.ensureInit();
+    return cloneGlobalSettings(this.globalCache);
+  }
+
+  public saveGlobalSettings(settings: GlobalSettings): void {
+    this.ensureInit();
+    const prevAgreed: boolean = this.globalCache.onlineDisclaimerAgreed;
+    const prevEnabled: boolean = this.globalCache.onlineInstallEnabled;
+    const next: GlobalSettings = cloneGlobalSettings(settings);
+
+    next.language = normalizeLanguage(next.language);
+    next.themeMode = normalizeThemeMode(next.themeMode);
+    next.colorPalette = normalizeColorPalette(next.colorPalette);
+    next.customPaletteColor = sanitizeHexColor(next.customPaletteColor, DEFAULT_CUSTOM_PALETTE_COLOR);
+    next.defaultSort = normalizeCatalogSort(next.defaultSort);
+    next.defaultHomeFilter = normalizeCatalogFilter(next.defaultHomeFilter);
+    next.downloadConcurrency = clampNumber(next.downloadConcurrency, 1, 16, 8);
+    if (next.aiProviderPreset.trim().length === 0) {
+      next.aiProviderPreset = 'deepseek';
+    }
+
+    if (next.onlineInstallEnabled !== prevEnabled && next.onlineDisclaimerAgreed === prevAgreed) {
+      next.onlineDisclaimerAgreed = next.onlineInstallEnabled;
+    } else if (next.onlineDisclaimerAgreed !== prevAgreed && next.onlineInstallEnabled === prevEnabled) {
+      next.onlineInstallEnabled = next.onlineDisclaimerAgreed;
+    } else if (next.onlineInstallEnabled !== next.onlineDisclaimerAgreed) {
+      const synced: boolean = next.onlineInstallEnabled || next.onlineDisclaimerAgreed;
+      next.onlineInstallEnabled = synced;
+      next.onlineDisclaimerAgreed = synced;
+    }
+
+    this.globalCache = next;
+    this.syncReactiveAppStorage(true);
+
+    if (this.prefStore === null) {
+      return;
+    }
+    try {
+      this.prefStore.putSync(KEY_GLOBAL, JSON.stringify(this.globalCache));
+      this.prefStore.flush().catch((_e: Error) => {
+        // Ignore flush failure
+      });
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : String(err);
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'saveGlobalSettings failed: %{public}s', msg);
+    }
+  }
+
+  public setOnlineDisclaimerAgreed(agreed: boolean): void {
+    const next: GlobalSettings = this.getGlobalSettings();
+    next.onlineDisclaimerAgreed = agreed;
+    next.onlineInstallEnabled = agreed;
+    this.saveGlobalSettings(next);
+  }
+
+  public setOnlineInstallEnabled(enabled: boolean): void {
+    this.setOnlineDisclaimerAgreed(enabled);
+  }
+
+  public getPerGameSettings(gameKey: string): PerGameSettings {
+    this.ensureInit();
+    const normKey: string = gameKey.trim().toLowerCase();
+    const cached: PerGameSettings | undefined = this.gameCache.get(normKey);
+    if (cached !== undefined) {
+      return clonePerGameSettings(cached);
+    }
+    if (this.prefStore === null) {
+      return createDefaultPerGameSettings();
+    }
+    try {
+      const rawVal: preferences.ValueType = this.prefStore.getSync(KEY_GAME_PREFIX + normKey, '');
+      const rawStr: string = typeof rawVal === 'string' ? rawVal : '';
+      if (rawStr.length === 0) {
+        const def: PerGameSettings = createDefaultPerGameSettings();
+        this.gameCache.set(normKey, def);
+        return clonePerGameSettings(def);
+      }
+      const parsed: RawPerGameSettings = JSON.parse(rawStr) as RawPerGameSettings;
+      const defUp: UpscalerConfig = createDefaultUpscaler();
+      const rawUp: RawUpscalerConfig | undefined = parsed.upscaler;
+      const upscaler: UpscalerConfig = {
+        mode: normalizeUpscalerMode(rawUp !== undefined ? rawUp.mode : undefined),
+        strength: clampNumber(rawUp !== undefined ? rawUp.strength : undefined, 0, 200, defUp.strength),
+        vibrance: clampNumber(rawUp !== undefined ? rawUp.vibrance : undefined, -50, 50, defUp.vibrance),
+        gamma: clampNumber(rawUp !== undefined ? rawUp.gamma : undefined, 70, 130, defUp.gamma)
+      };
+
+      const defMix: AudioMixerConfig = createDefaultAudioMixer();
+      const rawMix: RawAudioMixerConfig | undefined = parsed.audioMixer;
+      const audioMixer: AudioMixerConfig = {
+        master: clampNumber(rawMix !== undefined ? rawMix.master : undefined, 0, 200, defMix.master),
+        bgm: clampNumber(rawMix !== undefined ? rawMix.bgm : undefined, 0, 200, defMix.bgm),
+        se: clampNumber(rawMix !== undefined ? rawMix.se : undefined, 0, 200, defMix.se),
+        voice: clampNumber(rawMix !== undefined ? rawMix.voice : undefined, 0, 200, defMix.voice),
+        muteMask: rawMix !== undefined && rawMix.muteMask !== undefined ? rawMix.muteMask : 0
+      };
+
+      const loaded: PerGameSettings = {
+        favorite: parsed.favorite === true,
+        lastPlayedMs: parsed.lastPlayedMs !== undefined && parsed.lastPlayedMs > 0 ? parsed.lastPlayedMs : 0,
+        encoding: normalizeEncoding(parsed.encoding),
+        upscaler: upscaler,
+        fontPath: parsed.fontPath !== undefined ? parsed.fontPath : '',
+        fontName: parsed.fontName !== undefined ? parsed.fontName : '',
+        fontScale: clampNumber(parsed.fontScale, 75, 160, 100),
+        scrollbarScale: clampNumber(parsed.scrollbarScale, 75, 300, 100),
+        audioMixer: audioMixer,
+        gamepadOverlayEnabled: parsed.gamepadOverlayEnabled !== undefined ? parsed.gamepadOverlayEnabled : true,
+        floatingOverlayEnabled: parsed.floatingOverlayEnabled !== undefined ? parsed.floatingOverlayEnabled : true,
+        virtualGamepadOpacity: clampNumber(parsed.virtualGamepadOpacity, 20, 100, 72),
+        virtualGamepadScale: clampNumber(parsed.virtualGamepadScale, 70, 140, 100),
+        aiTranslateEnabled: parsed.aiTranslateEnabled === true,
+        modifierOverlayEnabled: parsed.modifierOverlayEnabled === true,
+        gameSpeedPercent: clampNumber(parsed.gameSpeedPercent, 50, 500, 100)
+      };
+      this.gameCache.set(normKey, loaded);
+      return clonePerGameSettings(loaded);
+    } catch (_err) {
+      return createDefaultPerGameSettings();
+    }
+  }
+
+  public savePerGameSettings(gameKey: string, settings: PerGameSettings): void {
+    this.ensureInit();
+    const normKey: string = gameKey.trim().toLowerCase();
+    const copy: PerGameSettings = clonePerGameSettings(settings);
+    copy.virtualGamepadOpacity = clampNumber(copy.virtualGamepadOpacity, 20, 100, 72);
+    copy.virtualGamepadScale = clampNumber(copy.virtualGamepadScale, 70, 140, 100);
+    copy.fontScale = clampNumber(copy.fontScale, 75, 160, 100);
+    copy.scrollbarScale = clampNumber(copy.scrollbarScale, 75, 300, 100);
+    copy.gameSpeedPercent = clampNumber(copy.gameSpeedPercent, 50, 500, 100);
+    copy.audioMixer.master = clampNumber(copy.audioMixer.master, 0, 200, 100);
+    copy.audioMixer.bgm = clampNumber(copy.audioMixer.bgm, 0, 200, 100);
+    copy.audioMixer.se = clampNumber(copy.audioMixer.se, 0, 200, 100);
+    copy.audioMixer.voice = clampNumber(copy.audioMixer.voice, 0, 200, 100);
+    this.gameCache.set(normKey, copy);
+    if (this.prefStore === null) {
+      return;
+    }
+    try {
+      this.prefStore.putSync(KEY_GAME_PREFIX + normKey, JSON.stringify(copy));
+      this.prefStore.flush().catch((_e: Error) => {
+        // Ignore
+      });
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : String(err);
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'savePerGameSettings failed: %{public}s', msg);
+    }
+  }
+
+  public toggleFavorite(gameKey: string): boolean {
+    const s: PerGameSettings = this.getPerGameSettings(gameKey);
+    s.favorite = !s.favorite;
+    this.savePerGameSettings(gameKey, s);
+    return s.favorite;
+  }
+
+  public markLastPlayed(gameKey: string): void {
+    const s: PerGameSettings = this.getPerGameSettings(gameKey);
+    s.lastPlayedMs = Date.now();
+    this.savePerGameSettings(gameKey, s);
+  }
+
+  public getFontsDir(): string {
+    this.ensureInit();
+    const base: string = this.context !== null ? this.context.filesDir : '';
+    const dir: string = joinPath(base, 'fonts');
+    if (base.length > 0) {
+      ensureDirSync(dir);
+    }
+    return dir;
+  }
+
+  public listCustomFonts(): FontFileEntry[] {
+    const dir: string = this.getFontsDir();
+    if (!isDirectoryPath(dir)) {
+      return [];
+    }
+    const result: FontFileEntry[] = [];
+    try {
+      const names: string[] = fs.listFileSync(dir);
+      for (let i = 0; i < names.length; i++) {
+        const name: string = names[i];
+        if (!isSupportedFontExtension(name)) {
+          continue;
+        }
+        const full: string = joinPath(dir, name);
+        if (isFilePath(full)) {
+          const st: fs.Stat = fs.statSync(full);
+          result.push({
+            name: name,
+            path: full,
+            sizeBytes: st.size
+          });
+        }
+      }
+    } catch (_err) {
+      // Ignore
+    }
+    result.sort((a: FontFileEntry, b: FontFileEntry) => a.name.localeCompare(b.name));
+    return result;
+  }
+
+  public async importCustomFont(): Promise<FontFileEntry | null> {
+    this.ensureInit();
+    if (this.context === null) {
+      throw new Error('应用上下文未初始化');
+    }
+    const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(this.context);
+    const opt: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    opt.maxSelectNumber = 1;
+    opt.selectMode = picker.DocumentSelectMode.FILE;
+    opt.fileSuffixFilters = ['.ttf', '.otf', '.ttc', '.otc'];
+    const uris: string[] = await docPicker.select(opt);
+    if (uris.length === 0) {
+      return null;
+    }
+    const pickedUri: string = uris[0];
+    const localName: string = baseName(decodeURIComponent(uriToLocalPath(pickedUri)));
+    const safeName: string = isSupportedFontExtension(localName)
+      ? localName.replace(/[\\/:*?"<>|]/g, '_')
+      : 'custom_font_' + Date.now().toString() + '.ttf';
+    const destPath: string = joinPath(this.getFontsDir(), safeName);
+    const size: number = copyFileStreamSync(pickedUri, destPath);
+    if (size <= 0) {
+      removeRecursiveSync(destPath);
+      throw new Error('所选字体文件为空');
+    }
+    return {
+      name: safeName,
+      path: destPath,
+      sizeBytes: size
+    };
+  }
+
+  public getCacheSizeBytes(): number {
+    this.ensureInit();
+    if (this.context === null) {
+      return 0;
+    }
+    return calculateDirSizeSync(this.context.cacheDir);
+  }
+
+  public clearCache(): void {
+    this.ensureInit();
+    if (this.context === null) {
+      return;
+    }
+    const cacheDir: string = this.context.cacheDir;
+    if (!isDirectoryPath(cacheDir)) {
+      return;
+    }
+    try {
+      const entries: string[] = fs.listFileSync(cacheDir);
+      for (let i = 0; i < entries.length; i++) {
+        removeRecursiveSync(joinPath(cacheDir, entries[i]));
+      }
+    } catch (_err) {
+      // Ignore
+    }
+  }
+}
