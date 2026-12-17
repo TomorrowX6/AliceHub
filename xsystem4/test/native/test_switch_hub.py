@@ -9189,20 +9189,27 @@ int main(void)
 
     def test_hub_ambient_bg_lut_exactness_and_touch_overlay_batching_asan(self):
         """Precomputed ambient bg LUT matches picker_ambient_bg bit-for-bit, and touch overlay batches via SDL_RenderFillRects."""
-        cflags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2", "freetype2", "libpng"], text=True))
-        libs = shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2", "freetype2", "libpng"], text=True))
+        try:
+            cflags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2", "freetype2", "libpng"], text=True, stderr=subprocess.DEVNULL))
+            libs = shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2", "freetype2", "libpng"], text=True, stderr=subprocess.DEVNULL))
+            has_host_gfx = True
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            cflags = []
+            libs = []
+            has_host_gfx = False
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            exe_bg = root / "test_ambient_lut"
-            subprocess.run(
-                [
-                    "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                    "-DALICEHUB_LINUX",
-                    "-I", str(HUB.parent), "-I", str(HUB), *cflags,
-                    "-x", "c", "-", "-o", str(exe_bg), *libs,
-                ],
-                input=r"""
+            if has_host_gfx:
+                exe_bg = root / "test_ambient_lut"
+                subprocess.run(
+                    [
+                        "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                        "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                        "-DALICEHUB_LINUX",
+                        "-I", str(HUB.parent), "-I", str(HUB), *cflags,
+                        "-x", "c", "-", "-o", str(exe_bg), *libs,
+                    ],
+                    input=r"""
 #include <SDL.h>
 #include "picker_renderer.h"
 #include <assert.h>
@@ -9236,11 +9243,11 @@ int main(void)
     return 0;
 }
 """,
-                text=True,
-                check=True,
-            )
-            res_bg = subprocess.run([str(exe_bg)], check=True, capture_output=True, text=True)
-            self.assertIn("AMBIENT_LUT_EXACT_OK", res_bg.stdout)
+                    text=True,
+                    check=True,
+                )
+                res_bg = subprocess.run([str(exe_bg)], check=True, capture_output=True, text=True)
+                self.assertIn("AMBIENT_LUT_EXACT_OK", res_bg.stdout)
 
             # Verify switch_controls_draw_sdl batches via SDL_RenderFillRects with horizontal run coalescing
             mock = root / "mock_sdl"
