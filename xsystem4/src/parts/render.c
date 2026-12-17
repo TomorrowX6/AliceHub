@@ -1380,7 +1380,7 @@ static void parts_ensure_font_scale_layout(void)
 	int letter_spacing = gfx_get_letter_spacing_pct();
 	// Letter spacing also widens per-character text runs, so the same reflow layout is
 	// needed even when the font size is still 100% (the glyph size does not change then).
-	bool spacing_layout = letter_spacing > 100 && gfx_overflow_guard_enabled();
+	bool spacing_layout = letter_spacing > 100;
 	if (pct <= 0 || !parts_current || (pct == 100 && !spacing_layout))
 		return;
 	static int font_scale_layout_view_w = 0;
@@ -1595,8 +1595,7 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 	mat4 base;
 	parts_world_matrix(parts, base);
 	if (!message && !parts->widget && parts->component_type != 4 &&
-			(parts_get_modifier_font_scale() != 100 ||
-				(gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() > 100))) {
+			(parts_get_modifier_font_scale() != 100 || gfx_get_letter_spacing_pct() > 100)) {
 		parts_ensure_font_scale_layout();
 		if (parts->font_scale_layout_gen == parts_render_gen) {
 			if (parts->font_scale_offset.x != 0.0f || parts->font_scale_offset.y != 0.0f) {
