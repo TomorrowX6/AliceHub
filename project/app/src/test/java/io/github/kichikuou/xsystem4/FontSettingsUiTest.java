@@ -18,7 +18,11 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.ConscryptMode;
 
+import java.io.File;
+import java.nio.file.Files;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -141,5 +145,64 @@ public class FontSettingsUiTest {
                 .inflate(R.layout.font_settings_header, null, false);
         assertNotNull(header.findViewById(R.id.btn_font_size));
         assertNotNull(header.findViewById(R.id.btn_font_spacing));
+        assertNotNull(header.findViewById(R.id.switch_overflow_guard));
+    }
+
+    @Test
+    public void adjustmentsFollowTheFontContentMd5NotItsFileName() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        FontAdjustments adjustments = FontAdjustments.INSTANCE;
+        File root = GameFontSettings.INSTANCE.fontsRoot(context);
+        File first = new File(root, "AdjustMd5A.ttf");
+        File second = new File(root, "AdjustMd5B.ttf");
+        try {
+            Files.write(first.toPath(), new byte[]{1, 2, 3});
+            GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", first.getName());
+            String id = adjustments.fontId(context, "AdjustMd5Game");
+            assertEquals(adjustments.md5(first), id);
+
+            adjustments.setFontSizePercent(context, "AdjustMd5Game", 130);
+            adjustments.setLetterSpacingPercent(context, "AdjustMd5Game", 120);
+            adjustments.setOverflowGuard(context, "AdjustMd5Game", false);
+            assertEquals(130, adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+            assertEquals(120, adjustments.effectiveLetterSpacingPercent(context, "AdjustMd5Game"));
+            assertFalse(adjustments.effectiveOverflowGuard(context, "AdjustMd5Game"));
+            assertEquals(GameModifierBridge.DEFAULT_FONT_SCALE_PCT,
+                    adjustments.effectiveFontSizePercent(context, "AdjustMd5OtherGame"));
+
+            // Same content under another file name shares the settings (identity is the MD5).
+            Files.write(second.toPath(), new byte[]{1, 2, 3});
+            GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", second.getName());
+            assertEquals(id, adjustments.fontId(context, "AdjustMd5Game"));
+            assertEquals(130, adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+
+            // Different content with the same file name gets a fresh identity and default settings.
+            Files.write(second.toPath(), new byte[]{9, 8, 7, 6});
+            assertFalse(id.equals(adjustments.fontId(context, "AdjustMd5Game")));
+            assertEquals(GameModifierBridge.DEFAULT_FONT_SCALE_PCT,
+                    adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+            assertEquals(GameModifierBridge.DEFAULT_LETTER_SPACING_PCT,
+                    adjustments.effectiveLetterSpacingPercent(context, "AdjustMd5Game"));
+
+            // Switching back to the original content restores its settings; reset clears them.
+            Files.write(second.toPath(), new byte[]{1, 2, 3});
+            GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", second.getName());
+            assertEquals(130, adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+            adjustments.reset(context, "AdjustMd5Game");
+            assertEquals(GameModifierBridge.DEFAULT_FONT_SCALE_PCT,
+                    adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+            assertEquals(GameModifierBridge.DEFAULT_LETTER_SPACING_PCT,
+                    adjustments.effectiveLetterSpacingPercent(context, "AdjustMd5Game"));
+            assertTrue(adjustments.effectiveOverflowGuard(context, "AdjustMd5Game"));
+            // The same content under another file name shares the identity, so it is reset too.
+            GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", first.getName());
+            assertEquals(GameModifierBridge.DEFAULT_FONT_SCALE_PCT,
+                    adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+        } finally {
+            GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", null);
+            adjustments.reset(context, "AdjustMd5Game");
+            first.delete();
+            second.delete();
+        }
     }
 }

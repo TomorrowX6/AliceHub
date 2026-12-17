@@ -2352,10 +2352,14 @@ object GameModifierBridge {
                     f to s
                 }
             }
+            // Font-specific overrides (keyed by the MD5 of the selected font file) take
+            // precedence over the legacy per-game values.
+            val adj = if (key != null) FontAdjustments.getValues(context, key) else FontAdjustments.Values()
             nativeSetConfigPath(getConfigFilePath(context))
             nativeSetUiScaleGameKey(key)
-            nativeSetUiScale(fontPct, sbPct)
-            nativeSetLetterSpacing(getLetterSpacingPercent(context, key))
+            nativeSetUiScale(adj.fontSizePercent ?: fontPct, sbPct)
+            nativeSetLetterSpacing(adj.letterSpacingPercent ?: getLetterSpacingPercent(context, key))
+            nativeSetOverflowGuard(adj.overflowGuard ?: true)
         } catch (_: Throwable) {
         }
     }
@@ -3672,6 +3676,10 @@ object GameModifierBridge {
     external fun nativeSetLetterSpacing(pct: Int)
 
     external fun nativeGetLetterSpacing(): Int
+
+    external fun nativeSetOverflowGuard(enabled: Boolean)
+
+    external fun nativeGetOverflowGuard(): Boolean
 
     @JvmStatic
     external fun nativeReloadUpscaler()

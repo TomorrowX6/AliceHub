@@ -15,6 +15,7 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ListView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
@@ -173,7 +174,7 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
             }
         }
         header.findViewById<View>(R.id.btn_import_font).setOnClickListener { startImportFonts() }
-        header.findViewById<View>(R.id.btn_reset_font).setOnClickListener { applyFont(null) }
+        header.findViewById<View>(R.id.btn_reset_font).setOnClickListener { resetFontAdjustments() }
         header.findViewById<View>(R.id.btn_font_size).setOnClickListener { showPercentDialog(isFontSize = true) }
         header.findViewById<View>(R.id.btn_font_spacing).setOnClickListener { showPercentDialog(isFontSize = false) }
         applyAccent()
@@ -253,12 +254,26 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
             )
             headerView.findViewById<Button>(R.id.btn_font_size)?.text = getString(
                 R.string.font_settings_font_size_value,
-                GameModifierBridge.getFontScalePercent(this@FontSettingsActivity, gameKey)
+                FontAdjustments.effectiveFontSizePercent(this@FontSettingsActivity, gameKey)
             )
             headerView.findViewById<Button>(R.id.btn_font_spacing)?.text = getString(
                 R.string.font_settings_font_spacing_value,
-                GameModifierBridge.getLetterSpacingPercent(this@FontSettingsActivity, gameKey)
+                FontAdjustments.effectiveLetterSpacingPercent(this@FontSettingsActivity, gameKey)
             )
+            headerView.findViewById<Switch>(R.id.switch_overflow_guard)?.let { sw ->
+                sw.setOnCheckedChangeListener(null)
+                sw.isChecked = FontAdjustments.effectiveOverflowGuard(this@FontSettingsActivity, gameKey)
+                sw.setOnCheckedChangeListener { _, checked ->
+                    if (!isFinishing && !isDestroyed) {
+                        FontAdjustments.setOverflowGuard(this@FontSettingsActivity, gameKey, checked)
+                        Toast.makeText(
+                            this@FontSettingsActivity,
+                            R.string.font_settings_saved_restart,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
             setActionsEnabled(!importInProgress)
         }
     }
@@ -267,7 +282,7 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
         GameFontSettings.setSelectedFont(this, gameKey, file?.name)
         refreshList()
         val message = if (file == null) {
-            getString(R.string.font_settings_reset_done)
+            getString(R.string.font_settings_default_font_selected)
         } else {
             getString(R.string.font_settings_applied, file.name)
         }
@@ -417,6 +432,13 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
         }
     }
 
+    /** Resets the font size, letter spacing and overflow guard of the font selected now. */
+    private fun resetFontAdjustments() {
+        FontAdjustments.reset(this, gameKey)
+        refreshList()
+        Toast.makeText(this, R.string.font_settings_reset_done, Toast.LENGTH_SHORT).show()
+    }
+
     private fun setActionsEnabled(enabled: Boolean) {
         headerView.findViewById<View>(R.id.btn_import_font).isEnabled = enabled
         headerView.findViewById<View>(R.id.btn_reset_font).isEnabled = enabled
@@ -431,8 +453,8 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
     private fun showPercentDialog(isFontSize: Boolean) {
         val min = if (isFontSize) GameModifierBridge.MIN_FONT_SCALE_PCT else GameModifierBridge.MIN_LETTER_SPACING_PCT
         val max = if (isFontSize) GameModifierBridge.MAX_FONT_SCALE_PCT else GameModifierBridge.MAX_LETTER_SPACING_PCT
-        val current = if (isFontSize) GameModifierBridge.getFontScalePercent(this, gameKey)
-            else GameModifierBridge.getLetterSpacingPercent(this, gameKey)
+        val current = if (isFontSize) FontAdjustments.effectiveFontSizePercent(this, gameKey)
+            else FontAdjustments.effectiveLetterSpacingPercent(this, gameKey)
         val padding = UiKit.dpInt(this, 20)
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -462,10 +484,10 @@ class FontSettingsActivity : ThemedActivity(), GameAccentHost {
                 val pct: Int
                 if (isFontSize) {
                     pct = GameModifierBridge.clampFontScale(parsed)
-                    GameModifierBridge.setFontScalePercent(this, gameKey, pct)
+                    FontAdjustments.setFontSizePercent(this, gameKey, pct)
                 } else {
                     pct = GameModifierBridge.clampLetterSpacing(parsed)
-                    GameModifierBridge.setLetterSpacingPercent(this, gameKey, pct)
+                    FontAdjustments.setLetterSpacingPercent(this, gameKey, pct)
                 }
                 dialog.dismiss()
                 refreshList()

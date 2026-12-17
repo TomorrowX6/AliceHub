@@ -261,9 +261,9 @@
     <string name="font_settings_default_desc">Let the engine render text with its built-in font</string>
     <string name="font_settings_in_use">In use</string>
     <string name="font_settings_import">Import Font</string>
-    <string name="font_settings_reset">Reset to Default</string>
+    <string name="font_settings_reset">Reset Settings</string>
     <string name="font_settings_applied">Now using %1$s for this game</string>
-    <string name="font_settings_reset_done">Switched back to the system default font</string>
+    <string name="font_settings_reset_done">Reset the size, letter spacing and overflow guard of this font to defaults</string>
     <string name="font_settings_restart_hint">The game is running. Quit the game and relaunch it from the hub to apply the font.</string>
     <string name="font_settings_import_done">Imported font: %1$s</string>
     <string name="font_settings_import_failed">Import failed: %1$s</string>
@@ -283,6 +283,10 @@
     <string name="font_setting_size_hint">Relative to the default font size (%1$d–%2$d%%), 100 = default</string>
     <string name="font_setting_spacing_hint">Relative to the default letter spacing (%1$d–%2$d%%), 100 = default</string>
     <string name="font_setting_invalid">Please enter a number</string>
+    <string name="font_settings_overflow_guard">Prevent text overflow</string>
+    <string name="font_settings_overflow_guard_desc">Wrap / shrink text automatically when a larger font would overflow the window (experimental)</string>
+    <string name="font_settings_default_font_selected">Switched to the system default font</string>
+    <string name="font_settings_saved_restart">Saved; restart the game to apply</string>
     <string name="font_setting_size_applied">Font size set to %1$d%%; restart the game to apply</string>
     <string name="font_setting_spacing_applied">Letter spacing set to %1$d%%; restart the game to apply</string>
     <string name="save_tag_global">Global</string>

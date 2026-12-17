@@ -254,9 +254,9 @@
     <string name="font_settings_default_desc">不使用自定义字体，由引擎按默认规则渲染</string>
     <string name="font_settings_in_use">使用中</string>
     <string name="font_settings_import">导入字体</string>
-    <string name="font_settings_reset">恢复默认</string>
+    <string name="font_settings_reset">恢复默认设置</string>
     <string name="font_settings_applied">已将 %1$s 设为该游戏的字体</string>
-    <string name="font_settings_reset_done">已恢复为系统默认字体</string>
+    <string name="font_settings_reset_done">已将该字体的字体大小、字间距和防溢出设置恢复默认</string>
     <string name="font_settings_restart_hint">游戏正在运行，请退出游戏并从启动器重新进入以应用新字体</string>
     <string name="font_settings_import_done">已导入字体：%1$s</string>
     <string name="font_settings_import_failed">导入失败：%1$s</string>
@@ -276,6 +276,10 @@
     <string name="font_setting_size_hint">相对默认字体大小（%1$d–%2$d%%），默认 100</string>
     <string name="font_setting_spacing_hint">相对默认字间距（%1$d–%2$d%%），默认 100</string>
     <string name="font_setting_invalid">请输入数字</string>
+    <string name="font_settings_overflow_guard">防止文字溢出</string>
+    <string name="font_settings_overflow_guard_desc">放大字体时自动折行 / 压缩，避免文字超出窗口（实验性）</string>
+    <string name="font_settings_default_font_selected">已切换为系统默认字体</string>
+    <string name="font_settings_saved_restart">已保存，重新启动游戏后生效</string>
     <string name="font_setting_size_applied">字体大小已设为 %1$d%%，重新启动游戏后生效</string>
     <string name="font_setting_spacing_applied">字间距已设为 %1$d%%，重新启动游戏后生效</string>
     <string name="save_tag_global">全局存档</string>
