@@ -101,9 +101,15 @@ ohos_dependency(libwebp
   -DWEBP_BUILD_EXTRAS=OFF
   -DWEBP_BUILD_WEBP_JS=OFF)
 
+set(OHOS_TARGET "${CMAKE_C_COMPILER_TARGET}")
+if(NOT OHOS_TARGET)
+  set(OHOS_TARGET "aarch64-linux-ohos")
+endif()
+
 ohos_dependency(libpng
   https://download.sourceforge.net/libpng/libpng-1.6.47.tar.xz
   SHA256=b213cb381fbb1175327bd708a77aab708a05adde7b471bc267bd15ac99893631
+  "-DCMAKE_C_FLAGS=--target=${OHOS_TARGET} -ffunction-sections -fdata-sections"
   -DPNG_SHARED=OFF
   -DPNG_FRAMEWORK=OFF
   -DPNG_TESTS=OFF
@@ -112,10 +118,7 @@ ohos_dependency(libpng
 
 # libffi (autotools cross-compile using OHOS LLVM toolchain, W^X safe with closures disabled)
 get_filename_component(OHOS_LLVM_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
-set(FFI_TARGET "${CMAKE_C_COMPILER_TARGET}")
-if(NOT FFI_TARGET)
-  set(FFI_TARGET "aarch64-linux-ohos")
-endif()
+set(FFI_TARGET "${OHOS_TARGET}")
 set(FFI_CC "${CMAKE_C_COMPILER} --target=${FFI_TARGET} --sysroot=${CMAKE_SYSROOT}")
 set(FFI_LDFLAGS "--target=${FFI_TARGET} --sysroot=${CMAKE_SYSROOT} -fuse-ld=lld")
 set(FFI_AR "${CMAKE_AR}")
