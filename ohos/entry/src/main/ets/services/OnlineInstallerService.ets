@@ -166,7 +166,7 @@ export class OnlineInstallerService {
     let nextIdx: number = 0;
     let completedFiles: number = 0;
     let lastEmitMs: number = 0;
-    let firstError: Error | null = null;
+    let firstErrorMsg: string = '';
 
     const sumDownloadedBytes = (): number => {
       let sum: number = 0;
@@ -202,7 +202,7 @@ export class OnlineInstallerService {
 
       const runWorker = async (): Promise<void> => {
         while (true) {
-          if (firstError !== null || phaseCancel.isCancelled()) {
+          if (firstErrorMsg.length > 0 || phaseCancel.isCancelled()) {
             break;
           }
           const idx: number = nextIdx;
@@ -264,8 +264,11 @@ export class OnlineInstallerService {
               true
             );
           } catch (workerErr) {
-            if (firstError === null) {
-              firstError = workerErr instanceof Error ? workerErr : new Error(String(workerErr));
+            if (firstErrorMsg.length === 0) {
+              firstErrorMsg = workerErr instanceof Error ? workerErr.message : String(workerErr);
+              if (firstErrorMsg.length === 0) {
+                firstErrorMsg = '在线安装下载失败';
+              }
               phaseCancel.cancel();
             }
             break;
@@ -284,8 +287,8 @@ export class OnlineInstallerService {
       }
 
       cancelToken.throwIfCancelled();
-      if (firstError !== null) {
-        throw firstError;
+      if (firstErrorMsg.length > 0) {
+        throw new Error(firstErrorMsg);
       }
 
       // Phase 2: Stage / extract strictly in manifest order
