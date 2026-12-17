@@ -968,7 +968,8 @@ bool atomic_save_commit(FILE *fp, const char *p, char *t, bool b) { (void)fp;(vo
 void atomic_save_abort(FILE *fp, char *t) { (void)fp;(void)t; }
 
 static int s4_restart_calls = 0;
-static int s4_quit_events = 0;
+static int s4_quit_calls = 0;
+static bool s4_ctrl_skip = false;
 static int s4_speed = 100;
 static int s4_reload_upscaler_calls = 0;
 static int s35_speed = 100;
@@ -982,13 +983,14 @@ static int s35_mixer_apply_calls = 0;
 static int s4_qs_last_slot = 0;
 static int s4_qs_last_is_load = -1;
 static int s4_qs_deleted_slot = 0;
-int SDL_PushEvent(SDL_Event *event) { if (event && event->type == SDL_QUIT) s4_quit_events++; return 1; }
+int SDL_PushEvent(SDL_Event *event) { (void)event; return 1; }
 const char *modifier_api_current_game(void) { return s4_game; }
 bool modifier_api_has_streamer_mode(void) { return s4_streamer; }
-bool modifier_api_get_ctrl_skip(void) { return false; }
-void modifier_api_set_ctrl_skip(bool v) { (void)v; }
+bool modifier_api_get_ctrl_skip(void) { return s4_ctrl_skip; }
+void modifier_api_set_ctrl_skip(bool v) { s4_ctrl_skip = v; }
 bool modifier_api_is_movie_playing(void) { return s4_movie_playing; }
 void modifier_api_restart_game(void) { s4_restart_calls++; }
+void modifier_api_quit_game(void) { s4_quit_calls++; }
 int modifier_api_get_font_scale(void) { return 100; }
 int modifier_api_get_scrollbar_scale(void) { return 100; }
 void modifier_api_set_ui_scale(int f, int s) { (void)f;(void)s; }
@@ -1169,8 +1171,11 @@ int main(void)
     assert(!strcmp(base[6].label, "Close game") && base[6].confirm && base[6].close_after);
     {
         char cstatus[SWITCH_MENU_STATUS] = {0};
+        s4_ctrl_skip = true;
+        s4_quit_calls = 0;
         s4->activate(NULL, base[6].action, 0, cstatus);
-        assert(s4_quit_events == 1);
+        assert(s4_quit_calls == 1);
+        assert(!s4_ctrl_skip);
     }
 
     static const struct { const char *game; unsigned high_risk; unsigned action_confirm; } sys4_cases[] = {

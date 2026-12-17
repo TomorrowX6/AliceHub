@@ -2536,7 +2536,7 @@ public sealed partial class RuntimeControlWindow : Window
                         lang,
                         "要关闭当前游戏吗？未保存的进度将会丢失。",
                         "Close the current game? Any unsaved progress will be lost.",
-                        "現在のゲームを終了しますか？未保存のデータは失われます"),
+                        "現在のゲームを終了しますか？未保存のデータは失われます。"),
                     TextWrapping = TextWrapping.Wrap,
                 },
                 PrimaryButtonText = Strings.T(lang, "关闭游戏", "Close Game", "ゲームを終了"),
@@ -2562,7 +2562,13 @@ public sealed partial class RuntimeControlWindow : Window
         CloseGameButton.IsEnabled = false;
         try
         {
-            await RunningGameTracker.Shared.StopRunningAsync();
+            bool stopped = await RunningGameTracker.Shared.StopRunningAsync();
+            if (!stopped && !_isClosed)
+            {
+                ShowFeedback(
+                    Strings.T(lang, "关闭游戏失败，请重试", "Failed to close game", "ゲームの終了に失敗しました"),
+                    InfoBarSeverity.Warning);
+            }
         }
         finally
         {

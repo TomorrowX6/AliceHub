@@ -1069,14 +1069,39 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 dialogBuilder()
                     .setTitle(R.string.game_close_title)
                     .setMessage(R.string.game_close_message)
-                    .setPositiveButton(R.string.ok) { _, _ ->
+                    .setPositiveButton(R.string.ok) { dialog, _ ->
                         xsAct?.setCtrlSkipLatched(false)
-                        // Do NOT call finish() here: the activity is paused by then, so
-                        // SDLActivity.onDestroy() blocks in mSDLThread.join() and the :game
-                        // process never dies (the hub then thinks the game is still running).
-                        // End the game process directly and clear its running markers.
+                        if (xsAct != null) {
+                            xsAct.syncLockMasksFromNativeForExit()
+                        } else {
+                            try {
+                                GameModifierBridge.syncLockMaskFromNative(activity)
+                            } catch (_: Throwable) {
+                            }
+                        }
                         GameCatalog.clearRunningGameRoot(activity)
-                        android.os.Process.killProcess(android.os.Process.myPid())
+                        try {
+                            dialog.dismiss()
+                        } catch (_: Throwable) {
+                        }
+                        floatingBtn?.visibility = View.GONE
+                        detach()
+                        xsAct?.resumeNativeForCleanQuit()
+                        val dispatched = GameModifierBridge.quitGame()
+                        val forceExit = Runnable {
+                            try {
+                                if (!activity.isFinishing && !activity.isDestroyed) {
+                                    activity.finishAndRemoveTask()
+                                }
+                            } catch (_: Throwable) {
+                            }
+                            android.os.Process.killProcess(android.os.Process.myPid())
+                        }
+                        if (!dispatched) {
+                            forceExit.run()
+                        } else {
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(forceExit, 1500L)
+                        }
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()

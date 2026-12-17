@@ -930,6 +930,15 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeRestartGame(
 	system3_modifier_request_restart();
 }
 
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeQuitGame(
+	JNIEnv *env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	system3_modifier_apply_action("sys3_quit_game");
+}
+
 // --- Stub JNI exports matching GameModifierBridge so UnsatisfiedLinkError never occurs ---
 
 JNIEXPORT void JNICALL

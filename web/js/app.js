@@ -82,7 +82,9 @@ const state = {
   qsConfirmDeleteSlot: null,
   modConfirmActionKey: null,
   modConfirmRestart: false,
+  modConfirmRestartTimer: null,
   modConfirmClose: false,
+  modConfirmCloseTimer: null,
   editingGameId: null,
   editingGameFontInfo: null,
   confirmDeleteGameId: null,
@@ -1377,8 +1379,20 @@ function revokeQuickSaveThumbUrls() {
   state.qsThumbUrls.length = 0;
 }
 
+function clearModifierConfirmTimers() {
+  if (state.modConfirmRestartTimer) {
+    clearTimeout(state.modConfirmRestartTimer);
+    state.modConfirmRestartTimer = null;
+  }
+  if (state.modConfirmCloseTimer) {
+    clearTimeout(state.modConfirmCloseTimer);
+    state.modConfirmCloseTimer = null;
+  }
+}
+
 function openPanelModal(tab = 'audio') {
   updateHudDrawerOpen(false);
+  clearModifierConfirmTimers();
   state.panelActiveTab = tab;
   state.qsConfirmDeleteSlot = null;
   state.modConfirmActionKey = null;
@@ -1391,6 +1405,7 @@ function openPanelModal(tab = 'audio') {
 function closePanelModal() {
   if (!els.panelModal || els.panelModal.hidden) return;
   els.panelModal.hidden = true;
+  clearModifierConfirmTimers();
   state.qsConfirmDeleteSlot = null;
   state.modConfirmActionKey = null;
   state.modConfirmRestart = false;
@@ -2151,15 +2166,24 @@ function bindEvents() {
   els.btnModRestart?.addEventListener('click', () => {
     if (!state.activeRuntime) return;
     if (!state.modConfirmRestart) {
+      if (state.modConfirmRestartTimer) {
+        clearTimeout(state.modConfirmRestartTimer);
+        state.modConfirmRestartTimer = null;
+      }
       state.modConfirmRestart = true;
       renderModifierTab();
-      setTimeout(() => {
+      state.modConfirmRestartTimer = setTimeout(() => {
+        state.modConfirmRestartTimer = null;
         if (state.modConfirmRestart) {
           state.modConfirmRestart = false;
           if (!els.panelModal.hidden && state.panelActiveTab === 'modifier') renderModifierTab();
         }
       }, 4000);
       return;
+    }
+    if (state.modConfirmRestartTimer) {
+      clearTimeout(state.modConfirmRestartTimer);
+      state.modConfirmRestartTimer = null;
     }
     state.modConfirmRestart = false;
     const ok = state.activeRuntime.restart();
@@ -2171,15 +2195,24 @@ function bindEvents() {
   els.btnModClose?.addEventListener('click', async () => {
     if (!state.activeRuntime) return;
     if (!state.modConfirmClose) {
+      if (state.modConfirmCloseTimer) {
+        clearTimeout(state.modConfirmCloseTimer);
+        state.modConfirmCloseTimer = null;
+      }
       state.modConfirmClose = true;
       renderModifierTab();
-      setTimeout(() => {
+      state.modConfirmCloseTimer = setTimeout(() => {
+        state.modConfirmCloseTimer = null;
         if (state.modConfirmClose) {
           state.modConfirmClose = false;
           if (!els.panelModal.hidden && state.panelActiveTab === 'modifier') renderModifierTab();
         }
       }, 4000);
       return;
+    }
+    if (state.modConfirmCloseTimer) {
+      clearTimeout(state.modConfirmCloseTimer);
+      state.modConfirmCloseTimer = null;
     }
     state.modConfirmClose = false;
     // Same teardown the HUD's back button uses: sync saves, dispose the runtime and

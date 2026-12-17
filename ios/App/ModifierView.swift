@@ -103,6 +103,7 @@ private struct PendingModifierConfirmation {
 
 struct ModifierView: View {
     let dismiss: () -> Void
+    let dismissForClose: () -> Void
     let editScale: (String, GameDisplayScale) -> Void
     @HubLocalizedText private var localized
     private let engine: ModifierEngine
@@ -138,8 +139,9 @@ struct ModifierView: View {
         return formatter
     }()
 
-    init(dismiss: @escaping () -> Void, editScale: @escaping (String, GameDisplayScale) -> Void) {
+    init(dismiss: @escaping () -> Void, dismissForClose: (() -> Void)? = nil, editScale: @escaping (String, GameDisplayScale) -> Void) {
         self.dismiss = dismiss
+        self.dismissForClose = dismissForClose ?? dismiss
         self.editScale = editScale
         if let snapshot = ModifierBridge.system35LiveState() {
             engine = .system35
@@ -256,6 +258,7 @@ struct ModifierView: View {
                             message: localized("要关闭当前游戏吗？未保存的进度将会丢失。"),
                             perform: {
                                 ModifierBridge.closeGame(engine: engine)
+                                dismissForClose()
                             }
                         )
                     } label: {

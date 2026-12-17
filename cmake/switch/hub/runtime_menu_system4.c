@@ -1001,8 +1001,8 @@ static void activate(void *context, int action, int direction, char *status)
     } else if (action == RESTART_GAME) {
         modifier_api_restart_game();
     } else if (action == CLOSE_GAME) {
-        SDL_Event event = { .type = SDL_QUIT };
-        SDL_PushEvent(&event);
+        modifier_api_set_ctrl_skip(false);
+        modifier_api_quit_game();
     } else if (action == FONT_SCALE || action == SCROLLBAR_SCALE) {
         int font = modifier_api_get_font_scale(), scrollbar = modifier_api_get_scrollbar_scale();
         if (action == FONT_SCALE)

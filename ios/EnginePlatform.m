@@ -3,6 +3,7 @@
 #import <OpenGLES/ES3/gl.h>
 #include <SDL_syswm.h>
 #include "EnginePlatform.h"
+#include "modifier_api.h"
 #include "system4.h"
 #include "mixer.h"
 
@@ -93,6 +94,10 @@ void alicehub_ios_end_game(void)
 
 void alicehub_ios_quit_game(void)
 {
+    if (!background_hook) {
+        modifier_api_quit_game();
+        return;
+    }
     SDL_Event event = { .type = SDL_QUIT };
     SDL_PushEvent(&event);
 }

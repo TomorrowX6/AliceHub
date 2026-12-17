@@ -496,6 +496,7 @@ bool modifier_api_get_ctrl_skip(void) { return false; }
 void modifier_api_set_ctrl_skip(bool v) { (void)v; }
 bool modifier_api_is_movie_playing(void) { return s4_movie; }
 void modifier_api_restart_game(void) {}
+void modifier_api_quit_game(void) {}
 int modifier_api_get_font_scale(void) { return 100; }
 int modifier_api_get_scrollbar_scale(void) { return 100; }
 void modifier_api_set_ui_scale(int f, int s) { (void)f;(void)s; }

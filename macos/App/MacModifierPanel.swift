@@ -26,11 +26,17 @@ import Combine
         }
         MacModifierClient.closeGameHandler = { [weak self] client in
             Task { @MainActor in
-                guard let self, let model = self.model else { return }
+                guard let self, let model = self.model else {
+                    MacModifierClient.postFailure(client)
+                    return
+                }
                 let directory = client.directory.standardizedFileURL
                 guard let entry = model.sessions.entries.first(where: {
                     $0.visibilityDirectory?.standardizedFileURL == directory
-                }) else { return }
+                }) else {
+                    MacModifierClient.postFailure(client)
+                    return
+                }
                 model.stop(entry.id)
             }
         }

@@ -2241,6 +2241,7 @@ void xsystem35_modifier_apply_action(const char *action)
 	pthread_mutex_lock(&action_lock);
 	if (strcmp(action, "sys35_restart_game") == 0) {
 		pending_restart = true;
+		pending_quit = false;
 		pending_action_count = 0;
 		pthread_mutex_unlock(&action_lock);
 		atomic_store_explicit(&has_active_work, true, memory_order_seq_cst);
@@ -2249,6 +2250,7 @@ void xsystem35_modifier_apply_action(const char *action)
 	}
 	if (strcmp(action, "sys35_quit_game") == 0) {
 		pending_quit = true;
+		pending_restart = false;
 		pending_action_count = 0;
 		pthread_mutex_unlock(&action_lock);
 		atomic_store_explicit(&has_active_work, true, memory_order_seq_cst);
@@ -2301,6 +2303,7 @@ void escalayer_modifier_tick(void)
 	pthread_mutex_lock(&action_lock);
 	if (pending_quit) {
 		pending_quit = false;
+		pending_restart = false;
 		pending_action_count = 0;
 		pthread_mutex_unlock(&action_lock);
 		nact_quit(false);
@@ -2308,6 +2311,7 @@ void escalayer_modifier_tick(void)
 	}
 	if (pending_restart) {
 		pending_restart = false;
+		pending_quit = false;
 		pending_action_count = 0;
 		pthread_mutex_unlock(&action_lock);
 		nact_quit(true);
