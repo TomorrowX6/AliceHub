@@ -1306,7 +1306,14 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 						float span_r = a->eff_x1 - a->pos.x;
 						if (a->eff_x1 > limit_r && span_r > 1.0f) {
 							float need = (limit_r - a->pos.x) / span_r;
-							if (need < fit_x)
+							// Letter spacing legitimately widens the text. When the
+							// un-spaced width would not have reached the neighbor, the
+							// overlap is our own doing: do not squash the glyphs
+							// horizontally, otherwise bigger spacing makes text tiny.
+							int ls_pct = gfx_get_letter_spacing_pct();
+							bool spacing_only = ls_pct > 100
+								&& a->pos.x + span_r * 100.0f / (float)ls_pct <= limit_r + 0.5f;
+							if (!spacing_only && need < fit_x)
 								fit_x = fmaxf(min_scale, need);
 						}
 					} else if (a->orig_x0 >= b->orig_x1 - 1.0f && a->eff_x0 < a->orig_x0) {
@@ -1318,7 +1325,10 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 						float span_l = a->pos.x - a->eff_x0;
 						if (a->eff_x0 < limit_l && span_l > 1.0f) {
 							float need = (a->pos.x - limit_l) / span_l;
-							if (need < fit_x)
+							int ls_pct = gfx_get_letter_spacing_pct();
+							bool spacing_only = ls_pct > 100
+								&& a->pos.x - span_l * 100.0f / (float)ls_pct >= limit_l - 0.5f;
+							if (!spacing_only && need < fit_x)
 								fit_x = fmaxf(min_scale, need);
 						}
 					}
