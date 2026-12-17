@@ -35,7 +35,6 @@ import {
 import { launchGameRuntime } from './runtime.js';
 import {
   attachDpadController,
-  createTwoFingerTapRecognizer,
   detectMobileCapabilities,
 } from './touch.js';
 
@@ -1266,16 +1265,6 @@ function bindEvents() {
     els.canvas.focus();
   });
   els.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  // Mobile two-finger tap on canvas -> right-click (menu / hide textbox)
-  const twoFingerTap = createTwoFingerTapRecognizer({
-    onTwoFingerTap: ({ clientX, clientY }) => {
-      if (!state.activeRuntime) return;
-      state.activeRuntime?.unlockAudio?.();
-      sendCanvasMouseClick(2, clientX, clientY);
-    },
-  });
-  twoFingerTap.attach(els.canvas);
 
   els.speedSlider.addEventListener('input', (e) => {
     const pct = Number(e.target.value) || 100;

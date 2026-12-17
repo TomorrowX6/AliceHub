@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  attachDpadController,
   computeDpadDirections,
-  createTwoFingerTapRecognizer,
   detectMobileCapabilities,
 } from '../js/touch.js';
+
+function createMockElement(rect) {
+  const listeners = new Map();
+  const classes = new Set();
+  const captured = new Set();
+  return {
+    classList: {
+      toggle(cls, force) {
+        if (force) classes.add(cls);
+        else classes.delete(cls);
+      },
+      contains(cls) {
+        return classes.has(cls);
+      },
+    },
+    getBoundingClientRect: () => rect,
+    setPointerCapture: (id) => captured.add(id),
+    hasPointerCapture: (id) => captured.has(id),
+    releasePointerCapture: (id) => captured.delete(id),
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    emit(type, ev) {
+      for (const fn of listeners.get(type) || []) {
+        fn({ preventDefault() {}, ...ev });
+      }
+    },
+  };
+}
 
 describe('touch.js — 8-way virtual D-pad math', () => {
   it('stays neutral inside deadzone and maps all 8 cardinal + diagonal directions', () => {
@@ -35,70 +65,50 @@ describe('touch.js — 8-way virtual D-pad math', () => {
   });
 });
 
-describe('touch.js — two-finger tap right-click gesture', () => {
-  it('fires once with midpoint when two touch pointers tap cleanly', () => {
-    let nowMs = 1000;
-    const taps = [];
-    const rec = createTwoFingerTapRecognizer({
-      onTwoFingerTap: (pt) => taps.push(pt),
-      now: () => nowMs,
+describe('touch.js — pointer-captured thumb-sliding D-pad controller', () => {
+  it('transitions smoothly from Up to Up+Right to Right and releases all keys cleanly', () => {
+    const dpadEl = createMockElement({ left: 0, top: 0, width: 120, height: 120 });
+    const buttons = {
+      up: createMockElement({}),
+      down: createMockElement({}),
+      left: createMockElement({}),
+      right: createMockElement({}),
+    };
+    const events = [];
+    const ctrl = attachDpadController({
+      dpadEl,
+      buttons,
+      onDirectionChange: (dir, _spec, down) => events.push(`${dir}:${down ? 'down' : 'up'}`),
     });
 
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 200 });
-    nowMs += 40;
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 260 });
-    nowMs += 80;
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 1, clientX: 102, clientY: 202 });
-    nowMs += 30;
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 2, clientX: 198, clientY: 258 });
+    // Press Up button directly
+    dpadEl.emit('pointerdown', { pointerId: 7, target: buttons.up, clientX: 60, clientY: 15 });
+    assert.equal(buttons.up.classList.contains('is-pressed'), true);
 
-    assert.equal(taps.length, 1);
-    assert.deepEqual(taps[0], { clientX: 150, clientY: 230 });
-  });
+    // Slide thumb diagonally to Up+Right
+    dpadEl.emit('pointermove', { pointerId: 7, clientX: 100, clientY: 20 });
+    assert.equal(buttons.up.classList.contains('is-pressed'), true);
+    assert.equal(buttons.right.classList.contains('is-pressed'), true);
 
-  it('ignores single-finger taps, slow holds, drags, 3-finger touches, and mouse events', () => {
-    let nowMs = 5000;
-    const taps = [];
-    const rec = createTwoFingerTapRecognizer({
-      onTwoFingerTap: (pt) => taps.push(pt),
-      maxDurationMs: 300,
-      maxMovePx: 20,
-      now: () => nowMs,
-    });
+    // Slide thumb to pure Right
+    dpadEl.emit('pointermove', { pointerId: 7, clientX: 110, clientY: 60 });
+    assert.equal(buttons.up.classList.contains('is-pressed'), false);
+    assert.equal(buttons.right.classList.contains('is-pressed'), true);
 
-    // Single finger tap
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
+    // Secondary unrelated pointer is ignored while primary thumb owns the D-pad
+    dpadEl.emit('pointerup', { pointerId: 99, clientX: 110, clientY: 60 });
+    assert.equal(buttons.right.classList.contains('is-pressed'), true);
 
-    // Drag beyond movement threshold
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 100 });
-    rec.onPointerMove({ pointerType: 'touch', pointerId: 2, clientX: 245, clientY: 100 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 2, clientX: 245, clientY: 100 });
+    // Release primary thumb
+    dpadEl.emit('pointerup', { pointerId: 7, clientX: 110, clientY: 60 });
+    assert.equal(buttons.right.classList.contains('is-pressed'), false);
+    assert.deepEqual(events, ['up:down', 'right:down', 'up:up', 'right:up']);
 
-    // Slow hold beyond maxDurationMs
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 3, clientX: 50, clientY: 50 });
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 4, clientX: 90, clientY: 50 });
-    nowMs += 450;
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 3, clientX: 50, clientY: 50 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 4, clientX: 90, clientY: 50 });
-
-    // Three fingers
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 5, clientX: 10, clientY: 10 });
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 6, clientX: 20, clientY: 10 });
-    rec.onPointerDown({ pointerType: 'touch', pointerId: 7, clientX: 30, clientY: 10 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 5, clientX: 10, clientY: 10 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 6, clientX: 20, clientY: 10 });
-    rec.onPointerUp({ pointerType: 'touch', pointerId: 7, clientX: 30, clientY: 10 });
-
-    // Non-touch mouse pointers
-    rec.onPointerDown({ pointerType: 'mouse', pointerId: 1, clientX: 10, clientY: 10 });
-    rec.onPointerDown({ pointerType: 'mouse', pointerId: 2, clientX: 20, clientY: 20 });
-    rec.onPointerUp({ pointerType: 'mouse', pointerId: 1, clientX: 10, clientY: 10 });
-    rec.onPointerUp({ pointerType: 'mouse', pointerId: 2, clientX: 20, clientY: 20 });
-
-    assert.equal(taps.length, 0);
+    // releaseAll() cleans up held state on blur/visibility change
+    dpadEl.emit('pointerdown', { pointerId: 8, target: buttons.down, clientX: 60, clientY: 105 });
+    assert.equal(buttons.down.classList.contains('is-pressed'), true);
+    ctrl.releaseAll();
+    assert.equal(buttons.down.classList.contains('is-pressed'), false);
   });
 });
 
