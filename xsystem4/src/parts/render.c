@@ -36,6 +36,7 @@
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
+extern void alicehub_font_debug_log(const char *fmt, ...);
 
 #include "parts.h"
 #include "parts_internal.h"
@@ -1466,6 +1467,7 @@ static void parts_ensure_font_scale_layout(void)
 		it->is_char_part = fs_is_char_run_part(p, t);
 	}
 
+	alicehub_font_debug_log("[fontdebug] FS layout pct=%d ls=%d count=%d", pct, letter_spacing, count);
 	if (count < 2) {
 		free(items);
 		return;

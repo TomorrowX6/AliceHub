@@ -16,6 +16,7 @@
 
 #include <limits.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +71,37 @@ struct font *font_fnl[MAX_FNL_FONTS] = {0};
 // Controls whether edge widths are taken into account during text layout.
 bool gfx_text_advance_edges = false;
 
+// Temporary font-layout diagnostics (written to a file the player can share).
+void alicehub_font_debug_log(const char *fmt, ...)
+{
+	static FILE *fp = NULL;
+	static int tried = 0;
+	if (!tried) {
+		tried = 1;
+		const char *paths[] = {
+			"/storage/emulated/0/AliceHub/font_debug.log",
+			"/sdcard/AliceHub/font_debug.log",
+			"/storage/emulated/0/Android/data/io.github.alicehub/files/font_debug.log",
+			"/data/data/io.github.alicehub/files/font_debug.log",
+			"/data/user/0/io.github.alicehub/files/font_debug.log",
+			"font_debug.log",
+			NULL
+		};
+		for (int i = 0; paths[i]; i++) {
+			fp = fopen(paths[i], "a");
+			if (fp)
+				break;
+		}
+	}
+	if (!fp)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(fp, fmt, ap);
+	va_end(ap);
+	fputc('\n', fp);
+	fflush(fp);
+}
 // Modifier letter spacing: scales the font's default character advance (100 = default).
 // It only stretches the gap between glyphs; the glyphs themselves keep their size.
 static int s_modifier_letter_spacing_pct = 100;
@@ -1167,6 +1199,7 @@ void gfx_font_fini(void)
 
 void gfx_set_modifier_font_scale(int pct)
 {
+	alicehub_font_debug_log("[fontdebug] set font_scale=%d", pct);
 	if (pct < 70)
 		pct = 70;
 	if (pct > 180)
@@ -1185,6 +1218,7 @@ int gfx_get_modifier_font_scale(void)
 
 void gfx_set_letter_spacing_pct(int pct)
 {
+	alicehub_font_debug_log("[fontdebug] set letter_spacing=%d", pct);
 	if (pct < 50)
 		pct = 50;
 	if (pct > 200)

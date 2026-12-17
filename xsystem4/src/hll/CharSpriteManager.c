@@ -29,6 +29,12 @@
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
+extern void alicehub_font_debug_log(const char *fmt, ...);
+
+static bool charsprite_reflow_enabled(void)
+{
+	return charsprite_reflow_enabled() || gfx_get_letter_spacing_pct() > 100;
+}
 #include "CharSpriteManager.h"
 #include "iarray.h"
 
@@ -157,7 +163,7 @@ bool CharSpriteManager_ReleaseHandle(int handle)
 	charsprite_free(chars.sprites[handle]);
 	chars.sprites[handle] = NULL;
 	chars.free[chars.nr_free++] = handle;
-	if (had_ch && gfx_get_modifier_font_scale() != 100)
+	if (had_ch && charsprite_reflow_enabled())
 		charsprite_reflow_z(z);
 	return true;
 }
@@ -378,7 +384,7 @@ static void charsprite_reflow_z(int z)
 {
 	int pct = gfx_get_modifier_font_scale();
 
-	if (pct == 100) {
+	if (!charsprite_reflow_enabled()) {
 		for (unsigned i = 0; i < chars.size; i++) {
 			struct charsprite *cs = chars.sprites[i];
 			if (!cs || !cs->ch || sprite_get_z(&cs->sp) != z)
@@ -409,12 +415,14 @@ static void charsprite_reflow_z(int z)
 		if (!cs || !cs->ch || cs->orig_w <= 0 || !sprite_get_show(&cs->sp)
 				|| sprite_get_z(&cs->sp) != z)
 			continue;
-		if (cs->rendered_pct != pct)
+		if (cs->rendered_pct != pct || gfx_get_letter_spacing_pct() > 100)
 			charsprite_render_pct(cs, pct);
 		int bx = cs->base_pos_set ? cs->base_pos.x : sprite_get_pos_x(&cs->sp);
 		int by = cs->base_pos_set ? cs->base_pos.y : sprite_get_pos_y(&cs->sp);
 		items[n++] = (struct csm_item){ .cs = cs, .handle = (int)i, .base_x = bx, .base_y = by };
 	}
+
+	alicehub_font_debug_log("[fontdebug] CSM reflow pct=%d ls=%d count=%d", pct, gfx_get_letter_spacing_pct(), (int)n);
 
 	// Sort by Y, cluster into visual rows, then sort each row by X.
 	qsort(items, n, sizeof(*items), cmp_csm_item_y);
@@ -565,6 +573,7 @@ static void charsprite_reflow_z(int z)
 
 		bool over_h = ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && p->bottom_limit > p->base_y && bottom > p->bottom_limit);
 		bool over_w = ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && !allow_wrap && p->right_limit > p->base_x && max_right > p->right_limit);
+		alicehub_font_debug_log("[fontdebug] CSM para pct=%d ls=%d allow_wrap=%d limit_r=%d limit_b=%d max_right=%d bottom=%d over_h=%d over_w=%d", pct, gfx_get_letter_spacing_pct(), (int)allow_wrap, p->right_limit, p->bottom_limit, max_right, bottom, (int)over_h, (int)over_w);
 
 		if (over_h && !over_w) {
 			charsprite_layout_para(items, runs, p, pct, true, allow_wrap, placed, &max_right, &bottom);
@@ -607,6 +616,7 @@ static void charsprite_reflow_z(int z)
 				run->eff_h = rh;
 			}
 			charsprite_layout_para(items, runs, p, best, best > 100, allow_wrap, placed, &max_right, &bottom);
+			alicehub_font_debug_log("[fontdebug] CSM fit best=%d pct=%d ls=%d", best, pct, gfx_get_letter_spacing_pct());
 		}
 	}
 
@@ -672,7 +682,7 @@ void CharSpriteManager_Rebuild(void)
 		charsprite_render(chars.sprites[i]);
 		sprite_set_show(&chars.sprites[i]->sp, chars.sprites[i]->show);
 	}
-	if (gfx_get_modifier_font_scale() != 100)
+	if (charsprite_reflow_enabled())
 		charsprite_reflow_all();
 
 	memset(&load_chars, 0, sizeof(load_chars));
@@ -904,7 +914,7 @@ void CharSprite_Release(int handle)
 	sp->eff_w = 0;
 	sp->eff_h = 0;
 	sp->rendered_pct = 0;
-	if (had_ch && gfx_get_modifier_font_scale() != 100)
+	if (had_ch && charsprite_reflow_enabled())
 		charsprite_reflow_z(old_z);
 }
 
@@ -952,7 +962,7 @@ void CharSprite_SetChar(int handle, struct string **s, struct page **property)
 
 	sp->ch = string_ref(*s);
 	charsprite_render(sp);
-	if (gfx_get_modifier_font_scale() != 100 && sp->base_pos_set)
+	if (charsprite_reflow_enabled() && sp->base_pos_set)
 		charsprite_reflow_z(sprite_get_z(&sp->sp));
 }
 
@@ -962,7 +972,7 @@ void CharSprite_SetPos(int handle, int x, int y)
 	sp->base_pos = POINT(x, y);
 	sp->base_pos_set = true;
 	sprite_set_pos(&sp->sp, x, y);
-	if (sp->ch && gfx_get_modifier_font_scale() != 100)
+	if (sp->ch && charsprite_reflow_enabled())
 		charsprite_reflow_z(sprite_get_z(&sp->sp));
 }
 
@@ -971,7 +981,7 @@ void CharSprite_SetZ(int handle, int z)
 	struct charsprite *sp = charsprite_get(handle);
 	int old_z = sprite_get_z(&sp->sp);
 	sprite_set_z(&sp->sp, z);
-	if (sp->ch && gfx_get_modifier_font_scale() != 100) {
+	if (sp->ch && charsprite_reflow_enabled()) {
 		if (old_z != z)
 			charsprite_reflow_z(old_z);
 		charsprite_reflow_z(z);
@@ -988,7 +998,7 @@ void CharSprite_SetShow(int handle, bool show)
 {
 	struct charsprite *sp = charsprite_get(handle);
 	sprite_set_show(&sp->sp, show);
-	if (sp->ch && gfx_get_modifier_font_scale() != 100)
+	if (sp->ch && charsprite_reflow_enabled())
 		charsprite_reflow_z(sprite_get_z(&sp->sp));
 }
 
