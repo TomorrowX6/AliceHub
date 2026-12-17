@@ -1240,6 +1240,7 @@ static int s_modifier_line_spacing_pct = 100;
 
 void gfx_set_line_spacing_pct(int pct)
 {
+	alicehub_font_debug_log("[fontdebug] set line_spacing=%d", pct);
 	if (pct < 50)
 		pct = 50;
 	if (pct > 200)

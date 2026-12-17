@@ -36,6 +36,7 @@
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
 extern float gfx_scale_line_pitch(float pitch);
+extern int gfx_get_line_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
 extern void alicehub_font_debug_log(const char *fmt, ...);
 
@@ -1470,7 +1471,7 @@ static void parts_ensure_font_scale_layout(void)
 		it->is_char_part = fs_is_char_run_part(p, t);
 	}
 
-	alicehub_font_debug_log("[fontdebug] FS layout pct=%d ls=%d count=%d", pct, letter_spacing, count);
+	alicehub_font_debug_log("[fontdebug] FS layout pct=%d ls=%d line=%d count=%d", pct, letter_spacing, gfx_get_line_spacing_pct(), count);
 	if (count < 2) {
 		free(items);
 		return;
@@ -1587,6 +1588,8 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 {
 	if (!t->nr_lines)
 		return;
+	if (t->nr_lines > 1)
+		alicehub_font_debug_log("[fontdebug] render_text lines=%d h=%d pitchpct=%d pct=%d ls=%d", (int)t->nr_lines, (int)t->common.h, gfx_get_line_spacing_pct(), parts_get_modifier_font_scale(), gfx_get_letter_spacing_pct());
 	vec3 add_color;
 	parts_get_effective_add_color(parts, add_color);
 	vec3 multiply_color = {
