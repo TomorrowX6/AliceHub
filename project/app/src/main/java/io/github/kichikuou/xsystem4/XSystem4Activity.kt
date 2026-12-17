@@ -2807,9 +2807,12 @@ class XSystem4Activity : SDLActivity() {
         }
         if (sys3x) {
             val scaleKey = currentUiScaleGameKey()
+            // xsystem35 resets its font scale at startup and reads it back from this
+            // environment variable, so it must use the per-font effective value
+            // (otherwise the font-specific size set in Font Settings is lost for 3.x).
             SDLActivity.nativeSetenv(
                 "XSYS35_FONT_SCALE",
-                GameModifierBridge.getFontScalePercent(this, scaleKey).toString()
+                FontAdjustments.effectiveFontSizePercent(this, scaleKey).toString()
             )
             val s35Gid = currentSystem35ModifierId()
             val s35ModGame = s35Gid ?: if (isEscalayerGame()) "escalayer" else ""
