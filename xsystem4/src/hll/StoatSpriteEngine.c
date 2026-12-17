@@ -37,6 +37,7 @@
 #include "sact.h"
 #include "vm/page.h"
 #include "xsystem4.h"
+extern int gfx_get_letter_spacing_pct(void);
 #include "sact.h"
 #include "AnteaterADVEngine.h"
 #include "CharSpriteManager.h"
@@ -520,7 +521,7 @@ static void multisprite_render_text(struct multisprite *ms)
 	struct text_style eff_ts = gfx_effective_text_style(&ms->ts);
 	int w = max(1, (int)ceilf(gfx_size_text(&eff_ts, ms->text->text)));
 	int h = max(1, (int)ceilf(text_style_height(&eff_ts)));
-	if (gfx_get_modifier_font_scale() > 100 && config.view_width > 0 && w > config.view_width) {
+	if ((gfx_get_modifier_font_scale() > 100 || gfx_get_letter_spacing_pct() > 100) && config.view_width > 0 && w > config.view_width) {
 		float ratio = (float)config.view_width / (float)w;
 		eff_ts.scale_x *= ratio;
 		w = config.view_width;

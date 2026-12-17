@@ -27,6 +27,7 @@
 #include "gfx/font.h"
 #include "sprite.h"
 #include "xsystem4.h"
+extern int gfx_get_letter_spacing_pct(void);
 #include "CharSpriteManager.h"
 #include "iarray.h"
 
@@ -324,7 +325,7 @@ static void charsprite_layout_para(struct csm_item *items, struct csm_run *runs,
 		int orig_line_gap = r > 0 ? max(0, run->base_y - prev_orig_bottom) : 0;
 		int eff_line_gap = compress_gap ? min(orig_line_gap, 1) : orig_line_gap;
 		if (r > 0) {
-			if (pct > 100)
+			if ((pct > 100 || gfx_get_letter_spacing_pct() > 100))
 				cur_y = max(run->base_y, prev_rendered_bottom + eff_line_gap);
 			else
 				cur_y = run->base_y;
@@ -344,7 +345,7 @@ static void charsprite_layout_para(struct csm_item *items, struct csm_run *runs,
 				gap = raw_gap > 0 ? raw_gap : 0;
 			}
 			int next_x = (k == 0) ? run->base_x : (cur_x + gap);
-			if (allow_wrap && pct > 100 && k > 0 && para->right_limit > run->base_x + cs->eff_w
+			if (allow_wrap && (pct > 100 || gfx_get_letter_spacing_pct() > 100) && k > 0 && para->right_limit > run->base_x + cs->eff_w
 					&& next_x + cs->eff_w > para->right_limit
 					&& !gfx_is_closing_punct(cs->char_code)) {
 				int wrap_gap = compress_gap ? 1 : max(2, orig_line_gap);
@@ -522,7 +523,7 @@ static void charsprite_reflow_z(int z)
 		p->right_limit = (view_w > 0 && p->base_x >= 0 && p->base_x < view_w) ? (view_w - 12) : 0;
 		p->bottom_limit = (view_h > 0 && p->base_y >= 0 && p->base_y < view_h) ? (view_h - 8) : 0;
 		p->has_right_neighbor = false;
-		if (pct > 100) {
+		if ((pct > 100 || gfx_get_letter_spacing_pct() > 100)) {
 			for (int oi = 0; oi < nr_paras; oi++) {
 				if (oi == pi)
 					continue;
@@ -561,8 +562,8 @@ static void charsprite_reflow_z(int z)
 		int max_right = 0, bottom = 0;
 		charsprite_layout_para(items, runs, p, pct, false, allow_wrap, placed, &max_right, &bottom);
 
-		bool over_h = (pct > 100 && p->bottom_limit > p->base_y && bottom > p->bottom_limit);
-		bool over_w = (pct > 100 && !allow_wrap && p->right_limit > p->base_x && max_right > p->right_limit);
+		bool over_h = ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && p->bottom_limit > p->base_y && bottom > p->bottom_limit);
+		bool over_w = ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && !allow_wrap && p->right_limit > p->base_x && max_right > p->right_limit);
 
 		if (over_h && !over_w) {
 			charsprite_layout_para(items, runs, p, pct, true, allow_wrap, placed, &max_right, &bottom);

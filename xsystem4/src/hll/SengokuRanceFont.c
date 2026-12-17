@@ -33,6 +33,7 @@
 #include "sact.h"
 #include "hll.h"
 #include "xsystem4.h"
+extern int gfx_get_letter_spacing_pct(void);
 
 struct sr_text_properties {
 	float x;
@@ -359,7 +360,7 @@ static float sp_text_draw(struct sact_sprite *sp, struct sr_text_properties *tp,
 	float x = *x_io;
 	int y = *y_io;
 
-	if (pct > 100 && sp->rect.w > 0 && sp->rect.h > 0) {
+	if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && sp->rect.w > 0 && sp->rect.h > 0) {
 		// Vertical boundary clamp
 		if (y >= 0) {
 			int avail_h = sp->rect.h - y;

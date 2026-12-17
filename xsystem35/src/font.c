@@ -860,6 +860,8 @@ static const Glyph *get_glyph(FontSpec spec, FT_Face face, int code, bool antial
 
 // Total advance of `str_utf8`, in pixels. A negative `len` means the whole
 // string, otherwise only its first `len` bytes are measured.
+static FT_Pos letter_spacing_extra(FT_Pos advance);
+
 static int text_width(FontSpec spec, FT_Face face, const char *str_utf8, int len,
 		      bool antialias) {
 	const char *end = len < 0 ? NULL : str_utf8 + len;
