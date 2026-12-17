@@ -60,7 +60,11 @@ function openLibraryDb() {
         db.createObjectStore(LIBRARY_STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => {
       libraryDbPromise = null;
       reject(req.error || new Error('Failed to open library database'));
@@ -318,35 +322,112 @@ export async function resolveGameFiles(game) {
    Emscripten IDBFS Save Manager (`/save` DB -> `FILE_DATA` object store)
    ========================================================================== */
 
+const IDBFS_TIMESTAMP_INDEX = 'timestamp';
+
+function idbfsHasTimestampIndex(db) {
+  if (!db.objectStoreNames.contains(IDBFS_STORE_NAME)) return false;
+  const tx = db.transaction(IDBFS_STORE_NAME, 'readonly');
+  const store = tx.objectStore(IDBFS_STORE_NAME);
+  return store.indexNames.contains(IDBFS_TIMESTAMP_INDEX);
+}
+
+function readAllIdbfsRecords(db) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDBFS_STORE_NAME, 'readonly');
+    const store = tx.objectStore(IDBFS_STORE_NAME);
+    const records = [];
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) {
+        resolve(records);
+        return;
+      }
+      records.push([cursor.key, cursor.value]);
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error || new Error('Failed to back up IDBFS records'));
+  });
+}
+
+function deleteIdbDatabase(idb, name) {
+  return new Promise((resolve, reject) => {
+    const req = idb.deleteDatabase(name);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error || new Error(`Failed to reset ${name} database`));
+    req.onblocked = () => reject(new Error(`IndexedDB ${name} reset blocked by another open tab`));
+  });
+}
+
+function openOrCreateIdbfsVersion(idb, version) {
+  return new Promise((resolve, reject) => {
+    const req = idb.open(IDBFS_DB_NAME, version);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      const store = db.objectStoreNames.contains(IDBFS_STORE_NAME)
+        ? req.transaction.objectStore(IDBFS_STORE_NAME)
+        : db.createObjectStore(IDBFS_STORE_NAME);
+      if (!store.indexNames.contains(IDBFS_TIMESTAMP_INDEX)) {
+        store.createIndex(IDBFS_TIMESTAMP_INDEX, IDBFS_TIMESTAMP_INDEX, { unique: false });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error || new Error('Failed to initialize IDBFS store'));
+  });
+}
+
 export async function openIdbfsDb(idb = globalThis.indexedDB) {
   if (!idb) throw new Error('IndexedDB is unavailable');
 
-  // Probe existing DB without version first to avoid VersionError if Emscripten uses a newer schema
+  // Probe existing DB without version first to avoid VersionError if Emscripten uses a newer schema.
   const existing = await new Promise((resolve, reject) => {
     const req = idb.open(IDBFS_DB_NAME);
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error || new Error('Failed to open IDBFS database'));
   });
 
   if (existing.objectStoreNames.contains(IDBFS_STORE_NAME)) {
-    return existing;
+    if (idbfsHasTimestampIndex(existing)) {
+      return existing;
+    }
+
+    // Repair path: a DB initialized without Emscripten's required `timestamp` index would cause
+    // `FS.syncfs(true)` to fail. Back up existing records and rebuild at the same version (>= 21)
+    // so Emscripten's `indexedDB.open('/save', 21)` never hits a VersionError.
+    const targetVersion = Math.max(existing.version, IDBFS_DB_VERSION);
+    const backup = await readAllIdbfsRecords(existing);
+    existing.close();
+    await deleteIdbDatabase(idb, IDBFS_DB_NAME);
+    const rebuilt = await openOrCreateIdbfsVersion(idb, targetVersion);
+    if (backup.length > 0) {
+      try {
+        const tx = rebuilt.transaction(IDBFS_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(IDBFS_STORE_NAME);
+        for (const [key, value] of backup) {
+          store.put(value, key);
+        }
+        await idbTxDone(tx);
+      } catch (err) {
+        rebuilt.close();
+        throw err;
+      }
+    }
+    return rebuilt;
   }
 
   // Newly created empty DB (version 1) without FILE_DATA — upgrade to Emscripten's v21 schema
+  // including the required `timestamp` index.
   const nextVersion = Math.max(existing.version + 1, IDBFS_DB_VERSION);
   existing.close();
-
-  return new Promise((resolve, reject) => {
-    const req = idb.open(IDBFS_DB_NAME, nextVersion);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(IDBFS_STORE_NAME)) {
-        db.createObjectStore(IDBFS_STORE_NAME);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to initialize IDBFS store'));
-  });
+  return openOrCreateIdbfsVersion(idb, nextVersion);
 }
 
 export function parseSaveRecordPath(fullKey) {

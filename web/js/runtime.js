@@ -5,6 +5,7 @@
 import { ENGINES } from './detect.js';
 import { createLazyFs, ensureFsDir } from './lazyfs.js';
 import { createXSystem35Bridge } from './audio_bridge.js';
+import { openIdbfsDb } from './storage.js';
 
 const ENGINE_SCRIPTS = Object.freeze({
   [ENGINES.XSYSTEM4]: './engines/xsystem4.js',
@@ -338,6 +339,13 @@ export async function launchGameRuntime({
   ensureFsDir(FS, '/save');
   const idbfs = FS.filesystems?.IDBFS || wasmModule.IDBFS;
   if (idbfs) {
+    // Ensure `/save` IndexedDB has Emscripten's required `timestamp` index before syncfs.
+    try {
+      const db = await openIdbfsDb();
+      db.close();
+    } catch {
+      // Fall back to IDBFS's own DB initialization if IndexedDB preflight fails.
+    }
     FS.mount(idbfs, {}, '/save');
     await new Promise((resolve, reject) => {
       FS.syncfs(true, (err) => (err ? reject(err) : resolve()));
