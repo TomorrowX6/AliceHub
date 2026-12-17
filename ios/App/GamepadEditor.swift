@@ -220,11 +220,8 @@ struct GamepadEditor: View {
 
     private func previewTitle(_ control: PadControl) -> String {
         if control.kind == .dpad { return "✚" }
-        if control.id == VirtualPad.abxySwapControlID {
-            return VirtualAbxyLayout.isNintendo ? "BAYX" : "ABXY"
-        }
-        let label = VirtualAbxyLayout.isNintendo ? VirtualAbxyLayout.swappedLabel(control.label) : control.label
-        return padText(label)
+        let effective = VirtualAbxyLayout.effectiveControl(control, in: profile.virtual.controls)
+        return padText(effective.label)
     }
 
     private func controlBinding<T>(id: String, fallback: T, _ keyPath: WritableKeyPath<PadControl, T>) -> Binding<T> {

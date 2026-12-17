@@ -31,7 +31,7 @@ typedef struct {
 
 typedef struct {
     bool touch_enabled;
-    bool abxy_nintendo_layout;
+    bool abxy_xbox_layout;
     uint8_t deadzone_pct;
     uint16_t sensitivity_pct;
     uint8_t binding[CP_BUTTONS];

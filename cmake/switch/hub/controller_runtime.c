@@ -70,7 +70,7 @@ static bool load_windows_profile(const char *p)
     unsigned abxy_layout = 0;
     if (*p && (!profile_value(&p, 0, 1, &abxy_layout) || *p))
         return false;
-    candidate.abxy_nintendo_layout = abxy_layout != 0;
+    candidate.abxy_xbox_layout = abxy_layout != 0;
     profile = candidate;
     deadzone = zone;
     sensitivity = speed;

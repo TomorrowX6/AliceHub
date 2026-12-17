@@ -10,7 +10,7 @@ enum {
     EDIT_TOUCH,
     STICK_DEADZONE,
     CURSOR_SENSITIVITY,
-    NINTENDO_ABXY_LAYOUT,
+    ABXY_LAYOUT,
     FIRST_BINDING,
     RESET_PROFILE = FIRST_BINDING + CP_BUTTONS,
     PROFILE_ITEMS
@@ -76,10 +76,12 @@ static HubItem profile_item(const void *context, size_t index)
             sensitivity_value
         };
     }
-    if (index == NINTENDO_ABXY_LAYOUT)
+    if (index == ABXY_LAYOUT)
         return (HubItem){
-            hub_tr("Nintendo ABXY 布局（A/B、X/Y 互换）", "Nintendo ABXY レイアウト（A/B・X/Y 入替）", "Nintendo ABXY layout (swap A/B and X/Y)"),
-            profile.abxy_nintendo_layout ? hub_tr("已开启", "有効", "Enabled") : hub_tr("已关闭", "無効", "Disabled")
+            hub_tr("虚拟按键布局", "仮想ボタン配置", "Face layout"),
+            profile.abxy_xbox_layout
+                ? hub_tr("ABXY（Xbox）", "ABXY（Xbox）", "ABXY (Xbox)")
+                : hub_tr("BAYX（任天堂）", "BAYX（任天堂）", "BAYX (Nintendo)")
         };
     if (index == RESET_PROFILE)
         return (HubItem){
@@ -104,8 +106,8 @@ static void profile_draw(HubApp *app, size_t *focus, const HubGame *game)
     hub_hints(app,
               (*focus == STICK_DEADZONE || *focus == CURSOR_SENSITIVITY)
                   ? hub_tr("调整", "調整", "Adjust")
-                  : *focus == NINTENDO_ABXY_LAYOUT
-                      ? hub_tr("开关", "切替", "Toggle")
+                  : *focus == ABXY_LAYOUT
+                      ? hub_tr("切换", "切替", "Toggle")
                   : (*focus >= FIRST_BINDING && *focus < RESET_PROFILE)
                       ? hub_tr("改键", "変更", "Remap")
                       : hub_tr("选择", "決定", "Select"),
@@ -170,9 +172,9 @@ static bool profile_input(HubApp *app, size_t *focus, const HubGame *game, HubIn
         }
         return true;
     }
-    if (*focus == NINTENDO_ABXY_LAYOUT && (input == HUB_LEFT || input == HUB_RIGHT || input == HUB_CONFIRM)) {
+    if (*focus == ABXY_LAYOUT && (input == HUB_LEFT || input == HUB_RIGHT || input == HUB_CONFIRM)) {
         ControllerProfile next = profile;
-        next.abxy_nintendo_layout = !next.abxy_nintendo_layout;
+        next.abxy_xbox_layout = !next.abxy_xbox_layout;
         save(app, game, next);
         return true;
     }
@@ -285,9 +287,12 @@ static bool position_input(HubApp *app, size_t *focus, const HubGame *game, HubI
         ControllerProfile next = profile;
         ControllerTouchButton button = next.touch[touch_slot];
         switch (*focus) {
-        case VIRTUAL_BINDING:
-            next.touch[touch_slot].button = cycle_button(game, button.button, delta);
+        case VIRTUAL_BINDING: {
+            unsigned displayed = controller_profile_layout_button(&next, button.button);
+            unsigned next_displayed = cycle_button(game, displayed, delta);
+            next.touch[touch_slot].button = controller_profile_layout_button(&next, next_displayed);
             break;
+        }
         case VIRTUAL_COLUMN:
             controller_profile_move(&next, touch_slot, cycle(button.column, delta, CP_COLUMNS), button.row);
             break;

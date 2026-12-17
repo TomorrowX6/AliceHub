@@ -28,6 +28,7 @@ final class RuntimeGamepad: UIView {
     private var profile: GamepadProfile
     private var controls: [TouchPadControl] = []
     private var inMovie = false
+    private var ctrlLatched = false
     private var abxyNintendoLayout = VirtualAbxyLayout.isNintendo
     private var lastBlockedExternalOverlays = false
     private let menuButton = UIButton(type: .system)
@@ -156,6 +157,7 @@ final class RuntimeGamepad: UIView {
 
     private func applyProfile() {
         releaseInputs()
+        abxyNintendoLayout = VirtualAbxyLayout.isNintendo
         applyEngineProfile()
         controls.forEach { $0.removeFromSuperview() }
         controls = profile.virtual.controls.filter(\.visible).map { spec in
@@ -189,29 +191,22 @@ final class RuntimeGamepad: UIView {
         saveProfile()
     }
 
-    /// In Nintendo layout a face button shows and sends its paired button's action.
+    /// In Nintendo layout canonical face buttons (btn_a↔btn_b, btn_x↔btn_y) trade places.
     private func effectiveSpec(_ spec: PadControl) -> PadControl {
-        if spec.id == VirtualPad.abxySwapControlID {
-            var shown = spec
-            shown.label = abxyNintendoLayout ? "BAYX" : "ABXY"
-            return shown
-        }
-        guard abxyNintendoLayout, ["A", "B", "X", "Y"].contains(spec.label) else { return spec }
-        let pairedLabel = VirtualAbxyLayout.swappedLabel(spec.label)
-        var shown = spec
-        shown.label = pairedLabel
-        if let paired = profile.virtual.controls.first(where: {
-            $0.kind == .button && $0.label == pairedLabel && $0.id != VirtualPad.abxySwapControlID
-        }) {
-            shown.action = paired.action
-        }
-        return shown
+        VirtualAbxyLayout.effectiveControl(spec, in: profile.virtual.controls, isNintendo: abxyNintendoLayout)
     }
 
     private func toggleAbxyLayout() {
         abxyNintendoLayout.toggle()
         VirtualAbxyLayout.setNintendo(abxyNintendoLayout)
-        applyProfile()
+        // Update swapped face buttons and the toggle pill in-place without calling
+        // releaseInputs() so an active Ctrl-skip latch (touch_ctrl_skip / ctrl_skip_latched)
+        // and held directional controls stay uninterrupted.
+        let specsByID = Dictionary(uniqueKeysWithValues: profile.virtual.controls.map { ($0.id, $0) })
+        for control in controls {
+            guard let base = specsByID[control.spec.id] else { continue }
+            control.updateSpec(effectiveSpec(base), ctrlLatched: ctrlLatched)
+        }
     }
 
     private func toggleMenu() {
@@ -252,6 +247,7 @@ final class RuntimeGamepad: UIView {
     }
 
     @objc private func releaseInputs() {
+        ctrlLatched = false
         controls.forEach { $0.reset() }
         if engine == .system3 { xsystem35_clear_virtual_inputs() }
         else { input_clear_virtual_inputs() }
@@ -368,6 +364,7 @@ final class RuntimeGamepad: UIView {
             if movie { menuPanel.isHidden = true }
             refreshVisibility()
         }
+        ctrlLatched = ctrl
         for control in controls where control.spec.action == .ctrl {
             control.setLatched(ctrl)
         }
@@ -380,7 +377,7 @@ final class RuntimeGamepad: UIView {
 }
 
 private final class TouchPadControl: UIView {
-    let spec: PadControl
+    private(set) var spec: PadControl
     private let label = UILabel()
     private let thumb = UIView()
     private var activeTouch: UITouch?
@@ -473,6 +470,21 @@ private final class TouchPadControl: UIView {
     func setLatched(_ value: Bool) {
         guard latched != value else { return }
         latched = value
+        updateColor()
+    }
+
+    func updateSpec(_ newSpec: PadControl, ctrlLatched: Bool) {
+        guard spec != newSpec else { return }
+        let previous = spec
+        reset()
+        if previous.kind == .button, previous.action != newSpec.action, previous.action.toggle {
+            let setButton = engine == .system3 ? xsystem35_set_virtual_button : input_set_virtual_button
+            setButton(previous.slot, PadAction.none.type, 0, 0, false, false)
+        }
+        spec = newSpec
+        label.text = spec.kind == .dpad ? "✚" : padText(spec.label)
+        accessibilityLabel = padText(spec.label)
+        latched = spec.action == .ctrl ? ctrlLatched : false
         updateColor()
     }
 

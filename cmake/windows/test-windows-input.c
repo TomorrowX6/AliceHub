@@ -78,10 +78,10 @@ int test_windows_input(void)
     SDL_Event swapped = { .tfinger = {.type = SDL_FINGERDOWN, .touchId = 2, .fingerId = 2,
                                      .x = 14.5f / CP_COLUMNS, .y = 6.5f / CP_ROWS} };
     check(switch_controls_touch(&swapped) && switch_controls_buttons(0) == (1u << CP_B),
-          "Nintendo ABXY layout makes the overlay slot send B");
+          "Xbox ABXY layout makes the overlay slot send B");
     swapped.tfinger.type = SDL_FINGERUP;
     check(switch_controls_touch(&swapped) && switch_controls_buttons(0) == 0,
-          "Nintendo ABXY layout releases the swapped action once");
+          "Xbox ABXY layout releases the swapped action once");
     test_virtual_controller();
     _putenv("ALICEHUB_WINDOWS_INPUT=");
     if (!failures)

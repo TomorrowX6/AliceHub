@@ -723,7 +723,7 @@ void alicehub_pump_events(void) {
 	send_cursor_ui_state(false, final_ctrl);
 	unsigned commands = pending_commands;
 	pending_commands = 0;
-	for (int cmd = EMU_TOGGLE_VPAD; cmd <= EMU_QUICKLOAD; cmd++) {
+	for (int cmd = EMU_TOGGLE_VPAD; cmd <= EMU_TOGGLE_ABXY_SWAP; cmd++) {
 		if (commands & (1u << cmd))
 			alicehub_ios_gamepad_command(cmd);
 	}
@@ -855,6 +855,8 @@ void xsystem35_set_virtual_button(int slotId, int actionType, int code, int code
 		s->pending_action = act;
 	}
 	s->action = act;
+	if (!toggleMode)
+		s->latched = false;
 	s->phys_down = pressed;
 	pthread_mutex_unlock(&bridge_lock);
 	gfx_android_wake_idle();

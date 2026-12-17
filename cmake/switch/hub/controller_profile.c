@@ -41,7 +41,7 @@ bool controller_profile_move(ControllerProfile *profile, size_t slot, unsigned c
 
 unsigned controller_profile_layout_button(const ControllerProfile *profile, unsigned button)
 {
-    if (!profile->abxy_nintendo_layout)
+    if (!profile->abxy_xbox_layout)
         return button;
     switch (button) {
     case CP_A: return CP_B;
@@ -165,10 +165,10 @@ static bool profile_read(FILE *file, ControllerProfile *profile)
             parsed.deadzone_pct = (uint8_t)dz;
             parsed.sensitivity_pct = (uint16_t)sens;
             have_tuning = true;
-        } else if (sscanf(extra, "abxy-nintendo %u%n", &dz, &consumed) == 1 && line_end(extra, consumed)) {
+        } else if (sscanf(extra, "abxy-xbox %u%n", &dz, &consumed) == 1 && line_end(extra, consumed)) {
             if (have_abxy_layout || dz > 1)
                 return false;
-            parsed.abxy_nintendo_layout = dz != 0;
+            parsed.abxy_xbox_layout = dz != 0;
             have_abxy_layout = true;
         } else {
             return false;
@@ -255,8 +255,8 @@ bool controller_profile_save(const char *root, const HubGame *game, const Contro
     }
     if (profile->deadzone_pct != CP_DEADZONE_DEFAULT || profile->sensitivity_pct != CP_SENSITIVITY_DEFAULT)
         fprintf(file, "tuning %u %u\n", (unsigned)profile->deadzone_pct, (unsigned)profile->sensitivity_pct);
-    if (profile->abxy_nintendo_layout)
-        fputs("abxy-nintendo 1\n", file);
+    if (profile->abxy_xbox_layout)
+        fputs("abxy-xbox 1\n", file);
     bool ok = !ferror(file);
     if (fclose(file) || !ok) {
         remove(temp);

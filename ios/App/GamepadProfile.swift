@@ -71,7 +71,7 @@ struct PadAction: Codable, Equatable, Hashable {
         ("↑", .key(38)), ("↓", .key(40)), ("←", .key(37)), ("→", .key(39)),
         ("Toggle Virtual Gamepad", .togglePad), ("Menu", .menu), ("Cursor", .cursor),
         ("Screenshot", .screenshot), ("Quick Save", .quickSave), ("Quick Load", .quickLoad),
-        ("Edit Layout", .editor)
+        ("Swap ABXY Layout", .toggleAbxy), ("Edit Layout", .editor)
     ]
 }
 
@@ -170,6 +170,7 @@ enum PadPreset: String, Codable, CaseIterable, Identifiable {
 
 struct VirtualPad: Codable, Equatable {
     static let abxySwapControlID = "btn_abxy_swap"
+    private static let abxySwapDefaultSlot: Int32 = 12
 
     struct Deletion {
         let id = UUID()
@@ -183,10 +184,40 @@ struct VirtualPad: Codable, Equatable {
     var opacity = 0.58
     var snap = false
     var controls = PadPreset.visualNovel.controls
+    var abxySwapMigrated = true
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, preset, scale, opacity, snap, controls, abxySwapMigrated
+    }
+
+    init(enabled: Bool = false, preset: PadPreset = .visualNovel, scale: Double = 1.0,
+         opacity: Double = 0.58, snap: Bool = false, controls: [PadControl] = PadPreset.visualNovel.controls,
+         abxySwapMigrated: Bool = true) {
+        self.enabled = enabled
+        self.preset = preset
+        self.scale = scale
+        self.opacity = opacity
+        self.snap = snap
+        self.controls = controls
+        self.abxySwapMigrated = abxySwapMigrated
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        preset = try c.decodeIfPresent(PadPreset.self, forKey: .preset) ?? .visualNovel
+        scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? 1.0
+        opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.58
+        snap = try c.decodeIfPresent(Bool.self, forKey: .snap) ?? false
+        let decodedControls = try c.decodeIfPresent([PadControl].self, forKey: .controls)
+        controls = decodedControls ?? preset.controls
+        abxySwapMigrated = try c.decodeIfPresent(Bool.self, forKey: .abxySwapMigrated) ?? (decodedControls == nil)
+    }
 
     mutating func usePreset(_ preset: PadPreset) {
         self.preset = preset
         controls = preset.controls
+        abxySwapMigrated = true
     }
 
     private func freeSlot(for kind: PadControl.Kind, reserving deletion: Deletion?) -> Int32? {
@@ -226,15 +257,28 @@ struct VirtualPad: Codable, Equatable {
         return control.id
     }
 
-    /// Older profiles have no ABXY layout toggle. Insert the same pill just below Ctrl.
+    /// Older profiles have no ABXY layout toggle. Insert once (gated by `abxySwapMigrated`)
+    /// so deleting the button in the editor stays deleted on subsequent loads.
     mutating func addAbxySwapControlIfNeeded() {
+        guard !abxySwapMigrated else { return }
+        abxySwapMigrated = true
         guard !controls.isEmpty,
               !controls.contains(where: { $0.id == Self.abxySwapControlID }),
-              let ctrl = controls.first(where: { $0.kind == .button && $0.action == .ctrl }),
-              let slot = freeSlot(for: .button, reserving: nil) else { return }
-        controls.append(PadControl(
-            Self.abxySwapControlID, slot, "ABXY", ctrl.x, min(0.94, ctrl.y + 0.12),
-            ctrl.scale, ctrl.opacity, ctrl.shape, .toggleAbxy, visible: ctrl.visible))
+              let ctrlIndex = controls.firstIndex(where: { $0.kind == .button && $0.action == .ctrl }) else { return }
+        let ctrl = controls[ctrlIndex]
+        let slot: Int32
+        if !controls.contains(where: { $0.slot == Self.abxySwapDefaultSlot }) {
+            slot = Self.abxySwapDefaultSlot
+        } else if let free = freeSlot(for: .button, reserving: nil) {
+            slot = free
+        } else {
+            return
+        }
+        let y = ctrl.y + 0.12 > 0.91 ? max(0.06, ctrl.y - 0.12) : min(0.94, ctrl.y + 0.12)
+        let button = PadControl(
+            Self.abxySwapControlID, slot, "ABXY", ctrl.x, y,
+            ctrl.scale, ctrl.opacity, ctrl.shape, .toggleAbxy, visible: ctrl.visible)
+        controls.insert(button, at: ctrlIndex + 1)
     }
 
     func mode(for kind: PadControl.Kind) -> PadMode {
@@ -247,14 +291,35 @@ enum VirtualAbxyLayout {
     static var isNintendo: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
     static func setNintendo(_ enabled: Bool) { UserDefaults.standard.set(enabled, forKey: defaultsKey) }
 
-    static func swappedLabel(_ label: String) -> String {
-        switch label {
-        case "A": return "B"
-        case "B": return "A"
-        case "X": return "Y"
-        case "Y": return "X"
-        default: return label
+    static func pairedFaceControlID(_ id: String) -> String? {
+        switch id {
+        case "btn_a": return "btn_b"
+        case "btn_b": return "btn_a"
+        case "btn_x": return "btn_y"
+        case "btn_y": return "btn_x"
+        default: return nil
         }
+    }
+
+    static func pairedControl(for control: PadControl, in controls: [PadControl], isNintendo: Bool = Self.isNintendo) -> PadControl? {
+        guard isNintendo, control.kind == .button, control.visible,
+              let pairedID = pairedFaceControlID(control.id) else { return nil }
+        return controls.first { $0.id == pairedID && $0.kind == .button && $0.visible }
+    }
+
+    static func effectiveControl(_ control: PadControl, in controls: [PadControl], isNintendo: Bool = Self.isNintendo) -> PadControl {
+        if control.id == VirtualPad.abxySwapControlID {
+            var shown = control
+            shown.label = isNintendo ? "BAYX" : "ABXY"
+            return shown
+        }
+        guard let paired = pairedControl(for: control, in: controls, isNintendo: isNintendo) else {
+            return control
+        }
+        var shown = control
+        shown.label = paired.label
+        shown.action = paired.action
+        return shown
     }
 }
 
@@ -335,7 +400,9 @@ struct GamepadProfiles {
     }
 
     func save(_ profile: GamepadProfile, for game: String?) {
-        guard let data = try? JSONEncoder().encode(profile) else { return }
+        var saved = profile
+        saved.virtual.abxySwapMigrated = true
+        guard let data = try? JSONEncoder().encode(saved) else { return }
         defaults.set(data, forKey: key(game))
     }
 

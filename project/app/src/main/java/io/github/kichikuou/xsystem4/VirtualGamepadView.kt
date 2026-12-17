@@ -95,8 +95,7 @@ class VirtualGamepadView(context: Context) : View(context) {
     private val activeStickIds = HashSet<String>()
     private val dpadDirs = BooleanArray(4) // L, R, U, D
 
-    private val gamepadPrefs = context.getSharedPreferences("alicehub_settings", Context.MODE_PRIVATE)
-    private var abxySwapped: Boolean = gamepadPrefs.getBoolean("virtual_abxy_nintendo_layout", false)
+    private var abxySwapped: Boolean = GamepadBridge.loadVirtualAbxyNintendoLayout(context)
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
 
@@ -132,8 +131,23 @@ class VirtualGamepadView(context: Context) : View(context) {
         isFocusable = false
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        reloadAbxyLayout()
+    }
+
+    fun reloadAbxyLayout() {
+        val next = GamepadBridge.loadVirtualAbxyNintendoLayout(context)
+        if (abxySwapped != next) {
+            abxySwapped = next
+            invalidateGeometryCache()
+            invalidate()
+        }
+    }
+
     fun setProfile(newProfile: GamepadProfile) {
         releaseAllInputs()
+        abxySwapped = GamepadBridge.loadVirtualAbxyNintendoLayout(context)
         profile = newProfile
         invalidateGeometryCache()
         updateVisibilityState()
@@ -219,28 +233,39 @@ class VirtualGamepadView(context: Context) : View(context) {
         cachedDisplayLabels.clear()
     }
 
+    private fun pairedFaceButtonId(id: String): String? = when (id) {
+        "btn_a" -> "btn_b"
+        "btn_b" -> "btn_a"
+        "btn_x" -> "btn_y"
+        "btn_y" -> "btn_x"
+        else -> null
+    }
+
+    private fun pairedFaceControl(spec: VirtualControlSpec): VirtualControlSpec? {
+        if (!abxySwapped || spec.kind != VirtualControlKind.BUTTON || !spec.visible) return null
+        val pairedId = pairedFaceButtonId(spec.id) ?: return null
+        return profile.virtual.controls.firstOrNull {
+            it.id == pairedId && it.kind == VirtualControlKind.BUTTON && it.visible
+        }
+    }
+
     private fun resolveDisplayLabel(spec: VirtualControlSpec): String {
         if (spec.id == GamepadBridge.VIRTUAL_SWAP_ABXY_ID) {
             return if (abxySwapped) "BAYX" else "ABXY"
         }
         return cachedDisplayLabels.getOrPut(spec.id) {
-            val label = GamepadBridge.displayLabel(context, spec)
-            if (abxySwapped) abxySwapLabel(label) else label
+            val shownSpec = pairedFaceControl(spec) ?: spec
+            GamepadBridge.displayLabel(context, shownSpec)
         }
-    }
-
-    private fun abxySwapLabel(label: String): String = when (label) {
-        "A" -> "B"
-        "B" -> "A"
-        "X" -> "Y"
-        "Y" -> "X"
-        else -> label
     }
 
     /** Toggle between the Xbox (ABXY) and Nintendo (BAYX) face-button layouts. */
     fun toggleAbxySwap() {
+        // Release held / toggle-latched inputs before flipping so no native slot stays stuck
+        // with its previous action; Android nativeClearVirtualInputs preserves ctrlSkipLatched.
+        releaseAllInputs()
         abxySwapped = !abxySwapped
-        gamepadPrefs.edit().putBoolean("virtual_abxy_nintendo_layout", abxySwapped).apply()
+        GamepadBridge.saveVirtualAbxyNintendoLayout(context, abxySwapped)
         invalidateGeometryCache()
         invalidate()
         Toast.makeText(
@@ -625,7 +650,7 @@ class VirtualGamepadView(context: Context) : View(context) {
                 val wasDown = pressedButtonIds.contains(spec.id)
                 if (pressed && !wasDown) {
                     pressedButtonIds.add(spec.id)
-                    if (spec.action.toggleMode) {
+                    if (effectiveActionFor(spec).toggleMode) {
                         if (toggledLatchedIds.contains(spec.id)) {
                             toggledLatchedIds.remove(spec.id)
                         } else {
@@ -736,20 +761,9 @@ class VirtualGamepadView(context: Context) : View(context) {
         }
     }
 
-    /** In Nintendo layout A/B and X/Y trade places (both label and action). */
-    private fun effectiveActionFor(spec: VirtualControlSpec): GamepadActionSpec {
-        if (!abxySwapped) return spec.action
-        val paired = when (spec.label) {
-            "A" -> "B"
-            "B" -> "A"
-            "X" -> "Y"
-            "Y" -> "X"
-            else -> null
-        } ?: return spec.action
-        return profile.virtual.controls.firstOrNull {
-            it.kind == VirtualControlKind.BUTTON && it.label == paired && it.id != GamepadBridge.VIRTUAL_SWAP_ABXY_ID
-        }?.action ?: spec.action
-    }
+    /** In Nintendo layout canonical face buttons (btn_a↔btn_b, btn_x↔btn_y) trade places. */
+    private fun effectiveActionFor(spec: VirtualControlSpec): GamepadActionSpec =
+        pairedFaceControl(spec)?.action ?: spec.action
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -940,7 +954,7 @@ class VirtualGamepadView(context: Context) : View(context) {
 
     private fun drawButton(canvas: Canvas, geom: ControlGeometry, alphaInt: Int) {
         val spec = geom.spec
-        val isCtrlLatched = spec.action.type == GamepadBridge.ACTION_CTRL_TOGGLE && ctrlToggleLatched
+        val isCtrlLatched = effectiveActionFor(spec).type == GamepadBridge.ACTION_CTRL_TOGGLE && ctrlToggleLatched
         val isCustomLatched = toggledLatchedIds.contains(spec.id) || isCtrlLatched
         val isPressed = pressedButtonIds.contains(spec.id) || isCustomLatched
 

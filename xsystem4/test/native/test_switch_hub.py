@@ -3202,7 +3202,7 @@ int main(void)
     ControllerProfile profile;
     assert(controller_profile_load(".", &system3, &profile) == CP_DEFAULTS);
     assert(!profile.touch_enabled);
-    assert(!profile.abxy_nintendo_layout);
+    assert(!profile.abxy_xbox_layout);
     assert(controller_profile_layout_button(&profile, CP_A) == CP_A);
     assert(controller_profile_map(&profile, 1u << CP_A) == (1u << CP_A));
     assert(controller_profile_hit(&profile, .9f, .7f) == -1);
@@ -3211,10 +3211,10 @@ int main(void)
     profile.binding[CP_B] = CP_B;
     profile.binding[CP_Y] = CP_BUTTONS;
     profile.touch_enabled = true;
-    profile.abxy_nintendo_layout = true;
+    profile.abxy_xbox_layout = true;
     assert(controller_profile_save(".", NULL, &profile));
     assert(controller_profile_load(".", &system3, &profile) == CP_GLOBAL);
-    assert(profile.abxy_nintendo_layout);
+    assert(profile.abxy_xbox_layout);
     assert(controller_profile_layout_button(&profile, CP_A) == CP_B);
     assert(controller_profile_layout_button(&profile, CP_B) == CP_A);
     assert(controller_profile_layout_button(&profile, CP_X) == CP_Y);
@@ -3250,10 +3250,10 @@ int main(void)
     /* Deadzone & sensitivity tuning round-trip and validation */
     profile.deadzone_pct = 0;
     profile.sensitivity_pct = 300;
-    profile.abxy_nintendo_layout = true;
+    profile.abxy_xbox_layout = true;
     assert(controller_profile_save(".", NULL, &profile));
     assert(controller_profile_load(".", &system3, &profile) == CP_GLOBAL);
-    assert(profile.deadzone_pct == 0 && profile.sensitivity_pct == 300 && profile.abxy_nintendo_layout);
+    assert(profile.deadzone_pct == 0 && profile.sensitivity_pct == 300 && profile.abxy_xbox_layout);
 
     profile.deadzone_pct = 90;
     profile.sensitivity_pct = 25;
@@ -3283,9 +3283,9 @@ int main(void)
         "tuning 20 100 extra\n",
         "extra\n",
         "tuning 20 100\nextra\n",
-        "abxy-nintendo 2\n",
-        "abxy-nintendo 1 extra\n",
-        "abxy-nintendo 1\nabxy-nintendo 1\n",
+        "abxy-xbox 2\n",
+        "abxy-xbox 1 extra\n",
+        "abxy-xbox 1\nabxy-xbox 1\n",
     };
     for (size_t i = 0; i < sizeof(bad_tuning) / sizeof(*bad_tuning); ++i) {
         FILE *fp = fopen("controller-profiles/system3/ランス/profile", "wb");
@@ -3299,7 +3299,7 @@ int main(void)
     assert(leg && fputs(base_text, leg) >= 0 && !fclose(leg));
     assert(controller_profile_load(".", &system3, &profile) == CP_GAME);
     assert(profile.deadzone_pct == CP_DEADZONE_DEFAULT && profile.sensitivity_pct == CP_SENSITIVITY_DEFAULT);
-    assert(!profile.abxy_nintendo_layout);
+    assert(!profile.abxy_xbox_layout);
 }
 """,
                 text=True,
@@ -3477,8 +3477,8 @@ int main(void)
     assert(switch_controls_gl_touch_event(&docked_edge, &docked, &redraw));
     assert(!switch_controls_gl_touch_event(&docked_outside, &docked, &redraw));
 
-    // Nintendo ABXY layout swaps the label/icons and the action sent by face-button slots.
-    profile.abxy_nintendo_layout = true;
+    // Xbox ABXY layout swaps the label/icons and the action sent by face-button slots.
+    profile.abxy_xbox_layout = true;
     assert(controller_profile_save(HUB_ROOT, NULL, &profile));
     switch_controls_load("xsystem4", "xsystem4/games/Rance10");
     memset(glyph_cells, 0, sizeof(glyph_cells));
@@ -5660,26 +5660,54 @@ int main(void)
     editor->draw(&app, &focus, NULL);
     assert(!strcmp(app.row_subtitles[2], "50%"));
 
-    /* Toggle the persistent Nintendo ABXY layout and verify it is saved. */
+    /* Toggle the persistent Xbox ABXY layout and verify it is saved. */
     focus = 3;
     editor->draw(&app, &focus, NULL);
-    assert(!strcmp(app.row_subtitles[3], "Disabled"));
+    assert(!strcmp(app.row_titles[3], "Face layout"));
+    assert(!strcmp(app.row_subtitles[3], "BAYX (Nintendo)"));
     assert(editor->input(&app, &focus, NULL, HUB_CONFIRM));
     editor->draw(&app, &focus, NULL);
-    assert(!strcmp(app.row_subtitles[3], "Enabled"));
+    assert(!strcmp(app.row_subtitles[3], "ABXY (Xbox)"));
 
     /* Reload from disk verifies persistence */
     ControllerProfile loaded;
     assert(controller_profile_load(".", NULL, &loaded) == CP_GLOBAL);
-    assert(loaded.deadzone_pct == 5 && loaded.sensitivity_pct == 50 && loaded.abxy_nintendo_layout);
+    assert(loaded.deadzone_pct == 5 && loaded.sensitivity_pct == 50 && loaded.abxy_xbox_layout);
+
+    /* Verify position editor cycles in displayed order while Xbox ABXY swap is active. */
+    const HubScreen *touch_screen = app.screens[1];
+    const HubScreen *pos_screen = app.screens[2];
+    size_t touch_focus = 4; /* default CP_A -> displays "B" under Xbox ABXY */
+    touch_screen->draw(&app, &touch_focus, NULL);
+    assert(touch_screen->input(&app, &touch_focus, NULL, HUB_CONFIRM));
+    size_t pos_focus = 0;
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "B"));
+    assert(pos_screen->input(&app, &pos_focus, NULL, HUB_LEFT));
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "A"));
+    assert(pos_screen->input(&app, &pos_focus, NULL, HUB_RIGHT));
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "B"));
+    assert(pos_screen->input(&app, &pos_focus, NULL, HUB_RIGHT));
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "X"));
+    assert(pos_screen->input(&app, &pos_focus, NULL, HUB_RIGHT));
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "Y"));
+    assert(pos_screen->input(&app, &pos_focus, NULL, HUB_RIGHT));
+    pos_screen->draw(&app, &pos_focus, NULL);
+    assert(!strcmp(app.row_subtitles[0], "L"));
 
     /* Verify localized Chinese & Japanese labels */
     hub_language_apply(HUB_LANG_ZH, 0);
     editor->draw(&app, &focus, NULL);
     assert(!strcmp(app.row_titles[1], "摇杆死区") && !strcmp(app.row_titles[2], "光标灵敏度"));
+    assert(!strcmp(app.row_titles[3], "虚拟按键布局") && !strcmp(app.row_subtitles[3], "ABXY（Xbox）"));
     hub_language_apply(HUB_LANG_JA, 0);
     editor->draw(&app, &focus, NULL);
     assert(!strcmp(app.row_titles[1], "スティックデッドゾーン") && !strcmp(app.row_titles[2], "カーソル感度"));
+    assert(!strcmp(app.row_titles[3], "仮想ボタン配置") && !strcmp(app.row_subtitles[3], "ABXY（Xbox）"));
     return 0;
 }
 """,

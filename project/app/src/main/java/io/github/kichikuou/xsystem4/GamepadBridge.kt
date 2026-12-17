@@ -176,7 +176,8 @@ data class VirtualPadConfig(
     val globalOpacityPct: Int = 58,
     val hapticFeedback: Boolean = false,
     val gridSnap: Boolean = false,
-    val controls: List<VirtualControlSpec> = GamepadBridge.buildPresetControls(GamepadBridge.PRESET_VN_MOUSE)
+    val controls: List<VirtualControlSpec> = GamepadBridge.buildPresetControls(GamepadBridge.PRESET_VN_MOUSE),
+    val abxySwapMigrated: Boolean = true
 ) {
     val leftStickMode: Int
         get() = controls.firstOrNull { it.id == "stick_l" && it.visible }?.stickMode
@@ -200,6 +201,7 @@ data class VirtualPadConfig(
             .put("gridSnap", gridSnap)
             .put("leftStickMode", leftStickMode)
             .put("rightStickMode", rightStickMode)
+            .put("abxySwapMigrated", abxySwapMigrated)
             .put("controls", arr)
     }
 
@@ -225,6 +227,7 @@ data class VirtualPadConfig(
             } else {
                 GamepadBridge.buildPresetControls(preset)
             }
+            val migrated = if (arr != null) obj.optBoolean("abxySwapMigrated", false) else true
             return VirtualPadConfig(
                 enabled = obj.optBoolean("enabled", false),
                 presetId = preset,
@@ -232,7 +235,8 @@ data class VirtualPadConfig(
                 globalOpacityPct = obj.optInt("globalOpacityPct", 58).coerceIn(GamepadBridge.GLOBAL_OPACITY_PCT_MIN, GamepadBridge.GLOBAL_OPACITY_PCT_MAX),
                 hapticFeedback = obj.optBoolean("hapticFeedback", false),
                 gridSnap = obj.optBoolean("gridSnap", false),
-                controls = parsedControls
+                controls = parsedControls,
+                abxySwapMigrated = migrated
             )
         }
     }
@@ -285,6 +289,8 @@ data class KeyActionEntry(
 object GamepadBridge {
     private const val PROFILE_DIR = "gamepad_profiles"
     private const val DEFAULT_PROFILE_FILE = "default.json"
+    private const val VIRTUAL_ABXY_LAYOUT_FILE = "virtual_abxy_layout.txt"
+    private const val VIRTUAL_SWAP_ABXY_DEFAULT_SLOT = 12
 
     // Action types (keep in sync with xsystem4/include/input.h)
     const val ACTION_NONE = 0
@@ -572,32 +578,107 @@ object GamepadBridge {
     fun loadGlobalProfile(context: Context): GamepadProfile =
         withVirtualAbxySwapButton(readProfileFile(defaultProfileFile(context)) ?: GamepadProfile())
 
+    private fun virtualAbxyLayoutFile(context: Context): File =
+        File(context.filesDir, VIRTUAL_ABXY_LAYOUT_FILE)
+
+    /**
+     * Persisted in an atomic file in [Context.getFilesDir] instead of SharedPreferences because
+     * XSystem4Activity runs in the `:game` process while GamepadEditorActivity runs in the main
+     * process.
+     */
+    fun loadVirtualAbxyNintendoLayout(context: Context): Boolean {
+        synchronized(profileIoLock) {
+            val file = virtualAbxyLayoutFile(context)
+            if (!file.isFile) return false
+            return try {
+                file.readText(Charsets.UTF_8).trim() == "1"
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    fun saveVirtualAbxyNintendoLayout(context: Context, enabled: Boolean) {
+        synchronized(profileIoLock) {
+            val file = virtualAbxyLayoutFile(context)
+            file.parentFile?.mkdirs()
+            val pid = android.os.Process.myPid()
+            val tid = Thread.currentThread().id
+            val nano = System.nanoTime()
+            val tmp = File(file.parentFile, "${file.name}.$pid.$tid.$nano.tmp")
+            val payload = if (enabled) "1\n" else "0\n"
+            try {
+                tmp.writeText(payload, Charsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(payload, Charsets.UTF_8)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                if (tmp.exists()) {
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     /**
      * Profiles saved before the ABXY layout toggle existed do not contain its button.
-     * Add it below the Ctrl button without touching the rest of the user's layout.
+     * Migrate once (gated by [VirtualPadConfig.abxySwapMigrated]) so deliberately deleting
+     * `btn_abxy_swap` in the editor is respected on subsequent loads.
      */
     fun withVirtualAbxySwapButton(profile: GamepadProfile): GamepadProfile {
         val virtual = profile.virtual
-        if (virtual.controls.isEmpty() || virtual.controls.any { it.id == VIRTUAL_SWAP_ABXY_ID }) return profile
-        val ctrl = virtual.controls.firstOrNull {
+        if (virtual.abxySwapMigrated) return profile
+        if (virtual.controls.isEmpty() || virtual.controls.any { it.id == VIRTUAL_SWAP_ABXY_ID }) {
+            return profile.copy(virtual = virtual.copy(abxySwapMigrated = true))
+        }
+        val ctrlIndex = virtual.controls.indexOfFirst {
             it.kind == VirtualControlKind.BUTTON && it.action.type == ACTION_CTRL_TOGGLE
-        } ?: return profile
-        val slot = nextFreeCustomSlotId(virtual.controls)
-        if (slot < 0) return profile
+        }
+        if (ctrlIndex < 0) {
+            return profile.copy(virtual = virtual.copy(abxySwapMigrated = true))
+        }
+        val ctrl = virtual.controls[ctrlIndex]
+        val usedButtonSlots = virtual.controls
+            .filter { it.kind == VirtualControlKind.BUTTON }
+            .map { it.slotId }
+            .toSet()
+        val slot = if (!usedButtonSlots.contains(VIRTUAL_SWAP_ABXY_DEFAULT_SLOT)) {
+            VIRTUAL_SWAP_ABXY_DEFAULT_SLOT
+        } else {
+            nextFreeCustomSlotId(virtual.controls)
+        }
+        if (slot < 0) {
+            return profile.copy(virtual = virtual.copy(abxySwapMigrated = true))
+        }
+        val yNorm = if (ctrl.yNorm + 0.12f > POS_Y_MAX - 0.03f) {
+            (ctrl.yNorm - 0.12f).coerceAtLeast(POS_Y_MIN)
+        } else {
+            (ctrl.yNorm + 0.12f).coerceAtMost(POS_Y_MAX)
+        }
         val button = VirtualControlSpec(
             id = VIRTUAL_SWAP_ABXY_ID,
             slotId = slot,
             kind = VirtualControlKind.BUTTON,
             label = "ABXY",
             xNorm = ctrl.xNorm,
-            yNorm = (ctrl.yNorm + 0.12f).coerceAtMost(POS_Y_MAX),
+            yNorm = yNorm,
             scale = ctrl.scale,
             opacity = ctrl.opacity,
             visible = ctrl.visible,
             shape = ctrl.shape,
             action = GamepadActionSpec(ACTION_EMU_CMD, EMU_TOGGLE_ABXY_SWAP)
         )
-        return profile.copy(virtual = virtual.copy(controls = virtual.controls + button))
+        val nextControls = ArrayList<VirtualControlSpec>(virtual.controls.size + 1)
+        nextControls.addAll(virtual.controls.subList(0, ctrlIndex + 1))
+        nextControls.add(button)
+        nextControls.addAll(virtual.controls.subList(ctrlIndex + 1, virtual.controls.size))
+        return profile.copy(
+            virtual = virtual.copy(
+                controls = nextControls,
+                abxySwapMigrated = true
+            )
+        )
     }
 
     private fun disablePerGameOverrideFile(context: Context, key: String) {
@@ -629,7 +710,8 @@ object GamepadBridge {
         val nextSeq = maxOf(System.currentTimeMillis(), profile.seq + 1L)
         val stamped = profile.copy(
             seq = nextSeq,
-            perGameOverride = saveAsPerGame && normalizeGameProfileKey(profileKey) != null
+            perGameOverride = saveAsPerGame && normalizeGameProfileKey(profileKey) != null,
+            virtual = profile.virtual.copy(abxySwapMigrated = true)
         )
         val key = normalizeGameProfileKey(profileKey)
         if (saveAsPerGame && key != null) {
@@ -870,6 +952,7 @@ object GamepadBridge {
             KeyActionEntry("截图", "スクショ", "Shot", "截图", GamepadActionSpec(ACTION_EMU_CMD, EMU_SCREENSHOT)),
             KeyActionEntry("即时存档", "クイックセーブ", "Quick Save", "快存", GamepadActionSpec(ACTION_EMU_CMD, EMU_QUICKSAVE)),
             KeyActionEntry("即时读档", "クイックロード", "Quick Load", "快读", GamepadActionSpec(ACTION_EMU_CMD, EMU_QUICKLOAD)),
+            KeyActionEntry("切换 ABXY", "ABXY 切替", "ABXY Swap", "ABXY", GamepadActionSpec(ACTION_EMU_CMD, EMU_TOGGLE_ABXY_SWAP)),
             KeyActionEntry("Ctrl+S", "Ctrl+S", "Ctrl+S", "C+S", GamepadActionSpec(ACTION_COMBO, 'S'.code, VK_CONTROL)),
             KeyActionEntry("Ctrl+L", "Ctrl+L", "Ctrl+L", "C+L", GamepadActionSpec(ACTION_COMBO, 'L'.code, VK_CONTROL)),
             KeyActionEntry("Shift+Ent", "Shift+Ent", "Shift+Ent", "S+Ent", GamepadActionSpec(ACTION_COMBO, VK_RETURN, VK_SHIFT)),
@@ -911,6 +994,7 @@ object GamepadBridge {
                 EMU_OPEN_EDITOR -> tr(context, "编辑", "編集", "Editor")
                 EMU_QUICKSAVE -> tr(context, "即时存档", "クイックセーブ", "Quick Save")
                 EMU_QUICKLOAD -> tr(context, "即时读档", "クイックロード", "Quick Load")
+                EMU_TOGGLE_ABXY_SWAP -> tr(context, "切换 ABXY", "ABXY 切替", "ABXY Swap")
                 else -> "Emu#${spec.code}"
             }
             ACTION_VK -> vkName(spec.code)
