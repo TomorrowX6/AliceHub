@@ -38,7 +38,6 @@ enum {
 typedef struct {
     char key[HUB_PATH_SIZE];
     u16 *image;
-    unsigned accent;
     uint64_t last_used;
     bool used;
 } ArtworkSlot;
@@ -103,6 +102,8 @@ struct HubApp {
     u16 *bg_cache;
     u16 *prev_frame;
     u16 *curr_frame;
+    unsigned cover_accents[COVER_CACHE_SLOTS];
+    uint64_t cover_accent_sig[COVER_CACHE_SLOTS];
     bool has_curr_frame;
     bool prev_frame_ready;
     bool bg_cache_valid;
@@ -307,10 +308,8 @@ static void clear_artwork(HubApp *app)
 }
 
 static const u16 *visible_artwork(HubApp *app, size_t index, HubArtworkKey lookup,
-                                  const void *data, bool cover, unsigned *accent_out)
+                                  const void *data, bool cover)
 {
-    if (accent_out)
-        *accent_out = 0;
     char key[HUB_PATH_SIZE];
     if (!lookup || !lookup(data, index, key))
         return NULL;
@@ -322,8 +321,6 @@ static const u16 *visible_artwork(HubApp *app, size_t index, HubArtworkKey looku
         ArtworkSlot *s = &slots[i];
         if (s->used && !strcmp(s->key, key)) {
             s->last_used = ++app->artwork_clock;
-            if (accent_out)
-                *accent_out = s->accent;
             return s->image;
         }
         if (!s->used) {
@@ -345,12 +342,36 @@ static const u16 *visible_artwork(HubApp *app, size_t index, HubArtworkKey looku
     cached->used = true;
     cached->last_used = ++app->artwork_clock;
     cached->image = cover ? picker_art_cover(key, ART_WIDTH, ART_HEIGHT) : picker_art_catalog(key, 48, 48);
-    cached->accent = (cover && cached->image)
-        ? ui_extract_cover_accent(cached->image, ART_WIDTH, ART_HEIGHT, PRIMARY)
-        : 0;
-    if (accent_out)
-        *accent_out = cached->accent;
     return cached->image;
+}
+
+static uint64_t cover_slot_sig(const char *key, const u16 *image)
+{
+    uint64_t h = 14695981039346656037ULL;
+    for (const unsigned char *p = (const unsigned char *)key; *p; ++p) {
+        h ^= *p;
+        h *= 1099511628211ULL;
+    }
+    h ^= (uint64_t)(uintptr_t)image * 0x9e3779b97f4a7c15ULL;
+    h ^= ((uint64_t)image[0] << 16) ^ ((uint64_t)image[(size_t)ART_WIDTH * ART_HEIGHT / 2] << 32);
+    return h ? h : 1ULL;
+}
+
+static unsigned cached_cover_accent(HubApp *app, const u16 *image)
+{
+    if (!app || !image)
+        return 0;
+    for (size_t i = 0; i < COVER_CACHE_SLOTS; ++i) {
+        if (app->cover_artwork[i].used && app->cover_artwork[i].image == image) {
+            uint64_t sig = cover_slot_sig(app->cover_artwork[i].key, image);
+            if (app->cover_accent_sig[i] != sig || app->cover_accents[i] == 0) {
+                app->cover_accent_sig[i] = sig;
+                app->cover_accents[i] = ui_extract_cover_accent(image, ART_WIDTH, ART_HEIGHT, PRIMARY);
+            }
+            return app->cover_accents[i];
+        }
+    }
+    return ui_extract_cover_accent(image, ART_WIDTH, ART_HEIGHT, PRIMARY);
 }
 
 static void start_screen_transition(HubApp *app, int dir, uint64_t duration_ms)
@@ -374,7 +395,7 @@ static void start_page_transition(HubApp *app, int dir, uint64_t duration_ms)
     app->screen_anim_dir = dir;
 }
 
-static unsigned lookup_game_accent(const HubApp *app, const HubGame *game)
+static unsigned lookup_game_accent(HubApp *app, const HubGame *game)
 {
     if (!app || !game)
         return ACCENT_ROSE;
@@ -383,8 +404,11 @@ static unsigned lookup_game_accent(const HubApp *app, const HubGame *game)
         return ACCENT_ROSE;
     for (size_t i = 0; i < COVER_CACHE_SLOTS; ++i) {
         const ArtworkSlot *s = &app->cover_artwork[i];
-        if (s->used && s->accent && !strcmp(s->key, key))
-            return s->accent;
+        if (s->used && s->image && !strcmp(s->key, key)) {
+            unsigned acc = cached_cover_accent(app, s->image);
+            if (acc)
+                return acc;
+        }
     }
     switch (game->engine) {
     case HUB_XSYSTEM4: return ACCENT_ROSE;
@@ -833,8 +857,8 @@ void hub_grid_art(HubApp *app, size_t count, size_t focus, HubItems items, HubAr
         int y = 250 - lift_px;
         int card_h = 326;
         HubItem item = items(data, i);
-        unsigned cover_accent = 0;
-        const u16 *image = visible_artwork(app, i, artwork, data, true, &cover_accent);
+        const u16 *image = visible_artwork(app, i, artwork, data, true);
+        unsigned cover_accent = cached_cover_accent(app, image);
         if (active) {
             unsigned desired = cover_accent ? cover_accent : ACCENT_ROSE;
             if (!cover_accent && item.subtitle) {
@@ -975,7 +999,7 @@ void hub_list_art(HubApp *app, size_t count, size_t focus, HubItems items, HubAr
         int y = 236 + (int)(i - first) * 70;
         bool active = (i == focus);
         HubItem item = items(data, i);
-        const u16 *image = visible_artwork(app, i, artwork, data, false, NULL);
+        const u16 *image = visible_artwork(app, i, artwork, data, false);
         if (image) {
             picker_image(p, 80, y + 6, 48, 48, 10, image);
             picker_stroke_aa(p, 80, y + 6, 48, 48, 10, 1, active ? 0xFFFFFF : OUTLINE, active ? 60u : 120u);
