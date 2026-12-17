@@ -282,6 +282,65 @@ export function dispatchSyntheticKey(target, code, key, keyCode, down) {
 }
 
 /**
+ * Build initial Emscripten Module.ENV variables before engine main() runs.
+ * Passing startup preferences via ENV ensures asynchronous startup (e.g. LAZYFS
+ * index reads in xsystem35 dri_init) preserves user settings instead of resetting them.
+ */
+export function buildInitialEnv(engine, {
+  customFontPath = null,
+  gothicFontPath = null,
+  cjkFontPath = null,
+  initialMixer = null,
+  initialUpscaler = null,
+  initialUiScale = null,
+} = {}) {
+  const env = { HOME: '/save' };
+  const resolvedGothic = customFontPath || gothicFontPath || cjkFontPath || null;
+  const resolvedCjk = cjkFontPath || resolvedGothic;
+  if (resolvedGothic) {
+    env.XSYSTEM4_FONT_GOTHIC = resolvedGothic;
+    env.XSYSTEM4_FONT_MINCHO = customFontPath || resolvedCjk || resolvedGothic;
+    env.XSYSTEM35_FONT_GOTHIC = resolvedGothic;
+    if (customFontPath) {
+      env.XSYSTEM35_FONT_MINCHO = customFontPath;
+    }
+  }
+  if (customFontPath) {
+    env.XSYSTEM4_FONT_GOTHIC_SC = customFontPath;
+    env.XSYSTEM4_FONT_MINCHO_SC = customFontPath;
+  } else if (resolvedCjk) {
+    env.XSYSTEM4_FONT_GOTHIC_SC = resolvedCjk;
+    env.XSYSTEM4_FONT_MINCHO_SC = resolvedCjk;
+  }
+  if (resolvedCjk) {
+    env.XSYSTEM4_FONT_FALLBACK = resolvedCjk;
+    env.XSYSTEM35_FONT_FALLBACK = resolvedCjk;
+  }
+  if (initialMixer) {
+    const m = Math.max(0, Math.min(150, Math.round(initialMixer.master ?? 100)));
+    const b = Math.max(0, Math.min(200, Math.round(initialMixer.bgm ?? 100)));
+    const s = Math.max(0, Math.min(200, Math.round(initialMixer.se ?? 100)));
+    const v = Math.max(0, Math.min(200, Math.round(initialMixer.voice ?? 100)));
+    const mask = (initialMixer.muteMask | 0) & 0x0f;
+    env.ALICEHUB_AUDIO_MIXER = `${m},${b},${s},${v},${mask}`;
+  }
+  if (engine === ENGINES.XSYSTEM4 && initialUpscaler && initialUpscaler.mode && initialUpscaler.mode !== 'default') {
+    env.ALICEHUB_UPSCALER = String(initialUpscaler.mode);
+    env.ALICEHUB_UPSCALER_STRENGTH = String(Math.round(initialUpscaler.strength ?? 80));
+    env.ALICEHUB_UPSCALER_VIBRANCE = String(Math.round(initialUpscaler.vibrance ?? 0));
+    env.ALICEHUB_UPSCALER_GAMMA = String(Math.round(initialUpscaler.gamma ?? 100));
+    env.ALICEHUB_UPSCALER_MIN_SCALE = '100';
+  }
+  if (engine === ENGINES.XSYSTEM35 && initialUiScale) {
+    const fPct = Math.max(80, Math.min(160, Math.round(initialUiScale.fontPct ?? 100)));
+    if (fPct !== 100) {
+      env.XSYS35_FONT_SCALE = String(fPct);
+    }
+  }
+  return env;
+}
+
+/**
  * Launch a game inside the provided `<canvas>` element.
  */
 export async function launchGameRuntime({
@@ -385,46 +444,15 @@ export async function launchGameRuntime({
     preRun: [
       (mod) => {
         if (mod.ENV) {
-          mod.ENV.HOME = '/save';
-          const customPath = customFontBytes ? '/fonts/custom.ttf' : null;
-          const gothicPath = customPath || (gothicFontBytes
-            ? '/fonts/MTLc3m.ttf'
-            : (cjkFontBytes ? '/fonts/HanaMinA.ttf' : null));
-          const cjkPath = cjkFontBytes ? '/fonts/HanaMinA.ttf' : gothicPath;
-          if (gothicPath) {
-            mod.ENV.XSYSTEM4_FONT_GOTHIC = gothicPath;
-            mod.ENV.XSYSTEM4_FONT_MINCHO = customPath || cjkPath || gothicPath;
-            mod.ENV.XSYSTEM35_FONT_GOTHIC = gothicPath;
-            if (customPath) {
-              mod.ENV.XSYSTEM35_FONT_MINCHO = customPath;
-            }
-          }
-          if (customPath) {
-            mod.ENV.XSYSTEM4_FONT_GOTHIC_SC = customPath;
-            mod.ENV.XSYSTEM4_FONT_MINCHO_SC = customPath;
-          } else if (cjkPath) {
-            mod.ENV.XSYSTEM4_FONT_GOTHIC_SC = cjkPath;
-            mod.ENV.XSYSTEM4_FONT_MINCHO_SC = cjkPath;
-          }
-          if (cjkPath) {
-            mod.ENV.XSYSTEM4_FONT_FALLBACK = cjkPath;
-            mod.ENV.XSYSTEM35_FONT_FALLBACK = cjkPath;
-          }
-          if (initialMixer) {
-            const m = Math.max(0, Math.min(150, Math.round(initialMixer.master ?? 100)));
-            const b = Math.max(0, Math.min(200, Math.round(initialMixer.bgm ?? 100)));
-            const s = Math.max(0, Math.min(200, Math.round(initialMixer.se ?? 100)));
-            const v = Math.max(0, Math.min(200, Math.round(initialMixer.voice ?? 100)));
-            const mask = (initialMixer.muteMask | 0) & 0x0f;
-            mod.ENV.ALICEHUB_AUDIO_MIXER = `${m},${b},${s},${v},${mask}`;
-          }
-          if (game.engine === ENGINES.XSYSTEM4 && initialUpscaler && initialUpscaler.mode && initialUpscaler.mode !== 'default') {
-            mod.ENV.ALICEHUB_UPSCALER = String(initialUpscaler.mode);
-            mod.ENV.ALICEHUB_UPSCALER_STRENGTH = String(Math.round(initialUpscaler.strength ?? 80));
-            mod.ENV.ALICEHUB_UPSCALER_VIBRANCE = String(Math.round(initialUpscaler.vibrance ?? 0));
-            mod.ENV.ALICEHUB_UPSCALER_GAMMA = String(Math.round(initialUpscaler.gamma ?? 100));
-            mod.ENV.ALICEHUB_UPSCALER_MIN_SCALE = '100';
-          }
+          const initialEnv = buildInitialEnv(game.engine, {
+            customFontPath: customFontBytes ? '/fonts/custom.ttf' : null,
+            gothicFontPath: gothicFontBytes ? '/fonts/MTLc3m.ttf' : null,
+            cjkFontPath: cjkFontBytes ? '/fonts/HanaMinA.ttf' : null,
+            initialMixer,
+            initialUpscaler,
+            initialUiScale,
+          });
+          Object.assign(mod.ENV, initialEnv);
         }
       },
     ],
@@ -521,6 +549,16 @@ export async function launchGameRuntime({
     encoding,
   });
   onStatus?.('starting');
+
+  // Pre-seed System 4 UI scale before callMain() so modifier_on_config_loaded()
+  // observes g_has_ui_scale_init = true even if startup suspends on LAZYFS reads.
+  if (game.engine === ENGINES.XSYSTEM4 && initialUiScale && typeof wasmModule._alicehub_xsystem4_set_ui_scale === 'function') {
+    const fPct = Math.max(80, Math.min(160, Math.round(initialUiScale.fontPct ?? 100)));
+    const sPct = Math.max(80, Math.min(180, Math.round(initialUiScale.scrollbarPct ?? 100)));
+    if (fPct !== 100 || sPct !== 100) {
+      wasmModule._alicehub_xsystem4_set_ui_scale(fPct, sPct);
+    }
+  }
 
   // callMain may return a Promise (Asyncify) or run asynchronously; catch non-ExitStatus errors
   try {
@@ -643,19 +681,6 @@ export async function launchGameRuntime({
       }
     }
     await bridge.flushSyncFs();
-  }
-
-  // Apply persisted UI scale right after startup if customized
-  if (initialUiScale) {
-    const fPct = Math.round(initialUiScale.fontPct ?? 100);
-    const sPct = Math.round(initialUiScale.scrollbarPct ?? 100);
-    if (fPct !== 100 || sPct !== 100) {
-      if (game.engine === ENGINES.XSYSTEM4 && typeof wasmModule._alicehub_xsystem4_set_ui_scale === 'function') {
-        wasmModule._alicehub_xsystem4_set_ui_scale(fPct, sPct);
-      } else if (game.engine === ENGINES.XSYSTEM35 && typeof wasmModule._xsystem35_set_font_scale === 'function') {
-        wasmModule._xsystem35_set_font_scale(fPct);
-      }
-    }
   }
 
   function setAudioMixer({ master = 100, bgm = 100, se = 100, voice = 100, muteMask = 0 } = {}) {

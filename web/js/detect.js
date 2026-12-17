@@ -160,10 +160,47 @@ export function isValidSystem3DiskHeader(bytes, fileSize) {
   return link > 0 && data > link && (data - 1) * 256 < totalSize;
 }
 
+function isAsciiOnly(bytes) {
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] >= 0x80) return false;
+  }
+  return true;
+}
+
+/**
+ * Matches xsystem4/src/savedata.c:save_text_looks_like_utf8_cjk().
+ * Requires meaningful CJK / Kana / fullwidth / high punctuation codepoints (>= 0x2000)
+ * so 2-byte GBK sequences that also happen to be valid UTF-8 (e.g. "漏" C2 A9 == "©",
+ * "一" D2 BB == "һ") are never mistaken for UTF-8 CJK.
+ */
+function looksLikeUtf8Cjk(text) {
+  let totalNonAscii = 0;
+  let expectedNonAscii = 0;
+  let cjkOrPunct = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp < 0x80) continue;
+    totalNonAscii++;
+    const isCjkOrPunct =
+      (cp >= 0x2000 && cp <= 0x27ff) ||
+      (cp >= 0x3000 && cp <= 0x33ff) ||
+      (cp >= 0x4e00 && cp <= 0x9fff) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe30 && cp <= 0xffef);
+    if (isCjkOrPunct) {
+      expectedNonAscii++;
+      cjkOrPunct++;
+    } else if (cp >= 0x00a0 && cp <= 0x04ff) {
+      expectedNonAscii++;
+    }
+  }
+  return cjkOrPunct > 0 && expectedNonAscii === totalNonAscii;
+}
+
 /**
  * Decode INI bytes using UTF-8 -> CP932 (Shift-JIS) / GBK heuristic.
  */
-export function decodeIniBytes(rawBytes, { preferGbk = false } = {}) {
+export function decodeIniBytes(rawBytes, { preferGbk = false, legacyFile = false } = {}) {
   if (!rawBytes || rawBytes.length === 0) return '';
   const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
 
@@ -172,9 +209,18 @@ export function decodeIniBytes(rawBytes, { preferGbk = false } = {}) {
     return new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(3));
   }
 
-  // Fast path: pure ASCII or strict valid UTF-8
+  // Fast path: pure ASCII is identical across UTF-8, Shift-JIS, and GBK
+  if (isAsciiOnly(bytes)) {
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  }
+
+  // Strict UTF-8 check: guard against 2-byte GBK collisions (e.g. "漏" C2 A9 == "©")
+  // when whole-file legacy encoding evidence exists or GBK is preferred.
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const utf8 = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (looksLikeUtf8Cjk(utf8) || (!legacyFile && !preferGbk)) {
+      return utf8;
+    }
   } catch {
     // Fall through to legacy CJK codepages
   }
@@ -236,12 +282,25 @@ export function parseIniBytes(rawBytes, { preferGbk = false } = {}) {
   if (!rawBytes || rawBytes.length === 0) return result;
   const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
 
-  // Skip leading UTF-8 BOM
+  // Inspect whole-file encoding evidence BEFORE skipping comment lines:
+  // - UTF-8 BOM or valid whole-file UTF-8 containing CJK/fullwidth chars -> forceUtf8
+  // - Any invalid UTF-8 bytes anywhere in the file (e.g. legacy comments or values) -> legacyFile
+  //   so per-value decoding never treats 2-byte GBK collisions (like "漏" C2 A9 == "©") as UTF-8.
   let pos = 0;
   let forceUtf8 = false;
+  let legacyFile = false;
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     pos = 3;
     forceUtf8 = true;
+  } else if (!isAsciiOnly(bytes)) {
+    try {
+      const wholeUtf8 = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (looksLikeUtf8Cjk(wholeUtf8)) {
+        forceUtf8 = true;
+      }
+    } catch {
+      legacyFile = true;
+    }
   }
 
   const asciiDec = new TextDecoder('latin1');
@@ -314,7 +373,7 @@ export function parseIniBytes(rawBytes, { preferGbk = false } = {}) {
 
     const decoded = forceUtf8
       ? new TextDecoder('utf-8', { fatal: false }).decode(valBytes).trim()
-      : decodeIniBytes(valBytes, { preferGbk }).trim();
+      : decodeIniBytes(valBytes, { preferGbk, legacyFile }).trim();
     if (decoded) {
       result.set(key, decoded);
     }

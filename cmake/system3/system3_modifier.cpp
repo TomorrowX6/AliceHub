@@ -686,7 +686,11 @@ std::string system3_modifier_get_live_state_json()
 	if (!g_session_active || !g_active_nact)
 		return g_live_state_json.empty() ? std::string("{}") : g_live_state_json;
 
+#ifdef __EMSCRIPTEN__
+	if (true) {
+#else
 	if (g_owner_thread != std::thread::id{} && std::this_thread::get_id() == g_owner_thread) {
+#endif
 		NACT *nact = g_active_nact;
 		const Sys3ModGame game = g_active_game;
 		const int locks = (game != SYS3_MOD_NONE) ? g_game_locks[game] : 0;
@@ -786,7 +790,11 @@ bool system3_modifier_save_screenshot(const char *path)
 	std::unique_lock<std::mutex> lock(g_mod_mutex);
 	if (!g_session_active || !g_active_nact)
 		return false;
+#ifdef __EMSCRIPTEN__
+	if (true) {
+#else
 	if (g_owner_thread != std::thread::id{} && std::this_thread::get_id() == g_owner_thread) {
+#endif
 		NACT *nact = g_active_nact;
 		lock.unlock();
 		return (nact->ags != nullptr) && nact->ags->save_screenshot(path);

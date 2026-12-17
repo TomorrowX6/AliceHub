@@ -10266,7 +10266,7 @@ void modifier_on_frame(void)
 }
 
 /* Native runtime UI entry points. */
-#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU)
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)
 
 static void set_game_lock_mask(bool *init_flag, int *target, int mask)
 {
@@ -10404,7 +10404,7 @@ done:
 }
 #endif
 
-#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || ((defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU)) && !defined(MODIFIER_OFFLINE_ONLY))
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || ((defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)) && !defined(MODIFIER_OFFLINE_ONLY))
 const char *modifier_api_current_game(void)
 {
 	pthread_mutex_lock(&g_mod_mutex);
@@ -10429,9 +10429,26 @@ const char *modifier_api_current_game(void)
 char *modifier_api_get_live_state_json(void)
 {
 	pthread_mutex_lock(&g_mod_mutex);
+#ifdef __EMSCRIPTEN__
+	if (g_vm_ready_cached && !s_in_modifier_frame) {
+		int lock_mask = g_live_lock_mask;
+		uint32_t target_seq = ++g_live_state_req_seq;
+		pthread_mutex_unlock(&g_mod_mutex);
+		char *snap = vm_build_live_state_json(lock_mask);
+		if (snap) {
+			pthread_mutex_lock(&g_mod_mutex);
+			free(g_cached_live_state_json);
+			g_cached_live_state_json = snap;
+			g_live_state_built_seq = target_seq;
+			char *ret = strdup(g_cached_live_state_json);
+			pthread_mutex_unlock(&g_mod_mutex);
+			return ret;
+		}
+		pthread_mutex_lock(&g_mod_mutex);
+	}
+#else
 	if (g_vm_ready_cached) {
 		uint32_t target_seq = ++g_live_state_req_seq;
-#ifndef __EMSCRIPTEN__
 		struct timespec ts;
 		if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
 			ts.tv_nsec += 25000000L; /* 25ms max wait (~1.5 frames at 60fps) */
@@ -10444,10 +10461,8 @@ char *modifier_api_get_live_state_json(void)
 					break;
 			}
 		}
-#else
-		(void)target_seq;
-#endif
 	}
+#endif
 	char *ret = strdup(g_cached_live_state_json ? g_cached_live_state_json : "{\"inGame\":false}");
 	pthread_mutex_unlock(&g_mod_mutex);
 	return ret;
@@ -10777,7 +10792,7 @@ bool modifier_api_export_pc_save_file(const char *src_path, const char *dst_path
 	return (src_path && dst_path) ? savedata_export_pc_file(src_path, dst_path) : false;
 }
 
-#endif /* __ANDROID__ || ALICEHUB_IOS || __SWITCH__ || ALICEHUB_RUNTIME_MENU */
+#endif /* __ANDROID__ || ALICEHUB_IOS || __SWITCH__ || ALICEHUB_RUNTIME_MENU || __EMSCRIPTEN__ */
 
 #ifdef __ANDROID__
 

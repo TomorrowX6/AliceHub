@@ -298,6 +298,16 @@ int main(void) {
         sys35_save = (REPO_ROOT / "xsystem35/src/savedata.c").read_text(encoding="utf-8")
         self.assertIn("globalThis.xsystem35?.shell?.syncfs", sys35_save)
 
+        modifier_c = (REPO_ROOT / "xsystem4/src/modifier.c").read_text(encoding="utf-8")
+        self.assertIn(
+            "#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)",
+            modifier_c,
+        )
+        self.assertIn(
+            "#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || ((defined(__SWITCH__) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)) && !defined(MODIFIER_OFFLINE_ONLY))",
+            modifier_c,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

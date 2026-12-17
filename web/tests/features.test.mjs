@@ -19,10 +19,10 @@ import {
   SYS4_MODIFIER_SPECS,
   translateModifierLabel,
 } from '../js/modifiers.js';
-import { detectGameFromFiles, parseIniBytes } from '../js/detect.js';
+import { decodeIniBytes, detectGameFromFiles, parseIniBytes } from '../js/detect.js';
 import { createLazyFs } from '../js/lazyfs.js';
 import { createXSystem35Bridge } from '../js/audio_bridge.js';
-import { buildEngineArgs, dispatchSyntheticKey } from '../js/runtime.js';
+import { buildEngineArgs, buildInitialEnv, dispatchSyntheticKey } from '../js/runtime.js';
 import { t } from '../js/i18n.js';
 
 function createMockCacheStorage() {
@@ -148,6 +148,62 @@ describe('detect.js — mixed Shift-JIS comment + GBK GameName INI parsing', () 
     ], { sourceName: 'Rance10_CN' });
     assert.equal(detected.title, '兰斯１０');
     assert.equal(detected.engine, 'xsystem4');
+  });
+
+  it('preserves legacy GBK decoding for 2-byte UTF-8 collision values like "漏" (C2 A9) and "一" (D2 BB)', () => {
+    // Legacy GBK INI with a legacy-encoded comment and SaveFolder = 漏 (C2 A9, also valid UTF-8 "©")
+    const legacyCommentAndLou = new Uint8Array([
+      // "; 中文注释\r\n" in GBK (D6 D0 CE C4 D7 A2 CA CD)
+      0x3b, 0x20, 0xd6, 0xd0, 0xce, 0xc4, 0xd7, 0xa2, 0xca, 0xcd, 0x0d, 0x0a,
+      // SaveFolder = 漏\r\n (C2 A9)
+      ...new TextEncoder().encode('SaveFolder = '), 0xc2, 0xa9, 0x0d, 0x0a,
+      // GameName = 一\r\n (D2 BB, also valid UTF-8 "һ")
+      ...new TextEncoder().encode('GameName = '), 0xd2, 0xbb, 0x0d, 0x0a,
+    ]);
+    for (const preferGbk of [true, false]) {
+      const parsed = parseIniBytes(legacyCommentAndLou, { preferGbk });
+      assert.equal(parsed.get('savefolder'), '漏');
+      assert.equal(parsed.get('gamename'), '一');
+    }
+
+    // Even without comments, preferGbk: true must not treat C2 A9 as "©"
+    const onlyLou = new Uint8Array([
+      ...new TextEncoder().encode('SaveFolder = '), 0xc2, 0xa9, 0x0a,
+    ]);
+    assert.equal(parseIniBytes(onlyLou, { preferGbk: true }).get('savefolder'), '漏');
+    assert.equal(decodeIniBytes(new Uint8Array([0xc2, 0xa9]), { preferGbk: true }), '漏');
+
+    // Conversely, a genuine whole-file UTF-8 CJK INI preserves "©" cleanly even when preferGbk is true
+    const utf8CjkWithCopy = new TextEncoder().encode('GameName = "汉化版"\nCopyright = "© AliceSoft"\n');
+    const parsedUtf8 = parseIniBytes(utf8CjkWithCopy, { preferGbk: true });
+    assert.equal(parsedUtf8.get('gamename'), '汉化版');
+    assert.equal(parsedUtf8.get('copyright'), '© AliceSoft');
+
+    // Mixed Shift-JIS comment + UTF-8 CJK value still decodes UTF-8 CJK cleanly
+    const sjisCommentUtf8Val = new Uint8Array([
+      0x3b, 0x20, 0x83, 0x51, 0x81, 0x5b, 0x83, 0x80, 0x96, 0xbc, 0x0a,
+      ...new TextEncoder().encode('GameName = "兰斯 10"\n'),
+    ]);
+    assert.equal(parseIniBytes(sjisCommentUtf8Val, { preferGbk: true }).get('gamename'), '兰斯 10');
+  });
+
+  it('seeds XSYS35_FONT_SCALE in preRun ENV so async LAZYFS startup preserves custom font scale', () => {
+    const envCustom = buildInitialEnv('xsystem35', {
+      gothicFontPath: '/fonts/MTLc3m.ttf',
+      cjkFontPath: '/fonts/HanaMinA.ttf',
+      initialUiScale: { fontPct: 125, scrollbarPct: 140 },
+    });
+    assert.equal(envCustom.XSYS35_FONT_SCALE, '125');
+
+    // Default 100% leaves XSYS35_FONT_SCALE unset; out-of-range values clamp to [80, 160]
+    const envDefault = buildInitialEnv('xsystem35', { initialUiScale: { fontPct: 100 } });
+    assert.equal(envDefault.XSYS35_FONT_SCALE, undefined);
+    const envClamped = buildInitialEnv('xsystem35', { initialUiScale: { fontPct: 250 } });
+    assert.equal(envClamped.XSYS35_FONT_SCALE, '160');
+
+    // System 4 does not set XSYS35_FONT_SCALE (uses pre-callMain _alicehub_xsystem4_set_ui_scale)
+    const envSys4 = buildInitialEnv('xsystem4', { initialUiScale: { fontPct: 130, scrollbarPct: 120 } });
+    assert.equal(envSys4.XSYS35_FONT_SCALE, undefined);
   });
 });
 
