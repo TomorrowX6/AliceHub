@@ -283,7 +283,13 @@
     <string name="font_setting_size_hint">Relative to the default font size (%1$d–%2$d%%), 100 = default</string>
     <string name="font_setting_spacing_hint">Relative to the default letter spacing (%1$d–%2$d%%), 100 = default</string>
     <string name="font_setting_invalid">Please enter a number</string>
-    <string name="font_settings_overflow_guard">Prevent text overflow</string>
+    <string name="font_settings_line_spacing">Line Spacing</string>
+    <string name="font_settings_line_spacing_value">Line spacing: %1$d%%</string>
+    <string name="font_setting_line_spacing_title">Line Spacing</string>
+    <string name="font_setting_line_spacing_hint">Relative to the default line spacing (%1$d–%2$d%%), 100 = default</string>
+    <string name="font_setting_line_spacing_applied">Line spacing set to %1$d%%; restart the game to apply</string>
+    <string name="font_setting_reset_default">Reset to default</string>
+    <string name="font_setting_reset_done">Reset to the default value</string>    <string name="font_settings_overflow_guard">Prevent text overflow</string>
     <string name="font_settings_overflow_guard_desc">Wrap / shrink text automatically when a larger font would overflow the window (experimental)</string>
     <string name="font_settings_default_font_selected">Switched to the system default font</string>
     <string name="font_settings_saved_restart">Saved; restart the game to apply</string>

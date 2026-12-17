@@ -2359,6 +2359,9 @@ object GameModifierBridge {
             nativeSetUiScaleGameKey(key)
             nativeSetUiScale(adj.fontSizePercent ?: fontPct, sbPct)
             nativeSetLetterSpacing(adj.letterSpacingPercent ?: getLetterSpacingPercent(context, key))
+            if (loadedEngineIsSystem35) {
+                nativeSetLineSpacing(FontAdjustments.effectiveLineSpacingPercent(context, key))
+            }
             nativeSetOverflowGuard(adj.overflowGuard ?: true)
         } catch (_: Throwable) {
         }
@@ -3676,6 +3679,10 @@ object GameModifierBridge {
     external fun nativeSetLetterSpacing(pct: Int)
 
     external fun nativeGetLetterSpacing(): Int
+
+    external fun nativeSetLineSpacing(pct: Int) // xsystem35 only
+
+    external fun nativeGetLineSpacing(): Int
 
     external fun nativeSetOverflowGuard(enabled: Boolean)
 

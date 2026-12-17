@@ -25,11 +25,17 @@ object FontAdjustments {
     const val DEFAULT_FONT_ID = "default"
     private const val KEY_FONT_SIZE = "font_size"
     private const val KEY_LETTER_SPACING = "letter_spacing"
+    private const val KEY_LINE_SPACING = "line_spacing"
+    const val DEFAULT_LINE_SPACING_PCT = 100
+    const val MIN_LINE_SPACING_PCT = 50
+    const val MAX_LINE_SPACING_PCT = 200
+
     private const val KEY_OVERFLOW_GUARD = "overflow_guard"
 
     data class Values(
         val fontSizePercent: Int? = null,
         val letterSpacingPercent: Int? = null,
+        val lineSpacingPercent: Int? = null,
         val overflowGuard: Boolean? = null,
     )
 
@@ -101,6 +107,7 @@ object FontAdjustments {
         return Values(
             fontSizePercent = if (entry.has(KEY_FONT_SIZE)) entry.optInt(KEY_FONT_SIZE) else null,
             letterSpacingPercent = if (entry.has(KEY_LETTER_SPACING)) entry.optInt(KEY_LETTER_SPACING) else null,
+            lineSpacingPercent = if (entry.has(KEY_LINE_SPACING)) entry.optInt(KEY_LINE_SPACING) else null,
             overflowGuard = if (entry.has(KEY_OVERFLOW_GUARD)) entry.optBoolean(KEY_OVERFLOW_GUARD) else null,
         )
     }
@@ -126,8 +133,19 @@ object FontAdjustments {
         updateEntry(context, gameKey) { it.put(KEY_LETTER_SPACING, clamped) }
     }
 
-    fun setOverflowGuard(context: Context, gameKey: String?, enabled: Boolean) {
-        updateEntry(context, gameKey) { it.put(KEY_OVERFLOW_GUARD, enabled) }
+    fun clampLineSpacing(pct: Int): Int = pct.coerceIn(MIN_LINE_SPACING_PCT, MAX_LINE_SPACING_PCT)
+
+    fun setLineSpacingPercent(context: Context, gameKey: String?, pct: Int) {
+        val clamped = clampLineSpacing(pct)
+        updateEntry(context, gameKey) { it.put(KEY_LINE_SPACING, clamped) }
+    }
+
+    fun effectiveLineSpacingPercent(context: Context, gameKey: String?): Int {
+        val key = GameModifierBridge.normalizeUiScaleGameKey(gameKey) ?: return DEFAULT_LINE_SPACING_PCT
+        return getValues(context, key).lineSpacingPercent ?: DEFAULT_LINE_SPACING_PCT
+    }
+
+    fun setOverflowGuard(context: Context, gameKey: String?, enabled: Boolean) {        updateEntry(context, gameKey) { it.put(KEY_OVERFLOW_GUARD, enabled) }
     }
 
     /** Removes every override of the font currently selected for this game. */

@@ -276,7 +276,13 @@
     <string name="font_setting_size_hint">相对默认字体大小（%1$d–%2$d%%），默认 100</string>
     <string name="font_setting_spacing_hint">相对默认字间距（%1$d–%2$d%%），默认 100</string>
     <string name="font_setting_invalid">请输入数字</string>
-    <string name="font_settings_overflow_guard">防止文字溢出</string>
+    <string name="font_settings_line_spacing">行距</string>
+    <string name="font_settings_line_spacing_value">行距：%1$d%%</string>
+    <string name="font_setting_line_spacing_title">行距</string>
+    <string name="font_setting_line_spacing_hint">相对默认行距（%1$d–%2$d%%），默认 100</string>
+    <string name="font_setting_line_spacing_applied">行距已设为 %1$d%%，重新启动游戏后生效</string>
+    <string name="font_setting_reset_default">恢复默认</string>
+    <string name="font_setting_reset_done">已恢复默认值</string>    <string name="font_settings_overflow_guard">防止文字溢出</string>
     <string name="font_settings_overflow_guard_desc">放大字体时自动折行 / 压缩，避免文字超出窗口（实验性）</string>
     <string name="font_settings_default_font_selected">已切换为系统默认字体</string>
     <string name="font_settings_saved_restart">已保存，重新启动游戏后生效</string>
