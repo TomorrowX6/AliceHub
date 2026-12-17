@@ -16,6 +16,7 @@
 #include "vm/page.h"
 #include "xsystem4.h"
 #include "parts_internal.h"
+extern int gfx_get_letter_spacing_pct(void);
 
 static void set_string(struct string **out, struct string *value)
 {
@@ -222,7 +223,7 @@ void parts_message_window_rebuild_text(struct parts *parts)
 	t->ruby_ts.font_size = NULL;
 	t->line_space = line_space;
 	parts_text_update_dims(parts, t);
-	if (parts_get_modifier_font_scale() > 100 && w->text_area.h > 0 && t->nr_lines > 1) {
+	if ((parts_get_modifier_font_scale() > 100 || gfx_get_letter_spacing_pct() > 100) && w->text_area.h > 0 && t->nr_lines > 1) {
 		int avail_h = w->text_area.h;
 		int bg_h = parts->states[0].common.h - w->text_area.y - 4;
 		if (bg_h > avail_h)

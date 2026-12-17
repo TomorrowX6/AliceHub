@@ -869,7 +869,7 @@ static int text_width(FontSpec spec, FT_Face face, const char *str_utf8, int len
 		const Glyph *glyph = get_glyph(spec, face,
 		                               utf8_next_codepoint(&str_utf8), antialias);
 		if (glyph)
-			pen += glyph->advance;
+			pen += glyph->advance + letter_spacing_extra(glyph->advance);
 	}
 	return FT_CEIL(pen);
 }
@@ -948,7 +948,7 @@ SDL_Surface *font_render_text(FontSpec spec, const char *str_utf8, SDL_Color col
 			continue;
 		blit_glyph(&glyph->bitmap, sf, FT_FLOOR(pen) + glyph->bitmap_left,
 		           font.ascent - glyph->bitmap_top, color);
-		pen += glyph->advance;
+		pen += glyph->advance + letter_spacing_extra(glyph->advance);
 	}
 	return sf;
 }
@@ -1101,6 +1101,27 @@ int font_scale_size(int base_size) {
 		return base_size;
 	int scaled = (base_size * pct + 50) / 100;
 	return scaled < 6 ? 6 : scaled;
+}
+static int user_letter_spacing_pct = FONT_USER_LETTER_SPACING_DEFAULT;
+
+void font_set_user_letter_spacing(int pct) {
+	if (pct < FONT_USER_LETTER_SPACING_MIN)
+		pct = FONT_USER_LETTER_SPACING_MIN;
+	if (pct > FONT_USER_LETTER_SPACING_MAX)
+		pct = FONT_USER_LETTER_SPACING_MAX;
+	__atomic_store_n(&user_letter_spacing_pct, pct, __ATOMIC_RELEASE);
+}
+
+int font_get_user_letter_spacing(void) {
+	return __atomic_load_n(&user_letter_spacing_pct, __ATOMIC_ACQUIRE);
+}
+
+// Extra advance (26.6 fixed point) added after a glyph for the letter spacing setting.
+static FT_Pos letter_spacing_extra(FT_Pos advance) {
+	int pct = font_get_user_letter_spacing();
+	if (pct == FONT_USER_LETTER_SPACING_DEFAULT)
+		return 0;
+	return (FT_Pos)((long long)advance * (pct - 100) / 100);
 }
 
 CacheStats font_get_cache_stats(void) {

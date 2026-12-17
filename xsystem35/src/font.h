@@ -66,6 +66,12 @@ extern bool font_get_antialias(void);
 extern void font_set_user_scale(int pct);
 extern int font_get_user_scale(void);
 extern int font_scale_size(int base_size);
+// Letter-spacing multiplier on the glyph advance (100 = default).
+#define FONT_USER_LETTER_SPACING_MIN 50
+#define FONT_USER_LETTER_SPACING_MAX 200
+#define FONT_USER_LETTER_SPACING_DEFAULT 100
+extern void font_set_user_letter_spacing(int pct);
+extern int font_get_user_letter_spacing(void);
 extern struct SDL_Surface *font_render_text(FontSpec spec, const char *str_utf8, SDL_Color color, bool antialias);
 extern void font_measure_text(FontSpec spec, const char *str_utf8, int len, bool antialias,
 			      int *w, int *h);

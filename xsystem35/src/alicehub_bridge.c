@@ -1295,6 +1295,21 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetFontScale(
 	return (jint)xsystem35_get_font_scale();
 }
 
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetLetterSpacing(
+	JNIEnv *env, jclass clazz, jint pct) {
+	(void)env; (void)clazz;
+	font_set_user_letter_spacing((int)pct);
+	gfx_android_wake_idle();
+}
+
+JNIEXPORT jint JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetLetterSpacing(
+	JNIEnv *env, jclass clazz) {
+	(void)env; (void)clazz;
+	return (jint)font_get_user_letter_spacing();
+}
+
 JNIEXPORT jint JNICALL
 Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetScrollbarScale(
 	JNIEnv *env, jclass clazz) {
