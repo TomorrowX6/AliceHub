@@ -952,6 +952,7 @@ void *game_thread_main(void *arg)
         {
             std::lock_guard<std::mutex> lock(g_engine_mutex);
             g_engine = ActiveEngine{};
+            g_cached = CachedRuntimeOptions{};
         }
 
         /* Clear any synthetic System 3 dpad tracking */
@@ -964,6 +965,10 @@ void *game_thread_main(void *arg)
     }
 
 finish:
+    {
+        std::lock_guard<std::mutex> lock(g_engine_mutex);
+        g_cached = CachedRuntimeOptions{};
+    }
     restore_env();
     g_game_running.store(false, std::memory_order_release);
 
@@ -1161,11 +1166,8 @@ napi_value NapiLaunchGame(napi_env env, napi_callback_info info)
         }
     }
 
-    /* Reset cached per-session runtime overrides so a prior game cannot leak into this launch */
-    {
-        std::lock_guard<std::mutex> elock(g_engine_mutex);
-        g_cached = CachedRuntimeOptions{};
-    }
+    /* Keep runtime options queued before launchGame() (e.g. GamePage.applyInitialRuntimeOptions());
+     * previous sessions clear g_cached during game_thread_main() teardown. */
 
     /* Re-ensure surface callbacks are registered before spawning thread */
     ohos_platform_set_destroy_hook(on_surface_destroyed_bridge_hook);

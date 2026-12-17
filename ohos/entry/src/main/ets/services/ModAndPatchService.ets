@@ -242,6 +242,92 @@ export class ModAndPatchService {
     installed: InstalledGameInfo,
     release: ModReleaseEntry,
     cancelToken: CancelToken,
+    onProgress: TransferProgressCallback,
+    allReleases: ModReleaseEntry[] = []
+  ): Promise<InstalledModInfo> {
+    const installPlan: ModReleaseEntry[] = this.resolveOnlineModInstallPlan(installed, release, allReleases);
+    let lastMeta: InstalledModInfo | null = null;
+    const totalSteps: number = installPlan.length;
+
+    for (let stepIdx = 0; stepIdx < totalSteps; stepIdx++) {
+      const stepRelease: ModReleaseEntry = installPlan[stepIdx];
+      cancelToken.throwIfCancelled();
+      const stepStartPct: number = Math.round((stepIdx / totalSteps) * 100);
+      const stepSpanPct: number = Math.max(1, Math.round(100 / totalSteps));
+      const prefix: string = totalSteps > 1
+        ? ('[' + (stepIdx + 1).toString() + '/' + totalSteps.toString() + '] ')
+        : '';
+
+      lastMeta = await this.installSingleOnlineModRelease(
+        game,
+        installed,
+        stepRelease,
+        cancelToken,
+        (p: TransferProgress) => {
+          const scaledPct: number = Math.min(100, stepStartPct + Math.round((p.percent / 100) * stepSpanPct));
+          onProgress({
+            message: prefix + p.message,
+            completedBytes: p.completedBytes,
+            totalBytes: p.totalBytes,
+            percent: scaledPct
+          });
+        }
+      );
+    }
+
+    if (lastMeta === null) {
+      throw new Error('未能解析有效的 MOD 安装步骤');
+    }
+    onProgress({ message: '安装完成', completedBytes: 1, totalBytes: 1, percent: 100 });
+    return lastMeta;
+  }
+
+  private resolveOnlineModInstallPlan(
+    installed: InstalledGameInfo,
+    release: ModReleaseEntry,
+    allReleases: ModReleaseEntry[]
+  ): ModReleaseEntry[] {
+    if (!release.isPatch) {
+      return [release];
+    }
+
+    const currentMod: InstalledModInfo | null = this.getInstalledMod(installed.dirPath);
+    const hasMatchingBase: boolean = currentMod !== null &&
+      ((release.baseFileId > 0 && currentMod.baseFileId === release.baseFileId) ||
+       (release.baseFileId <= 0 && release.baseVersion.length > 0 && currentMod.baseVersion === release.baseVersion));
+
+    if (hasMatchingBase) {
+      return [release];
+    }
+
+    let baseRelease: ModReleaseEntry | null = null;
+    for (let i = 0; i < allReleases.length; i++) {
+      const cand: ModReleaseEntry = allReleases[i];
+      if (cand.isPatch) {
+        continue;
+      }
+      if (release.baseFileId > 0 && cand.fileId === release.baseFileId) {
+        baseRelease = cand;
+        break;
+      }
+      if (baseRelease === null && release.baseVersion.length > 0 && cand.version === release.baseVersion) {
+        baseRelease = cand;
+      }
+    }
+
+    if (baseRelease === null) {
+      const needLabel: string = release.baseVersion.length > 0 ? release.baseVersion : '完整基础版';
+      throw new Error('增量补丁 ' + release.version + ' 需要先安装对应的基础版本（' + needLabel + '），但目录中未找到前置完整版');
+    }
+
+    return [baseRelease, release];
+  }
+
+  private async installSingleOnlineModRelease(
+    game: CatalogGame,
+    installed: InstalledGameInfo,
+    release: ModReleaseEntry,
+    cancelToken: CancelToken,
     onProgress: TransferProgressCallback
   ): Promise<InstalledModInfo> {
     const storage: GameStorageService = GameStorageService.getInstance();
@@ -303,7 +389,7 @@ export class ModAndPatchService {
         group: release.group
       };
       writeTextFileSync(joinPath(installed.dirPath, MOD_META_FILE), JSON.stringify(meta));
-      onProgress({ message: '安装完成', completedBytes: 1, totalBytes: 1, percent: 100 });
+      onProgress({ message: '已应用 ' + release.version, completedBytes: 1, totalBytes: 1, percent: 100 });
       return meta;
     } finally {
       removeRecursiveSync(tempDir);
@@ -383,7 +469,42 @@ export class ModAndPatchService {
     }
   }
 
-  private unwrapOverlayRoot(stagingDir: string): string {
+  private isKnownGameSubdirectory(dirName: string, gameDirLowerNames: Set<string>): boolean {
+    const lower: string = dirName.trim().toLowerCase();
+    if (lower.length === 0) {
+      return false;
+    }
+    if (gameDirLowerNames.has(lower)) {
+      return true;
+    }
+    const reserved: string[] = [
+      'data', 'gamedata', 'save', 'savedata', 'bgm', 'se', 'voice', 'cg',
+      'flat', 'resource', 'resources', 'dll', 'font', 'fonts', 'video',
+      'movie', 'movies', 'sound', 'system', 'plugins', 'script', 'scripts',
+      'image', 'images', 'music', 'manual', 'patch', 'mod', 'mods'
+    ];
+    for (let i = 0; i < reserved.length; i++) {
+      if (reserved[i] === lower) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private unwrapOverlayRoot(stagingDir: string, gameDir: string): string {
+    const gameDirLowerNames: Set<string> = new Set<string>();
+    try {
+      const existing: string[] = fs.listFileSync(gameDir);
+      for (let i = 0; i < existing.length; i++) {
+        const p: string = joinPath(gameDir, existing[i]);
+        if (isDirectoryPath(p)) {
+          gameDirLowerNames.add(existing[i].toLowerCase());
+        }
+      }
+    } catch (_e) {
+      // ignore if gameDir cannot be listed
+    }
+
     let cur: string = stagingDir;
     for (let depth = 0; depth < 3; depth++) {
       let entries: string[] = [];
@@ -399,8 +520,9 @@ export class ModAndPatchService {
         }
       }
       if (meaningful.length === 1) {
-        const onlyChild: string = joinPath(cur, meaningful[0]);
-        if (isDirectoryPath(onlyChild)) {
+        const onlyName: string = meaningful[0];
+        const onlyChild: string = joinPath(cur, onlyName);
+        if (isDirectoryPath(onlyChild) && !this.isKnownGameSubdirectory(onlyName, gameDirLowerNames)) {
           cur = onlyChild;
           continue;
         }
@@ -411,7 +533,7 @@ export class ModAndPatchService {
   }
 
   private applyOverlayWithBackup(stagingDir: string, gameDir: string): void {
-    const overlayRoot: string = this.unwrapOverlayRoot(stagingDir);
+    const overlayRoot: string = this.unwrapOverlayRoot(stagingDir, gameDir);
     const backupDir: string = joinPath(gameDir, VANILLA_BACKUP_DIR);
     ensureDirSync(backupDir);
 

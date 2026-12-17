@@ -1084,7 +1084,8 @@ jobs:
       - name: Sync HarmonyOS catalog and run unit tests
         run: |
           set -euo pipefail
-          python3 scripts/generate_ohos_catalog.py --sync
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          python3 scripts/generate_ohos_catalog.py --sync --commit "${SHORT_SHA}"
           python3 scripts/generate_ohos_catalog.py --check
           python3 -B -m unittest xsystem4/test/native/test_ohos_port.py -v
 
@@ -1096,9 +1097,21 @@ jobs:
           ./ohos/build-native.sh
 
       - name: Build unsigned HarmonyOS HAP
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          run_num = int(os.environ.get("RUN_NUMBER", "1") or "1")
+          app_path = Path("ohos/AppScope/app.json5")
+          doc = json.loads(app_path.read_text(encoding="utf-8"))
+          doc["app"]["versionCode"] = 1000000 + run_num
+          doc["app"]["versionName"] = f"1.0.{run_num}"
+          app_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
           (
             cd ohos
             if command -v ohpm >/dev/null 2>&1; then

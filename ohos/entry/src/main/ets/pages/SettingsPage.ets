@@ -1,7 +1,6 @@
 import { promptAction, router } from '@kit.ArkUI';
 import {
   ALICEHUB_REPO_URL,
-  APP_VERSION_NAME,
   AppLanguage,
   cloneGlobalSettings,
   createDefaultGlobalSettings,
@@ -496,7 +495,7 @@ struct SettingsPage {
                   .fontSize(15)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.palette().textPrimary)
-                Text('当前版本: AliceHub ' + APP_VERSION_NAME + ' (HarmonyOS NEXT)')
+                Text('当前版本: AliceHub ' + UpdateCheckService.getInstance().getBuildInfo().versionName + ' (HarmonyOS NEXT)')
                   .fontSize(12)
                   .fontColor(this.palette().textMuted)
               }

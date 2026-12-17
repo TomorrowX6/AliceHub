@@ -16,6 +16,7 @@ Single sources of truth:
 Targets written by --sync:
   - ohos/entry/src/main/resources/rawfile/catalog.json
   - ohos/entry/src/main/resources/rawfile/official_store_links.json
+  - ohos/entry/src/main/resources/rawfile/build_info.json
   - ohos/entry/src/main/resources/rawfile/icons/ic_game_*.webp
 
 Use --check to validate parsing and assets without modifying files.
@@ -26,6 +27,7 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -47,6 +49,7 @@ DRAWABLE_NODPI_DIR = ROOT / "project/app/src/main/res/drawable-nodpi"
 OHOS_RAWFILE_DIR = ROOT / "ohos/entry/src/main/resources/rawfile"
 OHOS_CATALOG_OUT = OHOS_RAWFILE_DIR / "catalog.json"
 OHOS_STORES_OUT = OHOS_RAWFILE_DIR / "official_store_links.json"
+OHOS_BUILD_INFO_OUT = OHOS_RAWFILE_DIR / "build_info.json"
 OHOS_ICONS_OUT_DIR = OHOS_RAWFILE_DIR / "icons"
 
 REQUIRED_SAMPLE_IDS = ("rance10", "dohnadohna", "rance41", "kichikuou")
@@ -413,7 +416,37 @@ def render_catalog_json(games: list[dict[str, Any]]) -> str:
     return json.dumps(games, ensure_ascii=False, indent=2) + "\n"
 
 
-def sync_files(games: list[dict[str, Any]]) -> None:
+def resolve_build_commit(commit_arg: str | None = None) -> str:
+    if commit_arg is not None and commit_arg.strip():
+        return commit_arg.strip()
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--short=7", "HEAD"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        sha = proc.stdout.strip()
+        if proc.returncode == 0 and sha:
+            return sha
+    except OSError:
+        pass
+    return "dev"
+
+
+def write_build_info(out_path: Path, commit_sha: str | None = None) -> dict[str, str]:
+    resolved = resolve_build_commit(commit_sha)
+    payload = {
+        "versionName": resolved,
+        "commit": resolved,
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+def sync_files(games: list[dict[str, Any]], commit_sha: str | None = None) -> None:
     OHOS_RAWFILE_DIR.mkdir(parents=True, exist_ok=True)
     OHOS_ICONS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -425,6 +458,9 @@ def sync_files(games: list[dict[str, Any]]) -> None:
 
     # Copy official_store_links.json
     shutil.copyfile(STORE_LINKS_JSON, OHOS_STORES_OUT)
+
+    # Stamp build commit / version metadata for in-app display and update checks
+    build_info = write_build_info(OHOS_BUILD_INFO_OUT, commit_sha=commit_sha)
 
     # Sync all ic_game_*.webp icons
     expected_icons = {p.name for p in DRAWABLE_NODPI_DIR.glob("ic_game_*.webp") if p.is_file()}
@@ -448,6 +484,7 @@ def sync_files(games: list[dict[str, Any]]) -> None:
     print(
         f"Synced {len(games)} games -> {OHOS_CATALOG_OUT.relative_to(ROOT)}, "
         f"stores -> {OHOS_STORES_OUT.relative_to(ROOT)}, "
+        f"build_info ({build_info['commit']}) -> {OHOS_BUILD_INFO_OUT.relative_to(ROOT)}, "
         f"icons -> {OHOS_ICONS_OUT_DIR.relative_to(ROOT)} ({len(expected_icons)} total, {copied} updated)"
     )
 
@@ -455,8 +492,9 @@ def sync_files(games: list[dict[str, Any]]) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = ap.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--sync", action="store_true", help="Write catalog.json, official_store_links.json, and icons/")
+    mode.add_argument("--sync", action="store_true", help="Write catalog.json, official_store_links.json, build_info.json, and icons/")
     mode.add_argument("--check", action="store_true", help="Validate parsing, icons, engines, and JSON schema without writing")
+    ap.add_argument("--commit", default=None, help="Short commit SHA to stamp into rawfile/build_info.json during --sync")
     args = ap.parse_args(argv)
 
     games = build_catalog()
@@ -474,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    sync_files(games)
+    sync_files(games, commit_sha=args.commit)
     return 0
 
 

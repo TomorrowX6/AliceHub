@@ -155,6 +155,16 @@ class OhosCatalogGeneratorTests(unittest.TestCase):
         self.assertIsInstance(parsed, list)
         self.assertEqual(len(parsed), len(games))
 
+    def test_write_build_info_stamps_commit_sha(self) -> None:
+        mod = _load_module("generate_ohos_catalog", CATALOG_SCRIPT)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "build_info.json"
+            payload = mod.write_build_info(out_path, commit_sha="1a2b3c4")
+            self.assertEqual(payload, {"versionName": "1a2b3c4", "commit": "1a2b3c4"})
+            loaded = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(loaded["commit"], "1a2b3c4")
+            self.assertEqual(loaded["versionName"], "1a2b3c4")
+
 
 class OhosConfigSchemaTests(unittest.TestCase):
     def test_app_json5_has_no_build_version(self) -> None:
@@ -270,6 +280,36 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertIn("setWindowSystemBarEnable([])", src)
         self.assertIn("onBackPress()", src)
         self.assertIn("router.back()", src)
+
+    def test_modifier_panel_uses_native_xsystem4_action_keys(self) -> None:
+        src = (OVERLAY_DIR / "ModifierPanel.ets").read_text(encoding="utf-8")
+        modifier_c = (REPO_ROOT / "xsystem4/src/modifier.c").read_text(encoding="utf-8")
+        for expected_key in ("refillPartyHp", "ddCheatAddMoney", "srAddGold", "evCheatAddMoney"):
+            self.assertIn(expected_key, src)
+            self.assertIn(f'"{expected_key}"', modifier_c)
+        self.assertNotIn('"cheat":"fullHeal"', src)
+        self.assertNotIn('"addMoney":100000', src)
+        self.assertIn("parsed.ok", src)
+
+    def test_mod_service_incremental_prereqs_and_subdir_protection(self) -> None:
+        src = (ETS_DIR / "services/ModAndPatchService.ets").read_text(encoding="utf-8")
+        self.assertIn("resolveOnlineModInstallPlan", src)
+        self.assertIn("isKnownGameSubdirectory", src)
+        detail_src = (ETS_DIR / "pages/GameDetailPage.ets").read_text(encoding="utf-8")
+        self.assertIn("this.modReleases", detail_src)
+
+    def test_update_check_reads_stamped_build_info(self) -> None:
+        upd_src = (ETS_DIR / "services/UpdateCheckService.ets").read_text(encoding="utf-8")
+        settings_src = (ETS_DIR / "pages/SettingsPage.ets").read_text(encoding="utf-8")
+        self.assertIn("build_info.json", upd_src)
+        self.assertIn("getBuildInfo", upd_src)
+        self.assertIn("getBuildInfo().versionName", settings_src)
+
+    def test_napi_launch_does_not_wipe_prelaunch_cached_options(self) -> None:
+        napi_src = (OHOS_DIR / "cpp/alicehub_ohos_napi.cpp").read_text(encoding="utf-8")
+        m = re.search(r"napi_value NapiLaunchGame\b(.*?)^\}", napi_src, re.S | re.M)
+        self.assertIsNotNone(m)
+        self.assertNotIn("g_cached = CachedRuntimeOptions", m.group(1))
 
 
 class OhosCiReleaseWebsiteTests(unittest.TestCase):

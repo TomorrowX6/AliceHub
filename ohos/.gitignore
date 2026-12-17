@@ -12,3 +12,4 @@ entry/src/main/resources/rawfile/soundfonts/
 entry/src/main/resources/rawfile/mda/
 entry/src/main/resources/rawfile/catalog.json
 entry/src/main/resources/rawfile/official_store_links.json
+entry/src/main/resources/rawfile/build_info.json

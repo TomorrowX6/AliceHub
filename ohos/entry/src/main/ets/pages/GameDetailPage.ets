@@ -436,7 +436,8 @@ struct GameDetailPage {
       token,
       (p: TransferProgress) => {
         this.updateTransferProgress(p);
-      }
+      },
+      this.modReleases
     ).then((meta: InstalledModInfo) => {
       this.busy = false;
       this.activeCancelToken = null;

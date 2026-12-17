@@ -211,37 +211,84 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
   return [];
 }
 
+interface ActionResponsePayload {
+  ok?: boolean;
+  error?: string;
+}
+
 function defaultActionsForGame(gameId: string): ModifierActionItem[] {
   const id: string = gameId.trim().toLowerCase();
   if (id === 'rance10') {
     return [
-      new ModifierActionItem('r10_heal', '全员回满 HP / AP', '{"cheat":"fullHeal"}'),
-      new ModifierActionItem('r10_1hp', '敌方 HP 设为 1', '{"cheat":"enemy1Hp"}'),
-      new ModifierActionItem('r10_food', '食券 +100', '{"addFood":100}'),
-      new ModifierActionItem('r10_res', '全资源补满', '{"cheat":"maxResources"}', true)
+      new ModifierActionItem('r10_heal', '我方回满 HP', '{"refillPartyHp":true}'),
+      new ModifierActionItem('r10_ap', '战斗 AP 设为 99', '{"battleAp":99}'),
+      new ModifierActionItem('r10_weaken', '敌方削弱', '{"weakenEnemy":true}'),
+      new ModifierActionItem('r10_kill', '敌方一击秒杀', '{"killEnemy":true}', true),
+      new ModifierActionItem('r10_boost', '全员恢复并强化', '{"cureAndBoostLeaders":true}', true)
     ];
   }
   if (id === 'dohnadohna') {
     return [
-      new ModifierActionItem('dd_heal', '全员回满 HP / MP / VP', '{"cheat":"fullHeal"}'),
-      new ModifierActionItem('dd_1hp', '敌方 HP 设为 1', '{"cheat":"enemy1Hp"}'),
-      new ModifierActionItem('dd_gold', '资金 +10 万', '{"addMoney":100000}'),
-      new ModifierActionItem('dd_tp', 'TP +1000', '{"addTp":1000}')
+      new ModifierActionItem('dd_heal', '全员回满 HP / MP / VP', '{"ddCheatPartyFullHeal":true,"ddBattleHealAllies":true}'),
+      new ModifierActionItem('dd_1hp', '敌方 HP 设为 1', '{"ddBattle1HpEnemies":true}'),
+      new ModifierActionItem('dd_gold', '资金 +10 万', '{"ddCheatAddMoney":100000}'),
+      new ModifierActionItem('dd_tp', 'TP 补满 99', '{"ddTp":99,"ddTpMax":99}'),
+      new ModifierActionItem('dd_items', '持有道具补满 99', '{"ddCheatHeldItems99":true}', true)
     ];
   }
   if (id === 'sengokurance') {
     return [
-      new ModifierActionItem('sr_gold', '国库资金 +10 万', '{"addGold":100000}'),
-      new ModifierActionItem('sr_heal', '我方全员补满兵力', '{"cheat":"fullHeal"}'),
-      new ModifierActionItem('sr_1hp', '敌方兵力设为 1', '{"cheat":"enemy1Hp"}'),
-      new ModifierActionItem('sr_ap', '恢复行动次数', '{"cheat":"resetAp"}')
+      new ModifierActionItem('sr_gold', '国库资金 +10 万', '{"srAddGold":100000}'),
+      new ModifierActionItem('sr_heal', '我方全员补满兵力', '{"srHealAllTroops":true}'),
+      new ModifierActionItem('sr_1hp', '敌方兵力设为 1', '{"srBattle1HpEnemies":true}'),
+      new ModifierActionItem('sr_ap', '恢复行动次数', '{"srRefillAp":true,"srResetAllActions":true}')
     ];
   }
-  return [
-    new ModifierActionItem('gen_heal', '全员状态回复', '{"cheat":"fullHeal"}'),
-    new ModifierActionItem('gen_1hp', '敌方 HP 设为 1', '{"cheat":"enemy1Hp"}'),
-    new ModifierActionItem('gen_gold', '金钱 +10 万', '{"addGold":100000}')
-  ];
+  if (id === 'evenicle' || id === 'evenicle2' || id === 'evenicle_rance' ||
+      id === 'evenicle2_rance' || id === 'evenicle_gaiden') {
+    return [
+      new ModifierActionItem('ev_heal', '全员回满 HP', '{"evCheatPartyFullHeal":true,"evBattleHealAllies":true}'),
+      new ModifierActionItem('ev_1hp', '敌方 HP 设为 1', '{"evBattle1HpEnemies":true}'),
+      new ModifierActionItem('ev_gold', '金钱 +10 万', '{"evCheatAddMoney":100000}'),
+      new ModifierActionItem('ev_sp', '技能点补满 999', '{"evCheatPartySkillP999":true}')
+    ];
+  }
+  if (id === 'rance01') {
+    return [
+      new ModifierActionItem('r01_heal', '全员回满 HP', '{"r01HealFull":true}'),
+      new ModifierActionItem('r01_gold', '金钱 +10 万', '{"r01AddGold":100000}'),
+      new ModifierActionItem('r01_chip', '上限芯片补满', '{"r01MaxChipCap":true}', true)
+    ];
+  }
+  if (id === 'rance02') {
+    return [
+      new ModifierActionItem('r02_heal', '全员回满状态', '{"r02HealAll":true}'),
+      new ModifierActionItem('r02_gold', '金钱 +10 万', '{"r02AddGold":100000}'),
+      new ModifierActionItem('r02_items', '补给道具补满', '{"r02SupplyItems":true}')
+    ];
+  }
+  if (id === 'rance03') {
+    return [
+      new ModifierActionItem('r03_heal', '全员回满状态', '{"r03HealAllParty":true}'),
+      new ModifierActionItem('r03_gold', '金钱 +10 万', '{"r03AddGold":100000}'),
+      new ModifierActionItem('r03_exp', '全员经验拉满', '{"r03MaxAllExp":true}', true)
+    ];
+  }
+  if (id === 'rance08') {
+    return [
+      new ModifierActionItem('r08_heal', '全员回满 HP', '{"r08HealAllParty":true}'),
+      new ModifierActionItem('r08_gold', '金钱 +10 万', '{"r08AddGold":100000}'),
+      new ModifierActionItem('r08_mag', '麦格农补满', '{"r08MagnumMax":true}')
+    ];
+  }
+  if (id === 'rance09') {
+    return [
+      new ModifierActionItem('r09_heal', '全员回满 HP', '{"r09HealAllParty":true}'),
+      new ModifierActionItem('r09_gold', '金钱 +10 万', '{"r09AddGold":100000}'),
+      new ModifierActionItem('r09_skill', '全员技能点拉满', '{"r09MaxAllSkillUp":true}', true)
+    ];
+  }
+  return [];
 }
 
 function statLabelForKey(key: string): string {
@@ -293,7 +340,7 @@ export struct ModifierPanel {
   @State actions: ModifierActionItem[] = [];
   @State stats: ModifierStatItem[] = [];
   @State rawStatePreview: string = '';
-  @State customActionInput: string = '{"cheat":"fullHeal"}';
+  @State customActionInput: string = '';
   @State showAdvanced: boolean = false;
   @State lastActionResult: string = '';
 
@@ -488,8 +535,27 @@ export struct ModifierPanel {
     }
     try {
       const result: string = alicehub.applyModifierAction(trimmed);
-      this.lastActionResult = result.length > 0 ? result : 'ok';
-      this.showToast(`已执行：${label}`);
+      this.lastActionResult = result.length > 0 ? result : '{"ok":false}';
+      let ok: boolean = true;
+      let errText: string = '';
+      if (result.length > 0) {
+        try {
+          const parsed: ActionResponsePayload = JSON.parse(result) as ActionResponsePayload;
+          if (parsed.ok === false) {
+            ok = false;
+          }
+          if (parsed.error !== undefined && parsed.error.length > 0) {
+            errText = parsed.error;
+          }
+        } catch (_parseErr) {
+          // Non-JSON response treated as raw result
+        }
+      }
+      if (!ok) {
+        this.showToast(errText.length > 0 ? (`执行失败：${errText}`) : (`当前引擎不支持：${label}`));
+      } else {
+        this.showToast(`已执行：${label}`);
+      }
       this.refreshState();
     } catch (err) {
       const msg: string = err instanceof Error ? err.message : String(err);
@@ -677,7 +743,7 @@ export struct ModifierPanel {
           .width('100%')
 
           if (this.showAdvanced) {
-            TextInput({ text: this.customActionInput, placeholder: '{"cheat":"fullHeal"}' })
+            TextInput({ text: this.customActionInput, placeholder: '{"refillPartyHp":true}' })
               .fontSize(12)
               .fontColor('#F2F4F8')
               .backgroundColor('#11141C')

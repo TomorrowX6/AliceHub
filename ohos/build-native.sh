@@ -149,7 +149,8 @@ for lib in "${REQUIRED_LIBS[@]}"; do
   fi
 done
 
-if ! "${LLVM_READELF}" --dyn-syms "${LIBS_DIR}/libSDL3.so" | grep -q 'SDL_OpenHarmonySetSurfaceCallbacks'; then
+sdl3_dynsyms="$("${LLVM_READELF}" --dyn-syms "${LIBS_DIR}/libSDL3.so")"
+if ! printf '%s\n' "${sdl3_dynsyms}" | grep -q 'SDL_OpenHarmonySetSurfaceCallbacks'; then
   echo "ERROR: libSDL3.so does not export SDL_OpenHarmonySetSurfaceCallbacks" >&2
   exit 1
 fi
