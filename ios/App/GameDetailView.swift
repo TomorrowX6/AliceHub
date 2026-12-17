@@ -320,6 +320,9 @@ struct GameDetailView: View {
 
                 Text("游戏管理").font(.title3.bold())
                 VStack(spacing: 0) {
+                    action("支持正版", "bag.fill", .officialStores(gameID: officialStoreGameID, title: officialStoreTitle))
+                }.modifier(HubCard())
+                VStack(spacing: 0) {
                     if let catalog, onlineInstall {
                         NavigationLink {
                             OnlineGameDetailView(game: catalog, library: library, download: download)
@@ -337,21 +340,22 @@ struct GameDetailView: View {
                     .buttonStyle(.plain)
                     .disabled(bootMatchedState == nil)
                     .opacity(bootMatchedState == nil ? 0.5 : 1)
-                    Divider()
-                    upscalingActionRow(for: active)
-                    Divider()
                     if active.engine != .legacySystem3 {
-                        customFontsActionRow(selectedName: state?.selectedCustomFont)
                         Divider()
+                        customFontsActionRow(selectedName: state?.selectedCustomFont)
                     }
                     if let descriptor = state?.modDescriptor {
-                        action(descriptor.isCnPatch ? "汉化补丁" : "MOD 管理", "shippingbox", .mods(descriptor))
                         Divider()
+                        action(descriptor.isCnPatch ? "汉化补丁" : "MOD 管理", "shippingbox", .mods(descriptor))
                     }
                     if let unc = state?.uncensoredDescriptor, onlineInstall || state?.uncensoredInstalled == true {
-                        action(state?.uncensoredInstalled == true ? "无码补丁 · 已安装" : "无码补丁", "sparkles", .uncensored(unc))
                         Divider()
+                        action(state?.uncensoredInstalled == true ? "无码补丁 · 已安装" : "无码补丁", "sparkles", .uncensored(unc))
                     }
+                }.modifier(HubCard())
+                VStack(spacing: 0) {
+                    upscalingActionRow(for: active)
+                    Divider()
                     if active.engine != .legacySystem3 {
                         action("手柄设置", "gamecontroller", .gamepad)
                         Divider()
@@ -373,8 +377,6 @@ struct GameDetailView: View {
                         Divider()
                         action("游戏说明书", "book", .manual(manual))
                     }
-                    Divider()
-                    action("支持正版", "bag.fill", .officialStores(gameID: officialStoreGameID, title: officialStoreTitle))
                 }.modifier(HubCard())
 
                 if active.engine == .system4 || active.engine == .system3 {
