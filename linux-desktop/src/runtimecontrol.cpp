@@ -961,26 +961,8 @@ void RuntimeSession::quickLoadDefaultSlot()
         sayQuickSaveError(QStringLiteral("unsupported"));
         return;
     }
-    const QVariantList slotsList = m_quickSave.value(QStringLiteral("slots")).toList();
-    QVariantMap slot1;
-    for (const QVariant &entry : slotsList) {
-        const QVariantMap m = entry.toMap();
-        if (m.value(QStringLiteral("slot")).toInt() == 1) {
-            slot1 = m;
-            break;
-        }
-    }
-    if (!slot1.value(QStringLiteral("exists")).toBool()) {
-        say(false,
-            QStringLiteral("槽位 1 为空，请先按 F5 即时存档"),
-            QStringLiteral("Slot 1 is empty — press F5 to quick save first"),
-            QStringLiteral("スロット 1 は空です（先に F5 でクイックセーブしてください）"));
-        return;
-    }
-    if (!slot1.value(QStringLiteral("compatible")).toBool()) {
-        sayQuickSaveError(QStringLiteral("ain_mismatch"));
-        return;
-    }
+    // Let the engine evaluate Slot 1 authoritatively so an in-engine F5 or gamepad
+    // quick save made since the last list refresh is never rejected by stale UI state.
     quickLoadSlot(1);
 }
 

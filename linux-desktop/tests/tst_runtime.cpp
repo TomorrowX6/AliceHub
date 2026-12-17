@@ -917,20 +917,26 @@ private slots:
 
         auto slotAt = [&](int idx) { return s.quickSave().value("slots").toList().at(idx).toMap(); };
 
-        // F7 on empty Slot 1: reports localized empty-slot status without sending IPC load
-        QSignalSpy fbSpy(&s, &RuntimeSession::feedbackChanged);
+        // F7 on genuinely empty Slot 1: queries engine authoritatively and reports localized empty-slot error
         s.quickLoadDefaultSlot();
-        QCOMPARE(fbSpy.count(), 1);
-        QVERIFY(!s.quickSaveBusy());
+        QVERIFY(waitFor([&] { return !s.quickSaveBusy() && s.client()->pending() == 0 && !s.feedback().isEmpty(); }));
         QVERIFY(!s.feedbackOk());
         const QString emptyMsg = s.feedback();
         QVERIFY(!emptyMsg.isEmpty());
-        QVERIFY(emptyMsg.contains(QLatin1Char('1')));
         QCOMPARE(eng.quickSaveLoadCount, 0);
+
+        // Regression: Slot 1 saved directly in-engine (F5 in game window / gamepad) while launcher
+        // cache still reports empty must still load via F7 and refresh cached metadata.
+        QCOMPARE(slotAt(0).value("exists").toBool(), false);
+        eng.quickSaves[0] = FakeEngine::QuickSaveSlot{true, true, 1700000000500LL, 9999, QStringLiteral("/tmp/slot_1_ext.png")};
+        s.quickLoadDefaultSlot();
+        QVERIFY(waitFor([&] { return eng.quickSaveLoadCount == 1 && !s.quickSaveBusy() && s.client()->pending() == 0 && slotAt(0).value("exists").toBool(); }));
+        QVERIFY(s.feedbackOk());
+        QVERIFY(!s.feedback().isEmpty());
 
         // F5 saves Slot 1 (index 0) and refreshes slots
         s.quickSaveDefaultSlot();
-        QVERIFY(waitFor([&] { return !s.quickSaveBusy() && slotAt(0).value("exists").toBool(); }));
+        QVERIFY(waitFor([&] { return !s.quickSaveBusy() && s.client()->pending() == 0 && slotAt(0).value("timestampMs").toLongLong() == 1700000001000LL; }));
         QVERIFY(s.feedbackOk());
         QVERIFY(!s.feedback().isEmpty());
         QCOMPARE(slotAt(0).value("slot").toInt(), 1);
@@ -938,22 +944,18 @@ private slots:
 
         // F7 loads occupied compatible Slot 1
         s.quickLoadDefaultSlot();
-        QVERIFY(waitFor([&] { return eng.quickSaveLoadCount == 1 && !s.quickSaveBusy() && s.client()->pending() == 0; }));
+        QVERIFY(waitFor([&] { return eng.quickSaveLoadCount == 2 && !s.quickSaveBusy() && s.client()->pending() == 0; }));
         QVERIFY(s.feedbackOk());
         QVERIFY(!s.feedback().isEmpty());
 
-        // Incompatible Slot 1 refuses default quick load with localized mismatch error
+        // Incompatible Slot 1 (even without a prior cache refresh) returns engine mismatch error and syncs cache
         eng.quickSaves[0].compatible = false;
-        s.refreshQuickSaves();
-        QVERIFY(waitFor([&] { return !slotAt(0).value("compatible").toBool(); }));
-        fbSpy.clear();
         s.quickLoadDefaultSlot();
-        QCOMPARE(fbSpy.count(), 1);
-        QVERIFY(!s.quickSaveBusy());
+        QVERIFY(waitFor([&] { return !s.quickSaveBusy() && s.client()->pending() == 0 && !slotAt(0).value("compatible").toBool(); }));
         QVERIFY(!s.feedbackOk());
         QVERIFY(!s.feedback().isEmpty());
         QVERIFY(s.feedback() != emptyMsg);
-        QCOMPARE(eng.quickSaveLoadCount, 1);
+        QCOMPARE(eng.quickSaveLoadCount, 2);
 
         // Non-System 4 engine (quickSaveSupported == false) rejects default quick save/load cleanly
         const QString dir35 = Runtime::createIpcDir();

@@ -427,19 +427,22 @@ struct MacModifierPanel: View {
             guard !event.isARepeat,
                   event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
                   let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first?.value,
-                  scalar == UInt32(NSF5FunctionKey) || scalar == UInt32(NSF7FunctionKey) else {
+                  scalar == UInt32(NSF5FunctionKey) || scalar == UInt32(NSF7FunctionKey),
+                  Thread.isMainThread else {
                 return event
             }
             let isLoad = (scalar == UInt32(NSF7FunctionKey))
-            Task { @MainActor in
+            let handled: Bool = MainActor.assumeIsolated {
                 guard let panel = MacModifierWindowController.shared.panelWindow,
                       panel.isKeyWindow,
+                      panel.attachedSheet == nil,
                       !(panel.firstResponder is NSText) else {
-                    return
+                    return false
                 }
                 performQuickSaveShortcut(isLoad: isLoad)
+                return true
             }
-            return nil
+            return handled ? nil : event
         }
     }
 
@@ -450,6 +453,7 @@ struct MacModifierPanel: View {
         }
     }
 
+    @MainActor
     private func performQuickSaveShortcut(isLoad: Bool) {
         guard client.engine == "system4", !quickSaveBusy else { return }
         quickSaveBusy = true

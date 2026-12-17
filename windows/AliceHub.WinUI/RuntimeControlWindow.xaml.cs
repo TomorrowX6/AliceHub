@@ -1733,36 +1733,7 @@ public sealed partial class RuntimeControlWindow : Window
         await QuickLoadSlotAsync(slot);
     }
 
-    private async Task QuickLoadDefaultSlotAsync()
-    {
-        if (_quickSaveBusy || _confirmDialogOpen || _isClosed || _session.Client is null || _quickSaveList is not { Supported: true })
-            return;
-
-        string lang = Strings.ResolveLanguage(App.Settings.Language);
-        QuickSaveSlotInfo? slot1 = _quickSaveList.FindSlot(QuickSaveListState.DefaultSlot);
-        if (slot1 is null || !slot1.Exists)
-        {
-            string emptyMsg = Strings.T(
-                lang,
-                "槽位 1 为空，请先按 F5 即时存档",
-                "Slot 1 is empty — press F5 to quick save first",
-                "スロット 1 は空です（先に F5 でクイックセーブしてください）");
-            SetQuickSaveStatus(emptyMsg);
-            ShowFeedback(emptyMsg, InfoBarSeverity.Informational);
-            SetCompactStatus(emptyMsg, autoHide: true);
-            return;
-        }
-        if (!slot1.Compatible)
-        {
-            string errMsg = FormatQuickSaveError(lang, "ain_mismatch");
-            SetQuickSaveStatus(errMsg);
-            ShowFeedback(errMsg, InfoBarSeverity.Warning);
-            SetCompactStatus(errMsg, autoHide: true);
-            return;
-        }
-
-        await QuickLoadSlotAsync(QuickSaveListState.DefaultSlot);
-    }
+    private Task QuickLoadDefaultSlotAsync() => QuickLoadSlotAsync(QuickSaveListState.DefaultSlot);
 
     private async Task QuickLoadSlotAsync(int slot)
     {
@@ -1792,6 +1763,20 @@ public sealed partial class RuntimeControlWindow : Window
                 SetQuickSaveStatus(errMsg);
                 ShowFeedback(errMsg, InfoBarSeverity.Warning);
                 SetCompactStatus(errMsg, autoHide: true);
+            }
+
+            if (result is not null)
+            {
+                if (slot >= 1 && slot <= _quickSaveSlotRows.Length)
+                    _quickSaveSlotRows[slot - 1].LoadedThumbnailPath = null;
+                var list = await client.GetQuickSaveListAsync();
+                if (_isClosed)
+                    return;
+                if (list is not null)
+                {
+                    _quickSaveLoaded = true;
+                    ApplyQuickSaveList(list);
+                }
             }
         }
         finally
