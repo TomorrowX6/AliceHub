@@ -126,6 +126,24 @@ static void qs_ensure_sync(void)
 	SDL_AtomicUnlock(&qs_init_spin);
 }
 
+static inline void qs_lock(void)
+{
+	if (qs_mutex)
+		SDL_LockMutex(qs_mutex);
+}
+
+static inline void qs_unlock(void)
+{
+	if (qs_mutex)
+		SDL_UnlockMutex(qs_mutex);
+}
+
+static inline void qs_broadcast(void)
+{
+	if (qs_cond)
+		SDL_CondBroadcast(qs_cond);
+}
+
 static uint64_t qs_now_ms(void)
 {
 #ifdef _WIN32
@@ -927,11 +945,11 @@ bool quicksave_service_vm_boundary(void)
 		return false;
 
 	qs_ensure_sync();
-	SDL_LockMutex(qs_mutex);
+	qs_lock();
 	op = atomic_exchange_explicit(&qs_pending_op, QS_OP_NONE, memory_order_acq_rel);
 	vm_irq_clear(VM_IRQ_QUICKSAVE);
 	int slot = qs_req_slot;
-	SDL_UnlockMutex(qs_mutex);
+	qs_unlock();
 
 	if (op == QS_OP_NONE)
 		return false;
@@ -945,7 +963,7 @@ bool quicksave_service_vm_boundary(void)
 		ok = quicksave_load_slot_now(slot, err, sizeof(err));
 	}
 
-	SDL_LockMutex(qs_mutex);
+	qs_lock();
 	qs_req_ok = ok;
 	qs_req_timestamp = ts;
 	snprintf(qs_req_err, sizeof(qs_req_err), "%s", err);
@@ -959,8 +977,8 @@ bool quicksave_service_vm_boundary(void)
 		qs_req_async = false;
 		qs_busy = false;
 	}
-	SDL_CondBroadcast(qs_cond);
-	SDL_UnlockMutex(qs_mutex);
+	qs_broadcast();
+	qs_unlock();
 
 	return (op == QS_OP_LOAD && ok);
 }
@@ -984,13 +1002,17 @@ bool quicksave_enqueue_async(bool is_load, int slot, char *err_buf, size_t err_s
 		return false;
 	}
 	qs_ensure_sync();
+#ifndef __EMSCRIPTEN__
+	/* Single-threaded Emscripten builds compile SDL2 with SDL_THREADS_DISABLED, where
+	 * SDL_CreateCond() returns NULL; async enqueue/poll runs strictly on the main thread. */
 	if (!qs_mutex || !qs_cond) {
 		qs_set_err(err_buf, err_size, "sync_init_failed");
 		return false;
 	}
-	SDL_LockMutex(qs_mutex);
+#endif
+	qs_lock();
 	if (qs_busy) {
-		SDL_UnlockMutex(qs_mutex);
+		qs_unlock();
 		qs_set_err(err_buf, err_size, "busy");
 		return false;
 	}
@@ -1003,15 +1025,17 @@ bool quicksave_enqueue_async(bool is_load, int slot, char *err_buf, size_t err_s
 	qs_req_err[0] = '\0';
 	atomic_store_explicit(&qs_pending_op, is_load ? QS_OP_LOAD : QS_OP_SAVE, memory_order_release);
 	vm_irq_set(VM_IRQ_QUICKSAVE);
-	SDL_UnlockMutex(qs_mutex);
+	qs_unlock();
 	return true;
 }
 
 bool quicksave_take_async_result(bool *ok_out, bool *is_load_out, int *slot_out, char *err_buf, size_t err_size)
 {
+#ifndef __EMSCRIPTEN__
 	if (!qs_mutex)
 		return false;
-	SDL_LockMutex(qs_mutex);
+#endif
+	qs_lock();
 	bool ready = qs_last_async_ready;
 	if (ready) {
 		if (ok_out) *ok_out = qs_last_async_ok;
@@ -1021,18 +1045,20 @@ bool quicksave_take_async_result(bool *ok_out, bool *is_load_out, int *slot_out,
 			snprintf(err_buf, err_size, "%s", qs_last_async_err);
 		qs_last_async_ready = false;
 	}
-	SDL_UnlockMutex(qs_mutex);
+	qs_unlock();
 	return ready;
 }
 
 void quicksave_cancel_pending(void)
 {
+#ifndef __EMSCRIPTEN__
 	if (!qs_mutex || !qs_cond) {
 		atomic_store_explicit(&qs_pending_op, QS_OP_NONE, memory_order_release);
 		vm_irq_clear(VM_IRQ_QUICKSAVE);
 		return;
 	}
-	SDL_LockMutex(qs_mutex);
+#endif
+	qs_lock();
 	atomic_store_explicit(&qs_pending_op, QS_OP_NONE, memory_order_release);
 	vm_irq_clear(VM_IRQ_QUICKSAVE);
 	if (qs_busy && !qs_req_done) {
@@ -1040,12 +1066,17 @@ void quicksave_cancel_pending(void)
 		snprintf(qs_req_err, sizeof(qs_req_err), "%s", "vm_stopped");
 		qs_req_done = true;
 		if (qs_req_async) {
+			qs_last_async_ready = true;
+			qs_last_async_ok = false;
+			qs_last_async_is_load = false;
+			qs_last_async_slot = qs_req_slot;
+			snprintf(qs_last_async_err, sizeof(qs_last_async_err), "%s", "vm_stopped");
 			qs_req_async = false;
 			qs_busy = false;
 		}
-		SDL_CondBroadcast(qs_cond);
+		qs_broadcast();
 	}
-	SDL_UnlockMutex(qs_mutex);
+	qs_unlock();
 }
 
 static char *qs_make_result_json(bool ok, int slot, uint64_t timestamp_ms, const char *err)
@@ -1238,15 +1269,13 @@ char *quicksave_delete_json(int slot)
 		return qs_make_result_json(false, slot, 0, "no_save_dir");
 
 	qs_ensure_sync();
-	if (qs_mutex) {
-		SDL_LockMutex(qs_mutex);
-		if (qs_busy) {
-			SDL_UnlockMutex(qs_mutex);
-			return qs_make_result_json(false, slot, 0, "busy");
-		}
-		qs_busy = true;
-		SDL_UnlockMutex(qs_mutex);
+	qs_lock();
+	if (qs_busy) {
+		qs_unlock();
+		return qs_make_result_json(false, slot, 0, "busy");
 	}
+	qs_busy = true;
+	qs_unlock();
 
 	char *state_path = qs_slot_path(slot, ".ahqs");
 	char *thumb_path = qs_slot_path(slot, ".png");
@@ -1268,11 +1297,9 @@ char *quicksave_delete_json(int slot)
 	free(thumb_path);
 	free(meta_path);
 
-	if (qs_mutex) {
-		SDL_LockMutex(qs_mutex);
-		qs_busy = false;
-		SDL_UnlockMutex(qs_mutex);
-	}
+	qs_lock();
+	qs_busy = false;
+	qs_unlock();
 
 #ifdef __EMSCRIPTEN__
 	if (ok) {

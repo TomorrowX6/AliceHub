@@ -280,6 +280,8 @@ int main(void) {
 
         qs_c = (REPO_ROOT / "xsystem4/src/quicksave.c").read_text(encoding="utf-8")
         self.assertIn("globalThis.alicehubSyncFS", qs_c)
+        self.assertIn("SDL_THREADS_DISABLED", qs_c)
+        self.assertIn("static inline void qs_lock(void)", qs_c)
 
         video_c = (REPO_ROOT / "xsystem4/src/video.c").read_text(encoding="utf-8")
         self.assertIn("viewport[2] >= source->w && viewport[3] >= source->h", video_c)
