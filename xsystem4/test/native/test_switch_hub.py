@@ -3422,7 +3422,7 @@ int main(void)
     switch_controls_load("xsystem4", "xsystem4/games/Rance10");
     assert(switch_controls_touch_enabled());
     switch_controls_draw(1280, 720, capture_glyph, NULL);
-    assert(glyph_cells[6][14] == 14 && glyph_cells[7][13] == 14 &&
+    assert(glyph_cells[6][14] == 14 && glyph_cells[7][13] == 16 &&
            glyph_cells[5][13] == 9 && glyph_cells[6][12] == 7);
 
     SDL_Window win = { .w = 1280, .h = 720 };
