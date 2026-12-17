@@ -668,8 +668,17 @@ static int s35_effective_line_increment(void) {
 	return inc;
 }
 
+// Height actually occupied by one line: the scaled request size or the font's
+// deepest glyph extent if that is larger. Scaling only the font size while using
+// the requested size as the line height made the next line overlap the previous
+// glyphs with fonts whose ascent + descent exceed the nominal size.
+static int s35_effective_line_height(void) {
+	FontSpec spec = { nact->ags.font_type, nact->ags.font_weight, s35_effective_msg_font_size() };
+	return font_line_height(spec);
+}
+
 static void s35_advance_cursor_line(void) {
-	int fs = s35_effective_msg_font_size();
+	int fs = s35_effective_line_height();
 	int li = s35_effective_line_increment();
 	msgcur.x  = msg.win->x;
 	msgcur.y += (fs + li);
@@ -945,7 +954,7 @@ void msg_flushInjectParagraph(bool next_is_a) {
 				if ((Uint32)(SDL_GetTicks() - join_start) >= 20U) {
 					event_drain_stale_input_after_wait();
 				}
-				int eff_fs = s35_effective_msg_font_size();
+				int eff_fs = s35_effective_line_height();
 				int eff_li = s35_effective_line_increment();
 				bool fits_single_page = !nextLineIsAfterKaigyou && msg.win &&
 				    msg.win->width > 0 && msg.win->height > 0 &&
@@ -1155,7 +1164,7 @@ void msg_nextLine() {
 #ifdef __ANDROID__
 	bool script_overflow = false;
 	if (s35_para_buf.active) {
-		int eff_fs = s35_effective_msg_font_size();
+		int eff_fs = s35_effective_line_height();
 		int eff_li = s35_effective_line_increment();
 		int next_y = s35_para_buf.script_cursor_y + (eff_fs + eff_li);
 		bool overflows = (next_y + eff_fs) > (msg.win->y + msg.win->height);

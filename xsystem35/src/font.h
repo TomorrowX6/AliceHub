@@ -78,6 +78,9 @@ extern void font_measure_text(FontSpec spec, const char *str_utf8, int len, bool
 // Rows by which a rendered surface extends above the character cell. Subtract
 // it from a Y coordinate that denotes the cell top before blitting.
 extern int font_cell_overhang(FontSpec spec);
+// Vertical extent (from the cell top position) needed by a line of this font, so the
+// next line is advanced past the deepest glyph instead of only the requested size.
+extern int font_line_height(FontSpec spec);
 extern CacheStats font_get_cache_stats(void);
 
 #ifdef __EMSCRIPTEN__

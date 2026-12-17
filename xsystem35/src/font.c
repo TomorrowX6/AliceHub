@@ -756,6 +756,14 @@ int font_cell_overhang(FontSpec spec) {
 		return 0;
 	return font.ascent - cell_ascent(&font);
 }
+int font_line_height(FontSpec spec) {
+	Font font;
+	if (!font_select(spec, &font))
+		return spec.size;
+	int overhang = font.ascent - cell_ascent(&font);
+	int extent = font.height - overhang;
+	return extent > spec.size ? extent : spec.size;
+}
 
 static bool load_glyph(FontSpec spec, FT_Face face, int code) {
 	if (FT_Load_Char(face, code, FT_LOAD_DEFAULT))
