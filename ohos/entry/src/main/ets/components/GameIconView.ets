@@ -7,7 +7,7 @@ export struct GameIconView {
   @Prop @Watch('onIconFileChange') iconFile: string = '';
   @Prop title: string = '';
   @Prop accentColor: string = '#3F51B5';
-  @Prop borderColor: string = '#3F51B5';
+  @Prop frameBorderColor: string = '#3F51B5';
   @Prop iconSize: number = 56;
   @Prop cornerRadius: number = 14;
   @Prop isDark: boolean = false;

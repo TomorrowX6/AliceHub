@@ -388,7 +388,7 @@ struct SettingsPage {
               ForEach(LANGUAGE_OPTIONS, (opt: LanguageOption) => {
                 Text(opt.label)
                   .fontSize(13)
-                  .fontWeight(this.settings.language === opt.key ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.settings.language === opt.key ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.settings.language === opt.key ? this.palette().onAccent : this.palette().textSecondary)
                   .backgroundColor(this.settings.language === opt.key ? this.palette().accent : this.palette().surfaceVariant)
                   .padding({ left: 12, right: 12, top: 7, bottom: 7 })

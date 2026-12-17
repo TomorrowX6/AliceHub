@@ -196,7 +196,7 @@ export async function downloadFileToPath(
     );
     let fileClosed: boolean = false;
     let written: number = 0;
-    let writeError: Error | null = null;
+    let writeErrorMsg: string = '';
     let lastEmitMs: number = 0;
 
     const closeOut = (): void => {
@@ -223,11 +223,11 @@ export async function downloadFileToPath(
 
     try {
       req.on('dataReceive', (chunk: ArrayBuffer) => {
-        if (writeError !== null) {
+        if (writeErrorMsg.length > 0) {
           return;
         }
         if (cancelToken !== undefined && cancelToken.isCancelled()) {
-          writeError = new Error('操作已取消');
+          writeErrorMsg = '操作已取消';
           return;
         }
         if (chunk.byteLength > 0) {
@@ -244,7 +244,7 @@ export async function downloadFileToPath(
               }
             }
           } catch (ioErr) {
-            writeError = ioErr instanceof Error ? ioErr : new Error(String(ioErr));
+            writeErrorMsg = ioErr instanceof Error ? ioErr.message : String(ioErr);
           }
         }
       });
@@ -266,8 +266,8 @@ export async function downloadFileToPath(
         removeRecursiveSync(partPath);
         throw new Error('操作已取消');
       }
-      if (writeError !== null) {
-        throw writeError;
+      if (writeErrorMsg.length > 0) {
+        throw new Error(writeErrorMsg);
       }
       if (statusCode !== 200) {
         if (isRetryableStatus(statusCode) && attempt + 1 < maxAttempts) {

@@ -9,6 +9,7 @@ import {
   InstalledModInfo,
   InstalledUncensoredInfo,
   ModReleaseEntry,
+  TransferProgress,
   TransferProgressCallback,
   UncensoredPatchManifest
 } from '../model/Types';
@@ -291,7 +292,7 @@ export class ModAndPatchService {
       return [release];
     }
 
-    const currentMod: InstalledModInfo | null = this.getInstalledMod(installed.dirPath);
+    const currentMod: InstalledModInfo | null = this.readInstalledMod(installed.dirPath);
     const hasMatchingBase: boolean = currentMod !== null &&
       ((release.baseFileId > 0 && currentMod.baseFileId === release.baseFileId) ||
        (release.baseFileId <= 0 && release.baseVersion.length > 0 && currentMod.baseVersion === release.baseVersion));

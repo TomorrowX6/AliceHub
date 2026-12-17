@@ -192,7 +192,7 @@ struct Index {
           iconFile: item.iconFile,
           title: item.title,
           accentColor: item.accentColor,
-          borderColor: item.borderColor,
+          frameBorderColor: item.borderColor,
           iconSize: 52,
           cornerRadius: 13,
           isDark: this.palette().isDark
@@ -250,7 +250,7 @@ struct Index {
 
       Text(item.title)
         .fontSize(14)
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.palette().textPrimary)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -394,7 +394,7 @@ struct Index {
               ForEach(SORT_OPTIONS, (opt: SortOption) => {
                 Text(opt.label)
                   .fontSize(12)
-                  .fontWeight(this.activeSort === opt.key ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.activeSort === opt.key ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.activeSort === opt.key ? this.palette().onAccent : this.palette().textSecondary)
                   .backgroundColor(this.activeSort === opt.key ? this.palette().accent : this.palette().surfaceVariant)
                   .padding({ left: 12, right: 12, top: 6, bottom: 6 })
@@ -420,7 +420,7 @@ struct Index {
             ForEach(FILTER_OPTIONS, (opt: FilterOption) => {
               Text(opt.label)
                 .fontSize(13)
-                .fontWeight(this.activeFilter === opt.key ? FontWeight.SemiBold : FontWeight.Normal)
+                .fontWeight(this.activeFilter === opt.key ? FontWeight.Medium : FontWeight.Normal)
                 .fontColor(this.activeFilter === opt.key ? this.palette().onAccent : this.palette().textSecondary)
                 .backgroundColor(this.activeFilter === opt.key ? this.palette().accent : this.palette().surfaceVariant)
                 .padding({ left: 14, right: 14, top: 7, bottom: 7 })

@@ -27,7 +27,7 @@ export default class EntryAbility extends UIAbility {
         this,
         abilityAccessCtrl.createAtManager(),
         i18n.System,
-        pointer,
+        pointer.setPointerVisibleSync,
         inputMethod.getController(),
         false
       );

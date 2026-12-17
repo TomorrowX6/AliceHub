@@ -337,6 +337,10 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         build_sh = (OHOS_DIR / "build-native.sh").read_text(encoding="utf-8")
         self.assertNotIn("grep -q", build_sh)
 
+        for ets in ETS_DIR.rglob("*.ets"):
+            src = ets.read_text(encoding="utf-8")
+            self.assertNotIn("FontWeight.SemiBold", src, f"{ets.name} uses unsupported FontWeight.SemiBold")
+
 
 class OhosCiReleaseWebsiteTests(unittest.TestCase):
     def test_release_assets_and_notes_include_ohos_hap(self) -> None:

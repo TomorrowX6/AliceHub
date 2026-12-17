@@ -6,7 +6,7 @@ export const provideArkTSObjects: (
   ability: UIAbility,
   atManager: abilityAccessCtrl.AtManager,
   i18nSystem: object,
-  pointerModule: object,
+  setPointerVisibleSync: (visible: boolean) => void,
   imeController: inputMethod.InputMethodController,
   takeOverAbility?: boolean
 ) => void;

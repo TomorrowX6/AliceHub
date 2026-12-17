@@ -766,7 +766,7 @@ struct GameDetailPage {
                 iconFile: this.catalog !== null ? this.catalog.iconFile : '',
                 title: this.displayTitle(),
                 accentColor: this.catalog !== null ? this.catalog.accentColor : '#3F51B5',
-                borderColor: this.catalog !== null ? this.catalog.borderColor : '#3F51B5',
+                frameBorderColor: this.catalog !== null ? this.catalog.borderColor : '#3F51B5',
                 iconSize: 76,
                 cornerRadius: 18,
                 isDark: this.palette().isDark
@@ -886,7 +886,7 @@ struct GameDetailPage {
               Row() {
                 Text(this.busyTitle)
                   .fontSize(15)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette().textPrimary)
                   .layoutWeight(1)
                 Text(this.busyPercent.toString() + '%')
@@ -1055,7 +1055,7 @@ struct GameDetailPage {
                       Row() {
                         Text(rel.version)
                           .fontSize(14)
-                          .fontWeight(FontWeight.SemiBold)
+                          .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette().textPrimary)
                           .layoutWeight(1)
 
@@ -1291,7 +1291,7 @@ struct GameDetailPage {
               ForEach(UPSCALER_MODES, (mode: UpscalerMode) => {
                 Text(upscalerLabel(mode))
                   .fontSize(12)
-                  .fontWeight(this.gameSettings.upscaler.mode === mode ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.gameSettings.upscaler.mode === mode ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.gameSettings.upscaler.mode === mode ? this.palette().onAccent : this.palette().textSecondary)
                   .backgroundColor(this.gameSettings.upscaler.mode === mode ? this.palette().accent : this.palette().surfaceVariant)
                   .padding({ left: 11, right: 11, top: 6, bottom: 6 })
@@ -1412,7 +1412,7 @@ struct GameDetailPage {
               ForEach(TEXT_ENCODINGS, (enc: TextEncoding) => {
                 Text(encodingLabel(enc))
                   .fontSize(12)
-                  .fontWeight(this.gameSettings.encoding === enc ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.gameSettings.encoding === enc ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.gameSettings.encoding === enc ? this.palette().onAccent : this.palette().textSecondary)
                   .backgroundColor(this.gameSettings.encoding === enc ? this.palette().accent : this.palette().surfaceVariant)
                   .padding({ left: 11, right: 11, top: 6, bottom: 6 })
@@ -1448,7 +1448,7 @@ struct GameDetailPage {
             Flex({ wrap: FlexWrap.Wrap }) {
               Text('默认鸿蒙黑体')
                 .fontSize(12)
-                .fontWeight(this.gameSettings.fontPath.length === 0 ? FontWeight.SemiBold : FontWeight.Normal)
+                .fontWeight(this.gameSettings.fontPath.length === 0 ? FontWeight.Medium : FontWeight.Normal)
                 .fontColor(this.gameSettings.fontPath.length === 0 ? this.palette().onAccent : this.palette().textSecondary)
                 .backgroundColor(this.gameSettings.fontPath.length === 0 ? this.palette().accent : this.palette().surfaceVariant)
                 .padding({ left: 11, right: 11, top: 6, bottom: 6 })
@@ -1464,7 +1464,7 @@ struct GameDetailPage {
               ForEach(this.customFonts, (font: FontFileEntry) => {
                 Text(font.name)
                   .fontSize(12)
-                  .fontWeight(this.gameSettings.fontPath === font.path ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.gameSettings.fontPath === font.path ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.gameSettings.fontPath === font.path ? this.palette().onAccent : this.palette().textSecondary)
                   .backgroundColor(this.gameSettings.fontPath === font.path ? this.palette().accent : this.palette().surfaceVariant)
                   .padding({ left: 11, right: 11, top: 6, bottom: 6 })
