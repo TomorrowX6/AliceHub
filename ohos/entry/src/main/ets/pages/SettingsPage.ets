@@ -1,0 +1,1407 @@
+import { promptAction, router } from '@kit.ArkUI';
+import {
+  ALICEHUB_REPO_URL,
+  AppLanguage,
+  CatalogFilter,
+  catalogFilterLabel,
+  CatalogSort,
+  catalogSortLabel,
+  cloneGlobalSettings,
+  ColorPaletteKey,
+  createDefaultGlobalSettings,
+  GlobalSettings,
+  ThemeMode,
+  themeModeLabel,
+  UpdateCheckResult,
+  UpdateReleaseInfo
+} from '../model/Types';
+import {
+  ALL_PALETTE_KEYS,
+  colorPaletteLabel,
+  colorPaletteShortLabel,
+  formatBytes,
+  getPaletteSwatchColors,
+  PaletteSwatchColors,
+  resolveActivePalette,
+  ThemePalette
+} from '../model/Theme';
+import { SettingsService } from '../services/SettingsService';
+import { GameStorageService } from '../services/GameStorageService';
+import { AiTranslateService } from '../services/AiTranslateService';
+import { UpdateCheckService } from '../services/UpdateCheckService';
+import { OfficialStoreService } from '../services/OfficialStoreService';
+import { DisclaimerDialog } from '../components/DisclaimerDialog';
+import {
+  ActionRowItem,
+  CardDivider,
+  CustomPaletteDialog,
+  SectionHeader,
+  ToggleRowItem,
+  TonalIconBox,
+  TouchGuideDialog,
+  TriTonePaletteSwatch
+} from '../components/AndroidUiKit';
+import { AiTranslateSheet } from '../components/AiTranslateSheet';
+
+interface ThemeModeOption {
+  key: ThemeMode;
+  label: string;
+}
+
+interface LanguageOption {
+  key: AppLanguage;
+  label: string;
+}
+
+interface SortOption {
+  key: CatalogSort;
+  label: string;
+}
+
+interface FilterOption {
+  key: CatalogFilter;
+  label: string;
+}
+
+const THEME_MODE_OPTIONS: ThemeModeOption[] = [
+  { key: 'auto', label: '跟随系统' },
+  { key: 'light', label: '浅色' },
+  { key: 'dark', label: '深色' }
+];
+
+const LANGUAGE_OPTIONS: LanguageOption[] = [
+  { key: 'system', label: '跟随系统' },
+  { key: 'zh', label: '简体中文' },
+  { key: 'en', label: 'English' },
+  { key: 'ja', label: '日本語' }
+];
+
+const SORT_OPTIONS: SortOption[] = [
+  { key: 'default', label: '官方顺序' },
+  { key: 'name', label: '按名称' },
+  { key: 'releaseDate', label: '按发售日期' },
+  { key: 'recent', label: '按最近游玩' }
+];
+
+const FILTER_OPTIONS: FilterOption[] = [
+  { key: 'all', label: '全部' },
+  { key: 'favorite', label: '收藏' },
+  { key: 'installed', label: '已安装' },
+  { key: 'xsystem4', label: 'System 4' },
+  { key: 'xsystem35', label: 'System 3.5' },
+  { key: 'system3', label: 'System 1–3' }
+];
+
+const CONCURRENCY_QUICK_OPTIONS: number[] = [2, 4, 8, 12, 16];
+
+const OPEN_SOURCE_LICENSES_TEXT: string =
+  'AliceHub HarmonyOS NEXT 版基于以下开源项目构建：\n\n' +
+  '• xsystem4 — GNU General Public License v2.0+\n' +
+  '• xsystem35 — GNU General Public License v2.0+\n' +
+  '• system3-sdl2 — MIT License\n' +
+  '• SDL3 (OpenHarmony Port) — zlib License\n' +
+  '• libarchive — BSD 2-Clause License\n' +
+  '• FreeType / HarfBuzz / libwebp / libpng / libjpeg-turbo / zlib — 各自开源协议\n\n' +
+  '完整开源源码与第三方许可证文本请访问项目 GitHub 仓库。';
+
+const HARMONYOS_INSTALL_GUIDE_TEXT: string =
+  'HarmonyOS NEXT 自签名与开发者模式安装说明：\n\n' +
+  '1. 开启开发者模式：在手机「设置 → 关于本机」连续点击软件版本 7 次，然后在「设置 → 系统 → 开发者选项」中开启「USB 调试」。\n' +
+  '2. 使用 DevEco Studio 自动签名：导入 ohos 目录，登录华为开发者账号，在 File → Project Structure → Signing Configs 勾选「Automatically generate signature」。\n' +
+  '3. 命令行签名安装：使用官方签名工具对未签名 HAP (entry-default-unsigned.hap) 完成调试签名后，连接电脑执行：\n' +
+  '   hdc install entry-default-signed.hap\n' +
+  '4. 游戏导入路径：应用沙箱位于应用私有目录，可直接通过首页右下角「+」使用系统文件选择器导入 ZIP/7z/RAR/ISO 或本地目录。';
+
+@Entry
+@Component
+struct SettingsPage {
+  @StorageProp('alicehub_color_mode') colorMode: number = 0;
+  @StorageProp('alicehub_theme_mode') themeMode: string = 'auto';
+  @StorageProp('alicehub_color_palette') colorPalette: string = 'indigo';
+  @StorageProp('alicehub_custom_palette_color') customPaletteColor: string = '#D84374';
+  @StorageProp('alicehub_settings_rev') settingsRev: number = 0;
+
+  @State private settings: GlobalSettings = createDefaultGlobalSettings();
+  @State private gamesSizeBytes: number = 0;
+  @State private savesSizeBytes: number = 0;
+  @State private cacheSizeBytes: number = 0;
+
+  @State private checkingUpdate: boolean = false;
+  @State private updateDialogTitle: string = '';
+  @State private updateDialogSummary: string = '';
+  @State private latestRelease: UpdateReleaseInfo | null = null;
+  @State private showUpdateDialog: boolean = false;
+
+  @State private activePicker: string = '';
+  @State private concurrencyDraft: number = 8;
+  @State private showAiSheet: boolean = false;
+  @State private showLicensesDialog: boolean = false;
+  @State private showAboutDialog: boolean = false;
+
+  private disclaimerController: CustomDialogController | null = null;
+  private customPaletteController: CustomDialogController | null = null;
+  private touchGuideController: CustomDialogController | null = null;
+
+  private palette(): ThemePalette {
+    return resolveActivePalette(
+      this.colorMode,
+      this.themeMode,
+      this.colorPalette,
+      this.customPaletteColor
+    );
+  }
+
+  aboutToAppear(): void {
+    this.reloadData();
+  }
+
+  onPageShow(): void {
+    this.reloadData();
+  }
+
+  onBackPress(): boolean {
+    if (this.showAiSheet) {
+      this.showAiSheet = false;
+      this.reloadData();
+      return true;
+    }
+    if (this.activePicker.length > 0) {
+      this.activePicker = '';
+      return true;
+    }
+    if (this.showUpdateDialog) {
+      this.showUpdateDialog = false;
+      return true;
+    }
+    if (this.showLicensesDialog) {
+      this.showLicensesDialog = false;
+      return true;
+    }
+    if (this.showAboutDialog) {
+      this.showAboutDialog = false;
+      return true;
+    }
+    return false;
+  }
+
+  private reloadData(): void {
+    SettingsService.getInstance().ensureInit();
+    this.settings = SettingsService.getInstance().getGlobalSettings();
+    this.concurrencyDraft = this.settings.downloadConcurrency;
+    this.refreshStorageStats();
+  }
+
+  private refreshStorageStats(): void {
+    try {
+      this.gamesSizeBytes = GameStorageService.getInstance().getTotalGamesSizeBytes();
+      this.savesSizeBytes = GameStorageService.getInstance().getTotalSavesSizeBytes();
+    } catch (_e) {
+      this.gamesSizeBytes = 0;
+      this.savesSizeBytes = 0;
+    }
+    this.cacheSizeBytes = SettingsService.getInstance().getCacheSizeBytes();
+  }
+
+  private saveSettings(next: GlobalSettings, showToast: boolean = false): void {
+    this.settings = cloneGlobalSettings(next);
+    SettingsService.getInstance().saveGlobalSettings(this.settings);
+    if (showToast) {
+      promptAction.showToast({ message: '设置已保存' });
+    }
+  }
+
+  private languageLabel(lang: AppLanguage): string {
+    for (let i = 0; i < LANGUAGE_OPTIONS.length; i++) {
+      if (LANGUAGE_OPTIONS[i].key === lang) {
+        return LANGUAGE_OPTIONS[i].label;
+      }
+    }
+    return '跟随系统';
+  }
+
+  private swatchColorsFor(key: ColorPaletteKey): PaletteSwatchColors {
+    return getPaletteSwatchColors(key, this.palette().isDark, this.settings.customPaletteColor);
+  }
+
+  private openCustomPaletteDialog(): void {
+    this.customPaletteController = new CustomDialogController({
+      builder: CustomPaletteDialog({
+        colorMode: this.colorMode,
+        initialSeedHex: this.settings.customPaletteColor,
+        onApplyColor: (seedHex: string) => {
+          const next: GlobalSettings = cloneGlobalSettings(this.settings);
+          next.colorPalette = 'custom';
+          next.customPaletteColor = seedHex;
+          this.saveSettings(next, true);
+        }
+      }),
+      autoCancel: true,
+      customStyle: true
+    });
+    this.customPaletteController.open();
+  }
+
+  private handleSelectPalette(key: ColorPaletteKey): void {
+    if (key === 'custom') {
+      this.openCustomPaletteDialog();
+      return;
+    }
+    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+    next.colorPalette = key;
+    this.saveSettings(next, false);
+  }
+
+  private handleOnlineInstallToggle(nextChecked: boolean): void {
+    if (nextChecked) {
+      this.disclaimerController = new CustomDialogController({
+        builder: DisclaimerDialog({
+          colorMode: this.colorMode,
+          onAgree: () => {
+            const next: GlobalSettings = cloneGlobalSettings(this.settings);
+            next.onlineInstallEnabled = true;
+            next.onlineDisclaimerAgreed = true;
+            this.saveSettings(next, true);
+          },
+          onCancel: () => {
+            // Keep disabled
+          }
+        }),
+        autoCancel: true,
+        customStyle: true
+      });
+      this.disclaimerController.open();
+      return;
+    }
+    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+    next.onlineInstallEnabled = false;
+    next.onlineDisclaimerAgreed = false;
+    this.saveSettings(next, false);
+  }
+
+  private handleCheckUpdates(): void {
+    if (this.checkingUpdate) {
+      return;
+    }
+    this.checkingUpdate = true;
+    this.latestRelease = null;
+
+    UpdateCheckService.getInstance().checkLatestRelease()
+      .then((res: UpdateCheckResult) => {
+        this.checkingUpdate = false;
+        this.latestRelease = res.release;
+        if (res.status === 'update_available' && res.release !== null) {
+          this.updateDialogTitle = '发现新版本 ' + res.release.tag;
+          this.updateDialogSummary = (res.release.publishedAt.length > 0 ? '发布时间: ' + res.release.publishedAt + '\n\n' : '') +
+            (res.release.notes.length > 0 ? res.release.notes : '请前往 GitHub Releases 页面下载最新版本。');
+          this.showUpdateDialog = true;
+        } else if (res.status === 'up_to_date') {
+          this.updateDialogTitle = '当前已是最新版本';
+          this.updateDialogSummary = '当前安装版本 ' + UpdateCheckService.getInstance().getBuildInfo().versionName +
+            (res.release !== null && res.release.notes.length > 0 ? '\n\n最新发行说明：\n' + res.release.notes : '');
+          this.showUpdateDialog = true;
+        } else {
+          promptAction.showToast({
+            message: res.errorMessage.length > 0 ? res.errorMessage : '检查更新失败'
+          });
+        }
+      })
+      .catch((err: Error) => {
+        this.checkingUpdate = false;
+        promptAction.showToast({ message: '检查更新失败: ' + err.message });
+      });
+  }
+
+  private confirmClearCache(): void {
+    promptAction.showDialog({
+      title: '清理缓存',
+      message: '将清理临时下载缓存 (' + formatBytes(this.cacheSizeBytes) + ') 及 AI 翻译内存缓存，不会删除已安装游戏与本地存档。',
+      buttons: [
+        { text: '取消', color: '#727B8E' },
+        { text: '立即清理', color: this.palette().accent }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        SettingsService.getInstance().clearCache();
+        AiTranslateService.getInstance().clearCache();
+        this.refreshStorageStats();
+        promptAction.showToast({ message: '缓存已清理' });
+      }
+    }).catch((_e: Error) => {
+      // Cancelled
+    });
+  }
+
+  private openTouchGuide(): void {
+    this.touchGuideController = new CustomDialogController({
+      builder: TouchGuideDialog({
+        colorMode: this.colorMode,
+        initialEngine: 'xsystem4',
+        accentHex: ''
+      }),
+      autoCancel: true,
+      customStyle: true
+    });
+    this.touchGuideController.open();
+  }
+
+  private openUrl(url: string): void {
+    OfficialStoreService.getInstance().openExternalUrl(url).catch((err: Error) => {
+      promptAction.showToast({ message: '打开链接失败: ' + err.message });
+    });
+  }
+
+  private aiSummaryValue(): string {
+    const m: string = this.settings.aiModel.trim();
+    return m.length > 0 ? m : '未配置';
+  }
+
+  private storageSubtitleText(): string {
+    return '游戏 ' + formatBytes(this.gamesSizeBytes) + ' · 存档 ' + formatBytes(this.savesSizeBytes);
+  }
+
+  private currentVersionValue(): string {
+    if (this.checkingUpdate) {
+      return '检查中…';
+    }
+    return UpdateCheckService.getInstance().getBuildInfo().versionName;
+  }
+
+  private currentCommitValue(): string {
+    return UpdateCheckService.getInstance().getBuildInfo().commit;
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        // Flat Top App Bar
+        Row({ space: 6 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Image($r('app.media.ic_arrow_back'))
+              .width(22)
+              .height(22)
+              .objectFit(ImageFit.Contain)
+              .fillColor(this.palette().textPrimary)
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .onClick(() => {
+            router.back();
+          })
+
+          Text('应用设置')
+            .fontSize(20)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette().textPrimary)
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 8, right: 16 })
+        .backgroundColor(this.palette().background)
+        .alignItems(VerticalAlign.Center)
+
+        Scroll() {
+          Column() {
+            // Section 1: 外观与显示
+            SectionHeader({
+              headerTitle: '外观与显示',
+              topSpacing: 6,
+              palette: this.palette()
+            })
+
+            Column() {
+              ActionRowItem({
+                iconRes: $r('app.media.ic_theme'),
+                rowTitle: '主题模式',
+                rowValue: themeModeLabel(this.settings.themeMode),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.activePicker = 'theme';
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              // Palette row + inline horizontal TriTonePaletteSwatch strip
+              Column() {
+                ActionRowItem({
+                  iconRes: $r('app.media.ic_palette'),
+                  rowTitle: '主题配色',
+                  rowValue: colorPaletteLabel(this.settings.colorPalette, this.settings.customPaletteColor),
+                  valueBadgeTone: 'primary',
+                  palette: this.palette(),
+                  onRowClick: () => {
+                    this.openCustomPaletteDialog();
+                  }
+                })
+
+                Scroll() {
+                  Row({ space: 4 }) {
+                    ForEach(ALL_PALETTE_KEYS, (pKey: ColorPaletteKey) => {
+                      TriTonePaletteSwatch({
+                        swatchPrimary: this.swatchColorsFor(pKey).primary,
+                        swatchOnPrimary: this.swatchColorsFor(pKey).onPrimary,
+                        swatchTonal: this.swatchColorsFor(pKey).tonalBg,
+                        swatchCanvas: this.swatchColorsFor(pKey).canvasBg,
+                        swatchLabel: colorPaletteShortLabel(pKey),
+                        isSelected: this.settings.colorPalette === pKey,
+                        swatchSize: 46,
+                        tileWidth: 62,
+                        palette: this.palette(),
+                        onSwatchTap: () => {
+                          this.handleSelectPalette(pKey);
+                        }
+                      })
+                    }, (pKey: ColorPaletteKey) => pKey + '_' + this.settings.customPaletteColor + '_' + (this.palette().isDark ? 'd' : 'l'))
+                  }
+                  .padding({ left: 12, right: 12, top: 2, bottom: 12 })
+                  .alignItems(VerticalAlign.Center)
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
+              }
+              .width('100%')
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_language'),
+                rowTitle: '界面语言',
+                rowValue: this.languageLabel(this.settings.language),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.activePicker = 'language';
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_sort'),
+                rowTitle: '默认游戏排序',
+                rowValue: catalogSortLabel(this.settings.defaultSort),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.activePicker = 'sort';
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_home'),
+                rowTitle: '默认首页筛选',
+                rowValue: catalogFilterLabel(this.settings.defaultHomeFilter),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.activePicker = 'filter';
+                }
+              })
+            }
+            .width('100%')
+            .borderRadius(20)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            // Section 2: 下载与存储
+            SectionHeader({
+              headerTitle: '下载与存储',
+              topSpacing: 16,
+              palette: this.palette()
+            })
+
+            Column() {
+              ToggleRowItem({
+                iconRes: $r('app.media.ic_cloud_download'),
+                rowTitle: '在线安装',
+                rowSubtitle: this.settings.onlineInstallEnabled ? '已同意免责声明并启用在线通道' : '开启前需先阅读并同意免责声明',
+                isChecked: this.settings.onlineInstallEnabled,
+                palette: this.palette(),
+                onToggleChange: (checked: boolean) => {
+                  this.handleOnlineInstallToggle(checked);
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ToggleRowItem({
+                iconRes: $r('app.media.ic_refresh'),
+                rowTitle: '启动时自动检查更新',
+                rowSubtitle: '后台检查 GitHub 是否有新版本发布',
+                isChecked: this.settings.autoCheckUpdates,
+                palette: this.palette(),
+                onToggleChange: (checked: boolean) => {
+                  const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                  next.autoCheckUpdates = checked;
+                  this.saveSettings(next, false);
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_download'),
+                rowTitle: '立即检查更新',
+                rowValue: this.currentVersionValue(),
+                rowEnabled: !this.checkingUpdate,
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.handleCheckUpdates();
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_download_concurrency'),
+                rowTitle: '下载并发数',
+                rowValue: this.settings.downloadConcurrency.toString() + ' 线程',
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.concurrencyDraft = this.settings.downloadConcurrency;
+                  this.activePicker = 'concurrency';
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_language'),
+                rowTitle: 'AI 机器翻译配置',
+                rowValue: this.aiSummaryValue(),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.showAiSheet = true;
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_clear_cache'),
+                rowTitle: '清理缓存',
+                rowSubtitle: this.storageSubtitleText(),
+                rowValue: formatBytes(this.cacheSizeBytes),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.confirmClearCache();
+                }
+              })
+            }
+            .width('100%')
+            .borderRadius(20)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            // Section 3: 操控与显示
+            SectionHeader({
+              headerTitle: '操控与显示',
+              topSpacing: 16,
+              palette: this.palette()
+            })
+
+            Column() {
+              ToggleRowItem({
+                iconRes: $r('app.media.ic_upscale'),
+                rowTitle: '优先高刷新率渲染',
+                rowSubtitle: '在 90Hz / 120Hz 鸿蒙设备上尽量启用高帧率输出',
+                isChecked: this.settings.highRefreshRate,
+                palette: this.palette(),
+                onToggleChange: (checked: boolean) => {
+                  const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                  next.highRefreshRate = checked;
+                  this.saveSettings(next, false);
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_touch_guide'),
+                rowTitle: '触屏操作说明',
+                rowSubtitle: '查看 System 4 / 3.5 / 1–3 多指触屏手势指南',
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.openTouchGuide();
+                }
+              })
+            }
+            .width('100%')
+            .borderRadius(20)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            // Section 4: 诊断与关于
+            SectionHeader({
+              headerTitle: '诊断与关于',
+              topSpacing: 16,
+              palette: this.palette()
+            })
+
+            Column() {
+              ActionRowItem({
+                iconRes: $r('app.media.ic_licenses'),
+                rowTitle: '开源许可',
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.showLicensesDialog = true;
+                }
+              })
+
+              CardDivider({ palette: this.palette() })
+
+              ActionRowItem({
+                iconRes: $r('app.media.ic_info'),
+                rowTitle: '关于 AliceHub',
+                rowValue: this.currentCommitValue(),
+                palette: this.palette(),
+                onRowClick: () => {
+                  this.showAboutDialog = true;
+                }
+              })
+            }
+            .width('100%')
+            .borderRadius(20)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+          }
+          .padding({ left: 16, right: 16, top: 2, bottom: 32 })
+          .width('100%')
+        }
+        .layoutWeight(1)
+        .width('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette().background)
+
+      // Radio Picker Dialogs (Theme Mode / Language / Default Sort / Default Home Filter / Download Concurrency)
+      if (this.activePicker === 'theme') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.activePicker = '';
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_theme'), palette: this.palette() })
+              Text('主题模式')
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette().textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column() {
+              ForEach(THEME_MODE_OPTIONS, (opt: ThemeModeOption, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    CardDivider({ palette: this.palette(), insetHorizontal: 16 })
+                  }
+                  Row() {
+                    Text(opt.label)
+                      .fontSize(15)
+                      .fontWeight(this.settings.themeMode === opt.key ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.settings.themeMode === opt.key ? this.palette().accent : this.palette().textPrimary)
+                      .layoutWeight(1)
+                    if (this.settings.themeMode === opt.key) {
+                      Image($r('app.media.ic_check'))
+                        .width(20)
+                        .height(20)
+                        .objectFit(ImageFit.Contain)
+                        .fillColor(this.palette().accent)
+                    }
+                  }
+                  .width('100%')
+                  .constraintSize({ minHeight: 54 })
+                  .padding({ left: 16, right: 16 })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick(() => {
+                    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                    next.themeMode = opt.key;
+                    this.saveSettings(next, false);
+                    this.activePicker = '';
+                  })
+                }
+                .width('100%')
+              }, (opt: ThemeModeOption) => opt.key)
+            }
+            .width('100%')
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            Button('取消')
+              .width('100%')
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().textPrimary)
+              .backgroundColor(this.palette().btnTonal)
+              .borderRadius(14)
+              .onClick(() => {
+                this.activePicker = '';
+              })
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 440 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.activePicker === 'language') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.activePicker = '';
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_language'), palette: this.palette() })
+              Text('界面语言')
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette().textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column() {
+              ForEach(LANGUAGE_OPTIONS, (opt: LanguageOption, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    CardDivider({ palette: this.palette(), insetHorizontal: 16 })
+                  }
+                  Row() {
+                    Text(opt.label)
+                      .fontSize(15)
+                      .fontWeight(this.settings.language === opt.key ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.settings.language === opt.key ? this.palette().accent : this.palette().textPrimary)
+                      .layoutWeight(1)
+                    if (this.settings.language === opt.key) {
+                      Image($r('app.media.ic_check'))
+                        .width(20)
+                        .height(20)
+                        .objectFit(ImageFit.Contain)
+                        .fillColor(this.palette().accent)
+                    }
+                  }
+                  .width('100%')
+                  .constraintSize({ minHeight: 54 })
+                  .padding({ left: 16, right: 16 })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick(() => {
+                    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                    next.language = opt.key;
+                    this.saveSettings(next, true);
+                    this.activePicker = '';
+                  })
+                }
+                .width('100%')
+              }, (opt: LanguageOption) => opt.key)
+            }
+            .width('100%')
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            Button('取消')
+              .width('100%')
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().textPrimary)
+              .backgroundColor(this.palette().btnTonal)
+              .borderRadius(14)
+              .onClick(() => {
+                this.activePicker = '';
+              })
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 440 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.activePicker === 'sort') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.activePicker = '';
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_sort'), palette: this.palette() })
+              Text('默认游戏排序')
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette().textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column() {
+              ForEach(SORT_OPTIONS, (opt: SortOption, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    CardDivider({ palette: this.palette(), insetHorizontal: 16 })
+                  }
+                  Row() {
+                    Text(opt.label)
+                      .fontSize(15)
+                      .fontWeight(this.settings.defaultSort === opt.key ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.settings.defaultSort === opt.key ? this.palette().accent : this.palette().textPrimary)
+                      .layoutWeight(1)
+                    if (this.settings.defaultSort === opt.key) {
+                      Image($r('app.media.ic_check'))
+                        .width(20)
+                        .height(20)
+                        .objectFit(ImageFit.Contain)
+                        .fillColor(this.palette().accent)
+                    }
+                  }
+                  .width('100%')
+                  .constraintSize({ minHeight: 54 })
+                  .padding({ left: 16, right: 16 })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick(() => {
+                    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                    next.defaultSort = opt.key;
+                    this.saveSettings(next, false);
+                    this.activePicker = '';
+                  })
+                }
+                .width('100%')
+              }, (opt: SortOption) => opt.key)
+            }
+            .width('100%')
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            Button('取消')
+              .width('100%')
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().textPrimary)
+              .backgroundColor(this.palette().btnTonal)
+              .borderRadius(14)
+              .onClick(() => {
+                this.activePicker = '';
+              })
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 440 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.activePicker === 'filter') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.activePicker = '';
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_home'), palette: this.palette() })
+              Text('默认首页筛选')
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette().textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column() {
+              ForEach(FILTER_OPTIONS, (opt: FilterOption, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    CardDivider({ palette: this.palette(), insetHorizontal: 16 })
+                  }
+                  Row() {
+                    Text(opt.label)
+                      .fontSize(15)
+                      .fontWeight(this.settings.defaultHomeFilter === opt.key ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.settings.defaultHomeFilter === opt.key ? this.palette().accent : this.palette().textPrimary)
+                      .layoutWeight(1)
+                    if (this.settings.defaultHomeFilter === opt.key) {
+                      Image($r('app.media.ic_check'))
+                        .width(20)
+                        .height(20)
+                        .objectFit(ImageFit.Contain)
+                        .fillColor(this.palette().accent)
+                    }
+                  }
+                  .width('100%')
+                  .constraintSize({ minHeight: 52 })
+                  .padding({ left: 16, right: 16 })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick(() => {
+                    const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                    next.defaultHomeFilter = opt.key;
+                    this.saveSettings(next, false);
+                    this.activePicker = '';
+                  })
+                }
+                .width('100%')
+              }, (opt: FilterOption) => opt.key)
+            }
+            .width('100%')
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+            .clip(true)
+
+            Button('取消')
+              .width('100%')
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().textPrimary)
+              .backgroundColor(this.palette().btnTonal)
+              .borderRadius(14)
+              .onClick(() => {
+                this.activePicker = '';
+              })
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 440 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.activePicker === 'concurrency') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.activePicker = '';
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_download_concurrency'), palette: this.palette() })
+              Column({ space: 2 }) {
+                Text('下载并发数')
+                  .fontSize(19)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette().textPrimary)
+                Text('控制在线安装时的并行下载线程数 (1 ~ 16)')
+                  .fontSize(12)
+                  .fontColor(this.palette().textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Column({ space: 10 }) {
+              Row() {
+                Text('当前线程数')
+                  .fontSize(14)
+                  .fontColor(this.palette().textSecondary)
+                  .layoutWeight(1)
+                Text(this.concurrencyDraft.toString() + ' 线程')
+                  .fontSize(16)
+                  .fontWeight(FontWeight.Bold)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette().accent)
+              }
+              .width('100%')
+
+              Slider({
+                value: this.concurrencyDraft,
+                min: 1,
+                max: 16,
+                step: 1,
+                style: SliderStyle.OutSet
+              })
+                .selectedColor(this.palette().accent)
+                .trackColor(this.palette().surfaceVariant)
+                .blockColor('#FFFFFF')
+                .onChange((val: number, _mode: SliderChangeMode) => {
+                  this.concurrencyDraft = Math.max(1, Math.min(16, Math.round(val)));
+                })
+
+              Row({ space: 8 }) {
+                ForEach(CONCURRENCY_QUICK_OPTIONS, (n: number) => {
+                  Text(n.toString())
+                    .layoutWeight(1)
+                    .height(34)
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .textAlign(TextAlign.Center)
+                    .fontColor(this.concurrencyDraft === n ? this.palette().onAccent : this.palette().textSecondary)
+                    .backgroundColor(this.concurrencyDraft === n ? this.palette().accent : this.palette().surfaceVariant)
+                    .borderRadius(10)
+                    .onClick(() => {
+                      this.concurrencyDraft = n;
+                    })
+                }, (n: number) => n.toString())
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding(14)
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .border({ width: 1, color: this.palette().cardBorder })
+
+            Row({ space: 10 }) {
+              Button('取消')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette().textPrimary)
+                .backgroundColor(this.palette().btnTonal)
+                .borderRadius(14)
+                .onClick(() => {
+                  this.activePicker = '';
+                })
+
+              Button('确定')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette().onAccent)
+                .backgroundColor(this.palette().accent)
+                .borderRadius(14)
+                .onClick(() => {
+                  const next: GlobalSettings = cloneGlobalSettings(this.settings);
+                  next.downloadConcurrency = this.concurrencyDraft;
+                  this.saveSettings(next, true);
+                  this.activePicker = '';
+                })
+            }
+            .width('100%')
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 440 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      // Release Notes / Update Check Result Dialog
+      if (this.showUpdateDialog) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.showUpdateDialog = false;
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_download'), palette: this.palette() })
+              Text(this.updateDialogTitle)
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette().textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Scroll() {
+              Text(this.updateDialogSummary)
+                .fontSize(13)
+                .lineHeight(20)
+                .fontColor(this.palette().textSecondary)
+                .width('100%')
+            }
+            .constraintSize({ maxHeight: 300 })
+            .width('100%')
+            .padding(14)
+            .borderRadius(14)
+            .backgroundColor(this.palette().surfaceVariant)
+            .border({ width: 1, color: this.palette().divider })
+
+            Row({ space: 10 }) {
+              Button('关闭')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette().textPrimary)
+                .backgroundColor(this.palette().btnTonal)
+                .borderRadius(14)
+                .onClick(() => {
+                  this.showUpdateDialog = false;
+                })
+
+              if (this.latestRelease !== null) {
+                Button('前往 GitHub')
+                  .layoutWeight(1)
+                  .height(42)
+                  .fontSize(14.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette().onAccent)
+                  .backgroundColor(this.palette().accent)
+                  .borderRadius(14)
+                  .onClick(() => {
+                    const target: string = this.latestRelease !== null ? this.latestRelease.releaseUrl : ALICEHUB_REPO_URL;
+                    this.showUpdateDialog = false;
+                    this.openUrl(target);
+                  })
+              }
+            }
+            .width('100%')
+          }
+          .width('92%')
+          .constraintSize({ maxWidth: 460 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      // Open-Source Licenses Dialog
+      if (this.showLicensesDialog) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.showLicensesDialog = false;
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_licenses'), palette: this.palette() })
+              Column({ space: 2 }) {
+                Text('开源许可')
+                  .fontSize(19)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette().textPrimary)
+                Text('第三方引擎与核心库授权说明')
+                  .fontSize(12)
+                  .fontColor(this.palette().textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Scroll() {
+              Text(OPEN_SOURCE_LICENSES_TEXT)
+                .fontSize(13)
+                .lineHeight(20)
+                .fontColor(this.palette().textSecondary)
+                .width('100%')
+            }
+            .constraintSize({ maxHeight: 320 })
+            .width('100%')
+            .padding(14)
+            .borderRadius(14)
+            .backgroundColor(this.palette().surfaceVariant)
+            .border({ width: 1, color: this.palette().divider })
+
+            Button('确定')
+              .width('100%')
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().onAccent)
+              .backgroundColor(this.palette().accent)
+              .borderRadius(14)
+              .onClick(() => {
+                this.showLicensesDialog = false;
+              })
+          }
+          .width('92%')
+          .constraintSize({ maxWidth: 460 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      // About AliceHub & HarmonyOS Self-Signing Guide Dialog
+      if (this.showAboutDialog) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#80000000')
+            .onClick(() => {
+              this.showAboutDialog = false;
+            })
+
+          Column({ space: 14 }) {
+            Row({ space: 12 }) {
+              TonalIconBox({ iconRes: $r('app.media.ic_info'), palette: this.palette() })
+              Column({ space: 2 }) {
+                Text('AliceHub HarmonyOS NEXT')
+                  .fontSize(18)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette().textPrimary)
+                Text('版本 ' + UpdateCheckService.getInstance().getBuildInfo().versionName +
+                  ' · Commit ' + this.currentCommitValue())
+                  .fontSize(12)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette().textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Scroll() {
+              Text(HARMONYOS_INSTALL_GUIDE_TEXT)
+                .fontSize(12.5)
+                .lineHeight(19.5)
+                .fontColor(this.palette().textSecondary)
+                .width('100%')
+            }
+            .constraintSize({ maxHeight: 320 })
+            .width('100%')
+            .padding(14)
+            .borderRadius(14)
+            .backgroundColor(this.palette().surfaceVariant)
+            .border({ width: 1, color: this.palette().divider })
+
+            Row({ space: 10 }) {
+              Button('关闭')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette().textPrimary)
+                .backgroundColor(this.palette().btnTonal)
+                .borderRadius(14)
+                .onClick(() => {
+                  this.showAboutDialog = false;
+                })
+
+              Button() {
+                Row({ space: 6 }) {
+                  Image($r('app.media.ic_github'))
+                    .width(17)
+                    .height(17)
+                    .objectFit(ImageFit.Contain)
+                    .fillColor(this.palette().onAccent)
+                  Text('GitHub 仓库')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette().onAccent)
+                }
+                .alignItems(VerticalAlign.Center)
+                .justifyContent(FlexAlign.Center)
+              }
+              .layoutWeight(1)
+              .height(42)
+              .backgroundColor(this.palette().accent)
+              .borderRadius(14)
+              .onClick(() => {
+                this.showAboutDialog = false;
+                this.openUrl(ALICEHUB_REPO_URL);
+              })
+            }
+            .width('100%')
+          }
+          .width('92%')
+          .constraintSize({ maxWidth: 480 })
+          .padding(20)
+          .borderRadius(24)
+          .backgroundColor(this.palette().surfaceDialog)
+          .border({ width: 1, color: this.palette().cardBorder })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      // Global AI Translate Sheet Overlay
+      if (this.showAiSheet) {
+        AiTranslateSheet({
+          gameTitle: '',
+          accentHex: '',
+          showGameToggle: false,
+          gameAiEnabled: false,
+          palette: this.palette(),
+          onClose: () => {
+            this.showAiSheet = false;
+            this.reloadData();
+          },
+          onConfigSaved: () => {
+            this.reloadData();
+          }
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}
