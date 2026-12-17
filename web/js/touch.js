@@ -156,8 +156,10 @@ export function attachDpadController({ dpadEl, buttons, onDirectionChange, onInt
 
   dpadEl.addEventListener('pointerup', endPointer);
   dpadEl.addEventListener('pointercancel', endPointer);
-  dpadEl.addEventListener('lostpointercapture', () => {
-    if (activePointerId !== null) releaseAll();
+  dpadEl.addEventListener('lostpointercapture', (e) => {
+    if (activePointerId !== null && e.pointerId === activePointerId) {
+      releaseAll();
+    }
   });
 
   return { releaseAll };

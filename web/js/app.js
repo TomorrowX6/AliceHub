@@ -869,7 +869,7 @@ function bindHoldKeyButton(btn, code, key, keyCode, { rightClick = false } = {})
   btn.addEventListener('pointerdown', down);
   btn.addEventListener('pointerup', release);
   btn.addEventListener('pointercancel', release);
-  btn.addEventListener('lostpointercapture', () => release(null));
+  btn.addEventListener('lostpointercapture', release);
   return { release: () => release(null) };
 }
 

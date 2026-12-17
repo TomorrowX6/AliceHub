@@ -95,12 +95,16 @@ describe('touch.js — pointer-captured thumb-sliding D-pad controller', () => {
     assert.equal(buttons.up.classList.contains('is-pressed'), false);
     assert.equal(buttons.right.classList.contains('is-pressed'), true);
 
-    // Secondary unrelated pointer is ignored while primary thumb owns the D-pad
-    dpadEl.emit('pointerup', { pointerId: 99, clientX: 110, clientY: 60 });
+    // Secondary unrelated pointer events & bubbled lostpointercapture must not release active thumb
+    dpadEl.emit('pointerdown', { pointerId: 99, target: buttons.down, clientX: 60, clientY: 105 });
+    dpadEl.emit('pointerup', { pointerId: 99, clientX: 60, clientY: 105 });
+    dpadEl.emit('lostpointercapture', { pointerId: 99 });
     assert.equal(buttons.right.classList.contains('is-pressed'), true);
 
-    // Release primary thumb
-    dpadEl.emit('pointerup', { pointerId: 7, clientX: 110, clientY: 60 });
+    // Active pointer lostpointercapture does release held direction cleanly
+    dpadEl.emit('pointermove', { pointerId: 7, clientX: 110, clientY: 60 });
+    assert.equal(buttons.right.classList.contains('is-pressed'), true);
+    dpadEl.emit('lostpointercapture', { pointerId: 7 });
     assert.equal(buttons.right.classList.contains('is-pressed'), false);
     assert.deepEqual(events, ['up:down', 'right:down', 'up:up', 'right:up']);
 
