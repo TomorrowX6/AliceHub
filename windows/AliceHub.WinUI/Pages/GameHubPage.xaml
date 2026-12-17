@@ -92,10 +92,10 @@
                         <Button x:Name="GoToStoreButton" Style="{StaticResource HubPrimaryButton}" Click="GoToStoreButton_Click" />
                         <Button x:Name="GoToImportButton" Style="{StaticResource HubSecondaryButton}" Click="GoToImportButton_Click" />
                     </hub:WrapPanel>
+                    <hub:WrapPanel x:Name="FileSettingsPanel" HorizontalSpacing="10" VerticalSpacing="10" />
                     <hub:WrapPanel x:Name="InstalledFileActionsPanel" HorizontalSpacing="10" VerticalSpacing="10" Visibility="Collapsed">
                         <Button x:Name="UninstallButton" Style="{StaticResource HubSecondaryButton}" Click="UninstallButton_Click" />
                     </hub:WrapPanel>
-                    <hub:WrapPanel x:Name="FileSettingsPanel" HorizontalSpacing="10" VerticalSpacing="10" />
                 </StackPanel>
             </Border>
 

@@ -274,7 +274,7 @@
             android:id="@+id/hub_install_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="@dimen/ui_card_gap"
             android:background="@drawable/bg_card"
             android:divider="@drawable/divider_line"
             android:dividerPadding="16dp"
@@ -310,7 +310,6 @@
                 android:text="@string/uncensored_patch_title"
                 android:visibility="gone" />
 
-
             <Button
                 android:id="@+id/btn_hub_save_manager"
                 style="@style/Widget.Launcher.ActionRow"
@@ -336,8 +335,6 @@
             android:dividerPadding="16dp"
             android:orientation="vertical"
             android:showDividers="middle">
-
-
 
             <Button
                 android:id="@+id/btn_hub_upscaling"
