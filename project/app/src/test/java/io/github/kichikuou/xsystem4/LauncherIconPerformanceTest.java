@@ -2,7 +2,9 @@ package io.github.kichikuou.xsystem4;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Environment;
@@ -217,6 +219,37 @@ public class LauncherIconPerformanceTest {
             assertFalse(decoded.isRecycled());
         } finally {
             deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void themeTransitionDrawDecorSoftwareSafeHandlesHardwareBitmapsAndRestoresOriginalDrawable() {
+        Context context = RuntimeEnvironment.getApplication();
+        FrameLayout decor = new FrameLayout(context);
+        ImageView iconView = new ImageView(context);
+        Bitmap swSrc = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+        swSrc.eraseColor(Color.rgb(200, 50, 90));
+        Bitmap hwBitmap = swSrc.copy(Bitmap.Config.HARDWARE, false);
+        swSrc.recycle();
+        assertNotNull(hwBitmap);
+        assertEquals(Bitmap.Config.HARDWARE, hwBitmap.getConfig());
+
+        BitmapDrawable originalDrawable = new BitmapDrawable(context.getResources(), hwBitmap);
+        iconView.setImageDrawable(originalDrawable);
+        decor.addView(iconView, new FrameLayout.LayoutParams(64, 64));
+        decor.measure(View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY));
+        decor.layout(0, 0, 64, 64);
+
+        Bitmap snapshot = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        try {
+            ThemeTransition.INSTANCE.drawDecorSoftwareSafe$app_debug(decor, new Canvas(snapshot));
+            assertSame("Original hardware BitmapDrawable must be restored after capture",
+                    originalDrawable, iconView.getDrawable());
+            assertFalse("Original hardware bitmap must not be recycled by capture", hwBitmap.isRecycled());
+        } finally {
+            snapshot.recycle();
+            hwBitmap.recycle();
         }
     }
 
