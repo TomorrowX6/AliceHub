@@ -1197,6 +1197,16 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 				p1++;
 			}
 
+			alicehub_font_debug_log("[fontdebug] FS para p0=%d p1=%d nr_runs=%d", p0, p1, nr_runs);
+			if (p1 < nr_runs) {
+				const struct fs_text_run *bprev = &runs[p1 - 1];
+				const struct fs_text_run *bcur = &runs[p1];
+				float bvgap = bcur->orig_y0 - bprev->orig_y1;
+				float brefh = fmaxf(bprev->orig_h, bcur->orig_h);
+				bool bhoriz = (fminf(bcur->orig_x1, bprev->orig_x1) > fmaxf(bcur->orig_x0, bprev->orig_x0)) ||
+					fabsf(bcur->orig_x0 - bprev->orig_x0) <= brefh * 2.5f;
+				alicehub_font_debug_log("[fontdebug] FS para break vgap=%.1f ref_h=%.1f horiz=%d", bvgap, brefh, (int)bhoriz);
+			}
 			float para_x0 = runs[p0].orig_x0;
 			float para_x1 = runs[p0].orig_x1;
 			float para_y0 = runs[p0].orig_y0;
