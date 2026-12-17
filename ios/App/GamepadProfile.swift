@@ -31,6 +31,7 @@ struct PadAction: Codable, Equatable, Hashable {
     static let editor = Self(type: 7, code: 5)
     static let quickSave = Self(type: 7, code: 6)
     static let quickLoad = Self(type: 7, code: 7)
+    static let toggleAbxy = Self(type: 7, code: 8)
     static func key(_ code: Int32, toggle: Bool = false) -> Self { Self(type: 1, code: code, toggle: toggle) }
     static func combo(_ first: Int32, _ second: Int32, toggle: Bool = false) -> Self {
         Self(type: 6, code: second, code2: first, toggle: toggle)
@@ -140,6 +141,7 @@ enum PadPreset: String, Codable, CaseIterable, Identifiable {
             .init("btn_l1", 3, "Scroll up", 0.15, 0.22, 0.90, 1, .pill, .scrollUp),
             .init("btn_r1", 4, "Scroll down", 0.85, 0.22, 0.90, 1, .pill, .scrollDown),
             .init("btn_r2", 5, "Ctrl", 0.94, 0.22, 0.90, 1, .pill, .ctrl),
+            .init("btn_abxy_swap", 12, "ABXY", 0.94, 0.34, 0.90, 1, .pill, .toggleAbxy),
             .init("btn_y", 6, "Y", 0.87, 0.49, 0.96, 1, .circle, .key(13)),
             .init("btn_x", 7, "X", 0.80, 0.65, 0.96, 1, .circle, .key(32)),
             .init("btn_b", 8, "B", 0.94, 0.65, 0.96, 1, .circle, .rightClick),
@@ -154,6 +156,7 @@ enum PadPreset: String, Codable, CaseIterable, Identifiable {
             .init("btn_l1", 3, "L1", 0.16, 0.22, 0.90, 1, .pill, .scrollUp),
             .init("btn_r1", 4, "R1", 0.84, 0.22, 0.90, 1, .pill, .scrollDown),
             .init("btn_r2", 5, "Ctrl", 0.93, 0.22, 0.90, 1, .pill, .ctrl),
+            .init("btn_abxy_swap", 12, "ABXY", 0.93, 0.34, 0.90, 1, .pill, .toggleAbxy),
             .init("btn_y", 6, "Y", 0.87, 0.48, 0.96, 1, .circle, .key(9)),
             .init("btn_x", 7, "X", 0.80, 0.64, 0.96, 1, .circle, .key(32)),
             .init("btn_b", 8, "B", 0.94, 0.64, 0.96, 1, .circle, .key(27)),
@@ -166,6 +169,8 @@ enum PadPreset: String, Codable, CaseIterable, Identifiable {
 }
 
 struct VirtualPad: Codable, Equatable {
+    static let abxySwapControlID = "btn_abxy_swap"
+
     struct Deletion {
         let id = UUID()
         let control: PadControl
@@ -221,8 +226,35 @@ struct VirtualPad: Codable, Equatable {
         return control.id
     }
 
+    /// Older profiles have no ABXY layout toggle. Insert the same pill just below Ctrl.
+    mutating func addAbxySwapControlIfNeeded() {
+        guard !controls.isEmpty,
+              !controls.contains(where: { $0.id == Self.abxySwapControlID }),
+              let ctrl = controls.first(where: { $0.kind == .button && $0.action == .ctrl }),
+              let slot = freeSlot(for: .button, reserving: nil) else { return }
+        controls.append(PadControl(
+            Self.abxySwapControlID, slot, "ABXY", ctrl.x, min(0.94, ctrl.y + 0.12),
+            ctrl.scale, ctrl.opacity, ctrl.shape, .toggleAbxy, visible: ctrl.visible))
+    }
+
     func mode(for kind: PadControl.Kind) -> PadMode {
         controls.first { $0.kind == kind && $0.visible }?.mode ?? .off
+    }
+}
+
+enum VirtualAbxyLayout {
+    static let defaultsKey = "virtual_abxy_nintendo_layout"
+    static var isNintendo: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
+    static func setNintendo(_ enabled: Bool) { UserDefaults.standard.set(enabled, forKey: defaultsKey) }
+
+    static func swappedLabel(_ label: String) -> String {
+        switch label {
+        case "A": return "B"
+        case "B": return "A"
+        case "X": return "Y"
+        case "Y": return "X"
+        default: return label
+        }
     }
 }
 
@@ -292,8 +324,9 @@ struct GamepadProfiles {
 
     func saved(_ game: String?) -> GamepadProfile? {
         guard let data = defaults.data(forKey: key(game)),
-              let profile = try? JSONDecoder().decode(GamepadProfile.self, from: data),
+              var profile = try? JSONDecoder().decode(GamepadProfile.self, from: data),
               profile.physical.bindings.count == PhysicalPad.slots.count else { return nil }
+        profile.virtual.addAbxySwapControlIfNeeded()
         return profile
     }
 

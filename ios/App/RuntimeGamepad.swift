@@ -28,6 +28,7 @@ final class RuntimeGamepad: UIView {
     private var profile: GamepadProfile
     private var controls: [TouchPadControl] = []
     private var inMovie = false
+    private var abxyNintendoLayout = VirtualAbxyLayout.isNintendo
     private var lastBlockedExternalOverlays = false
     private let menuButton = UIButton(type: .system)
     private let menuPanel = UIStackView()
@@ -158,7 +159,7 @@ final class RuntimeGamepad: UIView {
         applyEngineProfile()
         controls.forEach { $0.removeFromSuperview() }
         controls = profile.virtual.controls.filter(\.visible).map { spec in
-            let control = TouchPadControl(spec: spec, opacity: profile.virtual.opacity, engine: engine)
+            let control = TouchPadControl(spec: effectiveSpec(spec), opacity: profile.virtual.opacity, engine: engine)
             insertSubview(control, belowSubview: menuButton)
             return control
         }
@@ -188,6 +189,31 @@ final class RuntimeGamepad: UIView {
         saveProfile()
     }
 
+    /// In Nintendo layout a face button shows and sends its paired button's action.
+    private func effectiveSpec(_ spec: PadControl) -> PadControl {
+        if spec.id == VirtualPad.abxySwapControlID {
+            var shown = spec
+            shown.label = abxyNintendoLayout ? "BAYX" : "ABXY"
+            return shown
+        }
+        guard abxyNintendoLayout, ["A", "B", "X", "Y"].contains(spec.label) else { return spec }
+        let pairedLabel = VirtualAbxyLayout.swappedLabel(spec.label)
+        var shown = spec
+        shown.label = pairedLabel
+        if let paired = profile.virtual.controls.first(where: {
+            $0.kind == .button && $0.label == pairedLabel && $0.id != VirtualPad.abxySwapControlID
+        }) {
+            shown.action = paired.action
+        }
+        return shown
+    }
+
+    private func toggleAbxyLayout() {
+        abxyNintendoLayout.toggle()
+        VirtualAbxyLayout.setNintendo(abxyNintendoLayout)
+        applyProfile()
+    }
+
     private func toggleMenu() {
         guard !inMovie, editor == nil, guideSheet == nil else { return }
         menuPanel.isHidden.toggle()
@@ -202,6 +228,7 @@ final class RuntimeGamepad: UIView {
         case Int32(INPUT_EMU_SCREENSHOT.rawValue): saveScreenshot()
         case Int32(INPUT_EMU_QUICKSAVE.rawValue): triggerQuickSave(isLoad: false)
         case Int32(INPUT_EMU_QUICKLOAD.rawValue): triggerQuickSave(isLoad: true)
+        case Int32(INPUT_EMU_TOGGLE_ABXY_SWAP.rawValue): toggleAbxyLayout()
         default: break
         }
     }

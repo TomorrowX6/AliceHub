@@ -60,6 +60,12 @@ internal static class InputProfileDialog
             IsOn = profile.TouchEnabled
         };
         body.Children.Add(touch);
+        var abxyLayout = new ToggleSwitch
+        {
+            Header = T("Nintendo ABXY 布局（A/B、X/Y 互换）", "Nintendo ABXY layout (swap A/B and X/Y)", "Nintendo ABXY レイアウト（A/B・X/Y 入替）"),
+            IsOn = profile.AbxyNintendoLayout
+        };
+        body.Children.Add(abxyLayout);
         body.Children.Add(Note(T(
             "选择一个控件，然后点按预览中的新位置；如果该位置已有控件，两者会交换。",
             "Select a control, then tap its new position in the preview. Occupied positions swap.",
@@ -166,6 +172,7 @@ internal static class InputProfileDialog
                 profile.Deadzone = (int)deadzone.Value;
                 profile.Sensitivity = (int)sensitivity.Value;
                 profile.TouchEnabled = touch.IsOn;
+                profile.AbxyNintendoLayout = abxyLayout.IsOn;
                 InputProfiles.Save(App.DataRoot, profile, game);
                 break;
             case ContentDialogResult.Secondary:

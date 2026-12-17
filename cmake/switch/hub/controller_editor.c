@@ -10,6 +10,7 @@ enum {
     EDIT_TOUCH,
     STICK_DEADZONE,
     CURSOR_SENSITIVITY,
+    NINTENDO_ABXY_LAYOUT,
     FIRST_BINDING,
     RESET_PROFILE = FIRST_BINDING + CP_BUTTONS,
     PROFILE_ITEMS
@@ -75,6 +76,11 @@ static HubItem profile_item(const void *context, size_t index)
             sensitivity_value
         };
     }
+    if (index == NINTENDO_ABXY_LAYOUT)
+        return (HubItem){
+            hub_tr("Nintendo ABXY 布局（A/B、X/Y 互换）", "Nintendo ABXY レイアウト（A/B・X/Y 入替）", "Nintendo ABXY layout (swap A/B and X/Y)"),
+            profile.abxy_nintendo_layout ? hub_tr("已开启", "有効", "Enabled") : hub_tr("已关闭", "無効", "Disabled")
+        };
     if (index == RESET_PROFILE)
         return (HubItem){
             game ? hub_tr("恢复使用全局配置", "全体設定を使用", "Use global profile")
@@ -98,6 +104,8 @@ static void profile_draw(HubApp *app, size_t *focus, const HubGame *game)
     hub_hints(app,
               (*focus == STICK_DEADZONE || *focus == CURSOR_SENSITIVITY)
                   ? hub_tr("调整", "調整", "Adjust")
+                  : *focus == NINTENDO_ABXY_LAYOUT
+                      ? hub_tr("开关", "切替", "Toggle")
                   : (*focus >= FIRST_BINDING && *focus < RESET_PROFILE)
                       ? hub_tr("改键", "変更", "Remap")
                       : hub_tr("选择", "決定", "Select"),
@@ -162,6 +170,12 @@ static bool profile_input(HubApp *app, size_t *focus, const HubGame *game, HubIn
         }
         return true;
     }
+    if (*focus == NINTENDO_ABXY_LAYOUT && (input == HUB_LEFT || input == HUB_RIGHT || input == HUB_CONFIRM)) {
+        ControllerProfile next = profile;
+        next.abxy_nintendo_layout = !next.abxy_nintendo_layout;
+        save(app, game, next);
+        return true;
+    }
     if (*focus >= FIRST_BINDING && *focus < RESET_PROFILE &&
         (input == HUB_LEFT || input == HUB_RIGHT || input == HUB_CONFIRM)) {
         ControllerProfile next = profile;
@@ -193,7 +207,8 @@ static void touch_draw(HubApp *app, size_t *focus, const HubGame *game)
         snprintf(labels[i], sizeof(labels[i]), hub_tr("虚拟按键 %zu", "仮想ボタン %zu", "Virtual button %zu"), i + 1);
         snprintf(positions[i], sizeof(positions[i]),
                  hub_tr("%s  /  第 %u 列，第 %u 行", "%s  /  列 %u、行 %u", "%s  /  Col %u, Row %u"),
-                 controller_button_names[button.button], button.column + 1u, button.row + 1u);
+                 controller_button_names[controller_profile_layout_button(&profile, button.button)],
+                 button.column + 1u, button.row + 1u);
     }
     hub_heading(app,
                 hub_tr("触控布局", "タッチレイアウト", "Touch layout"),
@@ -252,7 +267,9 @@ static void position_draw(HubApp *app, size_t *focus, const HubGame *game)
     char column[24], row[24];
     snprintf(column, sizeof(column), "%u / %u", button.column + 1u, CP_COLUMNS);
     snprintf(row, sizeof(row), "%u / %u", button.row + 1u, CP_ROWS);
-    const char *values[] = {controller_button_names[button.button], column, row};
+    const char *values[] = {
+        controller_button_names[controller_profile_layout_button(&profile, button.button)], column, row
+    };
     hub_heading(app, labels[touch_slot],
                 hub_tr("按左/右调整；移到其他按键位置将自动交换",
                        "左右で変更。他のボタンと重なると位置を入れ替えます",

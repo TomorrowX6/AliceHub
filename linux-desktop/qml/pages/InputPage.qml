@@ -19,6 +19,16 @@ Kirigami.ScrollablePage {
         deadzoneSlider.value = profile && profile.deadzone !== undefined ? profile.deadzone : 20
         sensitivitySlider.value = profile && profile.sensitivity !== undefined ? profile.sensitivity : 100
     }
+    function touchButtonLabel(index) {
+        let name = Input.buttonNames[index]
+        if (page.profile.abxyNintendoLayout) {
+            if (name === "A") name = "B"
+            else if (name === "B") name = "A"
+            else if (name === "X") name = "Y"
+            else if (name === "Y") name = "X"
+        }
+        return name.replace("Left Stick", "LS").replace("Right Stick", "RS").replace("Minus", "−").replace("Plus", "+")
+    }
     function edit(fn) { const p = JSON.parse(JSON.stringify(profile)); fn(p); profile = p; dirty = true }
     Component.onCompleted: syncSliders()
     title: I18n.tr("手柄按键映射", "Controller mapping", "コントローラー設定") + (game ? " · " + game.title : " · " + I18n.tr("全局", "Global", "全体"))
@@ -89,6 +99,8 @@ Kirigami.ScrollablePage {
         Kirigami.Heading { level: 3; text: I18n.tr("触屏按钮", "Touch buttons", "タッチボタン") }
         QQC2.Switch { text: I18n.tr("启用屏幕触控按钮", "Enable on-screen touch buttons", "画面タッチボタンを有効化"); checked: !!page.profile.touchEnabled
             onToggled: page.edit(p => p.touchEnabled = checked) }
+        QQC2.Switch { text: I18n.tr("Nintendo ABXY 布局（A/B、X/Y 互换）", "Nintendo ABXY layout (swap A/B and X/Y)", "Nintendo ABXY レイアウト（A/B・X/Y 入替）"); checked: !!page.profile.abxyNintendoLayout
+            onToggled: page.edit(p => p.abxyNintendoLayout = checked) }
         RowLayout {
             enabled: !!page.profile.touchEnabled
             QQC2.Label { text: I18n.tr("选中按钮", "Selected", "選択中") }
@@ -128,7 +140,7 @@ Kirigami.ScrollablePage {
                     width: grid.cw - 4; height: grid.ch - 4; radius: width / 2
                     color: index === page.selected ? Kirigami.Theme.highlightColor : Kirigami.Theme.positiveBackgroundColor
                     border.color: Kirigami.Theme.textColor
-                    QQC2.Label { anchors.centerIn: parent; text: Input.buttonNames[modelData[0]].replace("Left Stick", "LS").replace("Right Stick", "RS").replace("Minus", "−").replace("Plus", "+")
+                    QQC2.Label { anchors.centerIn: parent; text: page.touchButtonLabel(modelData[0])
                         font.pixelSize: Math.max(8, parent.height * 0.35); color: index === page.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor }
                     MouseArea { anchors.fill: parent; onClicked: page.selected = parent.index }
                 }

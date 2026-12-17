@@ -1645,6 +1645,16 @@ struct LibraryChecks {
         let profiles = GamepadProfiles(defaults: defaults)
         precondition(profiles.active("game") == GamepadProfile())
 
+        let defaultSwap = GamepadProfile().virtual.controls.first { $0.id == VirtualPad.abxySwapControlID }
+        precondition(defaultSwap?.action == .toggleAbxy && defaultSwap?.label == "ABXY" && defaultSwap?.slot == 12)
+        var legacyProfile = GamepadProfile()
+        legacyProfile.virtual.controls.removeAll { $0.id == VirtualPad.abxySwapControlID }
+        profiles.save(legacyProfile, for: "legacy-layout")
+        let migrated = profiles.active("legacy-layout")
+        precondition(migrated.virtual.controls.contains {
+            $0.id == VirtualPad.abxySwapControlID && $0.action == .toggleAbxy && $0.slot == 12
+        })
+
         var global = GamepadProfile()
         let bounds = CGRect(x: 10, y: 20, width: 400, height: 200)
         global.virtual.controls[0].move(to: CGPoint(x: 517, y: 87), in: bounds, snap: true)
