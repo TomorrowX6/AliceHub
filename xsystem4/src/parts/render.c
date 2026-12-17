@@ -785,6 +785,7 @@ static void parts_get_effective_add_color(struct parts *parts, vec3 out)
 static uint64_t font_scale_layout_gen = 0;
 static struct parts_context *font_scale_layout_ctx = NULL;
 static int font_scale_layout_pct = 100;
+static int font_scale_layout_letter_spacing = 100;
 
 struct fs_text_item {
 	struct parts *p;
@@ -1376,13 +1377,18 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 static void parts_ensure_font_scale_layout(void)
 {
 	int pct = parts_get_modifier_font_scale();
-	if (pct <= 0 || pct == 100 || !parts_current)
+	int letter_spacing = gfx_get_letter_spacing_pct();
+	// Letter spacing also widens per-character text runs, so the same reflow layout is
+	// needed even when the font size is still 100% (the glyph size does not change then).
+	bool spacing_layout = letter_spacing > 100 && gfx_overflow_guard_enabled();
+	if (pct <= 0 || !parts_current || (pct == 100 && !spacing_layout))
 		return;
 	static int font_scale_layout_view_w = 0;
 	static int font_scale_layout_view_h = 0;
 	if (font_scale_layout_gen == parts_render_gen &&
 			font_scale_layout_ctx == parts_current &&
 			font_scale_layout_pct == pct &&
+			font_scale_layout_letter_spacing == letter_spacing &&
 			font_scale_layout_view_w == config.view_width &&
 			font_scale_layout_view_h == config.view_height)
 		return;
@@ -1390,6 +1396,7 @@ static void parts_ensure_font_scale_layout(void)
 	font_scale_layout_gen = parts_render_gen;
 	font_scale_layout_ctx = parts_current;
 	font_scale_layout_pct = pct;
+	font_scale_layout_letter_spacing = letter_spacing;
 	font_scale_layout_view_w = config.view_width;
 	font_scale_layout_view_h = config.view_height;
 
@@ -1588,7 +1595,8 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 	mat4 base;
 	parts_world_matrix(parts, base);
 	if (!message && !parts->widget && parts->component_type != 4 &&
-			parts_get_modifier_font_scale() != 100) {
+			(parts_get_modifier_font_scale() != 100 ||
+				(gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() > 100))) {
 		parts_ensure_font_scale_layout();
 		if (parts->font_scale_layout_gen == parts_render_gen) {
 			if (parts->font_scale_offset.x != 0.0f || parts->font_scale_offset.y != 0.0f) {
@@ -2905,6 +2913,7 @@ static void parts_render_on_gl_reset(possibly_unused void *user)
 	font_scale_layout_gen = 0;
 	font_scale_layout_ctx = NULL;
 	font_scale_layout_pct = 100;
+	font_scale_layout_letter_spacing = 100;
 	parts_render_load_shader();
 	parts_render_load_quad_shader();
 	parts_dirty(NULL);
