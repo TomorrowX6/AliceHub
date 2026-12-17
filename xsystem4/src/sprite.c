@@ -39,7 +39,6 @@
 #include "vm/page.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
-extern void alicehub_font_debug_log(const char *fmt, ...);
 extern int gfx_overflow_guard_enabled(void);
 
 bool sact_dirty = true;
@@ -1451,7 +1450,6 @@ void sprite_text_refresh_font_scale(struct sact_sprite *sp)
 {
 	if (!sp || sp->text.nr_ops <= 0 || sp->rect.w <= 0 || sp->rect.h <= 0)
 		return;
-	alicehub_font_debug_log("[fontdebug] SACT refresh pct=%d ls=%d ops=%d rect=%dx%d", gfx_get_modifier_font_scale(), gfx_get_letter_spacing_pct(), (int)sp->text.nr_ops, sp->rect.w, sp->rect.h);
 	sprite_text_replay(sp);
 }
 

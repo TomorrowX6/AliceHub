@@ -29,7 +29,6 @@
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
-extern void alicehub_font_debug_log(const char *fmt, ...);
 
 static bool charsprite_reflow_enabled(void)
 {
@@ -422,7 +421,6 @@ static void charsprite_reflow_z(int z)
 		items[n++] = (struct csm_item){ .cs = cs, .handle = (int)i, .base_x = bx, .base_y = by };
 	}
 
-	alicehub_font_debug_log("[fontdebug] CSM reflow pct=%d ls=%d count=%d", pct, gfx_get_letter_spacing_pct(), (int)n);
 
 	// Sort by Y, cluster into visual rows, then sort each row by X.
 	qsort(items, n, sizeof(*items), cmp_csm_item_y);
@@ -573,7 +571,6 @@ static void charsprite_reflow_z(int z)
 
 		bool over_h = ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && p->bottom_limit > p->base_y && bottom > p->bottom_limit);
 		bool over_w = ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && !allow_wrap && p->right_limit > p->base_x && max_right > p->right_limit);
-		alicehub_font_debug_log("[fontdebug] CSM para pct=%d ls=%d allow_wrap=%d limit_r=%d limit_b=%d max_right=%d bottom=%d over_h=%d over_w=%d", pct, gfx_get_letter_spacing_pct(), (int)allow_wrap, p->right_limit, p->bottom_limit, max_right, bottom, (int)over_h, (int)over_w);
 
 		if (over_h && !over_w) {
 			charsprite_layout_para(items, runs, p, pct, true, allow_wrap, placed, &max_right, &bottom);
@@ -616,7 +613,6 @@ static void charsprite_reflow_z(int z)
 				run->eff_h = rh;
 			}
 			charsprite_layout_para(items, runs, p, best, best > 100, allow_wrap, placed, &max_right, &bottom);
-			alicehub_font_debug_log("[fontdebug] CSM fit best=%d pct=%d ls=%d", best, pct, gfx_get_letter_spacing_pct());
 		}
 	}
 

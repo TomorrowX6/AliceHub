@@ -28,7 +28,6 @@
 extern int gfx_get_letter_spacing_pct(void);
 extern float gfx_scale_line_pitch(float pitch);
 extern int gfx_get_line_spacing_pct(void);
-extern void alicehub_font_debug_log(const char *fmt, ...);
 
 static int s_modifier_font_scale_pct = 100;
 static bool s_mixed_display_text = false;
@@ -1037,8 +1036,6 @@ void parts_text_update_dims(struct parts *parts, struct parts_text *t)
 	}
 	int height = (int)ceilf(f_height);
 	int width = ceilf(f_width);
-	if (t->nr_lines > 1)
-		alicehub_font_debug_log("[fontdebug] update_dims lines=%d h=%d pitchpct=%d", (int)t->nr_lines, height, gfx_get_line_spacing_pct());
 	t->orig_w = max(0, (int)ceilf(f_orig_width));
 	t->orig_h = max(0, orig_height);
 	if (!width || !height)

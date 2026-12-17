@@ -38,7 +38,6 @@ extern int gfx_get_letter_spacing_pct(void);
 extern float gfx_scale_line_pitch(float pitch);
 extern int gfx_get_line_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
-extern void alicehub_font_debug_log(const char *fmt, ...);
 
 #include "parts.h"
 #include "parts_internal.h"
@@ -1175,7 +1174,6 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 		}
 	}
 
-	alicehub_font_debug_log("[fontdebug] FS group n=%d runs=%d pct=%d ls=%d", count, nr_runs, pct, gfx_get_letter_spacing_pct());
 
 	// 2. Group runs into multi-line paragraphs and reflow each paragraph.
 	if (nr_runs > 0) {
@@ -1204,16 +1202,7 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 				p1++;
 			}
 
-			alicehub_font_debug_log("[fontdebug] FS para p0=%d p1=%d nr_runs=%d", p0, p1, nr_runs);
-			if (p1 < nr_runs) {
-				const struct fs_text_run *bprev = &runs[p1 - 1];
-				const struct fs_text_run *bcur = &runs[p1];
-				float bvgap = bcur->orig_y0 - bprev->orig_y1;
-				float brefh = fmaxf(bprev->orig_h, bcur->orig_h);
-				bool bhoriz = (fminf(bcur->orig_x1, bprev->orig_x1) > fmaxf(bcur->orig_x0, bprev->orig_x0)) ||
-					fabsf(bcur->orig_x0 - bprev->orig_x0) <= brefh * 2.5f;
-				alicehub_font_debug_log("[fontdebug] FS para break vgap=%.1f ref_h=%.1f horiz=%d", bvgap, brefh, (int)bhoriz);
-			}
+
 			float para_x0 = runs[p0].orig_x0;
 			float para_x1 = runs[p0].orig_x1;
 			float para_y0 = runs[p0].orig_y0;
@@ -1492,7 +1481,6 @@ static void parts_ensure_font_scale_layout(void)
 		it->is_char_part = fs_is_char_run_part(p, t);
 	}
 
-	alicehub_font_debug_log("[fontdebug] FS layout pct=%d ls=%d line=%d count=%d", pct, letter_spacing, gfx_get_line_spacing_pct(), count);
 	if (count < 2) {
 		free(items);
 		return;
@@ -1609,8 +1597,6 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 {
 	if (!t->nr_lines)
 		return;
-	if (t->nr_lines > 1)
-		alicehub_font_debug_log("[fontdebug] render_text lines=%d h=%d pitchpct=%d pct=%d ls=%d", (int)t->nr_lines, (int)t->common.h, gfx_get_line_spacing_pct(), parts_get_modifier_font_scale(), gfx_get_letter_spacing_pct());
 	vec3 add_color;
 	parts_get_effective_add_color(parts, add_color);
 	vec3 multiply_color = {

@@ -249,7 +249,6 @@ void smsg_newline(int wNum, int size) {
   @param wRLineSpace: ルビと本文の文字間隔
   @param vLength: ???
 */
-extern void alicehub_x35_font_debug(const char *fmt, ...);
 
 // SACT draws with dt_setfont(wFont, size): FontSpec weight stays FONT_WEIGHT_BOLD.
 static int sact_line_height(int font, int size) {
@@ -294,7 +293,6 @@ void smsg_out(int wNum, int wSize, int wColorR, int wColorG, int wColorB, int wF
 	int eff_lineheight = sact_line_height(wFont, eff_size);
 	if (eff_lineheight < eff_size)
 		eff_lineheight = eff_size;
-	alicehub_x35_font_debug("[SACT] out size=%d eff=%d lh=%d li=%d pct=%d ls=%d line=%d y=%d", wSize, eff_size, eff_lineheight, eff_linespace, scale_pct, font_get_user_letter_spacing(), font_get_user_line_spacing(), sp->u.msg.dspcur.y);
 	
 	// update開始Y座標 (X座標は0固定)
 	uparea.y = sp->u.msg.dspcur.y;

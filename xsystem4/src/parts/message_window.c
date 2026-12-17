@@ -18,7 +18,6 @@
 #include "parts_internal.h"
 extern int gfx_get_letter_spacing_pct(void);
 extern int gfx_overflow_guard_enabled(void);
-extern void alicehub_font_debug_log(const char *fmt, ...);
 
 static void set_string(struct string **out, struct string *value)
 {
@@ -246,7 +245,6 @@ void parts_message_window_rebuild_text(struct parts *parts)
 			parts_text_update_dims(parts, t);
 		}
 	}
-	alicehub_font_debug_log("[fontdebug] MSGWIN pct=%d ls=%d area=%dx%d lines=%d common=%dx%d", parts_get_modifier_font_scale(), gfx_get_letter_spacing_pct(), w->text_area.w, w->text_area.h, (int)t->nr_lines, t->common.w, t->common.h);
 	parts_dirty(parts);
 }
 
