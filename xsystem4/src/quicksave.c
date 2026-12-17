@@ -24,6 +24,9 @@
 #include <time.h>
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "system4.h"
 #include "system4/ain.h"
@@ -654,6 +657,9 @@ bool quicksave_write_slot_now(int slot, uint64_t *timestamp_out, char *err_buf, 
 
 	bool has_thumb = qs_capture_thumbnail(slot);
 	qs_write_meta_json(slot, ain_sig, timestamp_ms, has_thumb);
+#ifdef __EMSCRIPTEN__
+	EM_ASM(if (globalThis.alicehubSyncFS) globalThis.alicehubSyncFS(););
+#endif
 
 	if (timestamp_out)
 		*timestamp_out = timestamp_ms;
@@ -1267,6 +1273,12 @@ char *quicksave_delete_json(int slot)
 		qs_busy = false;
 		SDL_UnlockMutex(qs_mutex);
 	}
+
+#ifdef __EMSCRIPTEN__
+	if (ok) {
+		EM_ASM(if (globalThis.alicehubSyncFS) globalThis.alicehubSyncFS(););
+	}
+#endif
 
 	return qs_make_result_json(ok, slot, 0, ok ? NULL : "delete_failed");
 }

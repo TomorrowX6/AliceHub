@@ -10431,6 +10431,7 @@ char *modifier_api_get_live_state_json(void)
 	pthread_mutex_lock(&g_mod_mutex);
 	if (g_vm_ready_cached) {
 		uint32_t target_seq = ++g_live_state_req_seq;
+#ifndef __EMSCRIPTEN__
 		struct timespec ts;
 		if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
 			ts.tv_nsec += 25000000L; /* 25ms max wait (~1.5 frames at 60fps) */
@@ -10443,6 +10444,9 @@ char *modifier_api_get_live_state_json(void)
 					break;
 			}
 		}
+#else
+		(void)target_seq;
+#endif
 	}
 	char *ret = strdup(g_cached_live_state_json ? g_cached_live_state_json : "{\"inGame\":false}");
 	pthread_mutex_unlock(&g_mod_mutex);
