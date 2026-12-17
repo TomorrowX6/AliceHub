@@ -406,18 +406,46 @@ describe('audio_bridge.js — bridge mixer, boost valance & reload stub', () => 
 });
 
 describe('runtime.js & i18n.js — encoding args, single key dispatch & English plurals', () => {
-  it('passes --encoding / -encoding when specified and respects custom font override', () => {
-    const s4 = buildEngineArgs(
+  it('passes --encoding / -encoding and registers uploaded custom fonts as explicit CLI overrides while keeping CJK fallback', () => {
+    const s4Custom = buildEngineArgs(
       { engine: 'xsystem4', saveKey: 'xsystem4/r10', activeIni: 'AliceStart.ini' },
-      { hasGothicFont: true, hasCjkFont: false, hasCustomFont: true, encoding: 'gbk' },
+      { hasGothicFont: true, hasCjkFont: true, hasCustomFont: true, encoding: 'gbk' },
     );
-    assert.deepEqual(s4, ['--save-folder', '/save/xsystem4/r10', '--encoding', 'gbk', '/game/AliceStart.ini']);
+    assert.deepEqual(s4Custom, [
+      '--save-folder', '/save/xsystem4/r10',
+      '--encoding', 'gbk',
+      '--font-gothic', '/fonts/custom.ttf',
+      '--font-mincho', '/fonts/custom.ttf',
+      '/game/AliceStart.ini',
+    ]);
+
+    // Without custom font, HanaMinA CJK font defers to ENV so SC vs JP auto-selection works
+    const s4DefaultCjk = buildEngineArgs(
+      { engine: 'xsystem4', saveKey: 'xsystem4/r10', activeIni: 'AliceStart.ini' },
+      { hasGothicFont: true, hasCjkFont: true, hasCustomFont: false, encoding: 'auto' },
+    );
+    assert.deepEqual(s4DefaultCjk, ['--save-folder', '/save/xsystem4/r10', '/game/AliceStart.ini']);
 
     const s35 = buildEngineArgs(
       { engine: 'xsystem35', saveKey: 'xsystem35/kuda', xsystem35Gr: null },
-      { encoding: 'sjis' },
+      { encoding: 'sjis', hasCustomFont: true },
     );
-    assert.deepEqual(s35, ['-gamedir', '/game', '-savedir', '/save/xsystem35/kuda', '-encoding', 'sjis']);
+    assert.deepEqual(s35, [
+      '-gamedir', '/game',
+      '-savedir', '/save/xsystem35/kuda',
+      '-encoding', 'sjis',
+      '-ttfont_gothic', '/fonts/custom.ttf',
+      '-ttfont_mincho', '/fonts/custom.ttf',
+    ]);
+
+    // Fallback env stays pointed at bundled CJK font when custom font is mounted
+    const envWithCustom = buildInitialEnv('xsystem4', {
+      customFontPath: '/fonts/custom.ttf',
+      gothicFontPath: '/fonts/MTLc3m.ttf',
+      cjkFontPath: '/fonts/HanaMinA.ttf',
+    });
+    assert.equal(envWithCustom.XSYSTEM4_FONT_FALLBACK, '/fonts/HanaMinA.ttf');
+    assert.equal(envWithCustom.XSYSTEM35_FONT_FALLBACK, '/fonts/HanaMinA.ttf');
   });
 
   it('dispatches synthetic keys ONCE on connected target (no double input)', () => {

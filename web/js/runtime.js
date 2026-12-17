@@ -40,9 +40,13 @@ export function buildEngineArgs(game, options = {}) {
     if (validEncoding) {
       args.push('--encoding', validEncoding);
     }
-    // When HanaMinA CJK font or custom font is mounted, leave CLI font overrides unset so
-    // xsystem4 selects primary vs. SC fallback automatically via XSYSTEM4_FONT_* env vars.
-    if (hasGothicFont && !hasCjkFont && !hasCustomFont) {
+    if (hasCustomFont) {
+      // Explicit user font override: sets user_font_loaded so .fnl bitmap fonts
+      // substitute cleanly and overrides .xsys4rc font paths while retaining CJK fallback.
+      args.push('--font-gothic', '/fonts/custom.ttf', '--font-mincho', '/fonts/custom.ttf');
+    } else if (hasGothicFont && !hasCjkFont) {
+      // When HanaMinA CJK font is mounted without a custom font, leave CLI font overrides
+      // unset so xsystem4 selects primary vs. SC fallback automatically via XSYSTEM4_FONT_* env vars.
       args.push('--font-gothic', '/fonts/MTLc3m.ttf', '--font-mincho', '/fonts/MTLc3m.ttf');
     }
     if (game.activeIni) {
@@ -59,6 +63,9 @@ export function buildEngineArgs(game, options = {}) {
     const args = ['-gamedir', '/game', '-savedir', saveDir];
     if (validEncoding) {
       args.push('-encoding', validEncoding);
+    }
+    if (hasCustomFont) {
+      args.push('-ttfont_gothic', '/fonts/custom.ttf', '-ttfont_mincho', '/fonts/custom.ttf');
     }
     if (game.xsystem35Gr) {
       args.push('-gamefile', game.xsystem35Gr);
@@ -296,7 +303,8 @@ export function buildInitialEnv(engine, {
 } = {}) {
   const env = { HOME: '/save' };
   const resolvedGothic = customFontPath || gothicFontPath || cjkFontPath || null;
-  const resolvedCjk = cjkFontPath || resolvedGothic;
+  const resolvedCjk = cjkFontPath || gothicFontPath || resolvedGothic;
+  const fallbackFont = cjkFontPath || gothicFontPath || null;
   if (resolvedGothic) {
     env.XSYSTEM4_FONT_GOTHIC = resolvedGothic;
     env.XSYSTEM4_FONT_MINCHO = customFontPath || resolvedCjk || resolvedGothic;
@@ -312,9 +320,9 @@ export function buildInitialEnv(engine, {
     env.XSYSTEM4_FONT_GOTHIC_SC = resolvedCjk;
     env.XSYSTEM4_FONT_MINCHO_SC = resolvedCjk;
   }
-  if (resolvedCjk) {
-    env.XSYSTEM4_FONT_FALLBACK = resolvedCjk;
-    env.XSYSTEM35_FONT_FALLBACK = resolvedCjk;
+  if (fallbackFont) {
+    env.XSYSTEM4_FONT_FALLBACK = fallbackFont;
+    env.XSYSTEM35_FONT_FALLBACK = fallbackFont;
   }
   if (initialMixer) {
     const m = Math.max(0, Math.min(150, Math.round(initialMixer.master ?? 100)));
