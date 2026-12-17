@@ -7936,10 +7936,16 @@ class SwitchDeckUnifiedFontWeightTest(unittest.TestCase):
         """Hub (picker_renderer.h) & In-Game Menu (runtime_menu.c) must select a single unified
         CJK face (Noto Sans CJK SC/JP when installed, else unified HanaMinA) so UI strings never
         mix bold Gothic (VL-Gothic/MTLc3m) with thin MingTi (HanaMinA)."""
-        cflags = shlex.split(subprocess.check_output(
-            ["pkg-config", "--cflags", "sdl2", "freetype2", "libpng", "zlib"], text=True))
-        libs = shlex.split(subprocess.check_output(
-            ["pkg-config", "--libs", "sdl2", "freetype2", "libpng", "zlib"], text=True))
+        probe_cflags = subprocess.run(
+            ["pkg-config", "--cflags", "sdl2", "freetype2", "libpng", "zlib"],
+            capture_output=True, text=True)
+        probe_libs = subprocess.run(
+            ["pkg-config", "--libs", "sdl2", "freetype2", "libpng", "zlib"],
+            capture_output=True, text=True)
+        if probe_cflags.returncode != 0 or probe_libs.returncode != 0:
+            self.skipTest("host sdl2/freetype2/libpng/zlib packages required for Linux font test")
+        cflags = shlex.split(probe_cflags.stdout)
+        libs = shlex.split(probe_libs.stdout)
 
         noto_paths = [
             Path("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
@@ -8304,8 +8310,12 @@ int main(int argc, char **argv)
         """On Nintendo Switch, both picker_renderer.h and runtime_menu.c must prioritize Switch
         OS shared fonts (ChineseSimplified/Standard unified sans) ahead of bundled VL-Gothic/HanaMinA,
         and fall back to unified HanaMinA before VL-Gothic if plInitialize fails."""
-        sdl_cflags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True))
-        sdl_libs = shlex.split(subprocess.check_output(["pkg-config", "--libs", "sdl2"], text=True))
+        probe_sdl_cflags = subprocess.run(["pkg-config", "--cflags", "sdl2"], capture_output=True, text=True)
+        probe_sdl_libs = subprocess.run(["pkg-config", "--libs", "sdl2"], capture_output=True, text=True)
+        if probe_sdl_cflags.returncode != 0 or probe_sdl_libs.returncode != 0:
+            self.skipTest("host sdl2 package required for Switch runtime_menu font priority test")
+        sdl_cflags = shlex.split(probe_sdl_cflags.stdout)
+        sdl_libs = shlex.split(probe_sdl_libs.stdout)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             mock = root / "mock"
