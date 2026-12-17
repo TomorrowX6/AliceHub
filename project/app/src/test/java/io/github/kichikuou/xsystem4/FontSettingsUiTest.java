@@ -105,4 +105,41 @@ public class FontSettingsUiTest {
                     GameModifierBridge.DEFAULT_FONT_SCALE_PCT);
         }
     }
+
+    @Test
+    public void letterSpacingIsStoredPerGameAndClamped() {
+        Context context = RuntimeEnvironment.getApplication();
+        GameModifierBridge bridge = GameModifierBridge.INSTANCE;
+        try {
+            assertEquals(GameModifierBridge.DEFAULT_LETTER_SPACING_PCT,
+                    bridge.getLetterSpacingPercent(context, "SpacingGame"));
+            bridge.setLetterSpacingPercent(context, "SpacingGame", 130);
+            assertEquals(130, bridge.getLetterSpacingPercent(context, "SpacingGame"));
+            assertEquals(GameModifierBridge.DEFAULT_LETTER_SPACING_PCT,
+                    bridge.getLetterSpacingPercent(context, "OtherGame"));
+            // Out-of-range values are clamped to the supported range.
+            bridge.setLetterSpacingPercent(context, "SpacingGame", 999);
+            assertEquals(GameModifierBridge.MAX_LETTER_SPACING_PCT,
+                    bridge.getLetterSpacingPercent(context, "SpacingGame"));
+            bridge.setLetterSpacingPercent(context, "SpacingGame", 1);
+            assertEquals(GameModifierBridge.MIN_LETTER_SPACING_PCT,
+                    bridge.getLetterSpacingPercent(context, "SpacingGame"));
+        } finally {
+            bridge.setLetterSpacingPercent(context, "SpacingGame",
+                    GameModifierBridge.DEFAULT_LETTER_SPACING_PCT);
+        }
+    }
+
+    @Test
+    public void headerHasSeparateFontSizeAndLetterSpacingEntries() {
+        Context context = RuntimeEnvironment.getApplication();
+        Intent intent = new Intent(context, FontSettingsActivity.class);
+        intent.putExtra(FontSettingsActivity.EXTRA_GAME_KEY, "EntryGame");
+        FontSettingsActivity activity = Robolectric
+                .buildActivity(FontSettingsActivity.class, intent).create().resume().get();
+        View header = LayoutInflater.from(activity)
+                .inflate(R.layout.font_settings_header, null, false);
+        assertNotNull(header.findViewById(R.id.btn_font_size));
+        assertNotNull(header.findViewById(R.id.btn_font_spacing));
+    }
 }
