@@ -188,6 +188,9 @@ public class FontSettingsUiTest {
             Files.write(second.toPath(), new byte[]{1, 2, 3});
             GameFontSettings.INSTANCE.setSelectedFont(context, "AdjustMd5Game", second.getName());
             assertEquals(130, adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));
+            // Legacy per-game values (older builds, in-game modifier dialog) must be cleared too.
+            GameModifierBridge.INSTANCE.setFontScalePercent(context, "AdjustMd5Game", 150);
+            GameModifierBridge.INSTANCE.setLetterSpacingPercent(context, "AdjustMd5Game", 140);
             adjustments.reset(context, "AdjustMd5Game");
             assertEquals(GameModifierBridge.DEFAULT_FONT_SCALE_PCT,
                     adjustments.effectiveFontSizePercent(context, "AdjustMd5Game"));

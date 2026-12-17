@@ -137,6 +137,11 @@ object FontAdjustments {
         val entries = readEntries(context)
         entries.remove(entryKey(key, fontId))
         writeEntries(context, entries)
+        // Older builds (and the in-game modifier dialog) store the font size / letter
+        // spacing per game instead of per font. Clear those too, otherwise the fallback
+        // keeps the old font size and "Reset Settings" would appear to do nothing.
+        GameModifierBridge.setFontScalePercent(context, key, GameModifierBridge.DEFAULT_FONT_SCALE_PCT)
+        GameModifierBridge.setLetterSpacingPercent(context, key, GameModifierBridge.DEFAULT_LETTER_SPACING_PCT)
     }
 
     fun effectiveFontSizePercent(context: Context, gameKey: String?): Int {
