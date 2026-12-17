@@ -25,6 +25,7 @@
 #include "xsystem4.h"
 #include "parts.h"
 #include "parts_internal.h"
+extern int gfx_get_letter_spacing_pct(void);
 
 static int s_modifier_font_scale_pct = 100;
 static bool s_mixed_display_text = false;
@@ -692,8 +693,15 @@ static inline float canon_zero(float v)
 static void parts_text_char_orig_metrics(struct text_style *ts, const char *glyph_bytes,
 		int eff_adv, int eff_h, float *out_adv, unsigned *out_h)
 {
+	// The "orig" metrics describe the unscaled 100% layout used for run grouping and
+	// original-gap comparisons. They must NOT include the modifier letter spacing:
+	// gfx_size_char() already multiplies by it, which would make orig_w wider than the
+	// game's original positions, turn orig_gap negative and split every character run
+	// (so the font-scale reflow never runs and enlarged text overlaps itself).
+	int ls_pct = gfx_get_letter_spacing_pct();
+	float ls_scale = (ls_pct > 0 && ls_pct != 100) ? (float)ls_pct / 100.0f : 1.0f;
 	if (s_modifier_font_scale_pct == 100 || ts->size <= 0.0f) {
-		*out_adv = (float)eff_adv;
+		*out_adv = (float)eff_adv / ls_scale;
 		*out_h = (unsigned)max(1, eff_h);
 		return;
 	}
@@ -703,7 +711,7 @@ static void parts_text_char_orig_metrics(struct text_style *ts, const char *glyp
 	if (base_sx <= 0.0f)
 		base_sx = orig_ts.scale_x > 0.0f ? orig_ts.scale_x : 1.0f;
 	orig_ts.scale_x = base_sx * cfg_sx;
-	float raw = gfx_size_char(&orig_ts, glyph_bytes);
+	float raw = gfx_size_char(&orig_ts, glyph_bytes) / ls_scale;
 	ts->font_size = orig_ts.font_size;
 	*out_adv = max(1.0f, ceilf(raw + orig_ts.font_spacing));
 	*out_h = (unsigned)max(1, (int)ceilf(text_style_height(&orig_ts)));

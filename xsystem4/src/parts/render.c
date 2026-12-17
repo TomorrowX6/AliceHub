@@ -1169,6 +1169,8 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 		}
 	}
 
+	alicehub_font_debug_log("[fontdebug] FS group n=%d runs=%d pct=%d ls=%d", count, nr_runs, pct, gfx_get_letter_spacing_pct());
+
 	// 2. Group runs into multi-line paragraphs and reflow each paragraph.
 	if (nr_runs > 0) {
 		if (nr_runs > 1)
