@@ -75,6 +75,7 @@ __attribute__((weak)) void gfx_android_wait_translating(uint32_t max_ms) { SDL_D
 #define EMU_OPEN_EDITOR    5
 #define EMU_QUICKSAVE      6
 #define EMU_QUICKLOAD      7
+#define EMU_TOGGLE_ABXY_SWAP 8
 
 #define PAD_A              0
 #define PAD_B              1
@@ -353,7 +354,7 @@ static void dispatch_emu_cmd(int cmd) {
 		if (cursor_visible)
 			event_inject_mouse_motion((int)(cursor_x + 0.5f), (int)(cursor_y + 0.5f));
 		send_cursor_ui_state(true, ctrl_skip_applied);
-	} else if (cmd > 0 && cmd <= EMU_QUICKLOAD) {
+	} else if (cmd > 0 && cmd <= EMU_TOGGLE_ABXY_SWAP) {
 #ifdef __ANDROID__
 		SDL_AndroidSendMessage(COMMAND_GAMEPAD_UI_EVENT, GAMEPAD_UI_EMU_CMD | ((cmd & 0xFF) << 8));
 #elif defined(ALICEHUB_IOS)

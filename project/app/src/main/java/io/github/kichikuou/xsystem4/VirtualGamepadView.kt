@@ -12,6 +12,7 @@ import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -94,6 +95,8 @@ class VirtualGamepadView(context: Context) : View(context) {
     private val activeStickIds = HashSet<String>()
     private val dpadDirs = BooleanArray(4) // L, R, U, D
 
+    private val gamepadPrefs = context.getSharedPreferences("alicehub_settings", Context.MODE_PRIVATE)
+    private var abxySwapped: Boolean = gamepadPrefs.getBoolean("virtual_abxy_nintendo_layout", false)
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
 
@@ -217,9 +220,39 @@ class VirtualGamepadView(context: Context) : View(context) {
     }
 
     private fun resolveDisplayLabel(spec: VirtualControlSpec): String {
-        return cachedDisplayLabels.getOrPut(spec.id) {
-            GamepadBridge.displayLabel(context, spec)
+        if (spec.id == GamepadBridge.VIRTUAL_SWAP_ABXY_ID) {
+            return if (abxySwapped) "BAYX" else "ABXY"
         }
+        return cachedDisplayLabels.getOrPut(spec.id) {
+            val label = GamepadBridge.displayLabel(context, spec)
+            if (abxySwapped) abxySwapLabel(label) else label
+        }
+    }
+
+    private fun abxySwapLabel(label: String): String = when (label) {
+        "A" -> "B"
+        "B" -> "A"
+        "X" -> "Y"
+        "Y" -> "X"
+        else -> label
+    }
+
+    /** Toggle between the Xbox (ABXY) and Nintendo (BAYX) face-button layouts. */
+    fun toggleAbxySwap() {
+        abxySwapped = !abxySwapped
+        gamepadPrefs.edit().putBoolean("virtual_abxy_nintendo_layout", abxySwapped).apply()
+        invalidateGeometryCache()
+        invalidate()
+        Toast.makeText(
+            context,
+            GamepadBridge.tr(
+                context,
+                if (abxySwapped) "按键布局：任天堂（BAYX）" else "按键布局：Xbox（ABXY）",
+                if (abxySwapped) "ボタン配置：任天堂（BAYX）" else "ボタン配置：Xbox（ABXY）",
+                if (abxySwapped) "Button layout: Nintendo (BAYX)" else "Button layout: Xbox (ABXY)"
+            ),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -689,17 +722,33 @@ class VirtualGamepadView(context: Context) : View(context) {
 
     private fun sendButtonNative(spec: VirtualControlSpec, pressed: Boolean) {
         if (!GameModifierBridge.ensureLoaded()) return
+        val action = effectiveActionFor(spec)
         try {
             GamepadBridge.nativeSetVirtualButton(
                 spec.slotId,
-                spec.action.type,
-                spec.action.code,
-                spec.action.code2,
-                spec.action.toggleMode,
+                action.type,
+                action.code,
+                action.code2,
+                action.toggleMode,
                 pressed
             )
         } catch (_: Throwable) {
         }
+    }
+
+    /** In Nintendo layout A/B and X/Y trade places (both label and action). */
+    private fun effectiveActionFor(spec: VirtualControlSpec): GamepadActionSpec {
+        if (!abxySwapped) return spec.action
+        val paired = when (spec.label) {
+            "A" -> "B"
+            "B" -> "A"
+            "X" -> "Y"
+            "Y" -> "X"
+            else -> null
+        } ?: return spec.action
+        return profile.virtual.controls.firstOrNull {
+            it.kind == VirtualControlKind.BUTTON && it.label == paired && it.id != GamepadBridge.VIRTUAL_SWAP_ABXY_ID
+        }?.action ?: spec.action
     }
 
     override fun onDraw(canvas: Canvas) {

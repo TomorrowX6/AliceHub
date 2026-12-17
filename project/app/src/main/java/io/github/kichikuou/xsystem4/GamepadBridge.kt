@@ -312,6 +312,7 @@ object GamepadBridge {
     const val EMU_OPEN_EDITOR = 5
     const val EMU_QUICKSAVE = 6
     const val EMU_QUICKLOAD = 7
+    const val EMU_TOGGLE_ABXY_SWAP = 8
 
     // Physical controller slot indices (keep in sync with xsystem4/include/input.h)
     const val PAD_A = 0
@@ -355,6 +356,8 @@ object GamepadBridge {
     const val VK_DOWN = 0x28
     const val VK_INSERT = 0x2D
     const val VK_DELETE = 0x2E
+
+    const val VIRTUAL_SWAP_ABXY_ID = "btn_abxy_swap"
 
     const val PRESET_VN_MOUSE = "vn_mouse"
     const val PRESET_RPG_DUNGEON = "rpg_dungeon"
@@ -559,15 +562,43 @@ object GamepadBridge {
         if (key != null) {
             val gameProfile = readGameProfileWithLegacyFallback(context, key)
             if (gameProfile != null && gameProfile.perGameOverride) {
-                return gameProfile
+                return withVirtualAbxySwapButton(gameProfile)
             }
         }
-        return readProfileFile(defaultProfileFile(context)) ?: GamepadProfile()
+        return withVirtualAbxySwapButton(readProfileFile(defaultProfileFile(context)) ?: GamepadProfile())
     }
 
     /** The global (non per-game) profile, ignoring any per-game override. */
     fun loadGlobalProfile(context: Context): GamepadProfile =
-        readProfileFile(defaultProfileFile(context)) ?: GamepadProfile()
+        withVirtualAbxySwapButton(readProfileFile(defaultProfileFile(context)) ?: GamepadProfile())
+
+    /**
+     * Profiles saved before the ABXY layout toggle existed do not contain its button.
+     * Add it below the Ctrl button without touching the rest of the user's layout.
+     */
+    fun withVirtualAbxySwapButton(profile: GamepadProfile): GamepadProfile {
+        val virtual = profile.virtual
+        if (virtual.controls.isEmpty() || virtual.controls.any { it.id == VIRTUAL_SWAP_ABXY_ID }) return profile
+        val ctrl = virtual.controls.firstOrNull {
+            it.kind == VirtualControlKind.BUTTON && it.action.type == ACTION_CTRL_TOGGLE
+        } ?: return profile
+        val slot = nextFreeCustomSlotId(virtual.controls)
+        if (slot < 0) return profile
+        val button = VirtualControlSpec(
+            id = VIRTUAL_SWAP_ABXY_ID,
+            slotId = slot,
+            kind = VirtualControlKind.BUTTON,
+            label = "ABXY",
+            xNorm = ctrl.xNorm,
+            yNorm = (ctrl.yNorm + 0.12f).coerceAtMost(POS_Y_MAX),
+            scale = ctrl.scale,
+            opacity = ctrl.opacity,
+            visible = ctrl.visible,
+            shape = ctrl.shape,
+            action = GamepadActionSpec(ACTION_EMU_CMD, EMU_TOGGLE_ABXY_SWAP)
+        )
+        return profile.copy(virtual = virtual.copy(controls = virtual.controls + button))
+    }
 
     private fun disablePerGameOverrideFile(context: Context, key: String) {
         val legacy = legacyGameProfileKey(key)
@@ -715,6 +746,7 @@ object GamepadBridge {
                 VirtualControlSpec("btn_l1", 3, VirtualControlKind.BUTTON, "L1", 0.16f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_MOUSE_WHEEL, 1)),
                 VirtualControlSpec("btn_r1", 4, VirtualControlKind.BUTTON, "R1", 0.84f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_MOUSE_WHEEL, -1)),
                 VirtualControlSpec("btn_r2", 5, VirtualControlKind.BUTTON, "Ctrl", 0.93f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_CTRL_TOGGLE, 0)),
+                VirtualControlSpec(VIRTUAL_SWAP_ABXY_ID, 12, VirtualControlKind.BUTTON, "ABXY", 0.93f, 0.34f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_EMU_CMD, EMU_TOGGLE_ABXY_SWAP)),
                 VirtualControlSpec("btn_y", 6, VirtualControlKind.BUTTON, "Y", 0.87f, 0.48f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_VK, VK_TAB)),
                 VirtualControlSpec("btn_x", 7, VirtualControlKind.BUTTON, "X", 0.80f, 0.64f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_VK, VK_SPACE)),
                 VirtualControlSpec("btn_b", 8, VirtualControlKind.BUTTON, "B", 0.94f, 0.64f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_VK, VK_ESCAPE)),
@@ -729,6 +761,7 @@ object GamepadBridge {
                 VirtualControlSpec("btn_l1", 3, VirtualControlKind.BUTTON, "回看↑", 0.15f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_MOUSE_WHEEL, 1)),
                 VirtualControlSpec("btn_r1", 4, VirtualControlKind.BUTTON, "滚轮↓", 0.85f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_MOUSE_WHEEL, -1)),
                 VirtualControlSpec("btn_r2", 5, VirtualControlKind.BUTTON, "Ctrl", 0.94f, 0.22f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_CTRL_TOGGLE, 0)),
+                VirtualControlSpec(VIRTUAL_SWAP_ABXY_ID, 12, VirtualControlKind.BUTTON, "ABXY", 0.94f, 0.34f, 0.90f, 1.0f, true, VirtualButtonShape.PILL, action = GamepadActionSpec(ACTION_EMU_CMD, EMU_TOGGLE_ABXY_SWAP)),
                 VirtualControlSpec("btn_y", 6, VirtualControlKind.BUTTON, "Y", 0.87f, 0.49f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_VK, VK_RETURN)),
                 VirtualControlSpec("btn_x", 7, VirtualControlKind.BUTTON, "X", 0.80f, 0.65f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_VK, VK_SPACE)),
                 VirtualControlSpec("btn_b", 8, VirtualControlKind.BUTTON, "B", 0.94f, 0.65f, 0.96f, 1.0f, true, VirtualButtonShape.CIRCLE, action = GamepadActionSpec(ACTION_MOUSE_BTN, VK_RBUTTON)),
