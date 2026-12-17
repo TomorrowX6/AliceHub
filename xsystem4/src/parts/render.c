@@ -997,7 +997,10 @@ static float fs_simulate_paragraph(const struct fs_text_item *items,
 		float run_ratio = (run->orig_h > 0.0f ? (run->eff_h / run->orig_h) : ((float)pct / 100.0f)) * fit;
 		if (r > p0) {
 			float orig_vgap = run->orig_y0 - runs[r - 1].orig_y1;
-			float vgap = tighten_gaps ? 0.0f : fmaxf(0.0f, orig_vgap);
+			// In line-spacing mode keep the original (possibly negative) gap so the scaled
+			// pitch is relative to the real original pitch, not to a clamped one.
+			float vgap = tighten_gaps ? 0.0f
+				: (gfx_get_line_spacing_pct() != 100 ? orig_vgap : fmaxf(0.0f, orig_vgap));
 			cur_y += gfx_scale_line_pitch(prev_line_h + vgap);
 		}
 		float orig_indent = fmaxf(0.0f, run->orig_x0 - para_x0);
@@ -1192,7 +1195,11 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 				float ref_h = fmaxf(prev->orig_h, cur->orig_h);
 				bool horiz = (fminf(cur->orig_x1, prev->orig_x1) > fmaxf(cur->orig_x0, prev->orig_x0)) ||
 					fabsf(cur->orig_x0 - prev->orig_x0) <= ref_h * 2.5f;
-				if (vgap < -4.0f || vgap > ref_h * 1.6f + 8.0f || !horiz)
+				// When the user changes line spacing, tightly packed rows (negative vgap) still
+				// belong to the same paragraph; otherwise they are split into single-run
+				// paragraphs and the scaled line pitch is never applied.
+				float min_vgap = gfx_get_line_spacing_pct() != 100 ? -ref_h : -4.0f;
+				if (vgap < min_vgap || vgap > ref_h * 1.6f + 8.0f || !horiz)
 					break;
 				p1++;
 			}
