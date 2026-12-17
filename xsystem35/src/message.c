@@ -677,11 +677,21 @@ static int s35_effective_line_height(void) {
 	return font_line_height(spec);
 }
 
+// Distance between consecutive line tops: the real line height plus the scaled line
+// increment, multiplied by the user's line-spacing percentage (100 = default).
+static int s35_effective_line_advance(void) {
+	int base = s35_effective_line_height() + s35_effective_line_increment();
+	int pct = font_get_user_line_spacing();
+	if (pct == 100)
+		return base;
+	long long v = ((long long)base * pct + 50) / 100;
+	return v < 1 ? 1 : (int)v;
+}
+
 static void s35_advance_cursor_line(void) {
 	int fs = s35_effective_line_height();
-	int li = s35_effective_line_increment();
 	msgcur.x  = msg.win->x;
-	msgcur.y += (fs + li);
+	msgcur.y += s35_effective_line_advance();
 
 	if ((msgcur.y + fs) > (msg.win->y + msg.win->height)) {
 		nextLineIsAfterKaigyou = true;
@@ -955,7 +965,6 @@ void msg_flushInjectParagraph(bool next_is_a) {
 					event_drain_stale_input_after_wait();
 				}
 				int eff_fs = s35_effective_line_height();
-				int eff_li = s35_effective_line_increment();
 				bool fits_single_page = !nextLineIsAfterKaigyou && msg.win &&
 				    msg.win->width > 0 && msg.win->height > 0 &&
 				    (msgcur.y + eff_fs) <= (msg.win->y + msg.win->height) &&
@@ -963,7 +972,7 @@ void msg_flushInjectParagraph(bool next_is_a) {
 				if (fits_single_page) {
 					int sim_y = msgcur.y;
 					for (int i = 0; i + 1 < para.count; i++) {
-						sim_y += (eff_fs + eff_li);
+						sim_y += s35_effective_line_advance();
 						if ((sim_y + eff_fs) > (msg.win->y + msg.win->height)) {
 							fits_single_page = false;
 							break;
@@ -1165,8 +1174,7 @@ void msg_nextLine() {
 	bool script_overflow = false;
 	if (s35_para_buf.active) {
 		int eff_fs = s35_effective_line_height();
-		int eff_li = s35_effective_line_increment();
-		int next_y = s35_para_buf.script_cursor_y + (eff_fs + eff_li);
+		int next_y = s35_para_buf.script_cursor_y + s35_effective_line_advance();
 		bool overflows = (next_y + eff_fs) > (msg.win->y + msg.win->height);
 		if (!s35_para_buf.trailing_newline) {
 			if (!overflows) {

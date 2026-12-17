@@ -81,6 +81,9 @@ extern int font_cell_overhang(FontSpec spec);
 // Vertical extent (from the cell top position) needed by a line of this font, so the
 // next line is advanced past the deepest glyph instead of only the requested size.
 extern int font_line_height(FontSpec spec);
+// Extra line spacing multiplier on top of the font's line height (100 = default).
+extern void font_set_user_line_spacing(int pct);
+extern int font_get_user_line_spacing(void);
 extern CacheStats font_get_cache_stats(void);
 
 #ifdef __EMSCRIPTEN__

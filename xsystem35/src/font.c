@@ -760,9 +760,24 @@ int font_line_height(FontSpec spec) {
 	Font font;
 	if (!font_select(spec, &font))
 		return spec.size;
-	int overhang = font.ascent - cell_ascent(&font);
-	int extent = font.height - overhang;
-	return extent > spec.size ? extent : spec.size;
+	// The glyph surface is drawn at (y - overhang) with height = font.height, so the
+	// full font.height has to be reserved for a line (not height - overhang: that
+	// left the overhang overlapping the next line's top).
+	return font.height > spec.size ? font.height : spec.size;
+}
+
+static int user_line_spacing_pct = 100;
+
+void font_set_user_line_spacing(int pct) {
+	if (pct < 50)
+		pct = 50;
+	if (pct > 200)
+		pct = 200;
+	__atomic_store_n(&user_line_spacing_pct, pct, __ATOMIC_RELEASE);
+}
+
+int font_get_user_line_spacing(void) {
+	return __atomic_load_n(&user_line_spacing_pct, __ATOMIC_ACQUIRE);
 }
 
 static bool load_glyph(FontSpec spec, FT_Face face, int code) {
