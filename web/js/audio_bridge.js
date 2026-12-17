@@ -138,14 +138,33 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
 
   /* ------------------------------------------------------------------------
      ALD Data Reader (wasm32 struct _dridata layout: [size, data_raw, data])
+     Note: xsystem35's pcm.emscripten.c and bgm.emscripten.c load ALD entries
+     on the C side before calling JS so LAZYFS Asyncify reads never nest.
+     This fallback supports direct JS callers safely via async ccall when
+     Asyncify is idle.
      ------------------------------------------------------------------------ */
-  function readAldData(type, no) {
+  async function readAldData(type, no) {
     const mod = getModule();
     if (!mod || typeof mod._ald_getdata !== 'function' || !mod.HEAPU8) {
       return null;
     }
     if (no < 0) return null;
-    const ptr = mod._ald_getdata(type, no);
+
+    let ptr = 0;
+    if (mod.Asyncify) {
+      // Never re-enter an Asyncify-instrumented export while another unwind is active.
+      if (mod.Asyncify.state !== 0) return null;
+      if (typeof mod.ccall === 'function') {
+        ptr = await mod.ccall('ald_getdata', 'number', ['number', 'number'], [type, no], { async: true });
+      } else {
+        ptr = mod._ald_getdata(type, no);
+        if (mod.Asyncify.currData && typeof mod.Asyncify.whenDone === 'function') {
+          ptr = await mod.Asyncify.whenDone();
+        }
+      }
+    } else {
+      ptr = mod._ald_getdata(type, no);
+    }
     if (!ptr) return null;
     try {
       const base32 = ptr >>> 2;
@@ -419,14 +438,14 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
     },
 
     async pcm_load(slot, no, ch = 1) {
-      const bytes = readAldData(DRIFILE_WAVE, no - 1);
+      const bytes = await readAldData(DRIFILE_WAVE, no - 1);
       if (!bytes) return false;
       const buf = await decodeAudioBytes(bytes);
       return storeDecodedSlot(slot, buf, ch);
     },
 
     async pcm_load_bgm(slot, no, ch = 0) {
-      const bytes = readAldData(DRIFILE_BGM, no - 1);
+      const bytes = await readAldData(DRIFILE_BGM, no - 1);
       if (!bytes) return false;
       const buf = await decodeAudioBytes(bytes);
       return storeDecodedSlot(slot, buf, ch);
@@ -440,11 +459,35 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
       return storeDecodedSlot(slot, buf, ch);
     },
 
+    async pcm_load_mixlr_data(slot, ptrL, lenL, ptrR, lenR, ch = 1) {
+      const mod = getModule();
+      const ctx = ensureAudioContext();
+      if (!mod?.HEAPU8 || !ctx || !ptrL || lenL <= 0 || !ptrR || lenR <= 0) return false;
+      const bytesL = mod.HEAPU8.slice(ptrL >>> 0, (ptrL >>> 0) + (lenL >>> 0));
+      const bytesR = mod.HEAPU8.slice(ptrR >>> 0, (ptrR >>> 0) + (lenR >>> 0));
+      const [bufL, bufR] = await Promise.all([decodeAudioBytes(bytesL), decodeAudioBytes(bytesR)]);
+      if (!bufL || !bufR) return false;
+
+      const length = Math.max(bufL.length, bufR.length);
+      const sampleRate = bufL.sampleRate || ctx.sampleRate || 44100;
+      const mixed = ctx.createBuffer(2, length, sampleRate);
+      const outL = mixed.getChannelData(0);
+      const outR = mixed.getChannelData(1);
+      const srcL = bufL.getChannelData(0);
+      const srcR = bufR.getChannelData(bufR.numberOfChannels > 1 ? 1 : 0);
+      outL.set(srcL.subarray(0, Math.min(srcL.length, length)), 0);
+      outR.set(srcR.subarray(0, Math.min(srcR.length, length)), 0);
+
+      return storeDecodedSlot(slot, mixed, ch);
+    },
+
     async pcm_load_mixlr(slot, noL, noR, ch = 1) {
       const ctx = ensureAudioContext();
       if (!ctx) return false;
-      const [bytesL, bytesR] = [readAldData(DRIFILE_WAVE, noL - 1), readAldData(DRIFILE_WAVE, noR - 1)];
-      if (!bytesL || !bytesR) return false;
+      const bytesL = await readAldData(DRIFILE_WAVE, noL - 1);
+      if (!bytesL) return false;
+      const bytesR = await readAldData(DRIFILE_WAVE, noR - 1);
+      if (!bytesR) return false;
       const [bufL, bufR] = await Promise.all([decodeAudioBytes(bytesL), decodeAudioBytes(bytesR)]);
       if (!bufL || !bufR) return false;
 
@@ -682,7 +725,7 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
     }
   }
 
-  function findTrackFileInGameFs(track) {
+  async function findTrackFileInGameFs(track) {
     const mod = getModule();
     const FS = mod?.FS;
     if (!FS) return null;
@@ -704,7 +747,16 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
         if (!audioRe.test(name)) continue;
         if (pat.test(name)) {
           try {
-            return FS.readFile(`/game/${name}`);
+            const fullPath = `/game/${name}`;
+            if (typeof FS.lookupPath === 'function') {
+              const node = FS.lookupPath(fullPath)?.node;
+              const lazyBlob = node?._lazyFile;
+              if (lazyBlob && typeof lazyBlob.arrayBuffer === 'function') {
+                const ab = await lazyBlob.arrayBuffer();
+                return new Uint8Array(ab);
+              }
+            }
+            return FS.readFile(fullPath);
           } catch {
             // continue searching
           }
@@ -712,6 +764,50 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
       }
     }
     return null;
+  }
+
+  function startCdPlaybackFromBytes(gen, bytes, loop) {
+    if (!bytes) {
+      if (gen === cdPlayGen) {
+        cdPlaying = false;
+        cdCurrentTrack = 0;
+      }
+      return;
+    }
+    decodeAudioBytes(bytes).then((buffer) => {
+      if (disposed || gen !== cdPlayGen || !buffer) {
+        if (gen === cdPlayGen) {
+          cdPlaying = false;
+          cdCurrentTrack = 0;
+        }
+        return;
+      }
+      const activeCtx = ensureAudioContext();
+      if (!activeCtx) return;
+      const src = activeCtx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = Boolean(loop);
+      const gain = activeCtx.createGain();
+      gain.gain.value = effectiveCdGain();
+      src.connect(gain);
+      gain.connect(masterGain || activeCtx.destination);
+      cdSource = src;
+      cdGain = gain;
+      cdStartTime = activeCtx.currentTime;
+      src.onended = () => {
+        if (cdSource !== src) return;
+        cdPlaying = false;
+        cdCurrentTrack = 0;
+        cdSource = null;
+        try {
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+        cdGain = null;
+      };
+      src.start(0);
+    });
   }
 
   function hasFsAudioTrack() {
@@ -731,6 +827,20 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
       cdBgmLoader = { type: type | 0, baseNo: baseNo | 0 };
     },
 
+    playData(track, ptr, len, loop) {
+      stopCdImmediate();
+      const trk = track | 0;
+      const mod = getModule();
+      if (trk <= 0 || !mod?.HEAPU8 || !ptr || len <= 0) return;
+      const gen = ++cdPlayGen;
+      const ctx = ensureAudioContext();
+      cdCurrentTrack = trk;
+      cdPlaying = true;
+      cdStartTime = ctx ? ctx.currentTime : Date.now() / 1000;
+      const bytes = mod.HEAPU8.slice(ptr >>> 0, (ptr >>> 0) + (len >>> 0));
+      startCdPlaybackFromBytes(gen, bytes, loop);
+    },
+
     play(track, loop) {
       stopCdImmediate();
       const trk = track | 0;
@@ -741,57 +851,20 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
       cdPlaying = true;
       cdStartTime = ctx ? ctx.currentTime : Date.now() / 1000;
 
-      let bytes = null;
-      if (cdBgmLoader) {
-        bytes = readAldData(cdBgmLoader.type, trk + cdBgmLoader.baseNo - 1);
-      }
-      if (!bytes) {
-        bytes = readAldData(DRIFILE_BGM, trk - 1);
-      }
-      if (!bytes) {
-        bytes = findTrackFileInGameFs(trk);
-      }
-      if (!bytes) {
-        // Keep silent playback state only if audio unavailable, or mark stopped if no asset exists
-        cdPlaying = false;
-        cdCurrentTrack = 0;
-        return;
-      }
-
-      decodeAudioBytes(bytes).then((buffer) => {
-        if (disposed || gen !== cdPlayGen || !buffer) {
-          if (gen === cdPlayGen) {
-            cdPlaying = false;
-            cdCurrentTrack = 0;
-          }
-          return;
+      (async () => {
+        let bytes = null;
+        if (cdBgmLoader) {
+          bytes = await readAldData(cdBgmLoader.type, trk + cdBgmLoader.baseNo - 1);
         }
-        const activeCtx = ensureAudioContext();
-        if (!activeCtx) return;
-        const src = activeCtx.createBufferSource();
-        src.buffer = buffer;
-        src.loop = Boolean(loop);
-        const gain = activeCtx.createGain();
-        gain.gain.value = effectiveCdGain();
-        src.connect(gain);
-        gain.connect(masterGain || activeCtx.destination);
-        cdSource = src;
-        cdGain = gain;
-        cdStartTime = activeCtx.currentTime;
-        src.onended = () => {
-          if (cdSource !== src) return;
-          cdPlaying = false;
-          cdCurrentTrack = 0;
-          cdSource = null;
-          try {
-            gain.disconnect();
-          } catch {
-            // ignore
-          }
-          cdGain = null;
-        };
-        src.start(0);
-      });
+        if (!bytes) {
+          bytes = await readAldData(DRIFILE_BGM, trk - 1);
+        }
+        if (!bytes) {
+          bytes = await findTrackFileInGameFs(trk);
+        }
+        if (disposed || gen !== cdPlayGen) return;
+        startCdPlaybackFromBytes(gen, bytes, loop);
+      })();
     },
 
     stop(fadeMs = 0) {

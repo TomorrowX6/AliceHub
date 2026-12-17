@@ -367,4 +367,60 @@ describe('audio_bridge.js — PCM, FM audio hook, CD/BGM, and MIDI', () => {
 
     bridge.dispose();
   });
+
+  it('supports C-preloaded pcm_load_mixlr_data, cdPlayer.playData, async ccall ald_getdata, and LAZYFS tracks', async () => {
+    const mod = createMockWasmModule();
+    const { MockAudioContext, instances } = createMockAudioContextClass();
+    // Simulate Asyncify runtime where ccall({async:true}) awaits LAZYFS reads cleanly
+    let asyncCcallCount = 0;
+    mod.Asyncify = { state: 0 };
+    mod.ccall = async (name, _ret, _argTypes, args, opts) => {
+      assert.equal(name, 'ald_getdata');
+      assert.equal(opts?.async, true);
+      asyncCcallCount += 1;
+      await Promise.resolve();
+      return mod._ald_getdata(args[0], args[1]);
+    };
+
+    // Mount a LAZYFS-style _lazyFile track in /game/track05.ogg
+    mod.FS.readdir = () => ['track05.ogg'];
+    mod.FS.lookupPath = (p) =>
+      p === '/game/track05.ogg'
+        ? { node: { _lazyFile: new Blob([new Uint8Array([9, 8, 7, 6])]) } }
+        : { node: null };
+
+    const bridge = createXSystem35Bridge(mod, { AudioContextClass: MockAudioContext });
+
+    // C-side preloaded stereo mixlr buffer (zero re-entrant _ald_getdata)
+    mod.HEAPU8.set([1, 2, 3, 4], 400);
+    mod.HEAPU8.set([5, 6, 7, 8], 420);
+    assert.equal(await bridge.audio.pcm_load_mixlr_data(7, 400, 4, 420, 4, 1), true);
+    assert.equal(asyncCcallCount, 0);
+
+    // C-side preloaded BGM buffer via cdPlayer.playData
+    bridge.cdPlayer.playData(4, 400, 4, 1);
+    await new Promise((r) => setTimeout(r, 10));
+    const ctx = instances[0];
+    ctx.currentTime = 11.0;
+    assert.equal(bridge.cdPlayer.getPosition() & 0xff, 4);
+    assert.equal(asyncCcallCount, 0);
+
+    // Direct JS fallback uses async ccall when Asyncify is idle
+    assert.equal(await bridge.audio.pcm_load(8, 1, 1), true);
+    assert.equal(asyncCcallCount, 1);
+
+    // Direct JS fallback refuses nested unwind while Asyncify is active
+    mod.Asyncify.state = 1;
+    assert.equal(await bridge.audio.pcm_load(9, 1, 1), false);
+    assert.equal(asyncCcallCount, 1);
+
+    // External LAZYFS track plays via _lazyFile.arrayBuffer() without calling sync FS.readFile
+    mod.Asyncify.state = 0;
+    mod._ald_getdata = () => 0;
+    bridge.cdPlayer.play(5, true);
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(bridge.cdPlayer.getPosition() & 0xff, 5);
+
+    bridge.dispose();
+  });
 });

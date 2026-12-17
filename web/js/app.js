@@ -17,6 +17,7 @@ import {
 } from './detect.js';
 import { openZip } from './zip.js';
 import {
+  deleteOpfsGame,
   deleteSaveSlot,
   exportSaveSlotZip,
   getOpfsGameDir,
@@ -349,61 +350,79 @@ async function importFromDirectoryHandle(dirHandle) {
 async function persistExtractedFiles(detected, items, sourceLabel) {
   const useOpfs = isOpfsSupported();
   const id = makeUniqueId(detected.engine, detected.gameId, useOpfs ? 'opfs' : 'session');
-  const opfsDirName = useOpfs ? `${detected.engine}-${detected.gameId}` : null;
+  const existingGames = await listLibraryGames().catch(() => state.games);
+  const existingRecord = existingGames.find((g) => g.id === id) || null;
+  const previousOpfsDir = existingRecord?.opfsDirName || null;
+  const stagedOpfsDirName = useOpfs
+    ? `${detected.engine}-${detected.gameId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    : null;
   let opfsDir = null;
   const sessionMap = useOpfs ? null : new Map();
 
   if (useOpfs) {
-    opfsDir = await getOpfsGameDir(opfsDirName, true);
+    opfsDir = await getOpfsGameDir(stagedOpfsDirName, true);
   } else {
     showToast(t('toast.opfsFallback'), { duration: 4000 });
   }
 
   let totalBytes = 0;
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (i === 0 || (i + 1) % 8 === 0 || i === items.length - 1) {
-      showToast(
-        t('toast.extracting', { name: sourceLabel, done: i + 1, total: items.length }),
-        { persist: true },
-      );
+  let record = null;
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (i === 0 || (i + 1) % 8 === 0 || i === items.length - 1) {
+        showToast(
+          t('toast.extracting', { name: sourceLabel, done: i + 1, total: items.length }),
+          { persist: true },
+        );
+      }
+      if (useOpfs) {
+        const streamOrBlob = typeof item.getStream === 'function' ? await item.getStream() : item.file;
+        await writeFileToOpfs(opfsDir, item.relPath, streamOrBlob);
+        totalBytes += item.size || 0;
+      } else {
+        const blob = item.file || new Blob([await item.extract()]);
+        sessionMap.set(item.relPath, blob);
+        totalBytes += blob.size;
+      }
     }
-    if (useOpfs) {
-      const streamOrBlob = typeof item.getStream === 'function' ? await item.getStream() : item.file;
-      await writeFileToOpfs(opfsDir, item.relPath, streamOrBlob);
-      totalBytes += item.size || 0;
-    } else {
-      const blob = item.file || new Blob([await item.extract()]);
-      sessionMap.set(item.relPath, blob);
-      totalBytes += blob.size;
+
+    record = {
+      id,
+      gameId: detected.gameId,
+      title: detected.title,
+      engine: detected.engine,
+      saveKey: detected.saveKey,
+      activeIni: detected.activeIni,
+      xsystem35Gr: detected.xsystem35Gr,
+      codeFile: detected.codeFile,
+      saveFolder: detected.saveFolder,
+      rootPrefix: '',
+      sourceType: useOpfs ? 'opfs' : 'session',
+      dirHandle: null,
+      opfsDirName: stagedOpfsDirName,
+      fileCount: items.length,
+      totalBytes,
+      addedAt: Date.now(),
+      lastPlayedAt: existingRecord?.lastPlayedAt ?? null,
+    };
+
+    if (!useOpfs) {
+      setSessionFiles(id, sessionMap);
     }
+
+    await saveLibraryGame(record);
+  } catch (err) {
+    if (useOpfs && stagedOpfsDirName) {
+      await deleteOpfsGame(stagedOpfsDirName).catch(() => {});
+    }
+    throw err;
   }
 
-  if (!useOpfs) {
-    setSessionFiles(id, sessionMap);
+  if (useOpfs && previousOpfsDir && previousOpfsDir !== stagedOpfsDirName) {
+    await deleteOpfsGame(previousOpfsDir).catch(() => {});
   }
 
-  const record = {
-    id,
-    gameId: detected.gameId,
-    title: detected.title,
-    engine: detected.engine,
-    saveKey: detected.saveKey,
-    activeIni: detected.activeIni,
-    xsystem35Gr: detected.xsystem35Gr,
-    codeFile: detected.codeFile,
-    saveFolder: detected.saveFolder,
-    rootPrefix: '',
-    sourceType: useOpfs ? 'opfs' : 'session',
-    dirHandle: null,
-    opfsDirName,
-    fileCount: items.length,
-    totalBytes,
-    addedAt: Date.now(),
-    lastPlayedAt: null,
-  };
-
-  await saveLibraryGame(record);
   showToast(t('toast.imported', { title: record.title, engine: engineDisplayName(record.engine) }));
   await refreshData();
 }
