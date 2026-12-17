@@ -311,6 +311,32 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertNotIn("g_cached = CachedRuntimeOptions", m.group(1))
 
+    def test_background_hooks_dispatch_onto_engine_thread(self) -> None:
+        napi_src = (OHOS_DIR / "cpp/alicehub_ohos_napi.cpp").read_text(encoding="utf-8")
+        m_napi = re.search(r"napi_value NapiNotifyBackground\b(.*?)^\}", napi_src, re.S | re.M)
+        self.assertIsNotNone(m_napi)
+        self.assertIn("push_sdl2_lifecycle_event", m_napi.group(1))
+
+        video_c = (REPO_ROOT / "xsystem4/src/video.c").read_text(encoding="utf-8")
+        m_x4 = re.search(r"void xsystem4_notify_background\b(.*?)^\}", video_c, re.S | re.M)
+        self.assertIsNotNone(m_x4)
+        self.assertNotIn("savedata_flush_on_background", m_x4.group(1))
+
+        gfx35_c = (REPO_ROOT / "xsystem35/src/gfx_video.c").read_text(encoding="utf-8")
+        m_x35 = re.search(r"void xsystem35_notify_background\b(.*?)^\}", gfx35_c, re.S | re.M)
+        self.assertIsNotNone(m_x35)
+        self.assertNotIn("SDL_RenderFlush", m_x35.group(1))
+        self.assertIn("SDL_PushEvent", m_x35.group(1))
+
+        s3_cpp = (REPO_ROOT / "cmake/system3/platform.cpp").read_text(encoding="utf-8")
+        m_s3 = re.search(r"void alicehub_s3_notify_background\b(.*?)^\}", s3_cpp, re.S | re.M)
+        self.assertIsNotNone(m_s3)
+        self.assertNotIn("alicehub_system3_on_background", m_s3.group(1))
+        self.assertIn("SDL_PushEvent", m_s3.group(1))
+
+        build_sh = (OHOS_DIR / "build-native.sh").read_text(encoding="utf-8")
+        self.assertNotIn("grep -q", build_sh)
+
 
 class OhosCiReleaseWebsiteTests(unittest.TestCase):
     def test_release_assets_and_notes_include_ohos_hap(self) -> None:

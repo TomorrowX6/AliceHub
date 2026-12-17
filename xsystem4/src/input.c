@@ -3399,6 +3399,10 @@ static void reset_input_on_focus_loss(void)
 
 static void on_app_will_enter_background(bool *returned_foreground)
 {
+#ifdef ALICEHUB_OHOS
+	extern void xsystem4_notify_background(bool in_background);
+	xsystem4_notify_background(true);
+#endif
 	if (returned_foreground)
 		*returned_foreground = false;
 	gfx_trace_resume("app.background");
@@ -3432,6 +3436,10 @@ static void on_app_did_enter_background(void)
 
 static void on_app_did_enter_foreground(bool *returned_foreground)
 {
+#ifdef ALICEHUB_OHOS
+	extern void xsystem4_notify_background(bool in_background);
+	xsystem4_notify_background(false);
+#endif
 	if (returned_foreground)
 		*returned_foreground = true;
 	gfx_trace_resume("app.foreground");

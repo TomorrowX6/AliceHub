@@ -834,8 +834,10 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 		event_reset_input_state();
 #ifdef __ANDROID__
 		gfx_android_on_background();
+#elif defined(ALICEHUB_OHOS)
+		gfx_ohos_on_background();
 #endif
-#if defined(__ANDROID__) || defined(__SWITCH__)
+#if defined(__ANDROID__) || defined(__SWITCH__) || defined(ALICEHUB_OHOS)
 		msgskip_syncFile();
 #endif
 #ifndef __EMSCRIPTEN__

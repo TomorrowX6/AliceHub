@@ -456,7 +456,12 @@ extern "C" __attribute__((visibility("default"))) int system3_main(int argc, cha
 
 extern "C" __attribute__((visibility("default"))) void alicehub_s3_notify_background(bool in_background)
 {
-    alicehub_system3_on_background(in_background);
+    SDL_Event ev;
+    std::memset(&ev, 0, sizeof(ev));
+    ev.type = in_background ? SDL_APP_WILLENTERBACKGROUND : SDL_APP_WILLENTERFOREGROUND;
+    SDL_PushEvent(&ev);
+    ev.type = in_background ? SDL_APP_DIDENTERBACKGROUND : SDL_APP_DIDENTERFOREGROUND;
+    SDL_PushEvent(&ev);
 }
 
 extern "C" __attribute__((visibility("default"))) void alicehub_s3_reload_upscaler(void)

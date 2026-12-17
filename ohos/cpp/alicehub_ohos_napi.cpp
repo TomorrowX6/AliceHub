@@ -48,10 +48,20 @@ typedef int32_t Sint32;
 
 enum {
     SDL_QUIT = 0x100,
+    SDL_APP_WILLENTERBACKGROUND = 0x103,
+    SDL_APP_DIDENTERBACKGROUND = 0x104,
+    SDL_APP_WILLENTERFOREGROUND = 0x105,
+    SDL_APP_DIDENTERFOREGROUND = 0x106,
     SDL_KEYDOWN = 0x300,
     SDL_KEYUP = 0x301,
     SDL_MOUSEBUTTONDOWN = 0x401,
     SDL_MOUSEBUTTONUP = 0x402,
+};
+
+enum {
+    SDL_ADDEVENT = 0,
+    SDL_PEEKEVENT = 1,
+    SDL_GETEVENT = 2,
 };
 
 enum {
@@ -173,6 +183,7 @@ using set_ai_enabled_fn = void (*)(bool, bool);
 
 /* SDL2 dynamic symbols */
 using sdl_push_event_fn = int (*)(SDL_Event *);
+using sdl_peep_events_fn = int (*)(SDL_Event *, int, int, Uint32, Uint32);
 using sdl_get_key_from_scancode_fn = SDL_Keycode (*)(SDL_Scancode);
 using sdl_get_mouse_state_fn = Uint32 (*)(int *, int *);
 using sdl_get_focus_fn = SDL_Window *(*)(void);
@@ -535,6 +546,37 @@ void push_sdl_quit_event()
             std::memcpy(ev3, &quit_type, sizeof(quit_type));
             push3(ev3);
         }
+    }
+}
+
+void push_sdl2_lifecycle_event(bool in_background)
+{
+    if (!g_game_running.load(std::memory_order_acquire))
+        return;
+
+    void *sdl2 = dlopen("libSDL2.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!sdl2)
+        return;
+    auto push_ev = reinterpret_cast<sdl_push_event_fn>(dlsym(sdl2, "SDL_PushEvent"));
+    if (!push_ev)
+        return;
+    auto peep_ev = reinterpret_cast<sdl_peep_events_fn>(dlsym(sdl2, "SDL_PeepEvents"));
+
+    const Uint32 types[2] = {
+        static_cast<Uint32>(in_background ? SDL_APP_WILLENTERBACKGROUND : SDL_APP_WILLENTERFOREGROUND),
+        static_cast<Uint32>(in_background ? SDL_APP_DIDENTERBACKGROUND : SDL_APP_DIDENTERFOREGROUND),
+    };
+    for (Uint32 ev_type : types) {
+        if (peep_ev) {
+            SDL_Event peek;
+            std::memset(&peek, 0, sizeof(peek));
+            if (peep_ev(&peek, 1, SDL_PEEKEVENT, ev_type, ev_type) > 0)
+                continue;
+        }
+        SDL_Event ev;
+        std::memset(&ev, 0, sizeof(ev));
+        ev.type = ev_type;
+        push_ev(&ev);
     }
 }
 
@@ -1222,13 +1264,24 @@ napi_value NapiNotifyBackground(napi_env env, napi_callback_info info)
     if (argc >= 1 && argv[0])
         napi_get_value_bool(env, argv[0], &in_bg);
 
-    notify_bg_fn fn = nullptr;
+    /* Never invoke VM-heap or renderer teardown hooks directly on the ArkTS UI
+     * thread while game_thread_main() owns the engine. For xsystem4, update only
+     * its lock-free atomic swap guard immediately, and dispatch all lifecycle
+     * work (save flush, SDL_RenderFlush, audio pause/resume) onto the engine
+     * thread via SDL's thread-safe event queue. */
+    EngineKind kind = EngineKind::None;
+    notify_bg_fn atomic_flag_fn = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_engine_mutex);
-        fn = g_engine.notify_background;
+        kind = g_engine.kind;
+        if (kind == EngineKind::XSystem4) {
+            atomic_flag_fn = g_engine.notify_background;
+        }
     }
-    if (fn)
-        fn(in_bg);
+    if (atomic_flag_fn)
+        atomic_flag_fn(in_bg);
+    if (kind != EngineKind::None)
+        push_sdl2_lifecycle_event(in_bg);
 
     return make_undefined(env);
 }

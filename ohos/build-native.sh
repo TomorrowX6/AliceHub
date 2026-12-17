@@ -125,9 +125,10 @@ for lib in "${REQUIRED_LIBS[@]}"; do
   fi
 done
 
-if find "${LIBS_DIR}" -type l | grep -q .; then
+symlinks="$(find "${LIBS_DIR}" -type l)"
+if [[ -n "${symlinks}" ]]; then
   echo "ERROR: Symlinks detected inside ${LIBS_DIR}; aborting" >&2
-  find "${LIBS_DIR}" -type l -ls >&2
+  printf '%s\n' "${symlinks}" >&2
   exit 1
 fi
 
@@ -142,15 +143,16 @@ for lib in "${REQUIRED_LIBS[@]}"; do
   fi
   needed="$(printf '%s\n' "${dyn}" | sed -n 's/.*(NEEDED).*Shared library: \[\(.*\)\].*/\1/p')"
   printf '  %-22s SONAME=%-22s NEEDED=%s\n' "${lib}" "${soname}" "$(printf '%s' "${needed}" | tr '\n' ' ')"
-  if printf '%s\n' "${needed}" | grep -qE '^libSDL(2|3).*\.so\.|^libSDL2-2\.0\.so|^libc\+\+_shared\.so$'; then
+  bad_needed="$(printf '%s\n' "${needed}" | grep -E '^libSDL(2|3).*\.so\.|^libSDL2-2\.0\.so|^libc\+\+_shared\.so$' || true)"
+  if [[ -n "${bad_needed}" ]]; then
     echo "ERROR: ${lib} has disallowed DT_NEEDED entry:" >&2
-    printf '%s\n' "${needed}" | grep -E '^libSDL(2|3).*\.so\.|^libSDL2-2\.0\.so|^libc\+\+_shared\.so$' >&2
+    printf '%s\n' "${bad_needed}" >&2
     exit 1
   fi
 done
 
 sdl3_dynsyms="$("${LLVM_READELF}" --dyn-syms "${LIBS_DIR}/libSDL3.so")"
-if ! printf '%s\n' "${sdl3_dynsyms}" | grep -q 'SDL_OpenHarmonySetSurfaceCallbacks'; then
+if [[ "${sdl3_dynsyms}" != *"SDL_OpenHarmonySetSurfaceCallbacks"* ]]; then
   echo "ERROR: libSDL3.so does not export SDL_OpenHarmonySetSurfaceCallbacks" >&2
   exit 1
 fi

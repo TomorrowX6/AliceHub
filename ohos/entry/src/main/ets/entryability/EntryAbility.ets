@@ -100,12 +100,12 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onBackground');
     try {
-      alicehub.notifyBackground(true);
+      sdl.onBackground();
     } catch (_err) {
       // Ignore
     }
     try {
-      sdl.onBackground();
+      alicehub.notifyBackground(true);
     } catch (_err) {
       // Ignore
     }

@@ -2546,15 +2546,9 @@ void system_service_end_session(void);
 __attribute__((visibility("default")))
 void xsystem4_notify_background(bool in_background)
 {
-	extern void savedata_flush_on_background(void);
+	/* Lock-free swap guard only; VM/save/audio lifecycle hooks run on the
+	 * engine thread when SDL_APP_WILLENTERBACKGROUND / FOREGROUND is polled. */
 	atomic_store_explicit(&s_ohos_in_background, in_background, memory_order_release);
-	if (in_background) {
-		mixer_set_app_backgrounded(true);
-		savedata_flush_on_background();
-	} else {
-		mixer_set_app_backgrounded(false);
-		mixer_retry_audio_device();
-	}
 }
 #endif
 

@@ -649,16 +649,17 @@ static void ios_background_changed(SDL_bool backgrounded) {
 		mixer_retry_audio_device();
 }
 #elif defined(ALICEHUB_OHOS)
+void gfx_ohos_on_background(void) {
+	if (gfx_renderer)
+		SDL_RenderFlush(gfx_renderer);
+}
+
 __attribute__((visibility("default")))
 void xsystem35_notify_background(bool backgrounded) {
-	if (backgrounded) {
-		if (gfx_renderer)
-			SDL_RenderFlush(gfx_renderer);
-		msgskip_syncFile();
-	}
-	mixer_pause_all(backgrounded);
-	if (!backgrounded)
-		mixer_retry_audio_device();
+	SDL_Event ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.type = backgrounded ? SDL_EVENT_WILL_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
+	SDL_PushEvent(&ev);
 }
 #endif
 
