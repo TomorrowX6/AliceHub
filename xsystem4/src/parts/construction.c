@@ -30,6 +30,7 @@
 #include "parts.h"
 #include "parts_internal.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern int gfx_overflow_guard_enabled(void);
 
 static struct parts_construction_process *get_cproc(int parts_no, int state)
 {
@@ -1118,7 +1119,7 @@ static bool build_text(struct parts_construction_process *cproc, struct parts_cp
 	int pct = parts_get_modifier_font_scale();
 	if (pct != 100 && style.size > 0.0f && op->text && op->text->size > 0) {
 		style = parts_get_effective_text_style_pct(&op->style, pct);
-		if (pct > 100 || gfx_get_letter_spacing_pct() > 100) {
+		if (gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) {
 			int avail_w = cproc->common.texture.w - op->x;
 			int avail_h = cproc->common.texture.h - op->y;
 			float orig_max_w = 0.0f;

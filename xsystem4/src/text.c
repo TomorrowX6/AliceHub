@@ -1155,6 +1155,7 @@ void gfx_font_fini(void)
 		.color = { 255, 255, 255, 255 } };
 	s_modifier_font_scale_pct = 100;
 	s_modifier_letter_spacing_pct = 100;
+	s_overflow_guard_enabled = 1;
 	memset(draw_text_track, 0, sizeof(draw_text_track));
 	draw_text_track_next = 0;
 	user_font_loaded[FONT_GOTHIC] = false;
@@ -1200,6 +1201,20 @@ int gfx_get_letter_spacing_pct(void)
 	return __atomic_load_n(&s_modifier_letter_spacing_pct, __ATOMIC_RELAXED);
 }
 
+// User-controlled text overflow guard: when disabled none of the automatic wrap/fit
+// protections that are normally enabled for enlarged/scaled text are applied.
+static int s_overflow_guard_enabled = 1;
+
+void gfx_set_overflow_guard_enabled(int enabled)
+{
+	__atomic_store_n(&s_overflow_guard_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+int gfx_overflow_guard_enabled(void)
+{
+	return __atomic_load_n(&s_overflow_guard_enabled, __ATOMIC_RELAXED);
+}
+
 void gfx_register_font_scale_refresh_callback(void (*cb)(void))
 {
 	if (!cb)
@@ -1242,7 +1257,7 @@ static void gfx_draw_text(Texture *dst, int x, int y, char *text, enum text_rend
 	bool paired_match = false;
 	uint32_t hash = draw_text_hash(text);
 
-	if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && dst && base_size > 0.0f) {
+	if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && dst && base_size > 0.0f) {
 		// 1. Reuse layout for paired PMAP/AMAP or small drop-shadow offset draws of the same string.
 		for (int i = 0; i < DRAW_TEXT_TRACK_SLOTS; i++) {
 			struct draw_text_track_entry *e = &draw_text_track[i];
@@ -1352,7 +1367,7 @@ static void gfx_draw_text(Texture *dst, int x, int y, char *text, enum text_rend
 	// TODO: underline and strikethrough
 	float adv = _gfx_render_text(dst, text, &metrics);
 
-	if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && dst && base_size > 0.0f && !paired_match) {
+	if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && dst && base_size > 0.0f && !paired_match) {
 		// Invalidate stale entries on the same texture if cursor jumped back to top.
 		for (int i = 0; i < DRAW_TEXT_TRACK_SLOTS; i++) {
 			struct draw_text_track_entry *e = &draw_text_track[i];

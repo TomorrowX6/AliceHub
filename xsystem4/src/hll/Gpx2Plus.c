@@ -31,6 +31,7 @@
 #include "vm.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern int gfx_overflow_guard_enabled(void);
 
 struct gpx_surface {
 	struct texture texture;
@@ -589,7 +590,7 @@ static void gpx2_msg_run(struct texture *dst, int x, int y, char *msg, int pct,
 			struct text_style eff_ts = gfx_effective_text_style_pct(&ts, pct);
 			int eff_size = (int)ceilf(eff_ts.size);
 			int right_limit = (dst->w > x) ? (dst->w - 4) : 0;
-			bool can_wrap = (pct > 100 || gfx_get_letter_spacing_pct() > 100) && right_limit > x + eff_size
+			bool can_wrap = (gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && right_limit > x + eff_size
 				&& dst->h > y && (dst->h - y) >= line_height * 2;
 
 			if (!can_wrap) {
@@ -712,7 +713,7 @@ static void Gpx2Plus_MsgDraw(int surface, int x, int y)
 
 	int pct = gfx_get_modifier_font_scale();
 	int fit_pct = pct;
-	if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && dst->w > x && dst->h > y) {
+	if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && dst->w > x && dst->h > y) {
 		int avail_w = dst->w - x;
 		int avail_h = dst->h - y;
 		int meas_w = 0, meas_h = 0;

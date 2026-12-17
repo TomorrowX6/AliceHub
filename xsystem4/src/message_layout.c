@@ -16,6 +16,7 @@
 #include "vm/page.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern int gfx_overflow_guard_enabled(void);
 
 static bool is_word_char(int c)
 {
@@ -195,7 +196,7 @@ static void fit_window(struct page *items, struct page *window, int window_no)
 		};
 		// Letter spacing widens each character advance; use the measured width so the
 		// translated dialogue reflows instead of running past the window edge.
-		if (gfx_get_letter_spacing_pct() != 100)
+		if (gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() != 100)
 			cells[count].width = (int)ceilf(gfx_size_text(&rec->style, rec->text->text));
 		if (rec->x < left || rec->x + cells[count].width > left + width
 				|| rec->y < top || rec->y + cells[count].height > top + height)

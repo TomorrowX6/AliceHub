@@ -11366,6 +11366,8 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetUiScale(
 // Letter spacing helpers live in text.c (same as the modifier font scale API).
 extern void gfx_set_letter_spacing_pct(int pct);
 extern int gfx_get_letter_spacing_pct(void);
+extern void gfx_set_overflow_guard_enabled(int enabled);
+extern int gfx_overflow_guard_enabled(void);
 
 JNIEXPORT void JNICALL
 Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetLetterSpacing(
@@ -11383,6 +11385,24 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetLetterSpacing(
 	(void)env;
 	(void)clazz;
 	return (jint)gfx_get_letter_spacing_pct();
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetOverflowGuard(
+	JNIEnv *env, jclass clazz, jboolean enabled)
+{
+	(void)env;
+	(void)clazz;
+	gfx_set_overflow_guard_enabled(enabled ? 1 : 0);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetOverflowGuard(
+	JNIEnv *env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	return gfx_overflow_guard_enabled() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

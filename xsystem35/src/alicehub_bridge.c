@@ -1310,6 +1310,22 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetLetterSpacing(
 	return (jint)font_get_user_letter_spacing();
 }
 
+static int s_x35_overflow_guard_enabled = 1;
+
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetOverflowGuard(
+	JNIEnv *env, jclass clazz, jboolean enabled) {
+	(void)env; (void)clazz;
+	s_x35_overflow_guard_enabled = enabled ? 1 : 0;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetOverflowGuard(
+	JNIEnv *env, jclass clazz) {
+	(void)env; (void)clazz;
+	return s_x35_overflow_guard_enabled ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL
 Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetScrollbarScale(
 	JNIEnv *env, jclass clazz) {

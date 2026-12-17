@@ -35,6 +35,7 @@
 #include "reign.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern int gfx_overflow_guard_enabled(void);
 
 #include "parts.h"
 #include "parts_internal.h"
@@ -1017,7 +1018,7 @@ static float fs_simulate_paragraph(const struct fs_text_item *items,
 				}
 			}
 
-			if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && k > line_start && cur_x + gap + w_k > right_limit) {
+			if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && k > line_start && cur_x + gap + w_k > right_limit) {
 				bool hang_punct = fs_is_closing_punct(it->t) &&
 					cur_x + gap + w_k <= right_limit + 20.0f;
 				if (!hang_punct) {
@@ -1234,7 +1235,7 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 			bool tighten = false;
 			float bottom = fs_simulate_paragraph(items, runs, p0, p1,
 					para_x0, para_y0, pct, right_limit, fit, tighten, out_x, out_y);
-			if ((pct > 100 || gfx_get_letter_spacing_pct() > 100) && bottom > bottom_limit) {
+			if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && bottom > bottom_limit) {
 				tighten = true;
 				bottom = fs_simulate_paragraph(items, runs, p0, p1,
 						para_x0, para_y0, pct, right_limit, fit, tighten, out_x, out_y);
@@ -1281,7 +1282,7 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 
 	// 3. For standalone (non-run) text labels, prevent scaled text from overlapping
 	//    adjacent siblings that did not overlap at 100% scale.
-	if ((pct > 100 || gfx_get_letter_spacing_pct() > 100)) {
+	if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100))) {
 		float min_scale = 100.0f / (float)pct;
 		for (int i = 0; i < count; i++) {
 			struct fs_text_item *a = &items[i];

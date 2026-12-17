@@ -25,6 +25,7 @@
 #include "vmSurface.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern int gfx_overflow_guard_enabled(void);
 
 enum {
 	SURFACE_DROP_SHADOW,
@@ -164,7 +165,7 @@ static int vmDrawMsg_Draw(int handle)
 #ifdef SYSTEM4_FONT_H
 			struct text_style eff_ts = gfx_effective_text_style_pct(&dm->style.ts, font_pct);
 			int eff_h = max(1, (int)ceilf(text_style_height(&eff_ts)));
-			if ((font_pct > 100 || gfx_get_letter_spacing_pct() > 100) && dm->w > 0 && dm->h > 0) {
+			if ((gfx_overflow_guard_enabled() && (font_pct > 100 || gfx_get_letter_spacing_pct() > 100)) && dm->w > 0 && dm->h > 0) {
 				if (dm->pos.y >= 0 && dm->h - dm->pos.y > 0 && eff_h > dm->h - dm->pos.y) {
 					float pad = text_style_height(&eff_ts) - eff_ts.size;
 					float target = max(8.0f, (float)(dm->h - dm->pos.y) - pad);
