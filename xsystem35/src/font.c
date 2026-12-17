@@ -18,6 +18,7 @@
  *
 */
 #include "config.h"
+void alicehub_x35_font_debug(const char *fmt, ...);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -769,6 +770,7 @@ int font_line_height(FontSpec spec) {
 static int user_line_spacing_pct = 100;
 
 void font_set_user_line_spacing(int pct) {
+	alicehub_x35_font_debug("[x35] set line_spacing=%d", pct);
 	if (pct < 50)
 		pct = 50;
 	if (pct > 200)
@@ -1104,9 +1106,42 @@ bool font_get_antialias(void) {
 	return this.antialiase_on;
 }
 
+// Temporary font-layout diagnostics (same file the xsystem4 logger writes to).
+#include <stdarg.h>
+void alicehub_x35_font_debug(const char *fmt, ...)
+{
+	static FILE *fp = NULL;
+	static int tried = 0;
+	if (!tried) {
+		tried = 1;
+		const char *paths[] = {
+			"/storage/emulated/0/AliceHub/font_debug.log",
+			"/sdcard/AliceHub/font_debug.log",
+			"/storage/emulated/0/Android/data/io.github.alicehub/files/font_debug.log",
+			"/data/data/io.github.alicehub/files/font_debug.log",
+			"/data/user/0/io.github.alicehub/files/font_debug.log",
+			"font_debug.log",
+			NULL
+		};
+		for (int i = 0; paths[i]; i++) {
+			fp = fopen(paths[i], "a");
+			if (fp)
+				break;
+		}
+	}
+	if (!fp)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(fp, fmt, ap);
+	va_end(ap);
+	fputc('\n', fp);
+	fflush(fp);
+}
 static int user_font_scale_pct = FONT_USER_SCALE_DEFAULT;
 
 void font_set_user_scale(int pct) {
+	alicehub_x35_font_debug("[x35] set font_scale=%d", pct);
 	if (pct < FONT_USER_SCALE_MIN)
 		pct = FONT_USER_SCALE_MIN;
 	if (pct > FONT_USER_SCALE_MAX)

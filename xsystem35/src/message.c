@@ -31,6 +31,7 @@
 #include "windowframe.h"
 #include "xsystem35.h"
 #include "message.h"
+extern void alicehub_x35_font_debug(const char *fmt, ...);
 #include "variable.h"
 #include "input.h"
 #include "msgskip.h"
@@ -690,8 +691,12 @@ static int s35_effective_line_advance(void) {
 
 static void s35_advance_cursor_line(void) {
 	int fs = s35_effective_line_height();
+	int old_y = msgcur.y;
 	msgcur.x  = msg.win->x;
 	msgcur.y += s35_effective_line_advance();
+	alicehub_x35_font_debug("[x35] advance y %d -> %d lh=%d li=%d adv=%d pct=%d ls=%d line=%d",
+		old_y, msgcur.y, fs, s35_effective_line_increment(), s35_effective_line_advance(),
+		font_get_user_scale(), font_get_user_letter_spacing(), font_get_user_line_spacing());
 
 	if ((msgcur.y + fs) > (msg.win->y + msg.win->height)) {
 		nextLineIsAfterKaigyou = true;
@@ -726,6 +731,7 @@ static void s35_draw_raw_chunk(const char *m, int fs, bool allow_wait) {
 static void s35_draw_raw_message_ex(const char *m, bool allow_wait) {
 	if (!m || !*m)
 		return;
+	alicehub_x35_font_debug("[x35] draw_raw pct=%d ls=%d line=%d size=%d lh=%d li=%d at y=%d", font_get_user_scale(), font_get_user_letter_spacing(), font_get_user_line_spacing(), s35_effective_msg_font_size(), s35_effective_line_height(), s35_effective_line_increment(), msgcur.y);
 	int pct = font_get_user_scale();
 	int fs = s35_effective_msg_font_size();
 	bool wrap_in_win = pct > FONT_USER_SCALE_DEFAULT && msg.win &&
