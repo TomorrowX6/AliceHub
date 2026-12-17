@@ -88,10 +88,12 @@
             android:text="@string/font_settings_reset" />
 
         <Switch
-            android:id="@+id/switch_overflow_guard"            android:layout_width="match_parent"
+            android:id="@+id/switch_overflow_guard"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="@string/font_settings_overflow_guard" />
+            android:text="@string/font_settings_overflow_guard"
+            android:textAppearance="@style/TextAppearance.Launcher.Body" />
 
         <TextView
             android:id="@+id/switch_overflow_guard_summary"
@@ -102,7 +104,8 @@
             android:textSize="12sp" />
 
         <TextView
-            android:id="@+id/font_settings_hint"            android:layout_width="match_parent"
+            android:id="@+id/font_settings_hint"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="@string/font_settings_hint"

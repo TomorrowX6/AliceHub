@@ -1157,6 +1157,8 @@ struct draw_text_track_entry {
 
 static struct draw_text_track_entry draw_text_track[DRAW_TEXT_TRACK_SLOTS];
 static int draw_text_track_next = 0;
+static uint32_t s_draw_text_track_gen = 0;
+static uint32_t s_draw_text_track_seen_gen = 0;
 
 #if defined(ALICEHUB_IOS) || defined(ALICEHUB_OHOS)
 #ifdef ALICEHUB_OHOS
@@ -1201,11 +1203,13 @@ void gfx_font_fini(void)
 	font_metrics = (struct font_metrics){ .size = 16, .face = FONT_GOTHIC, .weight = FW_BOLD,
 		.color = { 255, 255, 255, 255 } };
 	s_modifier_font_scale_pct = 100;
-	s_modifier_letter_spacing_pct = 100;
-	s_overflow_guard_enabled = 1;
-	s_modifier_line_spacing_pct = 100;
+	__atomic_store_n(&s_modifier_letter_spacing_pct, 100, __ATOMIC_RELEASE);
+	__atomic_store_n(&s_overflow_guard_enabled, 1, __ATOMIC_RELEASE);
+	__atomic_store_n(&s_modifier_line_spacing_pct, 100, __ATOMIC_RELEASE);
 	memset(draw_text_track, 0, sizeof(draw_text_track));
 	draw_text_track_next = 0;
+	__atomic_store_n(&s_draw_text_track_gen, 0, __ATOMIC_RELEASE);
+	s_draw_text_track_seen_gen = 0;
 	user_font_loaded[FONT_GOTHIC] = false;
 	user_font_loaded[FONT_MINCHO] = false;
 	__atomic_store_n(&user_font_failed, false, __ATOMIC_RELEASE);
@@ -1221,8 +1225,7 @@ void gfx_set_modifier_font_scale(int pct)
 		pct = 180;
 	if (s_modifier_font_scale_pct != pct) {
 		s_modifier_font_scale_pct = pct;
-		memset(draw_text_track, 0, sizeof(draw_text_track));
-		draw_text_track_next = 0;
+		__atomic_add_fetch(&s_draw_text_track_gen, 1, __ATOMIC_RELEASE);
 	}
 }
 
@@ -1240,8 +1243,7 @@ void gfx_set_letter_spacing_pct(int pct)
 	if (__atomic_load_n(&s_modifier_letter_spacing_pct, __ATOMIC_RELAXED) == pct)
 		return;
 	__atomic_store_n(&s_modifier_letter_spacing_pct, pct, __ATOMIC_RELEASE);
-	memset(draw_text_track, 0, sizeof(draw_text_track));
-	draw_text_track_next = 0;
+	__atomic_add_fetch(&s_draw_text_track_gen, 1, __ATOMIC_RELEASE);
 }
 
 int gfx_get_letter_spacing_pct(void)
@@ -1258,8 +1260,7 @@ void gfx_set_line_spacing_pct(int pct)
 	if (__atomic_load_n(&s_modifier_line_spacing_pct, __ATOMIC_RELAXED) == pct)
 		return;
 	__atomic_store_n(&s_modifier_line_spacing_pct, pct, __ATOMIC_RELEASE);
-	memset(draw_text_track, 0, sizeof(draw_text_track));
-	draw_text_track_next = 0;
+	__atomic_add_fetch(&s_draw_text_track_gen, 1, __ATOMIC_RELEASE);
 }
 
 int gfx_get_line_spacing_pct(void)
@@ -1275,9 +1276,14 @@ float gfx_scale_line_pitch(float pitch)
 		return pitch;
 	return pitch * (float)pct / 100.0f;
 }
+
 void gfx_set_overflow_guard_enabled(int enabled)
 {
-	__atomic_store_n(&s_overflow_guard_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
+	int val = enabled ? 1 : 0;
+	if (__atomic_load_n(&s_overflow_guard_enabled, __ATOMIC_RELAXED) == val)
+		return;
+	__atomic_store_n(&s_overflow_guard_enabled, val, __ATOMIC_RELEASE);
+	__atomic_add_fetch(&s_draw_text_track_gen, 1, __ATOMIC_RELEASE);
 }
 
 int gfx_overflow_guard_enabled(void)
@@ -1319,6 +1325,12 @@ static uint32_t draw_text_hash(const char *s)
 
 static void gfx_draw_text(Texture *dst, int x, int y, char *text, enum text_render_mode mode)
 {
+	uint32_t track_gen = __atomic_load_n(&s_draw_text_track_gen, __ATOMIC_ACQUIRE);
+	if (track_gen != s_draw_text_track_seen_gen) {
+		memset(draw_text_track, 0, sizeof(draw_text_track));
+		draw_text_track_next = 0;
+		s_draw_text_track_seen_gen = track_gen;
+	}
 	int pct = s_modifier_font_scale_pct;
 	float base_size = (float)font_metrics.size;
 	float eff_size = gfx_scale_modifier_font_size_pct(base_size, pct);
@@ -1395,22 +1407,23 @@ static void gfx_draw_text(Texture *dst, int x, int y, char *text, enum text_rend
 					};
 					float w = gfx_size_text(&measure_ts, text);
 					if (w > (float)avail_w) {
+						float min_size = fminf(base_size, eff_size);
 						float target_size = floorf(eff_size * ((float)avail_w / w));
-						if (target_size < base_size)
-							target_size = base_size;
+						if (target_size < min_size)
+							target_size = min_size;
 						if (target_size < 8.0f)
 							target_size = 8.0f;
 						eff_size = target_size;
 						measure_ts.size = eff_size;
 						measure_ts.font_size = NULL;
 						w = gfx_size_text(&measure_ts, text);
-						while (w > (float)avail_w && eff_size > base_size && eff_size > 8.0f) {
+						while (w > (float)avail_w && eff_size > min_size && eff_size > 8.0f) {
 							eff_size -= 1.0f;
 							measure_ts.size = eff_size;
 							measure_ts.font_size = NULL;
 							w = gfx_size_text(&measure_ts, text);
 						}
-						if (w > (float)avail_w && eff_size > base_size) {
+						if (w > (float)avail_w && eff_size > min_size) {
 							float sx = (float)avail_w / w;
 							if (sx >= 0.78f)
 								eff_scale_x = sx;

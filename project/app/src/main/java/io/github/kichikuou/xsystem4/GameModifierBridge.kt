@@ -229,6 +229,9 @@ object GameModifierBridge {
     private var activeUiScaleGameKey: String? = null
 
     @Volatile
+    private var activeUiScaleFontPath: String? = null
+
+    @Volatile
     private var activeGameSpeedKey: String? = null
 
     @Volatile
@@ -2252,6 +2255,7 @@ object GameModifierBridge {
 
     fun clearActiveUiScaleGameKey() {
         activeUiScaleGameKey = null
+        activeUiScaleFontPath = null
         activeGameSpeedKey = null
         activeAudioMixerKey = null
     }
@@ -2336,8 +2340,13 @@ object GameModifierBridge {
     }
 
     fun syncUiScaleToNative(context: Context, gameKey: String?) {
+        syncUiScaleToNative(context, gameKey, activeUiScaleFontPath)
+    }
+
+    fun syncUiScaleToNative(context: Context, gameKey: String?, fontPath: String?) {
         val key = normalizeUiScaleGameKey(gameKey)
         activeUiScaleGameKey = key
+        activeUiScaleFontPath = fontPath
         if (!loaded || loadedEngineIsSystem3) return
         try {
             val (fontPct, sbPct) = synchronized(configLock) {
@@ -2352,14 +2361,19 @@ object GameModifierBridge {
                     f to s
                 }
             }
-            // Font-specific overrides (keyed by the MD5 of the selected font file) take
-            // precedence over the legacy per-game values.
-            val adj = if (key != null) FontAdjustments.getValues(context, key) else FontAdjustments.Values()
+            // Font-specific overrides (keyed by the MD5 of the active font file passed into
+            // `:game`, never reading stale SharedPreferences) take precedence over legacy values.
+            val fontId = FontAdjustments.fontIdForPath(fontPath)
+            val adj = if (key != null) {
+                FontAdjustments.getValuesForFontId(context, key, fontId)
+            } else {
+                FontAdjustments.Values()
+            }
             nativeSetConfigPath(getConfigFilePath(context))
             nativeSetUiScaleGameKey(key)
             nativeSetUiScale(adj.fontSizePercent ?: fontPct, sbPct)
             nativeSetLetterSpacing(adj.letterSpacingPercent ?: getLetterSpacingPercent(context, key))
-            nativeSetLineSpacing(FontAdjustments.effectiveLineSpacingPercent(context, key))
+            nativeSetLineSpacing(adj.lineSpacingPercent ?: FontAdjustments.DEFAULT_LINE_SPACING_PCT)
             nativeSetOverflowGuard(adj.overflowGuard ?: true)
         } catch (_: Throwable) {
         }
@@ -3674,16 +3688,22 @@ object GameModifierBridge {
     @JvmStatic
     external fun nativeGetScrollbarScale(): Int
 
+    @JvmStatic
     external fun nativeSetLetterSpacing(pct: Int)
 
+    @JvmStatic
     external fun nativeGetLetterSpacing(): Int
 
-    external fun nativeSetLineSpacing(pct: Int) // xsystem35 only
+    @JvmStatic
+    external fun nativeSetLineSpacing(pct: Int)
 
+    @JvmStatic
     external fun nativeGetLineSpacing(): Int
 
+    @JvmStatic
     external fun nativeSetOverflowGuard(enabled: Boolean)
 
+    @JvmStatic
     external fun nativeGetOverflowGuard(): Boolean
 
     @JvmStatic

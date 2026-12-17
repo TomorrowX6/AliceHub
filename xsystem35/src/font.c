@@ -766,34 +766,52 @@ static int cell_ascent(const Font *font) {
 	return (ascent * font->face->size->metrics.y_ppem + upem / 2) / upem;
 }
 
+static int user_font_scale_pct = FONT_USER_SCALE_DEFAULT;
+static int user_letter_spacing_pct = FONT_USER_LETTER_SPACING_DEFAULT;
+static int user_line_spacing_pct = FONT_USER_LINE_SPACING_DEFAULT;
+static int user_overflow_guard_enabled = 1;
+
 int font_cell_overhang(FontSpec spec) {
 	Font font;
 	if (!font_select(spec, &font))
 		return 0;
 	return font.ascent - cell_ascent(&font);
 }
+
 int font_line_height(FontSpec spec) {
+	// At default 100% scale (or shrunk scale), preserve System 3.5's nominal spec.size
+	// line pitch across all platforms so bundled CJK fonts (whose usWinAscent+usWinDescent
+	// exceed spec.size and are compensated by font_cell_overhang) never inflate line advance.
+	if (font_get_user_scale() <= FONT_USER_SCALE_DEFAULT)
+		return spec.size;
 	Font font;
 	if (!font_select(spec, &font))
 		return spec.size;
-	// The glyph surface is drawn at (y - overhang) with height = font.height, so the
-	// full font.height has to be reserved for a line (not height - overhang: that
-	// left the overhang overlapping the next line's top).
-	return font.height > spec.size ? font.height : spec.size;
+	int overhang = font.ascent - cell_ascent(&font);
+	if (overhang < 0)
+		overhang = 0;
+	int effective_h = font.height - overhang;
+	return effective_h > spec.size ? effective_h : spec.size;
 }
 
-static int user_line_spacing_pct = 100;
-
 void font_set_user_line_spacing(int pct) {
-	if (pct < 50)
-		pct = 50;
-	if (pct > 200)
-		pct = 200;
+	if (pct < FONT_USER_LINE_SPACING_MIN)
+		pct = FONT_USER_LINE_SPACING_MIN;
+	if (pct > FONT_USER_LINE_SPACING_MAX)
+		pct = FONT_USER_LINE_SPACING_MAX;
 	__atomic_store_n(&user_line_spacing_pct, pct, __ATOMIC_RELEASE);
 }
 
 int font_get_user_line_spacing(void) {
 	return __atomic_load_n(&user_line_spacing_pct, __ATOMIC_ACQUIRE);
+}
+
+void font_set_overflow_guard_enabled(bool enabled) {
+	__atomic_store_n(&user_overflow_guard_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+bool font_overflow_guard_enabled(void) {
+	return __atomic_load_n(&user_overflow_guard_enabled, __ATOMIC_ACQUIRE) != 0;
 }
 
 static bool load_glyph(FontSpec spec, FT_Face face, int code) {
@@ -915,6 +933,29 @@ static int text_width(FontSpec spec, FT_Face face, const char *str_utf8, int len
 	return FT_CEIL(pen);
 }
 
+// Surface width needed to render `str_utf8` without clipping the right edge of any
+// glyph when letter spacing < 100% tightens inter-character advance.
+static int text_surface_width(FontSpec spec, FT_Face face, const char *str_utf8, int len,
+			      bool antialias) {
+	const char *end = len < 0 ? NULL : str_utf8 + len;
+	FT_Pos pen = 0;       // 26.6
+	FT_Pos max_right = 0; // 26.6
+
+	while (*str_utf8 && (!end || str_utf8 < end)) {
+		const Glyph *glyph = get_glyph(spec, face,
+		                               utf8_next_codepoint(&str_utf8), antialias);
+		if (glyph) {
+			FT_Pos unscaled_right = pen + glyph->advance;
+			if (unscaled_right > max_right)
+				max_right = unscaled_right;
+			pen += glyph->advance + letter_spacing_extra(glyph->advance);
+			if (pen > max_right)
+				max_right = pen;
+		}
+	}
+	return FT_CEIL(max_right);
+}
+
 // Composite a rendered glyph into `dst`, which is either an ARGB8888 surface
 // (the glyph is drawn in `color`, its coverage scaled by `color.a` becoming the
 // alpha value) or an INDEX8 surface (covered pixels are set to the index 1).
@@ -961,7 +1002,7 @@ SDL_Surface *font_render_text(FontSpec spec, const char *str_utf8, SDL_Color col
 	Font font;
 	if (!font_select(spec, &font))
 		return NULL;
-	int width = max(text_width(spec, font.face, str_utf8, -1, antialias), 1);
+	int width = max(text_surface_width(spec, font.face, str_utf8, -1, antialias), 1);
 
 	SDL_Surface *sf;
 	if (antialias) {
@@ -1080,6 +1121,10 @@ void font_fini(void) {
 	__atomic_store_n(&user_font_requested, false, __ATOMIC_RELEASE);
 	__atomic_store_n(&user_font_loaded, false, __ATOMIC_RELEASE);
 	__atomic_store_n(&user_font_failed, false, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_font_scale_pct, FONT_USER_SCALE_DEFAULT, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_letter_spacing_pct, FONT_USER_LETTER_SPACING_DEFAULT, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_line_spacing_pct, FONT_USER_LINE_SPACING_DEFAULT, __ATOMIC_RELEASE);
+	__atomic_store_n(&user_overflow_guard_enabled, 1, __ATOMIC_RELEASE);
 	memset(&this, 0, sizeof(this));
 	this.encoding = SHIFT_JIS;
 }
@@ -1120,8 +1165,6 @@ bool font_get_antialias(void) {
 	return this.antialiase_on;
 }
 
-static int user_font_scale_pct = FONT_USER_SCALE_DEFAULT;
-
 void font_set_user_scale(int pct) {
 	if (pct < FONT_USER_SCALE_MIN)
 		pct = FONT_USER_SCALE_MIN;
@@ -1143,7 +1186,6 @@ int font_scale_size(int base_size) {
 	int scaled = (base_size * pct + 50) / 100;
 	return scaled < 6 ? 6 : scaled;
 }
-static int user_letter_spacing_pct = FONT_USER_LETTER_SPACING_DEFAULT;
 
 void font_set_user_letter_spacing(int pct) {
 	if (pct < FONT_USER_LETTER_SPACING_MIN)

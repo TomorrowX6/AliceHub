@@ -16,8 +16,6 @@
 #include "vm/page.h"
 #include "xsystem4.h"
 #include "parts_internal.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 static void set_string(struct string **out, struct string *value)
 {

@@ -30,8 +30,6 @@
 #include "input.h"
 #include "vm.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 struct gpx_surface {
 	struct texture texture;
@@ -719,7 +717,8 @@ static void Gpx2Plus_MsgDraw(int surface, int x, int y)
 		int meas_w = 0, meas_h = 0;
 		gpx2_msg_run(dst, x, y, msgbuf.text, pct, false, &meas_w, &meas_h);
 		if (meas_h > avail_h || meas_w > avail_w) {
-			int lo = 100, hi = pct - 1, best = 100;
+			int lo_bound = pct < 100 ? pct : 100;
+			int lo = lo_bound, hi = pct - 1, best = lo_bound;
 			while (lo <= hi) {
 				int mid = (lo + hi) / 2;
 				gpx2_msg_run(dst, x, y, msgbuf.text, mid, false, &meas_w, &meas_h);

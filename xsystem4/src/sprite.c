@@ -38,8 +38,6 @@
 #include "vm.h"
 #include "vm/page.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 bool sact_dirty = true;
 
@@ -1381,7 +1379,8 @@ static void sprite_text_replay(struct sact_sprite *sp)
 		float extra_sx = 1.0f;
 		if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && blocks[b].orig_w > 0 && blocks[b].orig_h > 0) {
 			int meas_w = 0, meas_h = 0;
-			int lo = 100, hi = pct, best = 100;
+			int lo_bound = pct < 100 ? pct : 100;
+			int lo = lo_bound, hi = pct, best = lo_bound;
 			// Quick check at full pct first
 			sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 					blocks[b].bx, blocks[b].by, blocks[b].avail_w, blocks[b].avail_h,
@@ -1511,7 +1510,8 @@ void sprite_text_draw(struct sact_sprite *sp, struct string *text, struct text_s
 	sprite_text_ops_push(sp, &op);
 
 	int pct = gfx_get_modifier_font_scale();
-	if (pct == 100 && (!sp->text.applied_pct || sp->text.applied_pct == 100)) {
+	bool ls_guard = gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() > 100;
+	if (pct == 100 && !ls_guard && (!sp->text.applied_pct || sp->text.applied_pct == 100)) {
 		sp->text.pos.x += gfx_render_text(&sp->text.texture, sp->text.pos.x, sp->text.pos.y, text->text, ts, false);
 		int orig_h = max(1, (int)ceilf(text_style_height(ts)));
 		if (sp->text.current_line_height < (int)ts->size)

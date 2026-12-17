@@ -690,7 +690,6 @@ static int s35_effective_line_advance(void) {
 
 static void s35_advance_cursor_line(void) {
 	int fs = s35_effective_line_height();
-	int old_y = msgcur.y;
 	msgcur.x  = msg.win->x;
 	msgcur.y += s35_effective_line_advance();
 
@@ -728,8 +727,11 @@ static void s35_draw_raw_message_ex(const char *m, bool allow_wait) {
 	if (!m || !*m)
 		return;
 	int pct = font_get_user_scale();
+	int ls_pct = font_get_user_letter_spacing();
 	int fs = s35_effective_msg_font_size();
-	bool wrap_in_win = pct > FONT_USER_SCALE_DEFAULT && msg.win &&
+	bool wrap_in_win = font_overflow_guard_enabled()
+		&& (pct > FONT_USER_SCALE_DEFAULT || ls_pct > FONT_USER_LETTER_SPACING_DEFAULT)
+		&& msg.win &&
 		msg.win->width > fs && msg.win->height >= fs &&
 		msgcur.x >= msg.win->x && msgcur.x < msg.win->x + msg.win->width &&
 		msgcur.y >= msg.win->y && msgcur.y < msg.win->y + msg.win->height;
@@ -752,6 +754,11 @@ static void s35_draw_raw_message_ex(const char *m, bool allow_wait) {
 		unsigned char b = (unsigned char)*p;
 		bool half_width = (b < 0x80) || (nact->encoding == SHIFT_JIS && b >= 0xa1 && b <= 0xdf);
 		int est_w = half_width ? max(1, (fs + 1) / 2) : fs;
+		if (ls_pct != FONT_USER_LETTER_SPACING_DEFAULT) {
+			est_w = (est_w * ls_pct + 50) / 100;
+			if (est_w < 1)
+				est_w = 1;
+		}
 		if (est_cur_x > msg.win->x && est_cur_x + est_w > max_x) {
 			if (linelen > 0) {
 				linebuf[linelen] = '\0';
@@ -833,6 +840,12 @@ static void s35_draw_utf8_message(const char *tr_utf) {
 		else if ((b & 0xf0) == 0xe0 && p[1] && p[2]) clen = 3;
 		else if ((b & 0xf8) == 0xf0 && p[1] && p[2] && p[3]) clen = 4;
 		int est_w = (b < 0x80) ? max(1, (fs + 1) / 2) : fs;
+		int ls_pct = font_get_user_letter_spacing();
+		if (ls_pct != FONT_USER_LETTER_SPACING_DEFAULT) {
+			est_w = (est_w * ls_pct + 50) / 100;
+			if (est_w < 1)
+				est_w = 1;
+		}
 		if (est_cur_x > msg.win->x && est_cur_x + est_w > max_x) {
 			if (linelen > 0) {
 				linebuf[linelen] = '\0';

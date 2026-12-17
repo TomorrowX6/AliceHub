@@ -34,10 +34,6 @@
 #include "sprite.h"
 #include "reign.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern float gfx_scale_line_pitch(float pitch);
-extern int gfx_get_line_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 #include "parts.h"
 #include "parts_internal.h"
@@ -789,6 +785,7 @@ static struct parts_context *font_scale_layout_ctx = NULL;
 static int font_scale_layout_pct = 100;
 static int font_scale_layout_letter_spacing = 100;
 static int font_scale_layout_line_spacing = 100;
+static int font_scale_layout_overflow_guard = 1;
 
 struct fs_text_item {
 	struct parts *p;
@@ -997,10 +994,11 @@ static float fs_simulate_paragraph(const struct fs_text_item *items,
 		if (r > p0) {
 			float orig_vgap = run->orig_y0 - runs[r - 1].orig_y1;
 			// In line-spacing mode keep the original (possibly negative) gap so the scaled
-			// pitch is relative to the real original pitch, not to a clamped one.
+			// pitch is relative to the real original pitch, not to a clamped one, while
+			// clamping pitch >= 1 so line 2 can never jump upwards above line 1.
 			float vgap = tighten_gaps ? 0.0f
 				: (gfx_get_line_spacing_pct() != 100 ? orig_vgap : fmaxf(0.0f, orig_vgap));
-			cur_y += gfx_scale_line_pitch(prev_line_h + vgap);
+			cur_y += gfx_scale_line_pitch(fmaxf(1.0f, prev_line_h + vgap));
 		}
 		float orig_indent = fmaxf(0.0f, run->orig_x0 - para_x0);
 		// Only scale small paragraph-style indents (e.g. 1-char "「" hanging indent);
@@ -1253,7 +1251,7 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 				bottom = fs_simulate_paragraph(items, runs, p0, p1,
 						para_x0, para_y0, pct, right_limit, fit, tighten, out_x, out_y);
 				if (bottom > bottom_limit) {
-					float lo = 100.0f / (float)pct;
+					float lo = fminf(1.0f, 100.0f / (float)pct);
 					float hi = 1.0f;
 					for (int iter = 0; iter < 6; iter++) {
 						float mid = (lo + hi) * 0.5f;
@@ -1296,7 +1294,7 @@ static void fs_layout_layer_group(struct fs_text_item *items, int count, int pct
 	// 3. For standalone (non-run) text labels, prevent scaled text from overlapping
 	//    adjacent siblings that did not overlap at 100% scale.
 	if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100))) {
-		float min_scale = 100.0f / (float)pct;
+		float min_scale = fminf(1.0f, 100.0f / (float)pct);
 		for (int i = 0; i < count; i++) {
 			struct fs_text_item *a = &items[i];
 			if (a->in_run)
@@ -1391,6 +1389,7 @@ static void parts_ensure_font_scale_layout(void)
 	int pct = parts_get_modifier_font_scale();
 	int letter_spacing = gfx_get_letter_spacing_pct();
 	int line_spacing = gfx_get_line_spacing_pct();
+	int overflow_guard = gfx_overflow_guard_enabled();
 	// Letter spacing also widens per-character text runs, so the same reflow layout is
 	// needed even when the font size is still 100% (the glyph size does not change then).
 	bool spacing_layout = letter_spacing > 100 || line_spacing != 100;
@@ -1403,6 +1402,7 @@ static void parts_ensure_font_scale_layout(void)
 			font_scale_layout_pct == pct &&
 			font_scale_layout_letter_spacing == letter_spacing &&
 			font_scale_layout_line_spacing == line_spacing &&
+			font_scale_layout_overflow_guard == overflow_guard &&
 			font_scale_layout_view_w == config.view_width &&
 			font_scale_layout_view_h == config.view_height)
 		return;
@@ -1412,6 +1412,7 @@ static void parts_ensure_font_scale_layout(void)
 	font_scale_layout_pct = pct;
 	font_scale_layout_letter_spacing = letter_spacing;
 	font_scale_layout_line_spacing = line_spacing;
+	font_scale_layout_overflow_guard = overflow_guard;
 	font_scale_layout_view_w = config.view_width;
 	font_scale_layout_view_h = config.view_height;
 
@@ -1673,7 +1674,7 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 				Rectangle r = { 0, 0, tile.w, tile.h };
 				if (message) {
 					Rectangle a = message->text_area;
-					if (a.h > 0 && parts_get_modifier_font_scale() > 100) {
+					if (a.h > 0 && (parts_get_modifier_font_scale() > 100 || gfx_get_line_spacing_pct() > 100)) {
 						int bg_avail = parts->states[0].common.h - message->text_area.y;
 						if (bg_avail > a.h)
 							a.h = bg_avail;
@@ -2930,6 +2931,7 @@ static void parts_render_on_gl_reset(possibly_unused void *user)
 	font_scale_layout_pct = 100;
 	font_scale_layout_letter_spacing = 100;
 	font_scale_layout_line_spacing = 100;
+	font_scale_layout_overflow_guard = 1;
 	parts_render_load_shader();
 	parts_render_load_quad_shader();
 	parts_dirty(NULL);

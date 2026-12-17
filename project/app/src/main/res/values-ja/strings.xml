@@ -256,7 +256,7 @@
     <string name="font_settings_import">フォントを追加</string>
     <string name="font_settings_reset">設定をリセット</string>
     <string name="font_settings_applied">%1$s をこのゲームのフォントに設定しました</string>
-    <string name="font_settings_reset_done">このフォントの文字サイズ・文字間隔・はみ出し防止を標準に戻しました</string>
+    <string name="font_settings_reset_done">このフォントの文字サイズ・文字間隔・行間・はみ出し防止を標準に戻しました</string>
     <string name="font_settings_restart_hint">ゲーム起動中です。ゲームを終了し、ランチャーから起動し直すとフォントが反映されます</string>
     <string name="font_settings_import_done">フォントを追加しました：%1$s</string>
     <string name="font_settings_import_failed">追加に失敗しました：%1$s</string>
@@ -282,7 +282,8 @@
     <string name="font_setting_line_spacing_hint">標準行間に対する割合（%1$d～%2$d%%）、100 が標準</string>
     <string name="font_setting_line_spacing_applied">行間を %1$d%% に設定しました。ゲームを再起動すると反映されます</string>
     <string name="font_setting_reset_default">標準に戻す</string>
-    <string name="font_setting_reset_done">標準値に戻しました</string>    <string name="font_settings_overflow_guard">文字のはみ出しを防ぐ</string>
+    <string name="font_setting_reset_done">標準値に戻しました</string>
+    <string name="font_settings_overflow_guard">文字のはみ出しを防ぐ</string>
     <string name="font_settings_overflow_guard_desc">文字を大きくしたとき自動で折り返し・圧縮して、ウィンドウからはみ出さないようにします（実験的）</string>
     <string name="font_settings_default_font_selected">システム標準フォントに切り替えました</string>
     <string name="font_settings_saved_restart">保存しました。ゲームを再起動すると反映されます</string>

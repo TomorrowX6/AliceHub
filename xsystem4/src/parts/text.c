@@ -25,9 +25,6 @@
 #include "xsystem4.h"
 #include "parts.h"
 #include "parts_internal.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern float gfx_scale_line_pitch(float pitch);
-extern int gfx_get_line_spacing_pct(void);
 
 static int s_modifier_font_scale_pct = 100;
 static bool s_mixed_display_text = false;
@@ -172,6 +169,7 @@ struct parts_glyph_key {
 	float space_scale_x;
 	float font_spacing;
 	bool advance_edges;
+	int letter_spacing_pct;
 };
 
 struct parts_glyph_cache_entry {
@@ -774,6 +772,7 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 	key.space_scale_x = canon_zero(eff_ts.space_scale_x);
 	key.font_spacing = canon_zero(eff_ts.font_spacing);
 	key.advance_edges = gfx_text_advance_edges;
+	key.letter_spacing_pct = gfx_get_letter_spacing_pct();
 
 	uint32_t hash = glyph_key_hash(&key);
 	uint32_t bucket = hash & (PARTS_GLYPH_HASH_BUCKETS - 1);
@@ -878,7 +877,10 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 	int pad_x = (int)ceilf(text_style_edge_pad(&eff_ts) * sx) + 2;
 	int pad_y = (int)ceilf(max(text_style_side_pad(eff_ts.edge_up, eff_ts.bold_width),
 			text_style_side_pad(eff_ts.edge_down, eff_ts.bold_width))) + 2;
-	int base_w = max(1, (int)ceilf(gfx_size_char(&eff_ts, glyph_bytes)));
+	float char_w = gfx_size_char(&eff_ts, glyph_bytes);
+	int ls_pct = gfx_get_letter_spacing_pct();
+	float unspaced_w = (ls_pct > 0 && ls_pct < 100) ? (char_w * 100.0f / (float)ls_pct) : char_w;
+	int base_w = max(1, (int)ceilf(max(char_w, unspaced_w)));
 	int height = max(1, (int)ceilf(text_style_height(&eff_ts)));
 	int tex_w = base_w + pad_x * 2;
 	int tex_h = height + pad_y * 2;
@@ -1026,12 +1028,15 @@ void parts_text_update_dims(struct parts *parts, struct parts_text *t)
 	for (int i = 0; i < t->nr_lines; i++) {
 		f_width = max(f_width, t->lines[i].width);
 		f_orig_width = max(f_orig_width, t->lines[i].orig_width);
+		if (i + 1 < t->nr_lines) {
+			// Vertical pitch between this line and the next, scaled by the line-spacing setting.
+			f_height += gfx_scale_line_pitch((float)t->lines[i].height + t->lines[i].line_space);
+		} else {
+			f_height += t->lines[i].height;
+		}
 		if (i > 0) {
-			// Vertical pitch between two lines, scaled by the line-spacing setting.
-			f_height += gfx_scale_line_pitch((float)t->lines[i - 1].height + t->lines[i - 1].line_space);
 			orig_height += t->lines[i - 1].line_space;
 		}
-		f_height += t->lines[i].height;
 		orig_height += t->lines[i].orig_height;
 	}
 	int height = (int)ceilf(f_height);

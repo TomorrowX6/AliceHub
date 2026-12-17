@@ -15,8 +15,6 @@
 #include "vm/heap.h"
 #include "vm/page.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 static bool is_word_char(int c)
 {
@@ -217,7 +215,9 @@ static void fit_window(struct page *items, struct page *window, int window_no)
 			cells[i].line_height = max(size, (int)ceilf(rec->line_height * ratio));
 			cells[i].height = size + 2 * ceilf(text_style_edge_width(&rec->style))
 				+ max(0, cells[i].line_height - (int)ceilf(rec->height * ratio));
-			cells[i].width = step ? (int)ceilf(gfx_size_text(&rec->style, rec->text->text)) : rec->width;
+			bool use_measured_w = step > 0
+				|| (gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() != 100);
+			cells[i].width = use_measured_w ? (int)ceilf(gfx_size_text(&rec->style, rec->text->text)) : rec->width;
 			cells[i].indent = (!i || cells[i].source_y != cells[i - 1].source_y) ? max(0, rec->x - left) : 0;
 		}
 		if (!message_layout_reflow(cells, count, width, height, max(0, window->values[29].i)))

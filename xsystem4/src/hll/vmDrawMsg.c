@@ -24,8 +24,6 @@
 #include "id_pool.h"
 #include "vmSurface.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 enum {
 	SURFACE_DROP_SHADOW,
@@ -182,16 +180,16 @@ static int vmDrawMsg_Draw(int handle)
 					int avail_w = dm->w - dm->pos.x;
 					float w = gfx_size_text(&eff_ts, s);
 					if (w > (float)avail_w) {
-						float base_sz = dm->style.ts.size;
+						float min_sz = fminf(dm->style.ts.size, eff_ts.size);
 						float target = floorf(eff_ts.size * ((float)avail_w / w));
-						if (target < base_sz)
-							target = base_sz;
+						if (target < min_sz)
+							target = min_sz;
 						if (target < 8.0f)
 							target = 8.0f;
 						eff_ts.size = target;
 						eff_ts.font_size = NULL;
 						w = gfx_size_text(&eff_ts, s);
-						while (w > (float)avail_w && eff_ts.size > base_sz && eff_ts.size > 8.0f) {
+						while (w > (float)avail_w && eff_ts.size > min_sz && eff_ts.size > 8.0f) {
 							eff_ts.size -= 1.0f;
 							eff_ts.font_size = NULL;
 							w = gfx_size_text(&eff_ts, s);

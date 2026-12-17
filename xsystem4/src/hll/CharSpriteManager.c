@@ -27,12 +27,10 @@
 #include "gfx/font.h"
 #include "sprite.h"
 #include "xsystem4.h"
-extern int gfx_get_letter_spacing_pct(void);
-extern int gfx_overflow_guard_enabled(void);
 
 static bool charsprite_reflow_enabled(void)
 {
-	return charsprite_reflow_enabled() || gfx_get_letter_spacing_pct() > 100;
+	return gfx_get_modifier_font_scale() != 100 || gfx_get_letter_spacing_pct() > 100;
 }
 #include "CharSpriteManager.h"
 #include "iarray.h"
@@ -56,6 +54,7 @@ struct charsprite {
 	int eff_w;
 	int eff_h;
 	int rendered_pct;
+	int rendered_letter_spacing_pct;
 	int char_code;
 	// NOTE: this is needed because we have to hide all sprites after loading
 	//       regardless of their original visibility. When Rebuild is called,
@@ -236,22 +235,29 @@ static void charsprite_render_pct(struct charsprite *cs, int pct)
 
 	cs->char_code = charsprite_decode_codepoint(ch);
 
+	int ls_pct = gfx_get_letter_spacing_pct();
+	float ls_scale = (ls_pct > 0 && ls_pct != 100) ? (float)ls_pct / 100.0f : 1.0f;
+
 	struct text_style orig_ts = cs->ts;
 	orig_ts.font_size = NULL;
-	cs->orig_w = max(1, (int)ceilf(gfx_size_char(&orig_ts, ch)));
+	cs->orig_w = max(1, (int)ceilf(gfx_size_char(&orig_ts, ch) / ls_scale));
 	cs->orig_h = max(1, (int)ceilf(text_style_height(&orig_ts)));
 
 	struct text_style eff_ts = gfx_effective_text_style_pct(&cs->ts, pct);
-	int w = max(1, (int)ceilf(gfx_size_char(&eff_ts, ch)));
+	float eff_adv_f = gfx_size_char(&eff_ts, ch);
+	float unspaced_w_f = (ls_pct > 0 && ls_pct < 100) ? (eff_adv_f / ls_scale) : eff_adv_f;
+	int adv_w = max(1, (int)ceilf(eff_adv_f));
+	int tex_w = max(adv_w, max(1, (int)ceilf(unspaced_w_f)));
 	int h = max((int)ceilf(eff_ts.size + eff_ts.size / 2.0f),
 		    (int)ceilf(text_style_height(&eff_ts)));
 	if (h < 1)
 		h = 1;
-	cs->eff_w = w;
+	cs->eff_w = adv_w;
 	cs->eff_h = max(1, (int)ceilf(text_style_height(&eff_ts)));
 	cs->rendered_pct = pct;
+	cs->rendered_letter_spacing_pct = ls_pct;
 
-	sprite_init_color(&cs->sp, w, h, 0, 0, 0, 0);
+	sprite_init_color(&cs->sp, tex_w, h, 0, 0, 0, 0);
 	sprite_get_texture(&cs->sp); // XXX: force initialization of texture
 	gfx_render_text(&cs->sp.texture, 0.0f, 0, ch, &eff_ts, false);
 	if (cs->base_pos_set)
@@ -382,13 +388,14 @@ static void charsprite_layout_para(struct csm_item *items, struct csm_run *runs,
 static void charsprite_reflow_z(int z)
 {
 	int pct = gfx_get_modifier_font_scale();
+	int ls_pct = gfx_get_letter_spacing_pct();
 
 	if (!charsprite_reflow_enabled()) {
 		for (unsigned i = 0; i < chars.size; i++) {
 			struct charsprite *cs = chars.sprites[i];
 			if (!cs || !cs->ch || sprite_get_z(&cs->sp) != z)
 				continue;
-			if (cs->rendered_pct != 100)
+			if (cs->rendered_pct != 100 || cs->rendered_letter_spacing_pct != ls_pct)
 				charsprite_render_pct(cs, 100);
 			else if (cs->base_pos_set)
 				sprite_set_pos(&cs->sp, cs->base_pos.x, cs->base_pos.y);
@@ -414,7 +421,7 @@ static void charsprite_reflow_z(int z)
 		if (!cs || !cs->ch || cs->orig_w <= 0 || !sprite_get_show(&cs->sp)
 				|| sprite_get_z(&cs->sp) != z)
 			continue;
-		if (cs->rendered_pct != pct || gfx_get_letter_spacing_pct() > 100)
+		if (cs->rendered_pct != pct || cs->rendered_letter_spacing_pct != ls_pct)
 			charsprite_render_pct(cs, pct);
 		int bx = cs->base_pos_set ? cs->base_pos.x : sprite_get_pos_x(&cs->sp);
 		int by = cs->base_pos_set ? cs->base_pos.y : sprite_get_pos_y(&cs->sp);
@@ -578,8 +585,9 @@ static void charsprite_reflow_z(int z)
 		}
 
 		if (over_h || over_w) {
-			// Binary-search largest fitting scale in [100, pct] for this paragraph.
-			int lo = 100, hi = pct - 1, best = 100;
+			// Binary-search largest fitting scale in [min(100, pct), pct] for this paragraph.
+			int lo_bound = pct < 100 ? pct : 100;
+			int lo = lo_bound, hi = pct - 1, best = lo_bound;
 			while (lo <= hi) {
 				int mid = (lo + hi) / 2;
 				for (int ri = 0; ri < p->nr_runs; ri++) {
@@ -910,6 +918,7 @@ void CharSprite_Release(int handle)
 	sp->eff_w = 0;
 	sp->eff_h = 0;
 	sp->rendered_pct = 0;
+	sp->rendered_letter_spacing_pct = 0;
 	if (had_ch && charsprite_reflow_enabled())
 		charsprite_reflow_z(old_z);
 }
