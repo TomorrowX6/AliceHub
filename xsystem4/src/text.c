@@ -1188,6 +1188,7 @@ void gfx_font_fini(void)
 	s_modifier_font_scale_pct = 100;
 	s_modifier_letter_spacing_pct = 100;
 	s_overflow_guard_enabled = 1;
+	s_modifier_line_spacing_pct = 100;
 	memset(draw_text_track, 0, sizeof(draw_text_track));
 	draw_text_track_next = 0;
 	user_font_loaded[FONT_GOTHIC] = false;
@@ -1235,6 +1236,34 @@ int gfx_get_letter_spacing_pct(void)
 	return __atomic_load_n(&s_modifier_letter_spacing_pct, __ATOMIC_RELAXED);
 }
 
+static int s_modifier_line_spacing_pct = 100;
+
+void gfx_set_line_spacing_pct(int pct)
+{
+	if (pct < 50)
+		pct = 50;
+	if (pct > 200)
+		pct = 200;
+	if (__atomic_load_n(&s_modifier_line_spacing_pct, __ATOMIC_RELAXED) == pct)
+		return;
+	__atomic_store_n(&s_modifier_line_spacing_pct, pct, __ATOMIC_RELEASE);
+	memset(draw_text_track, 0, sizeof(draw_text_track));
+	draw_text_track_next = 0;
+}
+
+int gfx_get_line_spacing_pct(void)
+{
+	return __atomic_load_n(&s_modifier_line_spacing_pct, __ATOMIC_RELAXED);
+}
+
+// Scales the vertical pitch between two text lines (line height + line space).
+float gfx_scale_line_pitch(float pitch)
+{
+	int pct = gfx_get_line_spacing_pct();
+	if (pct == 100 || pitch <= 0.0f)
+		return pitch;
+	return pitch * (float)pct / 100.0f;
+}
 // User-controlled text overflow guard: when disabled none of the automatic wrap/fit
 // protections that are normally enabled for enlarged/scaled text are applied.
 static int s_overflow_guard_enabled = 1;

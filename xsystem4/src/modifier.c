@@ -11368,6 +11368,8 @@ extern void gfx_set_letter_spacing_pct(int pct);
 extern int gfx_get_letter_spacing_pct(void);
 extern void gfx_set_overflow_guard_enabled(int enabled);
 extern int gfx_overflow_guard_enabled(void);
+extern void gfx_set_line_spacing_pct(int pct);
+extern int gfx_get_line_spacing_pct(void);
 
 JNIEXPORT void JNICALL
 Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetLetterSpacing(
@@ -11403,6 +11405,24 @@ Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetOverflowGuard(
 	(void)env;
 	(void)clazz;
 	return gfx_overflow_guard_enabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeSetLineSpacing(
+	JNIEnv *env, jclass clazz, jint pct)
+{
+	(void)env;
+	(void)clazz;
+	gfx_set_line_spacing_pct((int)pct);
+}
+
+JNIEXPORT jint JNICALL
+Java_io_github_kichikuou_xsystem4_GameModifierBridge_nativeGetLineSpacing(
+	JNIEnv *env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)gfx_get_line_spacing_pct();
 }
 
 JNIEXPORT void JNICALL

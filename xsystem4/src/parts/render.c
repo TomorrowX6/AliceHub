@@ -35,6 +35,7 @@
 #include "reign.h"
 #include "xsystem4.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern float gfx_scale_line_pitch(float pitch);
 extern int gfx_overflow_guard_enabled(void);
 extern void alicehub_font_debug_log(const char *fmt, ...);
 
@@ -995,7 +996,7 @@ static float fs_simulate_paragraph(const struct fs_text_item *items,
 		if (r > p0) {
 			float orig_vgap = run->orig_y0 - runs[r - 1].orig_y1;
 			float vgap = tighten_gaps ? 0.0f : fmaxf(0.0f, orig_vgap);
-			cur_y += prev_line_h + vgap;
+			cur_y += gfx_scale_line_pitch(prev_line_h + vgap);
 		}
 		float orig_indent = fmaxf(0.0f, run->orig_x0 - para_x0);
 		// Only scale small paragraph-style indents (e.g. 1-char "「" hanging indent);
@@ -1034,7 +1035,7 @@ static float fs_simulate_paragraph(const struct fs_text_item *items,
 						out_y[out_base + m] = cur_y + rel_y;
 					}
 					float wrap_gap = tighten_gaps ? 0.0f : fmaxf(2.0f, default_wrap_gap);
-					cur_y += line_h + wrap_gap;
+					cur_y += gfx_scale_line_pitch(line_h + wrap_gap);
 					cur_x = run_start_x;
 					line_h = 0.0f;
 					line_start = k;
@@ -1720,7 +1721,7 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 				x += ch->advance;
 			}
 			x = t->common.origin_offset.x;
-			y += line->height + line->line_space;
+			y += gfx_scale_line_pitch((float)line->height + line->line_space);
 		}
 	}
 

@@ -26,6 +26,7 @@
 #include "parts.h"
 #include "parts_internal.h"
 extern int gfx_get_letter_spacing_pct(void);
+extern float gfx_scale_line_pitch(float pitch);
 
 static int s_modifier_font_scale_pct = 100;
 static bool s_mixed_display_text = false;
@@ -1018,19 +1019,21 @@ void parts_text_update_dims(struct parts *parts, struct parts_text *t)
 	}
 	// calculate dimensions of the text
 	float f_width = 0;
-	int height = 0;
+	float f_height = 0.0f;
 	float f_orig_width = 0;
 	int orig_height = 0;
 	for (int i = 0; i < t->nr_lines; i++) {
 		f_width = max(f_width, t->lines[i].width);
 		f_orig_width = max(f_orig_width, t->lines[i].orig_width);
 		if (i > 0) {
-			height += t->lines[i - 1].line_space;
+			// Vertical pitch between two lines, scaled by the line-spacing setting.
+			f_height += gfx_scale_line_pitch((float)t->lines[i - 1].height + t->lines[i - 1].line_space);
 			orig_height += t->lines[i - 1].line_space;
 		}
-		height += t->lines[i].height;
+		f_height += t->lines[i].height;
 		orig_height += t->lines[i].orig_height;
 	}
+	int height = (int)ceilf(f_height);
 	int width = ceilf(f_width);
 	t->orig_w = max(0, (int)ceilf(f_orig_width));
 	t->orig_h = max(0, orig_height);
