@@ -13,6 +13,9 @@
 #ifndef NOGDI
 #define NOGDI
 #endif
+#ifndef NOUSER
+#define NOUSER
+#endif
 #include <windows.h>
 #include <io.h>
 #else
