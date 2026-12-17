@@ -1071,7 +1071,12 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     .setMessage(R.string.game_close_message)
                     .setPositiveButton(R.string.ok) { _, _ ->
                         xsAct?.setCtrlSkipLatched(false)
-                        xsAct?.finish()
+                        // Do NOT call finish() here: the activity is paused by then, so
+                        // SDLActivity.onDestroy() blocks in mSDLThread.join() and the :game
+                        // process never dies (the hub then thinks the game is still running).
+                        // End the game process directly and clear its running markers.
+                        GameCatalog.clearRunningGameRoot(activity)
+                        android.os.Process.killProcess(android.os.Process.myPid())
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
