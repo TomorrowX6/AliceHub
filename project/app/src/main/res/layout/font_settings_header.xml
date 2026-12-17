@@ -53,6 +53,32 @@
                 android:text="@string/font_settings_reset" />
         </LinearLayout>
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_font_size"
+                style="@style/Widget.Launcher.Button"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="@string/font_settings_font_size" />
+
+            <Button
+                android:id="@+id/btn_font_spacing"
+                style="@style/Widget.Launcher.Button"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="@string/font_settings_font_spacing" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/font_settings_hint"
             android:layout_width="match_parent"
