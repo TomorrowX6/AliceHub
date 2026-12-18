@@ -3074,7 +3074,9 @@ class XSystem4Activity : SDLActivity() {
                 return true
             }
             COMMAND_TOGGLE_CTRL_OVERLAY -> {
-                if (GameModifierBridge.isCtrlOverlayEnabled(this)) {
+                if (GameModifierBridge.isCtrlOverlayEnabled(this) &&
+                    GameModifierBridge.isCtrlEdgeToggleEnabled(this)
+                ) {
                     toggleCtrlOverlay()
                 }
                 return true
