@@ -84,6 +84,11 @@ class MacOSIntelPortTests(unittest.TestCase):
         run_queue_sh = (REPO_ROOT / "macos/Tests/run-queue.sh").read_text(encoding="utf-8")
         self.assertIn('-target "${arch}-apple-macos13.0"', run_queue_sh)
 
+        # Helper executables must be ad-hoc signed before the main CFBundleExecutable
+        # ('AliceHub') because ld64 does not auto-sign x86_64 binaries at link time.
+        pkg_py = (REPO_ROOT / "cmake/macos/package.py").read_text(encoding="utf-8")
+        self.assertIn("key=lambda p: (p.name == 'AliceHub', p.name)", pkg_py)
+
     def test_ci_workflow_and_store_sync_wire_macos_intel(self) -> None:
         build_yml = (REPO_ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertIn("macos-intel:", build_yml)
