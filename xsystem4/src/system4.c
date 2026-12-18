@@ -1697,7 +1697,7 @@ static void error_handler(const char *msg)
 		}
 	}
 #endif
-#ifdef ALICEHUB_OHOS
+#if defined(ALICEHUB_OHOS) || defined(ALICEHUB_VITA)
 	show_box = false;
 #endif
 #ifdef ALICEHUB_LINUX

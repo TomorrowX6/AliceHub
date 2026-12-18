@@ -6,8 +6,10 @@
 #include "platform.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +130,215 @@ bool hub_vita_confirm_is_circle(void)
         cached = true;
     }
     return circle_confirm;
+}
+
+int hub_system_language(void)
+{
+    static bool cached = false;
+    static int lang = 0;
+    if (cached)
+        return lang;
+    hub_vita_init_runtime();
+    int sys_lang = SCE_SYSTEM_PARAM_LANG_ENGLISH_US;
+    if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &sys_lang) == 0) {
+        if (sys_lang == SCE_SYSTEM_PARAM_LANG_JAPANESE)
+            lang = 1;
+        else if (sys_lang == SCE_SYSTEM_PARAM_LANG_CHINESE_S ||
+                 sys_lang == SCE_SYSTEM_PARAM_LANG_CHINESE_T)
+            lang = 2;
+        else
+            lang = 0;
+    }
+    cached = true;
+    return lang;
+}
+
+DIR *__real_opendir(const char *path);
+
+DIR *__wrap_opendir(const char *path)
+{
+    DIR *d = __real_opendir(path);
+    if (!d && errno == ENOTDIR && path && *path) {
+        /* VitaSDK newlib's _open_r(O_DIRECTORY) sets errno=ENOTDIR even when the
+         * directory does not exist. Disambiguate with stat() so POSIX callers
+         * checking errno == ENOENT behave correctly across Hub and all engines. */
+        struct stat st;
+        if (stat(path, &st) == 0)
+            errno = ENOTDIR;
+    }
+    return d;
+}
+
+/* VitaSDK's newlib is built without _WANT_IO_C99_FORMATS (so %zu/%zd/%tu/%ju
+ * print literal "zu" instead of formatting the integer), while _WANT_IO_LONG_LONG
+ * IS enabled and sizeof(size_t)==sizeof(ptrdiff_t)==sizeof(long)==4 on ARM Vita.
+ * Rewrite C99 z/t/j length modifiers in _vfprintf_r/_svfprintf_r so all Hub and
+ * engine printf/snprintf/fprintf calls format C99 specifiers accurately. */
+static bool vita_is_int_conv(char c)
+{
+    return c == 'd' || c == 'i' || c == 'u' || c == 'o' || c == 'x' || c == 'X';
+}
+
+static const char *vita_rewrite_c99_printf_fmt(const char *fmt, char *stack_buf,
+                                               size_t stack_cap, char **heap_out)
+{
+    *heap_out = NULL;
+    if (!fmt || !strchr(fmt, '%'))
+        return fmt;
+
+    /* Fast check: does fmt actually contain %...{z,t,j}{d,i,u,o,x,X}? */
+    bool needs_rewrite = false;
+    size_t extra_bytes = 0;
+    for (const char *p = fmt; *p; ++p) {
+        if (*p != '%')
+            continue;
+        ++p;
+        if (*p == '%')
+            continue;
+        if (!*p)
+            break;
+        /* Optional positional index: digits + '$' */
+        const char *q = p;
+        while (*q >= '0' && *q <= '9')
+            ++q;
+        if (q > p && *q == '$')
+            p = q + 1;
+        /* Flags */
+        while (*p == '-' || *p == '+' || *p == ' ' || *p == '#' || *p == '0' || *p == '\'')
+            ++p;
+        /* Width */
+        if (*p == '*') {
+            ++p;
+            q = p;
+            while (*q >= '0' && *q <= '9')
+                ++q;
+            if (q > p && *q == '$')
+                p = q + 1;
+        } else {
+            while (*p >= '0' && *p <= '9')
+                ++p;
+        }
+        /* Precision */
+        if (*p == '.') {
+            ++p;
+            if (*p == '*') {
+                ++p;
+                q = p;
+                while (*q >= '0' && *q <= '9')
+                    ++q;
+                if (q > p && *q == '$')
+                    p = q + 1;
+            } else {
+                while (*p >= '0' && *p <= '9')
+                    ++p;
+            }
+        }
+        if ((*p == 'z' || *p == 't' || *p == 'j') && vita_is_int_conv(p[1])) {
+            needs_rewrite = true;
+            if (*p == 'j')
+                extra_bytes++;
+            ++p; /* skip conv char */
+        } else if (!*p) {
+            break;
+        }
+    }
+    if (!needs_rewrite)
+        return fmt;
+
+    size_t out_cap = strlen(fmt) + extra_bytes + 1;
+    char *dst = stack_buf;
+    if (out_cap > stack_cap) {
+        dst = (char *)malloc(out_cap);
+        if (!dst)
+            return fmt;
+        *heap_out = dst;
+    }
+
+    char *w = dst;
+    for (const char *p = fmt; *p; ) {
+        if (*p != '%') {
+            *w++ = *p++;
+            continue;
+        }
+        const char *start = p++;
+        if (*p == '%') {
+            *w++ = '%';
+            *w++ = *p++;
+            continue;
+        }
+        const char *q = p;
+        while (*q >= '0' && *q <= '9')
+            ++q;
+        if (q > p && *q == '$')
+            p = q + 1;
+        while (*p == '-' || *p == '+' || *p == ' ' || *p == '#' || *p == '0' || *p == '\'')
+            ++p;
+        if (*p == '*') {
+            ++p;
+            q = p;
+            while (*q >= '0' && *q <= '9')
+                ++q;
+            if (q > p && *q == '$')
+                p = q + 1;
+        } else {
+            while (*p >= '0' && *p <= '9')
+                ++p;
+        }
+        if (*p == '.') {
+            ++p;
+            if (*p == '*') {
+                ++p;
+                q = p;
+                while (*q >= '0' && *q <= '9')
+                    ++q;
+                if (q > p && *q == '$')
+                    p = q + 1;
+            } else {
+                while (*p >= '0' && *p <= '9')
+                    ++p;
+            }
+        }
+        size_t prefix_len = (size_t)(p - start);
+        memcpy(w, start, prefix_len);
+        w += prefix_len;
+        if ((*p == 'z' || *p == 't') && vita_is_int_conv(p[1])) {
+            *w++ = 'l';
+            *w++ = p[1];
+            p += 2;
+        } else if (*p == 'j' && vita_is_int_conv(p[1])) {
+            *w++ = 'l';
+            *w++ = 'l';
+            *w++ = p[1];
+            p += 2;
+        } else if (*p) {
+            *w++ = *p++;
+        }
+    }
+    *w = '\0';
+    return dst;
+}
+
+int __real__vfprintf_r(struct _reent *ptr, FILE *fp, const char *fmt, va_list ap);
+int __real__svfprintf_r(struct _reent *ptr, FILE *fp, const char *fmt, va_list ap);
+
+int __wrap__vfprintf_r(struct _reent *ptr, FILE *fp, const char *fmt, va_list ap)
+{
+    char stack_buf[512];
+    char *heap_buf = NULL;
+    const char *eff = vita_rewrite_c99_printf_fmt(fmt, stack_buf, sizeof(stack_buf), &heap_buf);
+    int rc = __real__vfprintf_r(ptr, fp, eff, ap);
+    free(heap_buf);
+    return rc;
+}
+
+int __wrap__svfprintf_r(struct _reent *ptr, FILE *fp, const char *fmt, va_list ap)
+{
+    char stack_buf[512];
+    char *heap_buf = NULL;
+    const char *eff = vita_rewrite_c99_printf_fmt(fmt, stack_buf, sizeof(stack_buf), &heap_buf);
+    int rc = __real__svfprintf_r(ptr, fp, eff, ap);
+    free(heap_buf);
+    return rc;
 }
 
 const char *hub_vita_get_launch_error(void)
@@ -430,27 +641,6 @@ bool hub_open_url(const char *url)
     return sceAppMgrLaunchAppByUri(0x20000, uri) >= 0;
 }
 
-int hub_system_language(void)
-{
-    static bool cached = false;
-    static int lang = 0;
-    if (cached)
-        return lang;
-    hub_vita_init_runtime();
-    int sys_lang = SCE_SYSTEM_PARAM_LANG_ENGLISH_US;
-    if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &sys_lang) == 0) {
-        if (sys_lang == SCE_SYSTEM_PARAM_LANG_JAPANESE)
-            lang = 1;
-        else if (sys_lang == SCE_SYSTEM_PARAM_LANG_CHINESE_S ||
-                 sys_lang == SCE_SYSTEM_PARAM_LANG_CHINESE_T)
-            lang = 2;
-        else
-            lang = 0;
-    }
-    cached = true;
-    return lang;
-}
-
 void hub_exit_lock(void) {}
 void hub_exit_unlock(void) {}
 
@@ -672,9 +862,9 @@ bool hub_launch_game(HubApp *app, const HubGame *game, char error[160])
         sceIoGetstat("ur0:/data/libshacccg.suprx", &st) < 0 &&
         sceIoGetstat("ux0:/data/libshacccg.suprx", &st) < 0) {
         snprintf(error, 160, "%s",
-                 hub_tr("缺少 ur0:data/libshacccg.suprx（请使用 ShaRKBR33D 安装后再运行 System 4 游戏）",
-                        "ur0:data/libshacccg.suprx が見つかりません（ShaRKBR33D で導入してください）",
-                        "Missing ur0:data/libshacccg.suprx (install via ShaRKBR33D to run System 4 games)"));
+                 hub_tr("缺少 ur0:data/libshacccg.suprx，请用 ShaRKBR33D 安装后再运行",
+                        "ur0:data/libshacccg.suprx がありません（ShaRKBR33D で導入）",
+                        "Missing ur0:data/libshacccg.suprx (install via ShaRKBR33D)"));
         return false;
     }
 

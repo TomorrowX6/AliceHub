@@ -1417,6 +1417,9 @@ static inline bool picker_open(Picker *picker)
         return false;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
 #ifdef ALICEHUB_VITA
+    /* Force native SceGxm 2D renderer instead of SDL2's default opengles2/vitaGL driver
+     * so Hub runs hardware-accelerated without requiring libshacccg.suprx. */
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     SDL_SetHint("SDL_VITA_TOUCH_MOUSE_DEVICE", "1");
     picker->window = SDL_CreateWindow(

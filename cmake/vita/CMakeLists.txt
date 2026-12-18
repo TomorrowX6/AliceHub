@@ -25,10 +25,12 @@ endif()
 
 get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
-# Dead-strip unused sections to keep SELF binaries lean within Vita RAM budgets.
+# Dead-strip unused sections to keep SELF binaries lean within Vita RAM budgets,
+# wrap opendir() to fix VitaSDK newlib setting ENOTDIR on missing directories,
+# and wrap newlib's printf cores to support C99 %z/%t/%j length modifiers.
 add_compile_options(-ffunction-sections -fdata-sections)
 add_compile_definitions(PATH_MAX=4096)
-add_link_options(-Wl,--gc-sections)
+add_link_options(-Wl,--gc-sections -Wl,--wrap=opendir -Wl,--wrap=_vfprintf_r -Wl,--wrap=_svfprintf_r)
 set(THREADS_PREFER_PTHREAD_FLAG FALSE CACHE BOOL "" FORCE)
 
 # Shared flags consumed by hub, xsystem4, xsystem35, and system3 subprojects.
@@ -75,6 +77,12 @@ add_subdirectory("${REPO_ROOT}/cmake/system3" "${CMAKE_BINARY_DIR}/system3")
 
 # libvitaGL.a uses C++ stdlib; link all executables with arm-vita-eabi-g++ so libstdc++ trails all static libs.
 set_target_properties(AliceHub xsystem4 xsystem35 system3 PROPERTIES LINKER_LANGUAGE CXX)
+
+# Intercept exit() in bundled engines so fatal exits always chain-load back to app0:/eboot.bin
+# even when C++ static constructors fill newlib's 32-entry static atexit() table (e.g. system3).
+foreach(_vita_eng xsystem4 xsystem35 system3)
+  target_link_options(${_vita_eng} PRIVATE -Wl,--wrap=exit)
+endforeach()
 
 # Convert all 4 ARM ELF executables into compressed UNSAFE Sony SELF binaries
 # (UNSAFE grants ux0: full filesystem access and sceAppMgrLoadExec for multi-SELF launches).

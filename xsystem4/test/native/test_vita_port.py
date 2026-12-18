@@ -337,8 +337,46 @@ class VitaLiveAreaAndContractTest(unittest.TestCase):
 
         self.assertIn("ATTRIBUTE2=12", cmake_src)
         self.assertIn("ALHB00001", cmake_src)
+        self.assertIn("-Wl,--wrap=opendir", cmake_src)
+        self.assertIn("-Wl,--wrap=_vfprintf_r", cmake_src)
+        self.assertIn("-Wl,--wrap=_svfprintf_r", cmake_src)
+        self.assertIn("-Wl,--wrap=exit", cmake_src)
+        self.assertIn("__wrap_opendir", platform_src)
+        self.assertIn("__wrap__svfprintf_r", platform_src)
+        self.assertIn("__wrap_exit", entry_src)
         for self_name in ("eboot.bin", "xsystem4.self", "xsystem35.self", "system3.self"):
             self.assertIn(self_name, cmake_src)
+
+    def test_vita_runtime_emulator_fixes(self) -> None:
+        picker_h = (REPO_ROOT / "cmake/switch/picker_renderer.h").read_text(encoding="utf-8")
+        entry_c = ENGINE_ENTRY_C.read_text(encoding="utf-8")
+        xs35_gfx = (REPO_ROOT / "xsystem35/src/gfx_video.c").read_text(encoding="utf-8")
+        xs35_sys = (REPO_ROOT / "xsystem35/src/system.c").read_text(encoding="utf-8")
+        xs4_sys = (REPO_ROOT / "xsystem4/src/system4.c").read_text(encoding="utf-8")
+        sys3_cmake = (REPO_ROOT / "cmake/system3/CMakeLists.txt").read_text(encoding="utf-8")
+        ui_font_h = (REPO_ROOT / "cmake/switch/hub/ui_font.h").read_text(encoding="utf-8")
+        app_c = (REPO_ROOT / "cmake/switch/hub/app.c").read_text(encoding="utf-8")
+        rm_c = (REPO_ROOT / "cmake/switch/hub/runtime_menu.c").read_text(encoding="utf-8")
+        sup_c = (REPO_ROOT / "cmake/switch/hub/support_files.c").read_text(encoding="utf-8")
+
+        # 2D Hub, xsystem35, and system3 force SDL2's native VITA gxm driver (zero vitaGL/libshacccg dependency)
+        self.assertIn('SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm")', picker_h)
+        self.assertIn('SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm")', entry_c)
+        self.assertIn('"VITA gxm"', xs35_gfx)
+
+        # Fatal engine errors on Vita never block on SDL_ShowSimpleMessageBox (SceMsgDialog)
+        self.assertIn("if(ALICEHUB_VITA)", sys3_cmake)
+        self.assertIn("!defined(ALICEHUB_VITA)", xs35_sys)
+        self.assertIn("defined(ALICEHUB_VITA)", xs4_sys)
+
+        # Vita font probing skips Linux /usr/share/fonts paths, and UI renders PlayStation symbols
+        self.assertIn("#ifdef ALICEHUB_VITA", ui_font_h)
+        self.assertIn("#ifndef ALICEHUB_VITA", rm_c)
+        self.assertIn("hub_vita_confirm_is_circle()", rm_c)
+        self.assertIn("hub_system_language()", rm_c)
+        self.assertIn('"△"', app_c)
+        self.assertIn('"□"', app_c)
+        self.assertIn('"PlayStation Vita"', sup_c)
 
     def test_built_vpk_if_present(self) -> None:
         vpk_env = os.environ.get("ALICEHUB_TEST_VPK", "")

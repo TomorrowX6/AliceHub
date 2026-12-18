@@ -672,6 +672,10 @@ void xsystem35_notify_background(bool backgrounded) {
 static void window_init(const char *render_driver) {
 	if (render_driver)
 		SDL_SetHint(SDL_HINT_RENDER_DRIVER, render_driver);
+#ifdef __vita__
+	else
+		SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm");
+#endif
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #if XSYSTEM35_SDL_VERSION == 2
 	SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");

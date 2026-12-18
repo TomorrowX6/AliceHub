@@ -47,6 +47,7 @@ int _newlib_heap_size_user = 192 * 1024 * 1024;
 
 static HubHandoff g_vita_return_handoff;
 static bool g_vita_have_request = false;
+static bool g_vita_in_main = false;
 static bool g_vita_returning = false;
 
 static void vita_set_env_if(const char *key, const char *val)
@@ -150,11 +151,21 @@ static void vita_return_to_hub(void)
     sceKernelExitProcess(0);
 }
 
+void __real_exit(int status) __attribute__((noreturn));
+
+void __wrap_exit(int status)
+{
+    if (g_vita_in_main)
+        vita_return_to_hub();
+    __real_exit(status);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
 
+    g_vita_in_main = true;
     hub_vita_init_runtime();
     hub_vita_clear_launch_error();
     atexit(vita_return_to_hub);
@@ -286,6 +297,10 @@ int main(int argc, char **argv)
     /* Front touchscreen -> mouse clicks for VN interaction; disable accidental rear-touch clicks. */
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     SDL_SetHint("SDL_VITA_TOUCH_MOUSE_DEVICE", "1");
+#ifndef ALICEHUB_VITA_XSYSTEM4
+    /* Use native SceGxm 2D renderer for xsystem35 and system3 (zero vitaGL / libshacccg dependency). */
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm");
+#endif
 
     const char *enc = (game->engine == HUB_XSYSTEM4 || game->engine == HUB_XSYSTEM35)
         ? hub_text_encoding_cli(hub_game_encoding_get(game_dir)) : NULL;
