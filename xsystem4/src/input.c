@@ -682,6 +682,7 @@ static bool has_last_touch_down_pos = false;
 static SDL_Point last_touch_down_pos = {0, 0};
 #ifdef __ANDROID__
 #define BLACK_EDGE_TAP_MAX_MS 400
+static bool black_edge_touch_active = false;
 static bool black_edge_tap_pending = false;
 static SDL_Point black_edge_tap_down_pos = {0, 0};
 static uint32_t black_edge_tap_down_tick = 0;
@@ -3049,6 +3050,7 @@ void input_end_session(void)
 	synthetic_mouse_warped = false;
 	has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+	black_edge_touch_active = false;
 	black_edge_tap_pending = false;
 #endif
 	in_parts_poll = false;
@@ -3300,6 +3302,7 @@ static void reset_pointer_input(void)
 	synthetic_mouse_warped = false;
 	has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+	black_edge_touch_active = false;
 	black_edge_tap_pending = false;
 #endif
 	two_finger_tap_candidate = false;
@@ -3646,11 +3649,29 @@ static void enqueue_synthetic_mouse_button(const SDL_MouseButtonEvent *btn)
 	nr_deferred_synthetic_mouse_events++;
 }
 
+#ifdef __ANDROID__
+static bool handle_black_edge_touch_motion(const SDL_MouseMotionEvent *motion)
+{
+	if (motion->which != SDL_TOUCH_MOUSEID || !black_edge_touch_active)
+		return false;
+	if (black_edge_tap_pending && sdl.viewport.w > 0 && sdl.viewport.h > 0) {
+		int dx = abs(motion->x - black_edge_tap_down_pos.x);
+		int dy = abs(motion->y - black_edge_tap_down_pos.y);
+		int tap_slop = max(16, min(sdl.viewport.w, sdl.viewport.h) / 40);
+		if (dx > tap_slop || dy > tap_slop) {
+			black_edge_tap_pending = false;
+		}
+	}
+	return true;
+}
+#endif
+
 static void handle_touch_mouse_button(SDL_MouseButtonEvent *btn)
 {
 	if (movie_has_active_playback() || suppress_touch_until_release) {
 		has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+		black_edge_touch_active = false;
 		black_edge_tap_pending = false;
 #endif
 		return;
@@ -3660,6 +3681,7 @@ static void handle_touch_mouse_button(SDL_MouseButtonEvent *btn)
 	if (multi_touch_active) {
 		has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+		black_edge_touch_active = false;
 		black_edge_tap_pending = false;
 #endif
 		return;
@@ -3668,12 +3690,14 @@ static void handle_touch_mouse_button(SDL_MouseButtonEvent *btn)
 #ifdef __ANDROID__
 		SDL_Point p = { .x = btn->x, .y = btn->y };
 		if (sdl.viewport.w > 0 && sdl.viewport.h > 0 && !SDL_PointInRect(&p, &sdl.viewport)) {
+			black_edge_touch_active = true;
 			black_edge_tap_pending = true;
 			black_edge_tap_down_pos = p;
 			black_edge_tap_down_tick = SDL_GetTicks();
 			has_last_touch_down_pos = false;
 			return;
 		}
+		black_edge_touch_active = false;
 		black_edge_tap_pending = false;
 #endif
 		last_touch_down_pos.x = btn->x;
@@ -3682,9 +3706,11 @@ static void handle_touch_mouse_button(SDL_MouseButtonEvent *btn)
 		sync_gamepad_cursor_from_window(btn->x, btn->y);
 	} else {
 #ifdef __ANDROID__
-		if (black_edge_tap_pending) {
+		if (black_edge_touch_active) {
+			bool should_toggle = black_edge_tap_pending;
+			black_edge_touch_active = false;
 			black_edge_tap_pending = false;
-			if (sdl.viewport.w > 0 && sdl.viewport.h > 0) {
+			if (should_toggle && sdl.viewport.w > 0 && sdl.viewport.h > 0) {
 				SDL_Point p = { .x = btn->x, .y = btn->y };
 				int dx = abs(btn->x - black_edge_tap_down_pos.x);
 				int dy = abs(btn->y - black_edge_tap_down_pos.y);
@@ -3756,6 +3782,7 @@ static void handle_touch_finger_event(const SDL_TouchFingerEvent *tfinger, bool 
 			}
 			has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+			black_edge_touch_active = false;
 			black_edge_tap_pending = false;
 #endif
 			scroll_gesture_y = -1.0f;
@@ -3824,6 +3851,10 @@ static void handle_touch_finger_event(const SDL_TouchFingerEvent *tfinger, bool 
 			if (suppress_touch_until_release && movie_has_active_playback())
 				movie_early_release_hint = true;
 			suppress_touch_until_release = false;
+#ifdef __ANDROID__
+			black_edge_touch_active = false;
+			black_edge_tap_pending = false;
+#endif
 			two_finger_tap_candidate = false;
 			two_finger_scrolled = false;
 			return;
@@ -3946,6 +3977,7 @@ void input_drain_stale_taps_after_wait(void)
 	synthetic_mouse_release_queued_before_down_obs = false;
 	has_last_touch_down_pos = false;
 #ifdef __ANDROID__
+	black_edge_touch_active = false;
 	black_edge_tap_pending = false;
 #endif
 	static const enum sact_keycode mbtns[] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
@@ -4130,15 +4162,8 @@ void handle_events(void)
 			break;
 		case SDL_MOUSEMOTION:
 #ifdef __ANDROID__
-			if (e.motion.which == SDL_TOUCH_MOUSEID && black_edge_tap_pending &&
-			    sdl.viewport.w > 0 && sdl.viewport.h > 0) {
-				int dx = abs(e.motion.x - black_edge_tap_down_pos.x);
-				int dy = abs(e.motion.y - black_edge_tap_down_pos.y);
-				int tap_slop = max(16, min(sdl.viewport.w, sdl.viewport.h) / 40);
-				if (dx > tap_slop || dy > tap_slop) {
-					black_edge_tap_pending = false;
-				}
-			}
+			if (handle_black_edge_touch_motion(&e.motion))
+				break;
 #endif
 			if (e.motion.which != SDL_TOUCH_MOUSEID) {
 				has_synthetic_mouse_pos = false;

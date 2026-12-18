@@ -3079,7 +3079,9 @@ class XSystem4Activity : SDLActivity() {
                 return true
             }
             COMMAND_TOGGLE_CTRL_OVERLAY -> {
-                val recentlyCancelled = SystemClock.uptimeMillis() - lastTouchCancelledUptimeMs < 250L
+                val lastCancel = lastTouchCancelledUptimeMs
+                val recentlyCancelled =
+                    lastCancel > 0L && (SystemClock.uptimeMillis() - lastCancel) in 0L until 250L
                 if (!recentlyCancelled && GameModifierBridge.isCtrlOverlayEnabled(this)) {
                     toggleCtrlOverlay()
                 }
