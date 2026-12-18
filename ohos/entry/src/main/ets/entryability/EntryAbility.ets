@@ -15,6 +15,16 @@ import { GlobalSettings } from '../model/Types';
 const LOG_DOMAIN: number = 0xA11C;
 const LOG_TAG: string = 'AliceHubEntryAbility';
 
+class SdlPointerBridge {
+  setPointerVisibleSync(visible: boolean): void {
+    try {
+      pointer.setPointerVisibleSync(visible);
+    } catch (_err) {
+      // Ignore on touch-only devices where pointer visibility is unsupported
+    }
+  }
+}
+
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
 
@@ -30,7 +40,7 @@ export default class EntryAbility extends UIAbility {
         this,
         abilityAccessCtrl.createAtManager(),
         i18n.System,
-        pointer,
+        new SdlPointerBridge(),
         inputMethod.getController(),
         false
       );

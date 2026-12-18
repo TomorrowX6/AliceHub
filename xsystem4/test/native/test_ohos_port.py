@@ -1082,13 +1082,14 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
         self.assertIn("if (sample_frames <= 0)", patch_src)
         self.assertIn("if (!native_resource_mgr)", patch_src)
 
-        # 3. ArkTS launch safety: no top-level $r() in InGameOverlay.ets; pass pointer module (not fn) & sync main window
+        # 3. ArkTS launch safety: no top-level $r() in InGameOverlay.ets; pass SdlPointerBridge object (not bare function/namespace) & sync main window
         overlay_src = (OVERLAY_DIR / "InGameOverlay.ets").read_text(encoding="utf-8")
         struct_pos = overlay_src.index("export struct InGameOverlay")
         self.assertNotIn("$r(", overlay_src[:struct_pos])
 
         ability_src = (ETS_DIR / "entryability/EntryAbility.ets").read_text(encoding="utf-8")
-        self.assertNotIn("pointer.setPointerVisibleSync", ability_src)
+        self.assertIn("class SdlPointerBridge", ability_src)
+        self.assertIn("new SdlPointerBridge()", ability_src)
         self.assertIn("getMainWindowSync()", ability_src)
 
         # 4. Engines: xsystem4 OHOS font fallback, no joystick init / desktop fullscreen, no POSIX crash handler;
