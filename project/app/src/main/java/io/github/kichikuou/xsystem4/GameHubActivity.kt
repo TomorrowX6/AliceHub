@@ -2,10 +2,12 @@ package io.github.kichikuou.xsystem4
 
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -99,6 +101,39 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
     private var skipInitialResumeRefresh: Boolean = false
     private var pendingCreatedInstanceName: String? = null
     private var pendingLinkAfterStoragePermission: Boolean = false
+
+    private var gameProcessExitReceiverRegistered: Boolean = false
+    private val gameProcessExitReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == GameCatalog.ACTION_GAME_PROCESS_EXITED &&
+                !isFinishing && !isDestroyed) {
+                refreshUi()
+            }
+        }
+    }
+
+    private fun registerGameProcessExitReceiver() {
+        if (gameProcessExitReceiverRegistered) return
+        try {
+            val filter = IntentFilter(GameCatalog.ACTION_GAME_PROCESS_EXITED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(gameProcessExitReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(gameProcessExitReceiver, filter)
+            }
+            gameProcessExitReceiverRegistered = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterGameProcessExitReceiver() {
+        if (!gameProcessExitReceiverRegistered) return
+        gameProcessExitReceiverRegistered = false
+        try {
+            unregisterReceiver(gameProcessExitReceiver)
+        } catch (_: Throwable) {
+        }
+    }
     private val uncensoredListener: (UncensoredInstallState) -> Unit = { st ->
         renderUncensoredInstallState(st)
     }
@@ -253,6 +288,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
 
     override fun onResume() {
         super.onResume()
+        registerGameProcessExitReceiver()
         val latestList = LauncherActivity.obtainGameList(this, refresh = false, allowAsyncInit = true)
         val listChanged = latestList !== gameList
         gameList = latestList
@@ -298,6 +334,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         dismissProgressDialog()
         dismissUncensoredProgressDialog()
         dismissRestoreModProgress()
+        unregisterGameProcessExitReceiver()
         super.onPause()
     }
 
@@ -311,6 +348,7 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         dismissRestoreModProgress()
         dismissUninstallDialog()
         dismissTrackedDialogs()
+        unregisterGameProcessExitReceiver()
         scope.cancel()
         super.onDestroy()
     }
@@ -521,15 +559,16 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         currentBootEntries = bootEntries
         currentBootEntriesPath = curItem?.path?.path
         val bootEntryRow = findViewById<View>(R.id.hub_boot_entry_row)
-        val bootEntryValue = findViewById<TextView>(R.id.hub_boot_entry_value)
+        val bootEntryButton = findViewById<Button>(R.id.btn_hub_switch_boot_entry)
         if (curItem != null && bootEntries.isNotEmpty()) {
             val selected = System4BootEntry.getSelectedEntry(this, curItem.path)
             val effective = selected.takeIf { it.isNotEmpty() && it in bootEntries }
             bootEntryRow.visibility = View.VISIBLE
-            bootEntryValue.text = effective ?: getString(R.string.hub_boot_entry_default)
+            // The label on the left is the setting name; the right-hand pill shows its value.
+            bootEntryButton.text = effective ?: getString(R.string.hub_boot_entry_default)
         } else {
             bootEntryRow.visibility = View.GONE
-            bootEntryValue.text = ""
+            bootEntryButton.text = ""
         }
     }
 
@@ -698,13 +737,14 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         applyBootEntryUi(curItem, cachedBootEntries ?: emptyList())
 
         val encodingRow = findViewById<View>(R.id.hub_text_encoding_row)
-        val encodingValue = findViewById<TextView>(R.id.hub_text_encoding_value)
+        val encodingButton = findViewById<Button>(R.id.btn_hub_text_encoding)
         if (curItem != null && curItem.error == null && !isLegacySystem3) {
             encodingRow.visibility = View.VISIBLE
-            encodingValue.text = getString(GameTextEncoding.labelRes(GameTextEncoding.get(this, curItem.path)))
+            // The label on the left is the setting name; the right-hand pill shows its value.
+            encodingButton.text = getString(GameTextEncoding.labelRes(GameTextEncoding.get(this, curItem.path)))
         } else {
             encodingRow.visibility = View.GONE
-            encodingValue.text = ""
+            encodingButton.text = ""
         }
 
         val onlineBtn = findViewById<Button>(R.id.btn_hub_online_install)
