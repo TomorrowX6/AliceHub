@@ -2129,6 +2129,10 @@ final class GameLibrary: ObservableObject {
                         unsetenv(HubTargetFps.envKey)
                         unsetenv(HubAudioMixerStore.envKey)
                     }
+#if os(iOS)
+                    let previousIdleTimerDisabled = HubScreenAwake.beginGame()
+                    defer { HubScreenAwake.restore(previousIdleTimerDisabled) }
+#endif
                     SDL_SetMainReady()
                     alicehub_ios_begin_game()
                     defer { alicehub_ios_end_game() }

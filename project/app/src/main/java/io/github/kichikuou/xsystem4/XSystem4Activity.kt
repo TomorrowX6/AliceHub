@@ -841,7 +841,7 @@ class XSystem4Activity : SDLActivity() {
         super.onCreate(savedInstanceState)
         // Apply immersive fullscreen directly without blocking UI thread on SDL wait(500)
         applyImmersiveFullscreen()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        GameScreenOn.applyFromSettings(this, window)
         val devCfg = launchConfig
         if (devCfg.resumeTraceEnabled || devCfg.fullLogEnabled) {
             val appCtx = applicationContext
@@ -2167,6 +2167,12 @@ class XSystem4Activity : SDLActivity() {
     override fun onResume() {
         traceEditorReturn("onResume.begin")
         super.onResume()
+        // Re-read the cross-process setting every time so a change made in the hub or the
+        // in-game menu takes effect immediately when returning to the game.
+        try {
+            GameScreenOn.applyFromSettings(this, window)
+        } catch (_: Throwable) {
+        }
         isActivityResumed = true
         developerDebugHud?.onResume()
         aiTranslatorOverlay?.onActivityResume()
