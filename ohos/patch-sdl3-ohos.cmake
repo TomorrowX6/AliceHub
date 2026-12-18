@@ -317,7 +317,7 @@ static void CallJSOpenURL(napi_env env, napi_value js_callback, void *context, v
     napi_close_handle_scope(env, scope);
 }]=])
 
-sdl3_patch_exact("${ohos_core_c}" "Fix 1: CallJSChangeSysBars handle scope, AliceHub guard, and modern API"
+sdl3_patch_exact_or_upgrade("${ohos_core_c}" "Fix 1: CallJSChangeSysBars handle scope, AliceHub guard, and modern API"
 [=[// this function is called from the main Javascript thread when it's convenient to fire it.
 static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *context, void *userdata)
 {
@@ -338,6 +338,35 @@ static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *cont
     }
 
     napi_value window = GetNapiRefValue(env, window_ref);
+    napi_value args[] = { arr, CreateNapiFunction(env, NULL, SDL_JS_ChangeSysBarsResult, NULL) };
+    CallNapiMethod(env, window, "setSystemBarEnable", SDL_arraysize(args), args);
+}]=]
+[=[// this function is called from the main Javascript thread when it's convenient to fire it.
+static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *context, void *userdata)
+{
+    const intptr_t flags = (const intptr_t) userdata;
+    const bool status_bar = (flags & (1 << 0)) != 0;
+    const bool navigation_bar = (flags & (1 << 1)) != 0;
+    int arrlen = 0;
+    if (status_bar) { arrlen++; }
+    if (navigation_bar) { arrlen++; }
+
+    napi_value arr = CreateNapiArray(env, arrlen);
+    arrlen = 0;
+    if (status_bar) {
+        SetNapiArrayElement(env, arr, arrlen++, CreateNapiString(env, "status"));
+    }
+    if (navigation_bar) {
+        SetNapiArrayElement(env, arr, arrlen++, CreateNapiString(env, "navigation"));
+    }
+
+    if (!window_ref) {
+        return;
+    }
+    napi_value window = GetNapiRefValue(env, window_ref);
+    if (!window) {
+        return;
+    }
     napi_value args[] = { arr, CreateNapiFunction(env, NULL, SDL_JS_ChangeSysBarsResult, NULL) };
     CallNapiMethod(env, window, "setSystemBarEnable", SDL_arraysize(args), args);
 }]=]
@@ -636,10 +665,15 @@ static void (*alicehub_surface_destroyed_cb)(void) = NULL;
 
 SDL_DECLSPEC void SDLCALL SDL_OpenHarmonySetSurfaceCallbacks(void (*on_created)(void), void (*on_destroyed)(void))
 {
+    bool already_valid = false;
     SDL_OpenHarmonyLockActivityMutex();
     alicehub_surface_created_cb = on_created;
     alicehub_surface_destroyed_cb = on_destroyed;
+    already_valid = (on_created != NULL) && SDL_OpenHarmonyHasValidSurface();
     SDL_OpenHarmonyUnlockActivityMutex();
+    if (already_valid) {
+        on_created();
+    }
 }
 
 // Callbacks into our custom XComponent.
@@ -671,7 +705,10 @@ static void SDL_XComponent_OnSurfaceChangedCallback(OH_NativeXComponent* compone
 
 static void SDL_XComponent_OnSurfaceDestroyedCallback(OH_NativeXComponent* component, void* window)
 {
-    SDL_OpenHarmonyVideoSurfaceDestroyed(component, window);  // this is in src/video/openharmony/SDL_openharmonyvideo.c
+    const bool matched_active = SDL_OpenHarmonyVideoSurfaceDestroyedMatched(component, window);  // this is in src/video/openharmony/SDL_openharmonyvideo.c
+    if (!matched_active) {
+        return;
+    }
     SDL_OpenHarmonyLockActivityMutex();
     void (*cb)(void) = alicehub_surface_destroyed_cb;
     SDL_OpenHarmonyUnlockActivityMutex();
@@ -943,7 +980,7 @@ static napi_value SDL_JS_UIAbility_OnWindowStageCreate(napi_env env, napi_callba
 }]=])
 
 # Fix 1: SDL_JS_ProvideArkTSObjects optional 6th arg takeOverAbility
-sdl3_patch_exact("${ohos_core_c}" "Fix 1: SDL_JS_ProvideArkTSObjects optional takeOverAbility"
+sdl3_patch_exact_or_upgrade("${ohos_core_c}" "Fix 1: SDL_JS_ProvideArkTSObjects optional takeOverAbility"
 [=[// ArkTS calls this once near startup to pass us the Ability, so we can call back into Javascript as necessary.
 static napi_value SDL_JS_ProvideArkTSObjects(napi_env env, napi_callback_info info)
 {
@@ -999,6 +1036,47 @@ static napi_value SDL_JS_ProvideArkTSObjects(napi_env env, napi_callback_info in
         }
     }
 
+    napi_value ability = argv[0];
+    napi_value atmanager = argv[1];
+    napi_value i18nsystem = argv[2];
+    napi_value pointer = argv[3];
+    napi_value ime_controller = argv[4];
+    napi_create_reference(env, ability, 1, &ability_object_ref);
+    napi_create_reference(env, atmanager, 1, &atmanager_ref);
+    napi_create_reference(env, i18nsystem, 1, &i18nsystem_ref);
+    napi_create_reference(env, pointer, 1, &pointer_ref);
+    napi_create_reference(env, ime_controller, 1, &ime_controller_ref);
+
+    if (take_over_ability) {
+        TakeOverUIAbility(env, ability);
+    }]=]
+[=[// ArkTS calls this once near startup to pass us the Ability, so we can call back into Javascript as necessary.
+static napi_value SDL_JS_ProvideArkTSObjects(napi_env env, napi_callback_info info)
+{
+    if (native_resource_mgr) {
+        return GetNapiUndefined(env);
+    }
+
+    // we don't bother cleaning up most things in this function, because they are intended to live as long as the process.
+    // !!! FIXME: but for completeness, maybe we should, in SDL_JS_UIAbility_OnDestroy().
+    SDL_JS_ENTRY(6);
+    if (argc < 5 || argc > 6) {
+        // if you hit this, we probably changed either this C code or the ArkTS code in EntryAbility.ets and you need to update one or both to get the back in sync.
+        OH_LOG_Print(LOG_APP, LOG_FATAL, LOG_DOMAIN, "SDL/STARTUP", "ProvideArkTSObjects: expected 5 or 6 objects, but got %{public}d! Script is out of sync? Aborting!", (int) argc);
+        exit(1);
+    }
+
+    bool take_over_ability = true;
+    if (argc >= 6) {
+        napi_valuetype argtype = napi_undefined;
+        if (napi_typeof(env, argv[5], &argtype) == napi_ok && argtype == napi_boolean) {
+            bool val = true;
+            if (napi_get_value_bool(env, argv[5], &val) == napi_ok) {
+                take_over_ability = val;
+            }
+        }
+    }
+
     sdl_take_over_ability = take_over_ability;
 
     napi_value ability = argv[0];
@@ -1017,7 +1095,7 @@ static napi_value SDL_JS_ProvideArkTSObjects(napi_env env, napi_callback_info in
     }]=])
 
 # Fix 1 + Fix 2: Export all explicit NAPI functions & guard commonevent_subscriber once-init
-sdl3_patch_exact("${ohos_core_c}" "Fix 1+2: SDL_Init_Native_Interfaces NAPI exports & commonevent guard"
+sdl3_patch_exact_or_upgrade("${ohos_core_c}" "Fix 1+2: SDL_Init_Native_Interfaces NAPI exports & commonevent guard"
 [=[    napi_property_descriptor desc[] = {
         { "provideArkTSObjects", NULL, SDL_JS_ProvideArkTSObjects, NULL, NULL, NULL, napi_default, NULL },
     };
@@ -1063,6 +1141,64 @@ sdl3_patch_exact("${ohos_core_c}" "Fix 1+2: SDL_Init_Native_Interfaces NAPI expo
             OH_CommonEvent_Subscribe(commonevent_subscriber);
         }
         OH_CommonEvent_DestroySubscribeInfo(subinfo);
+    }]=]
+[=[    napi_property_descriptor desc[] = {
+        { "provideArkTSObjects", NULL, SDL_JS_ProvideArkTSObjects, NULL, NULL, NULL, napi_default, NULL },
+        { "setMainWindow", NULL, SDL_JS_SetMainWindow, NULL, NULL, NULL, napi_default, NULL },
+        { "onForeground", NULL, SDL_JS_UIAbility_OnForeground, NULL, NULL, NULL, napi_default, NULL },
+        { "onBackground", NULL, SDL_JS_UIAbility_OnBackground, NULL, NULL, NULL, napi_default, NULL },
+        { "onWillForeground", NULL, SDL_JS_UIAbility_OnWillForeground, NULL, NULL, NULL, napi_default, NULL },
+        { "onDidForeground", NULL, SDL_JS_UIAbility_OnDidForeground, NULL, NULL, NULL, napi_default, NULL },
+        { "onWillBackground", NULL, SDL_JS_UIAbility_OnWillBackground, NULL, NULL, NULL, napi_default, NULL },
+        { "onDidBackground", NULL, SDL_JS_UIAbility_OnDidBackground, NULL, NULL, NULL, napi_default, NULL },
+        { "onDestroy", NULL, SDL_JS_UIAbility_OnDestroy, NULL, NULL, NULL, napi_default, NULL },
+        { "onMemoryLevel", NULL, SDL_JS_UIAbility_OnMemoryLevel, NULL, NULL, NULL, napi_default, NULL },
+        { "onConfigurationUpdate", NULL, SDL_JS_UIAbility_OnConfigurationUpdate, NULL, NULL, NULL, napi_default, NULL },
+    };
+    napi_define_properties(env, exports, SDL_arraysize(desc), desc);
+
+    // Wire into our XComponent, so we can take control from C code. If any of this fails, I assume the app will either blow up or do nothing.
+    napi_value xcompobj = GetNapiObjField(env, exports, OH_NATIVE_XCOMPONENT_OBJ);
+    if (!xcompobj) {
+        return exports;
+    }
+
+    OH_NativeXComponent *nativeXComponent = NULL;
+    if (napi_unwrap(env, xcompobj, (void **) &nativeXComponent) != napi_ok || !nativeXComponent) {
+        return exports;
+    }
+
+    static OH_NativeXComponent_Callback xcomp_callbacks = {  // this MUST be static! It keeps a pointer to this, and doesn't make a copy, afaict!
+        .OnSurfaceCreated = SDL_XComponent_OnSurfaceCreatedCallback,
+        .OnSurfaceChanged = SDL_XComponent_OnSurfaceChangedCallback,
+        .OnSurfaceDestroyed = SDL_XComponent_OnSurfaceDestroyedCallback,
+        .DispatchTouchEvent = SDL_XComponent_DispatchTouchEventCallback
+    };
+    OH_NativeXComponent_RegisterCallback(nativeXComponent, &xcomp_callbacks);
+    OH_NativeXComponent_RegisterOnFrameCallback(nativeXComponent, SDL_XComponent_OnFrameCallback);
+
+    static OH_NativeXComponent_MouseEvent_Callback xcomp_mouse_callbacks = {
+        .DispatchMouseEvent = SDL_XComponent_DispatchMouseEventCallback,
+        .DispatchHoverEvent = SDL_XComponent_DispatchHoverEventCallback
+    };
+    OH_NativeXComponent_RegisterMouseEventCallback(nativeXComponent, &xcomp_mouse_callbacks);
+
+    // only AXIS events supported here, at the moment, apparently, but most of the other things (mouse, touch, key) come through other supported callbacks.
+    // "Axis" in this case only means mousewheel, afaict.
+    OH_NativeXComponent_RegisterUIInputEventCallback(nativeXComponent, SDL_XComponent_DispatchUIInputEventCallback, ARKUI_UIINPUTEVENT_TYPE_AXIS);
+
+    OH_NativeXComponent_RegisterKeyEventCallback(nativeXComponent, SDL_XComponent_DispatchKeyEventCallback);
+
+    if (!commonevent_subscriber) {
+        static const char * const common_events[] = { COMMON_EVENT_LOCALE_CHANGED };
+        CommonEvent_SubscribeInfo *subinfo = OH_CommonEvent_CreateSubscribeInfo((const char **) common_events, SDL_arraysize(common_events));
+        if (subinfo) {
+            commonevent_subscriber = OH_CommonEvent_CreateSubscriber(subinfo, OpenHarmonyCommonEventReceiver);
+            if (commonevent_subscriber) {
+                OH_CommonEvent_Subscribe(commonevent_subscriber);
+            }
+            OH_CommonEvent_DestroySubscribeInfo(subinfo);
+        }
     }]=]
 [=[    napi_property_descriptor desc[] = {
         { "provideArkTSObjects", NULL, SDL_JS_ProvideArkTSObjects, NULL, NULL, NULL, napi_default, NULL },
