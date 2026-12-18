@@ -129,6 +129,17 @@ Kirigami.ScrollablePage {
         )
     }
 
+    function deactivateSession() {
+        speedTimer.stop()
+        mixerTimer.stop()
+        if (!session) return
+        const win = applicationWindow()
+        const cur = win && win.pageStack && win.pageStack.layers && win.pageStack.layers.depth > 1
+            ? win.pageStack.layers.currentItem : null
+        if (!cur || cur === page || cur.session !== session)
+            session.active = false
+    }
+
     title: session ? I18n.tr("运行时控制", "Runtime controls", "ランタイム制御") + " · " + session.title : ""
     onSessionChanged: {
         if (!session) {
@@ -152,11 +163,8 @@ Kirigami.ScrollablePage {
         syncSelectedCharacter()
         if (session) session.active = true
     }
-    Component.onDestruction: {
-        speedTimer.stop()
-        mixerTimer.stop()
-        if (session) session.active = false
-    }
+    QQC2.StackView.onRemoved: deactivateSession()
+    Component.onDestruction: deactivateSession()
     Connections {
         target: page.session
         function onUiScaleChanged() { page.syncUiScale() }
