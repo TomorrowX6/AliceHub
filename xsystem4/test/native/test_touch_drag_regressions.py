@@ -2339,6 +2339,82 @@ int main(void)
         """)
         compile_and_run(c_code)
 
+    def test_android_black_edge_requires_clean_tap_not_swipe_or_hold(self):
+        c_code = build_input_harness("""
+        reset_test_state();
+        black_edge_tap_pending = false;
+        toggle_ctrl_msg_count = 0;
+        sdl.viewport = (SDL_Rect){ .x = 240, .y = 0, .w = 1920, .h = 1080 };
+
+        // 1. Pressing in the left black bar does NOT toggle Ctrl on press.
+        SDL_MouseButtonEvent down_edge = {
+            .type = SDL_MOUSEBUTTONDOWN, .which = SDL_TOUCH_MOUSEID,
+            .button = SDL_BUTTON_LEFT, .state = SDL_PRESSED, .clicks = 1,
+            .x = 40, .y = 120,
+        };
+        handle_touch_mouse_button(&down_edge);
+        assert(toggle_ctrl_msg_count == 0);
+        assert(nr_deferred_synthetic_mouse_events == 0);
+
+        // 2. Swiping down beyond tap slop on release does NOT toggle Ctrl.
+        fake_ticks += 60;
+        SDL_MouseButtonEvent swipe_up = {
+            .type = SDL_MOUSEBUTTONUP, .which = SDL_TOUCH_MOUSEID,
+            .button = SDL_BUTTON_LEFT, .state = SDL_RELEASED, .clicks = 1,
+            .x = 40, .y = 320,
+        };
+        handle_touch_mouse_button(&swipe_up);
+        assert(toggle_ctrl_msg_count == 0);
+
+        // 3. Long hold (> 400ms) in the black bar does NOT toggle Ctrl on release.
+        handle_touch_mouse_button(&down_edge);
+        fake_ticks += 450;
+        SDL_MouseButtonEvent hold_up = {
+            .type = SDL_MOUSEBUTTONUP, .which = SDL_TOUCH_MOUSEID,
+            .button = SDL_BUTTON_LEFT, .state = SDL_RELEASED, .clicks = 1,
+            .x = 42, .y = 122,
+        };
+        handle_touch_mouse_button(&hold_up);
+        assert(toggle_ctrl_msg_count == 0);
+
+        // 4. Multi-touch while black-edge touch is pending cancels it.
+        handle_touch_mouse_button(&down_edge);
+        multi_touch_active = true;
+        fake_ticks += 40;
+        handle_touch_mouse_button(&hold_up);
+        multi_touch_active = false;
+        assert(toggle_ctrl_msg_count == 0);
+
+        // 5. Clean quick tap inside the black bar toggles Ctrl once on release.
+        handle_touch_mouse_button(&down_edge);
+        fake_ticks += 50;
+        SDL_MouseButtonEvent tap_up = {
+            .type = SDL_MOUSEBUTTONUP, .which = SDL_TOUCH_MOUSEID,
+            .button = SDL_BUTTON_LEFT, .state = SDL_RELEASED, .clicks = 1,
+            .x = 44, .y = 123,
+        };
+        handle_touch_mouse_button(&tap_up);
+        assert(toggle_ctrl_msg_count == 1);
+        """)
+        android_defs = """
+#define __ANDROID__ 1
+#define COMMAND_TOGGLE_CTRL_OVERLAY 0x8002
+#define BLACK_EDGE_TAP_MAX_MS 400
+static bool black_edge_tap_pending = false;
+static SDL_Point black_edge_tap_down_pos = {0, 0};
+static uint32_t black_edge_tap_down_tick = 0;
+static int toggle_ctrl_msg_count = 0;
+static int SDL_AndroidSendMessage(int command, int param) {
+    (void)param;
+    if (command == COMMAND_TOGGLE_CTRL_OVERLAY) {
+        toggle_ctrl_msg_count++;
+    }
+    return 0;
+}
+static void handle_touch_mouse_button"""
+        c_code = c_code.replace("static void handle_touch_mouse_button", android_defs, 1)
+        compile_and_run(c_code)
+
 
 if __name__ == "__main__":
     unittest.main()

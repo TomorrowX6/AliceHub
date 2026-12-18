@@ -473,6 +473,8 @@ class XSystem4Activity : SDLActivity() {
     @Volatile
     private var ctrlSkipLatched: Boolean = false
     @Volatile
+    private var lastTouchCancelledUptimeMs: Long = 0L
+    @Volatile
     private var lastSyncedConfigSeq: Int = -1
     private var activeMessageBoxDialog: Dialog? = null
     private var activeInputDialog: Dialog? = null
@@ -1637,6 +1639,9 @@ class XSystem4Activity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.actionMasked == MotionEvent.ACTION_CANCEL) {
+            lastTouchCancelledUptimeMs = SystemClock.uptimeMillis()
+        }
         developerDebugHud?.observeTouch(ev)
         return super.dispatchTouchEvent(ev)
     }
@@ -3074,7 +3079,8 @@ class XSystem4Activity : SDLActivity() {
                 return true
             }
             COMMAND_TOGGLE_CTRL_OVERLAY -> {
-                if (GameModifierBridge.isCtrlOverlayEnabled(this)) {
+                val recentlyCancelled = SystemClock.uptimeMillis() - lastTouchCancelledUptimeMs < 250L
+                if (!recentlyCancelled && GameModifierBridge.isCtrlOverlayEnabled(this)) {
                     toggleCtrlOverlay()
                 }
                 return true
