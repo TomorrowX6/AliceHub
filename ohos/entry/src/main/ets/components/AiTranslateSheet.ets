@@ -130,14 +130,7 @@ export struct AiTranslateSheet {
 
   aboutToAppear(): void {
     SettingsService.getInstance().ensureInit();
-    const loaded: GlobalSettings = SettingsService.getInstance().getGlobalSettings();
-    if (loaded.aiTargetLanguage.trim().length === 0) {
-      const next: GlobalSettings = cloneGlobalSettings(loaded);
-      next.aiTargetLanguage = AiTranslateService.getInstance().effectiveTargetLanguage(next);
-      this.draft = next;
-    } else {
-      this.draft = loaded;
-    }
+    this.draft = SettingsService.getInstance().getGlobalSettings();
   }
 
   private resolvedAccent(): string {
@@ -169,6 +162,7 @@ export struct AiTranslateSheet {
     next.aiApiUrl = next.aiApiUrl.trim();
     next.aiApiKey = next.aiApiKey.trim();
     next.aiModel = next.aiModel.trim();
+    next.aiTargetLanguage = next.aiTargetLanguage.trim();
     this.draft = next;
     SettingsService.getInstance().saveGlobalSettings(next);
     this.onConfigSaved();
@@ -209,6 +203,10 @@ export struct AiTranslateSheet {
       return this.draft.aiModel.trim();
     }
     return '尚未配置接口';
+  }
+
+  private effectiveTargetPreview(): string {
+    return AiTranslateService.getInstance().effectiveTargetLanguage(this.draft);
   }
 
   build() {
@@ -463,7 +461,7 @@ export struct AiTranslateSheet {
                 .width('100%')
 
               TextInput({
-                placeholder: '例如：简体中文 / English / 日本語',
+                placeholder: '留空跟随应用语言（当前：' + this.effectiveTargetPreview() + '）',
                 text: this.draft.aiTargetLanguage
               })
                 .width('100%')

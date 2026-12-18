@@ -627,12 +627,22 @@ static QString defaultTranslationTarget(const QString &language)
 }
 
 TranslationManager::TranslationManager(SecretStore *secrets, AppSettings *appSettings, QObject *parent)
-    : QObject(parent), m_secrets(secrets), m_memCache(kMaxMemCacheEntries), m_games(new QJsonObject)
+    : QObject(parent), m_appSettings(appSettings), m_secrets(secrets), m_memCache(kMaxMemCacheEntries), m_games(new QJsonObject)
 {
-    m_appSettings = appSettings;
-    if (m_appSettings != nullptr) m_target = defaultTranslationTarget(m_appSettings->effectiveLanguage());
     load();
+    if (m_appSettings != nullptr) {
+        connect(m_appSettings, &AppSettings::languageChanged, this, &TranslationManager::changed);
+    }
     m_cacheWorker = std::make_unique<CacheWorker>(cacheRoot(), this);
+}
+
+QString TranslationManager::effectiveTarget() const
+{
+    const QString trimmed = m_target.trimmed();
+    if (!trimmed.isEmpty()) return trimmed;
+    return m_appSettings != nullptr
+        ? defaultTranslationTarget(m_appSettings->effectiveLanguage())
+        : QStringLiteral("简体中文");
 }
 
 TranslationManager::~TranslationManager()
@@ -671,11 +681,9 @@ void TranslationManager::load()
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     // Windows TranslationSettings (System.Text.Json default PascalCase names).
-    const QString fallbackTarget = m_target;
     m_endpoint = o.value("Endpoint").toString(m_endpoint);
     m_model = o.value("Model").toString(m_model);
-    m_target = o.value("Target").toString(fallbackTarget).trimmed();
-    if (m_target.isEmpty()) m_target = fallbackTarget;
+    m_target = o.value("Target").toString().trimmed();
     m_timeout = std::clamp(o.value("TimeoutSeconds").toInt(m_timeout), 5, 60);
     m_context = std::clamp(o.value("ContextTurns").toInt(m_context), 0, 10);
     m_temperature = std::round(std::clamp(o.value("Temperature").toDouble(m_temperature), 0.0, 1.0) * 100.0) / 100.0;
@@ -853,7 +861,8 @@ QString TranslationManager::normalizeSourceText(const QString &source)
 QString TranslationManager::buildSystemPrompt(const TranslationGameConfig &game, const QString &defaultTarget, bool batch)
 {
     const QString sourceLang = game.source.trimmed().isEmpty() ? QStringLiteral("auto") : game.source.trimmed();
-    const QString target = game.target.trimmed().isEmpty() ? defaultTarget.trimmed() : game.target.trimmed();
+    QString target = game.target.trimmed().isEmpty() ? defaultTarget.trimmed() : game.target.trimmed();
+    if (target.isEmpty()) target = QStringLiteral("English");
     const QString glossary = normalizeSourceText(game.glossary).trimmed();
     const QString instructions = normalizeSourceText(game.instructions).trimmed();
     if (!batch) {
@@ -1592,7 +1601,7 @@ void TranslationManager::request(const QString &, const TranslationGameConfig &g
 {
     QJsonArray messages;
     // Static system prompt kept byte-identical across lines for provider KV prefix caching.
-    messages.append(QJsonObject{{"role", "system"}, {"content", buildSystemPrompt(game, m_target, false)}});
+    messages.append(QJsonObject{{"role", "system"}, {"content", buildSystemPrompt(game, effectiveTarget(), false)}});
     for (const auto &t : history) {
         messages.append(QJsonObject{{"role", "user"}, {"content", t.first}});
         messages.append(QJsonObject{{"role", "assistant"}, {"content", t.second}});
@@ -1613,7 +1622,7 @@ void TranslationManager::requestBatch(const QString &, const TranslationGameConf
                                       const QStringList &items, const BatchDone &done)
 {
     if (items.isEmpty()) { done({}, {}); return; }
-    const QString systemPrompt = buildSystemPrompt(game, m_target, true);
+    const QString systemPrompt = buildSystemPrompt(game, effectiveTarget(), true);
 
     QString userPayload;
     bool allowPlainLines = true;
@@ -1786,7 +1795,7 @@ QString TranslationSession::cacheKey(const QString &source) const
     const QJsonObject k{
         {"instanceId", m_instance},
         {"Model", m_mgr->m_model},
-        {"Target", m_mgr->m_target},
+        {"Target", m_mgr->effectiveTarget()},
         {"SourceLanguage", m_cfg.source},
         {"TargetOverride", m_cfg.target},
         {"Glossary", m_cfg.glossary},
@@ -1805,7 +1814,7 @@ QString TranslationSession::legacyCacheKey(const QString &source) const
         {"instanceId", m_instance},
         {"Endpoint", m_mgr->m_endpoint},
         {"Model", m_mgr->m_model},
-        {"Target", m_mgr->m_target},
+        {"Target", m_mgr->effectiveTarget()},
         {"ContextTurns", m_mgr->m_context},
         {"SourceLanguage", m_cfg.source},
         {"TargetOverride", m_cfg.target},

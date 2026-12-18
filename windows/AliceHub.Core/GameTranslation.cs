@@ -78,7 +78,7 @@ public sealed record TranslationSettings
 
     public string Endpoint { get; init; } = "https://api.deepseek.com/v1";
     public string Model { get; init; } = "deepseek-flash";
-    public string Target { get; init; } = "简体中文";
+    public string Target { get; init; } = "";
     public int TimeoutSeconds { get; init; } = 20;
     public int ContextTurns { get; init; } = 4;
     public double Temperature { get; init; } = DefaultTemperature;
@@ -98,6 +98,7 @@ public sealed record TranslationSettings
 
     public TranslationSettings Normalize() => this with
     {
+        Target = (Target ?? "").Trim(),
         TimeoutSeconds = Math.Clamp(TimeoutSeconds, 5, 60),
         ContextTurns = Math.Clamp(ContextTurns, 0, 10),
         Temperature = ClampTemperature(Temperature),
@@ -121,33 +122,31 @@ public sealed record TranslationSettings
             _ => "English",
         };
 
+    /// <summary>Resolves the effective target language from a configured target (empty = follow current app language).</summary>
+    public static string ResolveEffectiveTarget(string? target, string? appLanguage) =>
+        string.IsNullOrWhiteSpace(target)
+            ? DefaultTargetForLanguage(appLanguage)
+            : target.Trim();
+
+    public string ResolveEffectiveTarget(string? appLanguage, GameTranslation? game = null) =>
+        !string.IsNullOrWhiteSpace(game?.Target)
+            ? game.Target.Trim()
+            : ResolveEffectiveTarget(Target, appLanguage);
+
     private static string SettingsPath(string root) => Path.Combine(root, "translation.json");
     public static TranslationSettings Load(string root)
     {
-        string fallbackTarget = DefaultTargetForLanguage(AppSettings.Load(root).Language);
         try
         {
             string path = SettingsPath(root);
             if (!File.Exists(path))
-                return new TranslationSettings { Target = fallbackTarget };
-            string json = File.ReadAllText(path);
-            var settings = JsonSerializer.Deserialize<TranslationSettings>(json);
-            if (settings is not { Games: not null })
-                return new TranslationSettings { Target = fallbackTarget };
-            bool hasTarget = false;
-            using (JsonDocument document = JsonDocument.Parse(json))
-            {
-                hasTarget = document.RootElement.TryGetProperty(nameof(TranslationSettings.Target), out JsonElement target) &&
-                    target.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrWhiteSpace(target.GetString());
-            }
-            if (!hasTarget)
-                settings = settings with { Target = fallbackTarget };
-            return settings.Normalize();
+                return new TranslationSettings();
+            var settings = JsonSerializer.Deserialize<TranslationSettings>(File.ReadAllText(path));
+            return settings is { Games: not null } ? settings.Normalize() : new TranslationSettings();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            return new TranslationSettings { Target = fallbackTarget };
+            return new TranslationSettings();
         }
     }
 
@@ -956,6 +955,7 @@ public sealed class TranslationClient
     private readonly GameTranslation _game;
     private readonly HttpClient _http;
     private readonly TimeProvider _time;
+    private readonly string _effectiveGlobalTarget;
     private readonly string _effectiveTarget;
     private readonly string _singleSystemPrompt;
     private readonly string _batchSystemPrompt;
@@ -989,7 +989,8 @@ public sealed class TranslationClient
         HttpClient? httpClient = null,
         TimeProvider? timeProvider = null,
         int memoryCacheCapacity = MemoryCacheMaxEntries,
-        int diskJournalCapacity = DiskJournalMaxEntries)
+        int diskJournalCapacity = DiskJournalMaxEntries,
+        string? appLanguage = null)
     {
         _dataRoot = dataRoot;
         _instanceId = instanceId;
@@ -999,13 +1000,19 @@ public sealed class TranslationClient
         _apiKey = apiKey;
         _http = httpClient ?? DefaultHttp;
         _time = timeProvider ?? TimeProvider.System;
-        _effectiveTarget = string.IsNullOrWhiteSpace(game.Target) ? settings.Target : game.Target;
+        _effectiveGlobalTarget = !string.IsNullOrWhiteSpace(settings.Target)
+            ? settings.Target.Trim()
+            : TranslationSettings.DefaultTargetForLanguage(appLanguage ?? AppSettings.Load(dataRoot).Language);
+        _effectiveTarget = string.IsNullOrWhiteSpace(game.Target)
+            ? _effectiveGlobalTarget
+            : game.Target.Trim();
         _singleSystemPrompt = BuildSingleSystemPrompt(game.Source, _effectiveTarget, game.Glossary, game.Instructions);
         _batchSystemPrompt = BuildBatchSystemPrompt(game.Source, _effectiveTarget, game.Glossary, game.Instructions);
         _memoryCache = new LruTranslationCache(memoryCacheCapacity);
         _journal = new TranslationDiskJournal(CacheRoot(dataRoot), diskJournalCapacity);
     }
 
+    public string EffectiveTarget => _effectiveTarget;
     public string SingleSystemPrompt => _singleSystemPrompt;
     public string BatchSystemPrompt => _batchSystemPrompt;
     public event Action<string?>? StatusChanged;
@@ -1491,7 +1498,7 @@ public sealed class TranslationClient
             instanceId = _instanceId,
             Endpoint = endpoint,
             _settings.Model,
-            _settings.Target,
+            Target = _effectiveGlobalTarget,
             _settings.ContextTurns,
             SourceLanguage = _game.Source,
             TargetOverride = _game.Target,
