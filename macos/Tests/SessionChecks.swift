@@ -39,7 +39,8 @@ struct Game { let url: URL; let artworkKey: String? = nil }
         let ticker = Process(); ticker.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         ticker.arguments = ["-e", "open(F, '>>', $ARGV[0]) or die; select(F); $|=1; while(1){print F 'x'; select(undef,undef,undef,0.02)}", heartbeat.path]
         try sessions.start(id: "ticker", name: "ticker", savePath: "ticker", process: ticker, output: nil) { _ in }
-        precondition(try await waitForBytes(heartbeat, greaterThan: 0) > 0, "ticker failed to emit heartbeat")
+        let started = try await waitForBytes(heartbeat, greaterThan: 0)
+        precondition(started > 0, "ticker failed to emit heartbeat")
         precondition(sessions.pauseAll())
         try await Task.sleep(nanoseconds: 100_000_000)
         let frozen = try Data(contentsOf: heartbeat).count
@@ -71,7 +72,8 @@ struct Game { let url: URL; let artworkKey: String? = nil }
         stubborn.arguments = ["-e", "$SIG{TERM}='IGNORE'; open(F, '>', $ARGV[0]) or die; print F '1'; close(F); while(1){ select(undef,undef,undef,0.1) }", stubbornReady.path]
         var stubbornEnded = false
         try sessions.start(id: "stubborn", name: "stubborn", savePath: "stubborn", process: stubborn, output: nil) { _ in stubbornEnded = true }
-        precondition(try await waitForBytes(stubbornReady, greaterThan: 0) > 0, "stubborn child did not become ready")
+        let stubbornStarted = try await waitForBytes(stubbornReady, greaterThan: 0)
+        precondition(stubbornStarted > 0, "stubborn child did not become ready")
         sessions.stopAll()
         try await Task.sleep(nanoseconds: 150_000_000)
         sessions.forceStopAll()
