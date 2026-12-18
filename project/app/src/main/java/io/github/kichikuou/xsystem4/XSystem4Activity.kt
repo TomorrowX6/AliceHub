@@ -2171,6 +2171,14 @@ class XSystem4Activity : SDLActivity() {
         // in-game menu takes effect immediately when returning to the game.
         try {
             GameScreenOn.applyFromSettings(this, window)
+            // On recent Android releases the first onResume can run before the window is
+            // focused. Re-apply after it is attached so the setting is honored from launch,
+            // not only after the user toggles it or unlocks the screen.
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    GameScreenOn.applyFromSettings(this, window)
+                }
+            }
         } catch (_: Throwable) {
         }
         isActivityResumed = true
@@ -2278,8 +2286,16 @@ class XSystem4Activity : SDLActivity() {
             return
         }
         if (!isFinishing && !isDestroyed) {
+            // Re-apply after focus is granted (including after unlocking the screen), and
+            // once more after the focus pass has rebuilt the window/frame-rate attributes.
+            GameScreenOn.applyFromSettings(this, window)
             restoreWindowAndFrameRate(reapplyStyle = true)
-            window.decorView.post { restoreWindowAndFrameRate(reapplyStyle = false) }
+            window.decorView.post {
+                restoreWindowAndFrameRate(reapplyStyle = false)
+                if (!isFinishing && !isDestroyed) {
+                    GameScreenOn.applyFromSettings(this, window)
+                }
+            }
         }
     }
 

@@ -22,6 +22,10 @@ object GameScreenOn {
         } else {
             window.clearFlags(flag)
         }
+        // Keep the View flag in sync as well: ViewRootImpl re-applies keepScreenOn from
+        // the view hierarchy during window traversals, so a later attribute update won't
+        // silently leave the window without the keep-awake request.
+        window.decorView.keepScreenOn = enabled
     }
 
     fun applyFromSettings(context: Context, window: Window) {
