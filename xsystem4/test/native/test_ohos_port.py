@@ -275,7 +275,7 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertIn("XComponentType.SURFACE", src)
         self.assertIn("libraryname: 'SDL3'", src)
         self.assertIn("AUTO_ROTATION_LANDSCAPE", src)
-        self.assertIn("setWindowKeepScreenOn(true)", src)
+        self.assertIn("setWindowKeepScreenOn(this.keepScreenOn)", src)
         self.assertIn("setWindowKeepScreenOn(false)", src)
         self.assertIn("setWindowSystemBarEnable([])", src)
         self.assertIn("onBackPress()", src)
