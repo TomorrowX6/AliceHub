@@ -577,6 +577,9 @@ int main() {
     assert(store.read(QString("prefetched-key")) == QString("pf-val"));
     assert(g_eventLoopExecCount == 1);
 
+    extern std::size_t secretstore_size_without_keychain_macro();
+    assert(secretstore_size_without_keychain_macro() == sizeof(SecretStore));
+
     std::printf("SECRETSTORE_HARNESS_OK\\n");
     return 0;
 }
@@ -584,22 +587,55 @@ int main() {
                 encoding="utf-8",
             )
 
+            consumer = Path(tmp) / "consumer_no_keychain.cpp"
+            consumer.write_text(
+                """
+#include "secretstore.h"
+#include <cassert>
+#include <cstddef>
+
+std::size_t secretstore_size_without_keychain_macro() {
+    SecretStore local;
+    local.write(QString("abi-check"), QString("ok"));
+    assert(local.hasSessionEntry(QString("abi-check")));
+    return sizeof(SecretStore);
+}
+""",
+                encoding="utf-8",
+            )
+
+            lib_obj = Path(tmp) / "secretstore.o"
+            consumer_obj = Path(tmp) / "consumer.o"
+            harness_obj = Path(tmp) / "harness.o"
+            for src_file, obj_file, extra_flags in (
+                (REPO_ROOT / "linux-desktop/src/secretstore.cpp", lib_obj, ["-DHAVE_QTKEYCHAIN"]),
+                (consumer, consumer_obj, []),
+                (harness, harness_obj, ["-DHAVE_QTKEYCHAIN"]),
+            ):
+                cproc = subprocess.run(
+                    [
+                        gxx,
+                        "-std=c++23",
+                        "-Wall",
+                        "-Wextra",
+                        "-Werror",
+                        *extra_flags,
+                        f"-I{inc}",
+                        f"-I{REPO_ROOT / 'linux-desktop/src'}",
+                        "-c",
+                        str(src_file),
+                        "-o",
+                        str(obj_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(cproc.returncode, 0, f"{src_file}: {cproc.stdout}{cproc.stderr}")
+
             exe = Path(tmp) / "test_secretstore"
             compile_proc = subprocess.run(
-                [
-                    gxx,
-                    "-std=c++23",
-                    "-DHAVE_QTKEYCHAIN",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    f"-I{inc}",
-                    f"-I{REPO_ROOT / 'linux-desktop/src'}",
-                    str(REPO_ROOT / "linux-desktop/src/secretstore.cpp"),
-                    str(harness),
-                    "-o",
-                    str(exe),
-                ],
+                [gxx, "-std=c++23", str(lib_obj), str(consumer_obj), str(harness_obj), "-o", str(exe)],
                 capture_output=True,
                 text=True,
                 check=False,

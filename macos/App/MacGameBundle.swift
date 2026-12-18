@@ -24,7 +24,7 @@ enum MacGameBundle {
 
     private static func fileStamp(at url: URL) -> FileStamp? {
         var st = stat()
-        guard Darwin.stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+        guard fstatat(AT_FDCWD, url.path, &st, 0) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
             return nil
         }
         return FileStamp(

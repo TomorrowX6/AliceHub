@@ -26,17 +26,19 @@ public:
 signals:
     void changed();
 private:
-#ifdef HAVE_QTKEYCHAIN
+    // Keep class layout invariant regardless of PRIVATE HAVE_QTKEYCHAIN so all targets
+    // linking alicehub_desktop_app agree on sizeof(SecretStore) and member offsets.
     struct PendingOp {
         enum class Kind { Write, Remove } kind;
         QString key;
         QString value;
     };
+#ifdef HAVE_QTKEYCHAIN
     void enqueueMutation(PendingOp op);
     void pumpMutations();
-    QList<PendingOp> m_pendingOps;
-    bool m_mutationRunning = false;
 #endif
+    [[maybe_unused]] QList<PendingOp> m_pendingOps;
+    [[maybe_unused]] bool m_mutationRunning = false;
     QString m_service, m_error;
     QHash<QString, QString> m_session;
     QSet<QString> m_loadedKeys;

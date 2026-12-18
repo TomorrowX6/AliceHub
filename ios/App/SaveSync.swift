@@ -17,8 +17,8 @@ fileprivate struct SyncFileStamp: Codable, Equatable {
 
     static func read(at url: URL) -> SyncFileStamp? {
         var st = stat()
+        guard fstatat(AT_FDCWD, url.path, &st, 0) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
         #if canImport(Darwin)
-        guard Darwin.stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
         return SyncFileStamp(
             size: Int64(st.st_size),
             mtimeSec: Int64(st.st_mtimespec.tv_sec),
@@ -28,7 +28,6 @@ fileprivate struct SyncFileStamp: Codable, Equatable {
             ino: UInt64(st.st_ino)
         )
         #else
-        guard stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
         return SyncFileStamp(
             size: Int64(st.st_size),
             mtimeSec: Int64(st.st_mtim.tv_sec),
