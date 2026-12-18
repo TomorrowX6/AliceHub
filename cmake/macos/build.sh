@@ -5,13 +5,13 @@ python=${PYTHON:-python3}
 cmake=${CMAKE:-cmake}
 build=${ALICEHUB_MAC_BUILD_DIR:-"$root/build-macos"}
 deps=${ALICEHUB_MAC_DEPS_DIR:-"$root/build-macos-deps"}
-arch=${ALICEHUB_MAC_ARCH:-arm64}
-if [[ "$(uname -s)" != Darwin || "$arch" != arm64 ]]; then
-  echo 'This experimental build currently targets Apple Silicon macOS only.' >&2
+arch=${ALICEHUB_MAC_ARCH:-$(uname -m)}
+if [[ "$(uname -s)" != Darwin || ( "$arch" != arm64 && "$arch" != x86_64 ) ]]; then
+  echo "Unsupported macOS target architecture '$arch' (supported: arm64, x86_64 on Darwin)." >&2
   exit 1
 fi
 "$python" -c 'import PIL'  # Artwork generation requires Pillow.
-if [[ "${ALICEHUB_MAC_REBUILD_DEPS:-0}" == "1" || ! -f "$deps/stage/lib/libarchive.a" || ! -f "$deps/stage/lib/libSDL2.a" || ! -x "$deps/stage/bin/bison" ]] || ! nm -u "$deps/stage/lib/libSDL2.a" 2>/dev/null | grep alicehub_audio_queue_opened >/dev/null; then
+if [[ "${ALICEHUB_MAC_REBUILD_DEPS:-0}" == "1" || ! -f "$deps/stage/lib/libarchive.a" || ! -f "$deps/stage/lib/libSDL2.a" || ! -x "$deps/stage/bin/bison" ]] || ! lipo "$deps/stage/lib/libSDL2.a" -verify_arch "$arch" 2>/dev/null || ! nm -u "$deps/stage/lib/libSDL2.a" 2>/dev/null | grep alicehub_audio_queue_opened >/dev/null; then
   "$cmake" -S "$root/cmake/macos/deps" -B "$deps" -G Ninja \
     -DCMAKE_OSX_SYSROOT=macosx -DCMAKE_OSX_ARCHITECTURES="$arch" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_BUILD_TYPE=Release
