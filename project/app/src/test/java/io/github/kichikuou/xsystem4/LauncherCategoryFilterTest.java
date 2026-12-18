@@ -311,6 +311,20 @@ public class LauncherCategoryFilterTest {
             assertEquals(View.GONE, recreated.findViewById(R.id.filter_chip_system35).getVisibility());
             ListView list = recreated.findViewById(R.id.list);
             assertEquals(53, collectGameIds(list.getAdapter()).size());
+
+            // Expanding the 2nd row also survives activity recreation via saved instance state.
+            restored.performClick();
+            assertEquals(View.VISIBLE, recreated.findViewById(R.id.engine_subfilter_scroll).getVisibility());
+            assertEquals(View.VISIBLE, recreated.findViewById(R.id.filter_chip_system35).getVisibility());
+
+            controller.recreate();
+            LauncherActivity recreatedExpanded = controller.get();
+            assertEquals(View.VISIBLE, recreatedExpanded.findViewById(R.id.engine_subfilter_scroll).getVisibility());
+            TextView restoredSystem35 = recreatedExpanded.findViewById(R.id.filter_chip_system35);
+            assertEquals(View.VISIBLE, restoredSystem35.getVisibility());
+            assertTrue(restoredSystem35.isSelected());
+            assertFalse(recreatedExpanded.findViewById(R.id.filter_chip_engine).isSelected());
+            assertEquals(53, collectGameIds(((ListView) recreatedExpanded.findViewById(R.id.list)).getAdapter()).size());
         }
     }
 
@@ -333,7 +347,7 @@ public class LauncherCategoryFilterTest {
     }
 
     @Test
-    public void engineFiltersOpenInASecondRowAndStayOpenUntilTheEngineButtonIsTappedAgain() {
+    public void engineFiltersOpenInASecondRowAndAutoCollapseOnNonEngineFilters() {
         try (ActivityController<LauncherActivity> controller =
                      Robolectric.buildActivity(LauncherActivity.class).setup()) {
             LauncherActivity launcher = controller.get();
@@ -369,23 +383,29 @@ public class LauncherCategoryFilterTest {
             assertFalse(engine.isSelected());
             assertEquals(53, collectGameIds(listView.getAdapter()).size());
 
-            // Only clicking Engine again collapses the row and promotes the engine name to the button.
+            // Tapping Engine again collapses the row and promotes the selected engine name to the button.
             engine.performClick();
             assertEquals(View.GONE, secondRow.getVisibility());
             assertTrue(engine.isSelected());
             assertTrue(engine.getText().toString().startsWith(chipSys35.getText().toString()));
 
-            // Other filters do not collapse the row while it is expanded.
-            engine.performClick();
+            // Selecting All, Favorites, or Installed auto-collapses the expanded 2nd row.
             TextView all = launcher.findViewById(R.id.filter_chip_all);
-            all.performClick();
-            assertEquals(View.VISIBLE, secondRow.getVisibility());
-            assertTrue(all.isSelected());
-            assertFalse(engine.isSelected());
-            engine.performClick();
-            assertEquals(View.GONE, secondRow.getVisibility());
-            assertTrue(all.isSelected());
-            assertTrue(engine.getText().toString().startsWith(launcher.getString(R.string.launcher_filter_engine)));
+            TextView favorites = launcher.findViewById(R.id.filter_chip_favorites);
+            TextView installed = launcher.findViewById(R.id.filter_chip_installed);
+
+            for (TextView nonEngineChip : new TextView[]{all, favorites, installed}) {
+                engine.performClick();
+                assertEquals(View.VISIBLE, secondRow.getVisibility());
+                nonEngineChip.performClick();
+                assertEquals(View.GONE, secondRow.getVisibility());
+                assertEquals(View.GONE, chipSys4.getVisibility());
+                assertEquals(View.GONE, chipSys35.getVisibility());
+                assertEquals(View.GONE, chipSys13.getVisibility());
+                assertTrue(nonEngineChip.isSelected());
+                assertFalse(engine.isSelected());
+                assertTrue(engine.getText().toString().startsWith(launcher.getString(R.string.launcher_filter_engine)));
+            }
         }
     }
 

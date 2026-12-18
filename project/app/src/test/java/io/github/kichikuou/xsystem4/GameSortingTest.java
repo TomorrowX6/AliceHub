@@ -245,13 +245,41 @@ public class GameSortingTest {
         List<GameSelectEntry> missing = Arrays.asList(entry("custom:b"), entry(GameCatalog.ID_RANCE02), entry("custom:a"));
         assertEquals(ids(missing), ids(sort(missing, GameSortMode.RATING)));
     }
-    @Test public void launcherToolbarSortSubmenuSelectsPersistsAndChecksCurrentMode() {
+    @Test public void settingsDialogSelectsPersistsAndAnnouncesCurrentMode() {
+        ActivityController<SettingsActivity> controller = Robolectric.buildActivity(SettingsActivity.class).setup();
+        SettingsActivity settings = controller.get();
+        try {
+            View row = settings.findViewById(R.id.row_settings_game_sort);
+            row.performClick();
+            android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog.isShowing());
+            assertEquals(GameSortMode.values().length, dialog.getListView().getCount());
+            int[] fullLabels = {R.string.game_sort_catalog, R.string.game_sort_name, R.string.game_sort_rating, R.string.game_sort_release_date};
+            for (int i = 0; i < fullLabels.length; i++) {
+                assertEquals(settings.getString(fullLabels[i]), dialog.getListView().getAdapter().getItem(i));
+            }
+            assertNotEquals(View.VISIBLE, dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).getVisibility());
+            int rating = GameSortMode.RATING.ordinal();
+            dialog.getListView().performItemClick(dialog.getListView().getChildAt(rating), rating, rating);
+            assertEquals(GameSortMode.RATING, AppSettings.INSTANCE.getGameSortMode(settings));
+            assertFalse(dialog.isShowing());
+            String label = settings.getString(R.string.game_sort_rating_short);
+            assertEquals(label, ((TextView) settings.findViewById(R.id.value_settings_game_sort)).getText().toString());
+            assertEquals(settings.getString(R.string.settings_game_sort) + ", " + label, row.getContentDescription().toString());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    @Test public void launcherToolbarSortSubmenuSelectsPersistsReordersAndSyncsWithSettings() {
         AppSettings.INSTANCE.completeOnboarding(activity, false);
         AppSettings.INSTANCE.setUpdateCheckEnabled(activity, false);
         try (ActivityController<LauncherActivity> controller =
                      Robolectric.buildActivity(LauncherActivity.class).setup()) {
             LauncherActivity launcher = controller.get();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            android.widget.ListView listView = launcher.findViewById(R.id.list);
+            android.widget.ListAdapter listAdapter = listView.getAdapter();
+            assertNotNull(listAdapter);
+
             android.view.Menu menu = new android.widget.PopupMenu(launcher, new View(launcher)).getMenu();
             assertTrue(launcher.onCreateOptionsMenu(menu));
             assertTrue(launcher.onPrepareOptionsMenu(menu));
@@ -261,29 +289,76 @@ public class GameSortingTest {
             assertEquals(R.id.action_settings, menu.getItem(2).getItemId());
             android.view.MenuItem sortItem = menu.findItem(R.id.action_sort);
             assertNotNull(sortItem);
+            assertEquals(
+                    launcher.getString(R.string.settings_game_sort) + ", " + launcher.getString(R.string.game_sort_catalog_short),
+                    sortItem.getContentDescription().toString());
+
             android.view.SubMenu sort = sortItem.getSubMenu();
             assertNotNull(sort);
             assertEquals(4, sort.size());
+            int[] itemIds = {R.id.action_sort_catalog, R.id.action_sort_name, R.id.action_sort_rating, R.id.action_sort_release_date};
             int[] fullLabels = {R.string.game_sort_catalog, R.string.game_sort_name, R.string.game_sort_rating, R.string.game_sort_release_date};
             for (int i = 0; i < fullLabels.length; i++) {
-                assertEquals(launcher.getString(fullLabels[i]), sort.getItem(i).getTitle().toString());
+                android.view.MenuItem item = sort.findItem(itemIds[i]);
+                assertNotNull(item);
+                assertEquals(launcher.getString(fullLabels[i]), item.getTitle().toString());
             }
-            assertTrue(sort.getItem(0).isChecked());
-            assertFalse(sort.getItem(2).isChecked());
+            assertTrue(sort.findItem(R.id.action_sort_catalog).isChecked());
+            assertFalse(sort.findItem(R.id.action_sort_rating).isChecked());
 
-            android.view.MenuItem ratingItem = sort.getItem(2);
-            assertTrue(launcher.onOptionsItemSelected(ratingItem));
+            List<String> catalogOrder = listGameIds(listAdapter);
+            assertTrue(catalogOrder.size() > 10);
+
+            // Selecting RATING via submenu persists, reorders the visible ListView, and updates menu state.
+            assertTrue(launcher.onOptionsItemSelected(sort.findItem(R.id.action_sort_rating)));
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals(GameSortMode.RATING, AppSettings.INSTANCE.getGameSortMode(launcher));
+            List<String> ratingOrder = listGameIds(listAdapter);
+            assertNotEquals("selecting rating sort must reorder ListView items", catalogOrder, ratingOrder);
+            assertEquals(GameCatalog.ID_RANCE10, ratingOrder.get(0));
+
             assertTrue(launcher.onPrepareOptionsMenu(menu));
-            assertTrue(sort.getItem(2).isChecked());
-            assertFalse(sort.getItem(0).isChecked());
+            assertTrue(sort.findItem(R.id.action_sort_rating).isChecked());
+            assertFalse(sort.findItem(R.id.action_sort_catalog).isChecked());
+            assertEquals(
+                    launcher.getString(R.string.settings_game_sort) + ", " + launcher.getString(R.string.game_sort_rating_short),
+                    sortItem.getContentDescription().toString());
+
+            // Selecting RELEASE_DATE reorders ListView again (newest listed edition first).
+            assertTrue(launcher.onOptionsItemSelected(sort.findItem(R.id.action_sort_release_date)));
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(GameSortMode.RELEASE_DATE, AppSettings.INSTANCE.getGameSortMode(launcher));
+            List<String> releaseOrder = listGameIds(listAdapter);
+            assertNotEquals(ratingOrder, releaseOrder);
+            assertEquals(GameCatalog.ID_YORUGAKURU, releaseOrder.get(0));
+
+            // SettingsActivity stays in sync with toolbar sort changes and vice versa.
+            try (ActivityController<SettingsActivity> settingsCtrl =
+                         Robolectric.buildActivity(SettingsActivity.class).setup()) {
+                SettingsActivity settings = settingsCtrl.get();
+                assertEquals(
+                        settings.getString(R.string.game_sort_release_date_short),
+                        ((TextView) settings.findViewById(R.id.value_settings_game_sort)).getText().toString());
+                AppSettings.INSTANCE.setGameSortMode(settings, GameSortMode.NAME);
+            }
+            controller.pause().resume();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            List<String> nameOrder = listGameIds(listAdapter);
+            assertNotEquals(releaseOrder, nameOrder);
+            assertTrue(launcher.onPrepareOptionsMenu(menu));
+            assertTrue(sort.findItem(R.id.action_sort_name).isChecked());
         }
     }
 
-    @Test public void gameSortRowNoLongerExistsInSettingsPage() {
-        assertEquals(0, activity.getResources().getIdentifier("row_settings_game_sort", "id", activity.getPackageName()));
-        assertEquals(0, activity.getResources().getIdentifier("value_settings_game_sort", "id", activity.getPackageName()));
+    private static List<String> listGameIds(android.widget.ListAdapter adapter) {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < adapter.getCount(); i++) {
+            Object item = adapter.getItem(i);
+            if (item instanceof GameSelectEntry) {
+                ids.add(((GameSelectEntry) item).getDescriptor().getId());
+            }
+        }
+        return ids;
     }
 
     private BaseAdapter adapter(GameList list) throws Exception {
@@ -316,10 +391,13 @@ public class GameSortingTest {
                 BaseAdapter rows = adapter(list);
                 AppSettings.INSTANCE.setCustomPaletteColor(host, 0xffca3050);
                 host.filesDirLookups = 0;
+                View header = rows.getView(0, null, null);
                 int rancePosition = gamePosition(rows, GameCatalog.ID_RANCE10);
-                assertTrue(rancePosition >= 0);
+                assertEquals(1, rancePosition);
                 View card = rows.getView(rancePosition, null, null);
                 assertEquals(0, host.filesDirLookups);
+                assertEquals(colors.getPrimary(),
+                        ((TextView) header.findViewById(R.id.section_header_title)).getCurrentTextColor());
                 assertEquals(View.VISIBLE, card.findViewById(R.id.favorite_star).getVisibility());
                 TextView chip = card.findViewById(R.id.translation_badge);
                 assertEquals(colors.getTonePrimaryFg(), chip.getCurrentTextColor());
@@ -332,8 +410,12 @@ public class GameSortingTest {
 
                 // A recreated launcher must pick up the new seed.
                 BaseAdapter freshRows = adapter(list);
+                View freshHeader = freshRows.getView(0, null, null);
+                int headerPrimary = ((TextView) freshHeader.findViewById(R.id.section_header_title)).getCurrentTextColor();
+                assertNotEquals(colors.getPrimary(), headerPrimary);
+                assertEquals(UiKit.INSTANCE.primaryColor(host), headerPrimary);
                 int freshPosition = gamePosition(freshRows, GameCatalog.ID_RANCE10);
-                assertTrue(freshPosition >= 0);
+                assertEquals(1, freshPosition);
                 View fresh = freshRows.getView(freshPosition, null, null);
                 TextView freshChip = fresh.findViewById(R.id.translation_badge);
                 int primary = freshChip.getCurrentTextColor();
@@ -398,6 +480,40 @@ public class GameSortingTest {
             assertEquals(GameCatalog.ID_YORUGAKURU, after.get(0).getDescriptor().getId());
         } finally {
             list.close(); new File(dir, "AliceStart.ini").delete(); new File(dir, "Rance10.ain").delete(); dir.delete();
+        }
+    }
+
+    @Test public void settingsRowIsInlineAccessibleAndEllipsizesShortValuesInAllLanguages() {
+        int[] shortLabels = {R.string.game_sort_catalog_short, R.string.game_sort_name_short, R.string.game_sort_rating_short, R.string.game_sort_release_date_short};
+        for (String language : Arrays.asList("en", "zh", "ja")) {
+            for (float fontScale : new float[]{1f, 2f}) {
+                Configuration config = new Configuration(activity.getResources().getConfiguration());
+                config.setLocale(new Locale(language)); config.fontScale = fontScale;
+                Context ctx = new ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_Launcher);
+                View root = LayoutInflater.from(ctx).inflate(R.layout.activity_settings, null);
+                android.widget.LinearLayout row = root.findViewById(R.id.row_settings_game_sort);
+                assertTrue(row.isFocusable()); assertTrue(row.isClickable());
+                assertEquals(android.widget.LinearLayout.HORIZONTAL, row.getOrientation());
+                TextView title = (TextView) row.getChildAt(1);
+                TextView value = root.findViewById(R.id.value_settings_game_sort);
+                assertSame(row, value.getParent());
+                assertEquals(android.text.TextUtils.TruncateAt.END, value.getEllipsize());
+                assertEquals(1, value.getMaxLines());
+                assertEquals(android.view.Gravity.END, value.getGravity() & android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);
+                for (int width : new int[]{240, 320}) for (int labelId : shortLabels) {
+                    String text = ctx.getString(labelId);
+                    assertFalse(text.matches(".*[()（）].*"));
+                    value.setText(text);
+                    root.measure(View.MeasureSpec.makeMeasureSpec((int) (width * ctx.getResources().getDisplayMetrics().density), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+                    assertTrue(value.getWidth() > 0);
+                    assertTrue(title.getWidth() > 0);
+                    assertTrue(value.getLeft() >= title.getRight());
+                    assertEquals(1, value.getLineCount());
+                    assertTrue(value.getRight() <= row.getWidth() - row.getPaddingRight());
+                }
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, root.findViewById(R.id.icon_settings_game_sort).getImportantForAccessibility());
+            }
         }
     }
 }

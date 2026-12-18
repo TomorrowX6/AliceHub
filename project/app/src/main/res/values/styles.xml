@@ -230,13 +230,13 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
-    <!-- Compact variant for the three game-row badges so they fit narrow title columns. -->
+    <!-- Compact variant for launcher-card badges; wraps cleanly inside ChipFlowLayout. -->
     <style name="Widget.Launcher.Chip.Compact" parent="Widget.Launcher.Chip">
-        <item name="android:paddingStart">6dp</item>
-        <item name="android:paddingEnd">6dp</item>
-        <item name="android:paddingTop">2dp</item>
-        <item name="android:paddingBottom">2dp</item>
-        <item name="android:textSize">10sp</item>
+        <item name="android:paddingStart">7dp</item>
+        <item name="android:paddingEnd">7dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textSize">11sp</item>
     </style>
 
     <style name="TextAppearance.Launcher.CardTitle" parent="android:TextAppearance.Material.Subhead">
