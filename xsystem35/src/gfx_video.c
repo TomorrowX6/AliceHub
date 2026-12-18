@@ -706,7 +706,7 @@ static void window_init(const char *render_driver) {
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
 	flags |= SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__vita__)
 	flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
 #ifdef __ANDROID__
@@ -858,7 +858,7 @@ SDL_Surface *gfx_createSurfaceView(SDL_Surface *sf, int x, int y, int w, int h) 
 }
 
 void gfx_setFullscreen(bool on) {
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(ALICEHUB_IOS) && !defined(__SWITCH__) && !defined(ALICEHUB_OHOS)
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(ALICEHUB_IOS) && !defined(__SWITCH__) && !defined(ALICEHUB_OHOS) && !defined(__vita__)
 	if (on == gfx_fullscreen)
 		return;
 	sdl_SetWindowFullscreen(gfx_window, on);
@@ -880,7 +880,7 @@ void gfx_setViewSize(int w, int h) {
 	view_w = w;
 	view_h = h;
 
-#if !defined(__ANDROID__) && !defined(ALICEHUB_IOS) && !defined(__SWITCH__) && !defined(ALICEHUB_OHOS)
+#if !defined(__ANDROID__) && !defined(ALICEHUB_IOS) && !defined(__SWITCH__) && !defined(ALICEHUB_OHOS) && !defined(__vita__)
 	sdl_SetWindowContentSize(gfx_window, w, h);
 #endif
 	sdl_SetRenderLogicalPresentation(gfx_renderer, w, h, gfx_integer_scaling);

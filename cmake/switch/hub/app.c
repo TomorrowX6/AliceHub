@@ -219,10 +219,27 @@ static void close_all_controllers(HubApp *app)
     }
 }
 
+#ifdef ALICEHUB_VITA
+SDL_Renderer *hub_app_get_renderer(HubApp *app)
+{
+    return app ? app->picker.renderer : NULL;
+}
+#endif
+
 static u64 poll_controllers_mask(const HubApp *app)
 {
     u64 mask = 0;
     const int deadzone = 16384;
+#ifdef ALICEHUB_VITA
+    const bool circle_confirm = hub_vita_confirm_is_circle();
+    const SDL_GameControllerButton confirm_btn =
+        circle_confirm ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
+    const SDL_GameControllerButton back_btn =
+        circle_confirm ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B;
+#else
+    const SDL_GameControllerButton confirm_btn = SDL_CONTROLLER_BUTTON_A;
+    const SDL_GameControllerButton back_btn = SDL_CONTROLLER_BUTTON_B;
+#endif
     for (size_t i = 0; i < MAX_CONTROLLERS; ++i) {
         SDL_GameController *c = app->controllers[i];
         if (!c || !SDL_GameControllerGetAttached(c))
@@ -239,9 +256,9 @@ static u64 poll_controllers_mask(const HubApp *app)
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) ||
             SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX) > deadzone)
             mask |= PAD_RIGHT;
-        if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_A))
+        if (SDL_GameControllerGetButton(c, confirm_btn))
             mask |= PAD_CONFIRM;
-        if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_B) ||
+        if (SDL_GameControllerGetButton(c, back_btn) ||
             SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_START))
             mask |= PAD_BACK;
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_X))
@@ -1753,6 +1770,13 @@ int main(int argc, char **argv)
             launch_error(&app, &app.returned.game, app.returned.game.name, app.returned.error);
         else
             hub_webdav_start_exit_upload(hub_root(), &app.returned.game);
+#ifdef ALICEHUB_VITA
+    } else if (hub_handoff_take(hub_root(), true, &app.returned)) {
+        if (*app.returned.error)
+            launch_error(&app, &app.returned.game, app.returned.game.name, app.returned.error);
+        else
+            hub_webdav_start_exit_upload(hub_root(), &app.returned.game);
+#endif
     } else {
         hub_start_update_check();
 #ifndef ALICEHUB_LINUX

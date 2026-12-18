@@ -239,12 +239,14 @@ static inline bool picker_load_faces(Picker *picker)
             picker_add_font_file(picker, path);
     }
 
+#ifndef ALICEHUB_VITA
     static const char *const system_fallback_fonts[] = {
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     };
     for (size_t i = 0; i < sizeof(system_fallback_fonts) / sizeof(*system_fallback_fonts); ++i)
         picker_add_font_file(picker, system_fallback_fonts[i]);
+#endif
     return picker->face_count > 0;
 }
 #else
@@ -1414,6 +1416,15 @@ static inline bool picker_open(Picker *picker)
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
         return false;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+#ifdef ALICEHUB_VITA
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+    SDL_SetHint("SDL_VITA_TOUCH_MOUSE_DEVICE", "1");
+    picker->window = SDL_CreateWindow(
+        "AliceHub PS Vita",
+        SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+        960, 544, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
+    picker->fullscreen = true;
+#else
     picker->window = SDL_CreateWindow(
 #ifdef ALICEHUB_MACOS
         "AliceHub",
@@ -1422,6 +1433,7 @@ static inline bool picker_open(Picker *picker)
 #endif
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         PICKER_WIDTH, PICKER_HEIGHT, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+#endif
     if (!picker->window)
         return false;
     char icon_path[HUB_PATH_SIZE];
