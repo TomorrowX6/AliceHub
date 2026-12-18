@@ -767,6 +767,12 @@ int main() {
         self.assertIn("session.active = false", runtime_qml)
         self.assertIn("speedTimer.stop()", runtime_qml)
         self.assertIn("mixerTimer.stop()", runtime_qml)
+        self.assertIn("QQC2.ApplicationWindow.window", runtime_qml)
+        self.assertNotIn("applicationWindow()", runtime_qml)
+
+        tests_cmake = (REPO_ROOT / "linux-desktop/tests/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertNotIn(".*Error", tests_cmake)
+        self.assertIn("[^\\\\r\\\\n]*Error", tests_cmake)
 
 
 if __name__ == "__main__":
