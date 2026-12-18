@@ -723,14 +723,35 @@ async function getOpfsOverlayDir(gameRecordId, subName, create = false) {
   return gDir.getDirectoryHandle(subName, { create });
 }
 
-export async function removeOnlineModOverlayFiles(gameRecordId) {
+async function removeOpfsOverlaySubDir(gameRecordId, subName) {
+  if (!isOpfsSupported() || !subName) return;
+  try {
+    const root = await navigator.storage.getDirectory();
+    const ovRoot = await root.getDirectoryHandle(OPFS_OVERLAYS_ROOT);
+    const safeId = String(gameRecordId || 'default').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const gDir = await ovRoot.getDirectoryHandle(safeId);
+    await gDir.removeEntry(subName, { recursive: true });
+  } catch {
+    // ignore if absent
+  }
+}
+
+export async function removeOnlineModOverlayFiles(gameRecordId, { keepSubDir = null } = {}) {
   if (!isOpfsSupported()) return;
   try {
     const root = await navigator.storage.getDirectory();
     const ovRoot = await root.getDirectoryHandle(OPFS_OVERLAYS_ROOT);
     const safeId = String(gameRecordId || 'default').replace(/[^a-zA-Z0-9._-]/g, '_');
     const gDir = await ovRoot.getDirectoryHandle(safeId);
-    await gDir.removeEntry('mod', { recursive: true });
+    const toRemove = [];
+    for await (const [name] of gDir.entries()) {
+      if ((name === 'mod' || name.startsWith('mod_')) && name !== keepSubDir) {
+        toRemove.push(name);
+      }
+    }
+    for (const name of toRemove) {
+      await gDir.removeEntry(name, { recursive: true }).catch(() => {});
+    }
   } catch {
     // ignore if absent
   }
@@ -775,7 +796,6 @@ export async function installOnlineZipModOverlay({
 
   // Zero-extract streaming fast path for 100% Method 0 STORE archives!
   if (layout.allStored) {
-    await removeOnlineModOverlayFiles(gameRecordId);
     return {
       mode: 'remote-store',
       version: release.version,
@@ -793,7 +813,8 @@ export async function installOnlineZipModOverlay({
     };
   }
 
-  // Deflate `.zip`: stream-extract directly to OPFS (1x space, O(1) RAM)
+  // Deflate `.zip`: stage extraction into a unique OPFS subdir so any failure
+  // preserves the previously active overlay intact until the caller commits.
   if (!isOpfsSupported()) {
     throw new Error('OPFS storage is required to extract compressed Mod/Patch ZIP archives');
   }
@@ -808,32 +829,37 @@ export async function installOnlineZipModOverlay({
   }
 
   await requestPersistentStorage();
-  await removeOnlineModOverlayFiles(gameRecordId);
-  const modDir = await getOpfsOverlayDir(gameRecordId, 'mod', true);
+  const opfsSubDir = `mod_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const modDir = await getOpfsOverlayDir(gameRecordId, opfsSubDir, true);
 
   let doneBytes = 0;
   let count = 0;
-  for (const item of layout.entries) {
-    if (signal?.aborted) {
-      await removeOnlineModOverlayFiles(gameRecordId);
-      throw new DOMException('Aborted', 'AbortError');
+  try {
+    for (const item of layout.entries) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const stream = await item.rawEntry.openStream();
+      await writeFileToOpfs(modDir, item.path, stream);
+      doneBytes += item.size || 0;
+      count += 1;
+      onProgress?.({
+        phase: 'extract',
+        done: doneBytes,
+        total: Math.max(1, totalUncompressed),
+        count,
+        totalFiles: layout.entries.length,
+        currentFile: item.path,
+      });
     }
-    const stream = await item.rawEntry.openStream();
-    await writeFileToOpfs(modDir, item.path, stream);
-    doneBytes += item.size || 0;
-    count += 1;
-    onProgress?.({
-      phase: 'extract',
-      done: doneBytes,
-      total: Math.max(1, totalUncompressed),
-      count,
-      totalFiles: layout.entries.length,
-      currentFile: item.path,
-    });
+  } catch (err) {
+    await removeOpfsOverlaySubDir(gameRecordId, opfsSubDir);
+    throw err;
   }
 
   return {
     mode: 'opfs',
+    opfsSubDir,
     version: release.version,
     group: release.group,
     fileName: release.fileName,
@@ -897,7 +923,7 @@ export async function applyVirtualOverlays(
       }
     } else if (mod.mode === 'opfs' && isOpfsSupported()) {
       try {
-        const modDir = await getOpfsOverlayDir(game.id, 'mod', false);
+        const modDir = await getOpfsOverlayDir(game.id, mod.opfsSubDir || 'mod', false);
         const files = await collectOpfsDirFiles(modDir);
         for (const [rel, file] of files.entries()) {
           putOverlayEntry(rel, file);
@@ -1440,7 +1466,7 @@ export async function downloadOnlineGameOffline(
       iniFile: detected?.iniFile || '',
       saveKey: detected?.saveKey || deriveSaveKey(catalogEntry.engine, catalogEntry.defaultDir || catalogEntry.id),
       sourceType: 'opfs',
-      opfsDir: opfsDirName,
+      opfsDirName,
       sourceName: catalogEntry.defaultDir || catalogEntry.id,
       totalBytes,
       fileCount: opfsFiles.size,

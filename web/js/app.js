@@ -3445,6 +3445,9 @@ function bindEvents() {
                 onlineOverlays: { ...(latest.onlineOverlays || {}), mod: modOverlay },
               };
               await saveLibraryGame(updated);
+              await removeOnlineModOverlayFiles(existing.id, {
+                keepSubDir: modOverlay.opfsSubDir || null,
+              }).catch(() => {});
               await refreshLibrary();
               showToast(
                 t('online.modInstalledToast', { version: rel.version, count: modOverlay.entryCount || 0 }),

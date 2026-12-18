@@ -282,6 +282,18 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function fnv1a64Hex(input) {
+  const bytes = new TextEncoder().encode(String(input || ''));
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= BigInt(bytes[i]);
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
 /**
  * Create a Blob/File-compatible HTTP Range streaming object backed by chunk caching.
  */
@@ -301,7 +313,7 @@ export function createRemoteRangeFile({
   const cSize = Math.max(16 * 1024, Number(chunkSize) || DEFAULT_REMOTE_CHUNK_SIZE);
   const keyPrefix = sha256
     ? sha256.slice(0, 16).toLowerCase()
-    : `${encodeURIComponent(name || url).slice(0, 24)}_${fileSize}`;
+    : `u_${fnv1a64Hex(`${String(url || name)}\0${fileSize}`)}`;
   const inFlight = new Map(); // chunkIdx -> Promise<Uint8Array>
   let activeEtag = etag || '';
   let fetchedBytes = 0;

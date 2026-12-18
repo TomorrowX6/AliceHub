@@ -16,6 +16,7 @@ import {
   ONLINE_TERMS,
   applyVirtualOverlays,
   createStreamingLibraryRecord,
+  downloadOnlineGameOffline,
   fetchAllCgManifest,
   fetchModReleases,
   fetchUncensoredManifest,
@@ -26,12 +27,14 @@ import {
   loadOnlineSettings,
   matchCatalogGameId,
   normalizeCdnBaseUrl,
+  removeOnlineModOverlayFiles,
   resolveOnlineStreamingFiles,
   restoreSaveBackup,
   saveOnlineSettings,
   sha256Hex,
 } from '../js/online.js';
 import { createLazyFs } from '../js/lazyfs.js';
+import { resolveGameFiles } from '../js/storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_CATALOG_PATH = path.resolve(__dirname, '../assets/catalog.json');
@@ -591,5 +594,244 @@ describe('online.js — Opt-in consent, 173-game catalog matching, All-CG saves,
     assert.equal(appSrc.includes('catEntry.isCnPatch'), true);
     assert.equal(appSrc.includes('entry.cn'), false);
     assert.equal(appSrc.includes('modsType'), false);
+  });
+
+  it('prevents chunk-cache collisions between hashless files with identical name and size from different URLs', async () => {
+    const aBytes = new Uint8Array(64 * 1024).fill(0x11);
+    const bBytes = new Uint8Array(64 * 1024).fill(0x22);
+    const urlA = `${DEFAULT_CDN_BASE_URL}/gameA/files/Data.afa`;
+    const urlB = `${DEFAULT_CDN_BASE_URL}/gameB/files/Data.afa`;
+    const { fetchFn } = createRangeMockFetch({ [urlA]: aBytes, [urlB]: bBytes });
+    const sharedStore = createPersistentChunkStore({ useOpfs: false, maxBytes: 4 * 1024 * 1024 });
+
+    const rfA = createRemoteRangeFile({ url: urlA, size: aBytes.byteLength, name: 'Data.afa', chunkStore: sharedStore, fetchFn });
+    const rfB = createRemoteRangeFile({ url: urlB, size: bBytes.byteLength, name: 'Data.afa', chunkStore: sharedStore, fetchFn });
+
+    const sliceA = new Uint8Array(await rfA.slice(0, 16).arrayBuffer());
+    const sliceB = new Uint8Array(await rfB.slice(0, 16).arrayBuffer());
+    assert.deepEqual(sliceA, new Uint8Array(16).fill(0x11));
+    assert.deepEqual(sliceB, new Uint8Array(16).fill(0x22));
+  });
+
+  it('stores offline download directory under opfsDirName (resolvable via resolveGameFiles) and stages compressed mod updates safely', async () => {
+    function makeDir() {
+      const dirs = new Map();
+      const files = new Map();
+      return {
+        kind: 'directory',
+        async getDirectoryHandle(name, opts = {}) {
+          if (!dirs.has(name)) {
+            if (!opts.create) throw new DOMException('NotFound', 'NotFoundError');
+            dirs.set(name, makeDir());
+          }
+          return dirs.get(name);
+        },
+        async getFileHandle(name, opts = {}) {
+          if (!files.has(name)) {
+            if (!opts.create) throw new DOMException('NotFound', 'NotFoundError');
+            files.set(name, new Uint8Array(0));
+          }
+          return {
+            kind: 'file',
+            async getFile() {
+              const bytes = files.get(name) || new Uint8Array(0);
+              return new Blob([bytes]);
+            },
+            async createWritable() {
+              const chunks = [];
+              return {
+                async write(chunk) {
+                  if (chunk instanceof Blob) chunks.push(new Uint8Array(await chunk.arrayBuffer()));
+                  else if (chunk instanceof Uint8Array) chunks.push(chunk);
+                  else if (ArrayBuffer.isView(chunk)) chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+                  else chunks.push(new Uint8Array(chunk));
+                },
+                async close() {
+                  const total = chunks.reduce((a, c) => a + c.byteLength, 0);
+                  const out = new Uint8Array(total);
+                  let off = 0;
+                  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+                  files.set(name, out);
+                },
+              };
+            },
+          };
+        },
+        async removeEntry(name) {
+          dirs.delete(name);
+          files.delete(name);
+        },
+        async *entries() {
+          for (const [k, d] of dirs.entries()) yield [k, d];
+          for (const [k] of files.entries()) {
+            const fh = await this.getFileHandle(k);
+            yield [k, fh];
+          }
+        },
+      };
+    }
+
+    const opfsRoot = makeDir();
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const prevFsfh = Object.getOwnPropertyDescriptor(globalThis, 'FileSystemFileHandle');
+    Object.defineProperty(globalThis, 'FileSystemFileHandle', {
+      configurable: true,
+      value: { prototype: { createWritable() {} } },
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        storage: {
+          getDirectory: async () => opfsRoot,
+          persist: async () => true,
+          estimate: async () => ({ quota: 10e9, usage: 0 }),
+        },
+      },
+    });
+
+    try {
+      const iniBytes = new TextEncoder().encode('CodeName = "Rance10.ain"\nGameName = "Rance 10"\n');
+      const ainBytes = new Uint8Array([0x41, 0x49, 0x4e, 0x49]);
+      const { fetchFn } = createRangeMockFetch({
+        [`${DEFAULT_CDN_BASE_URL}/rance10/manifest.json`]: JSON.stringify({
+          gameName: 'Rance10',
+          files: [
+            { path: 'AliceStart.ini', key: 'AliceStart.ini', size: iniBytes.byteLength },
+            { path: 'Rance10.ain', key: 'Rance10.ain', size: ainBytes.byteLength },
+          ],
+        }),
+        [`${DEFAULT_CDN_BASE_URL}/rance10/files/AliceStart.ini`]: iniBytes,
+        [`${DEFAULT_CDN_BASE_URL}/rance10/files/Rance10.ain`]: ainBytes,
+      });
+
+      const entry = catalog.games.find((g) => g.id === 'rance10');
+      const offlineRec = await downloadOnlineGameOffline(entry, {
+        cdnBaseUrl: DEFAULT_CDN_BASE_URL,
+        fetchFn,
+      });
+      assert.equal(offlineRec.sourceType, 'opfs');
+      assert.equal(offlineRec.opfsDirName, 'online_rance10');
+      assert.equal('opfsDir' in offlineRec, false);
+      const resolvedFiles = await resolveGameFiles(offlineRec);
+      assert.equal(resolvedFiles.has('AliceStart.ini'), true);
+      assert.equal(resolvedFiles.has('Rance10.ain'), true);
+
+      const zlib = await import('node:zlib');
+      function buildDeflateZip(items) {
+        const localParts = [];
+        const cdParts = [];
+        let offset = 0;
+        for (const item of items) {
+          const nameBytes = new TextEncoder().encode(item.name);
+          const raw = item.data;
+          const comp = zlib.deflateRawSync(raw);
+          const lfh = new Uint8Array(30 + nameBytes.length);
+          const lv = new DataView(lfh.buffer);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(8, 8, true);
+          lv.setUint32(18, comp.length, true);
+          lv.setUint32(22, raw.length, true);
+          lv.setUint16(26, nameBytes.length, true);
+          lfh.set(nameBytes, 30);
+          localParts.push(lfh, comp);
+
+          const cdh = new Uint8Array(46 + nameBytes.length);
+          const cv = new DataView(cdh.buffer);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint16(10, 8, true);
+          cv.setUint32(20, comp.length, true);
+          cv.setUint32(24, raw.length, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint32(42, offset, true);
+          cdh.set(nameBytes, 46);
+          cdParts.push(cdh);
+          offset += lfh.length + comp.length;
+        }
+        const cdSize = cdParts.reduce((a, c) => a + c.length, 0);
+        const eocd = new Uint8Array(22);
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(8, items.length, true);
+        ev.setUint16(10, items.length, true);
+        ev.setUint32(12, cdSize, true);
+        ev.setUint32(16, offset, true);
+        const all = [...localParts, ...cdParts, eocd];
+        const out = new Uint8Array(all.reduce((a, c) => a + c.length, 0));
+        let p = 0;
+        for (const c of all) { out.set(c, p); p += c.length; }
+        return out;
+      }
+
+      const v1Zip = buildDeflateZip([{ name: 'Rance10.ain', data: new Uint8Array([1, 1, 1, 1]) }]);
+      const v2Zip = buildDeflateZip([
+        { name: 'Rance10.ain', data: new Uint8Array([2, 2, 2, 2]) },
+        { name: 'Extra.ex', data: new Uint8Array([3, 3, 3, 3]) },
+      ]);
+      const v1Url = `${DEFAULT_CDN_BASE_URL}/rance10/files/mods/v1.zip`;
+      const v2Url = `${DEFAULT_CDN_BASE_URL}/rance10/files/mods/v2.zip`;
+      const { fetchFn: modFetch } = createRangeMockFetch({ [v1Url]: v1Zip, [v2Url]: v2Zip });
+
+      const mod1 = await installOnlineZipModOverlay({
+        gameRecordId: 'online:rance10',
+        release: { webSupported: true, url: v1Url, size: v1Zip.byteLength, fileName: 'v1.zip', version: 'v1', group: 'Test', sha256: '' },
+        chunkStore: createPersistentChunkStore({ useOpfs: false }),
+        fetchFn: modFetch,
+      });
+      assert.equal(mod1.mode, 'opfs');
+      assert.ok(mod1.opfsSubDir.startsWith('mod_'));
+
+      // Abort a v2 update midway: v1 overlay MUST remain completely intact!
+      const ac = new AbortController();
+      await assert.rejects(
+        () =>
+          installOnlineZipModOverlay({
+            gameRecordId: 'online:rance10',
+            release: { webSupported: true, url: v2Url, size: v2Zip.byteLength, fileName: 'v2.zip', version: 'v2', group: 'Test', sha256: '' },
+            chunkStore: createPersistentChunkStore({ useOpfs: false }),
+            fetchFn: modFetch,
+            signal: ac.signal,
+            onProgress: (p) => { if (p.phase === 'extract') ac.abort(); },
+          }),
+        { name: 'AbortError' },
+      );
+
+      const mountedAfterFailedUpdate = await applyVirtualOverlays(
+        { id: 'online:rance10', onlineOverlays: { mod: mod1 } },
+        new Map([['Rance10.ain', new Uint8Array([0])]]),
+        { chunkStore: createPersistentChunkStore({ useOpfs: false }), fetchFn: modFetch },
+      );
+      assert.deepEqual(
+        new Uint8Array(await mountedAfterFailedUpdate.get('Rance10.ain').arrayBuffer()),
+        new Uint8Array([1, 1, 1, 1]),
+      );
+
+      // Install v2 cleanly, then prune old mod dirs keeping only mod2.opfsSubDir
+      const mod2 = await installOnlineZipModOverlay({
+        gameRecordId: 'online:rance10',
+        release: { webSupported: true, url: v2Url, size: v2Zip.byteLength, fileName: 'v2.zip', version: 'v2', group: 'Test', sha256: '' },
+        chunkStore: createPersistentChunkStore({ useOpfs: false }),
+        fetchFn: modFetch,
+      });
+      assert.notEqual(mod2.opfsSubDir, mod1.opfsSubDir);
+      await removeOnlineModOverlayFiles('online:rance10', { keepSubDir: mod2.opfsSubDir });
+
+      const mountedV2 = await applyVirtualOverlays(
+        { id: 'online:rance10', onlineOverlays: { mod: mod2 } },
+        new Map([['Rance10.ain', new Uint8Array([0])]]),
+        { chunkStore: createPersistentChunkStore({ useOpfs: false }), fetchFn: modFetch },
+      );
+      assert.deepEqual(
+        new Uint8Array(await mountedV2.get('Rance10.ain').arrayBuffer()),
+        new Uint8Array([2, 2, 2, 2]),
+      );
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+      else delete globalThis.navigator;
+      if (prevFsfh) Object.defineProperty(globalThis, 'FileSystemFileHandle', prevFsfh);
+      else delete globalThis.FileSystemFileHandle;
+    }
   });
 });
