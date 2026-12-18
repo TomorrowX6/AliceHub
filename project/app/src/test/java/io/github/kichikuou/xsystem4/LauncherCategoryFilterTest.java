@@ -320,9 +320,73 @@ public class LauncherCategoryFilterTest {
         assertFalse(engine.isSelected());
         assertEquals(View.VISIBLE, option.getVisibility());
         option.performClick();
+        // Choosing an engine keeps the new second row open and highlights the chosen option.
+        assertEquals(View.VISIBLE, option.getVisibility());
+        assertTrue(option.isSelected());
+        assertFalse(engine.isSelected());
+        // Clicking the Engine button again is what collapses the row and promotes the
+        // selected engine name onto the top-level button.
+        engine.performClick();
         assertEquals(View.GONE, option.getVisibility());
         assertTrue(engine.isSelected());
         assertTrue(engine.getText().toString().startsWith(option.getText().toString()));
+    }
+
+    @Test
+    public void engineFiltersOpenInASecondRowAndStayOpenUntilTheEngineButtonIsTappedAgain() {
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            LauncherActivity launcher = controller.get();
+            TextView engine = launcher.findViewById(R.id.filter_chip_engine);
+            TextView chipSys4 = launcher.findViewById(R.id.filter_chip_system4);
+            TextView chipSys35 = launcher.findViewById(R.id.filter_chip_system35);
+            TextView chipSys13 = launcher.findViewById(R.id.filter_chip_system13);
+            View secondRow = launcher.findViewById(R.id.engine_subfilter_scroll);
+            ListView listView = launcher.findViewById(R.id.list);
+
+            assertEquals(View.GONE, secondRow.getVisibility());
+            engine.performClick();
+            assertEquals(View.VISIBLE, secondRow.getVisibility());
+            assertEquals(launcher.findViewById(R.id.engine_subfilter_container), chipSys4.getParent());
+            assertEquals(launcher.findViewById(R.id.engine_subfilter_container), chipSys35.getParent());
+            assertEquals(launcher.findViewById(R.id.engine_subfilter_container), chipSys13.getParent());
+            assertFalse(engine.isSelected());
+
+            // Selecting an engine keeps the second row visible and highlights the selected chip.
+            chipSys4.performClick();
+            assertEquals(View.VISIBLE, secondRow.getVisibility());
+            assertTrue(chipSys4.isSelected());
+            assertFalse(chipSys35.isSelected());
+            assertFalse(engine.isSelected());
+            assertTrue(engine.getText().toString().startsWith(launcher.getString(R.string.launcher_filter_engine)));
+            assertEquals(81, collectGameIds(listView.getAdapter()).size());
+
+            // Another engine can be selected directly without reopening the row.
+            chipSys35.performClick();
+            assertEquals(View.VISIBLE, secondRow.getVisibility());
+            assertFalse(chipSys4.isSelected());
+            assertTrue(chipSys35.isSelected());
+            assertFalse(engine.isSelected());
+            assertEquals(53, collectGameIds(listView.getAdapter()).size());
+
+            // Only clicking Engine again collapses the row and promotes the engine name to the button.
+            engine.performClick();
+            assertEquals(View.GONE, secondRow.getVisibility());
+            assertTrue(engine.isSelected());
+            assertTrue(engine.getText().toString().startsWith(chipSys35.getText().toString()));
+
+            // Other filters do not collapse the row while it is expanded.
+            engine.performClick();
+            TextView all = launcher.findViewById(R.id.filter_chip_all);
+            all.performClick();
+            assertEquals(View.VISIBLE, secondRow.getVisibility());
+            assertTrue(all.isSelected());
+            assertFalse(engine.isSelected());
+            engine.performClick();
+            assertEquals(View.GONE, secondRow.getVisibility());
+            assertTrue(all.isSelected());
+            assertTrue(engine.getText().toString().startsWith(launcher.getString(R.string.launcher_filter_engine)));
+        }
     }
 
     private static List<String> collectGameIds(ListAdapter adapter) {

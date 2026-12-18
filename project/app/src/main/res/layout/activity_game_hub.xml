@@ -74,14 +74,17 @@
 
                         <TextView
                             android:id="@+id/hub_status"
-                            style="@style/Widget.Launcher.Chip"
-                            android:textSize="12sp" />
+                            style="@style/Widget.Launcher.Chip.Compact" />
 
                         <TextView
                             android:id="@+id/hub_translation_badge"
-                            style="@style/Widget.Launcher.Chip"
-                            android:layout_marginStart="6dp"
-                            android:textSize="12sp" />
+                            style="@style/Widget.Launcher.Chip.Compact"
+                            android:layout_marginStart="4dp" />
+
+                        <TextView
+                            android:id="@+id/hub_engine_badge"
+                            style="@style/Widget.Launcher.Chip.Compact"
+                            android:layout_marginStart="4dp" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
