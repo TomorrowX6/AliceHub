@@ -726,6 +726,18 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertNotIn("rowTitle: '字体设置'", card3)
 
 
+
+    def test_game_detail_text_encoding_label_value_order(self) -> None:
+        detail_src = (ETS_DIR / "pages/GameDetailPage.ets").read_text(encoding="utf-8")
+        start = detail_src.index("// Text encoding row")
+        end = detail_src.index("// Primary Play / Install CTA Button", start)
+        row = detail_src[start:end]
+        label = "Text('文字编码')"
+        value = "Button(this.shortEncodingLabel(this.gameSettings.encoding))"
+        self.assertIn(label, row)
+        self.assertIn(value, row)
+        self.assertLess(row.index(label), row.index(value))
+        self.assertNotIn("Text(this.shortEncodingLabel(this.gameSettings.encoding))", row)
 class OhosCiReleaseWebsiteTests(unittest.TestCase):
     def test_release_assets_and_notes_include_ohos_hap(self) -> None:
         ra = _load_module("release_assets", RELEASE_ASSETS_SCRIPT)
@@ -749,6 +761,7 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
                 "AliceHub-ios-unsigned": f"AliceHub-{tag}-ios-unsigned.ipa",
                 "AliceHub-ohos-unsigned": f"AliceHub-{tag}-ohos-unsigned.hap",
                 "AliceHub-macos-arm64": f"AliceHub-{tag}-macos-arm64.zip",
+                "AliceHub-macos-x86_64": f"AliceHub-{tag}-macos-x86_64.zip",
                 "AliceHub-switch": "AliceHub.nro",
                 "AliceHub-psvita": f"AliceHub-{tag}-psvita.vpk",
                 "AliceHub-steamdeck-x86_64": f"AliceHub-{tag}-steamdeck-x86_64.AppImage",

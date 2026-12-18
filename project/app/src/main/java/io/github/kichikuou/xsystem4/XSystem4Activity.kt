@@ -473,6 +473,8 @@ class XSystem4Activity : SDLActivity() {
     @Volatile
     private var ctrlSkipLatched: Boolean = false
     @Volatile
+    private var lastTouchCancelledUptimeMs: Long = 0L
+    @Volatile
     private var lastSyncedConfigSeq: Int = -1
     private var activeMessageBoxDialog: Dialog? = null
     private var activeInputDialog: Dialog? = null
@@ -1637,6 +1639,9 @@ class XSystem4Activity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.actionMasked == MotionEvent.ACTION_CANCEL) {
+            lastTouchCancelledUptimeMs = SystemClock.uptimeMillis()
+        }
         developerDebugHud?.observeTouch(ev)
         return super.dispatchTouchEvent(ev)
     }
@@ -3041,6 +3046,13 @@ class XSystem4Activity : SDLActivity() {
             GameCatalog.clearRunningGameRoot(this)
             GameModifierBridge.clearActiveUiScaleGameKey()
             syncLockMasksFromNativeForExit()
+            // Wake the per-game hub (main process) so its play button can switch to
+            // "Start Game" without polling; the :game process may finish tearing down
+            // after the hub Activity has already resumed.
+            try {
+                sendBroadcast(Intent(GameCatalog.ACTION_GAME_PROCESS_EXITED).setPackage(packageName))
+            } catch (_: Throwable) {
+            }
         }
         virtualGamepadView = null
         virtualCursorView = null
@@ -3074,7 +3086,11 @@ class XSystem4Activity : SDLActivity() {
                 return true
             }
             COMMAND_TOGGLE_CTRL_OVERLAY -> {
-                if (GameModifierBridge.isCtrlOverlayEnabled(this) &&
+                val lastCancel = lastTouchCancelledUptimeMs
+                val recentlyCancelled =
+                    lastCancel > 0L && (SystemClock.uptimeMillis() - lastCancel) in 0L until 250L
+                if (!recentlyCancelled &&
+                    GameModifierBridge.isCtrlOverlayEnabled(this) &&
                     GameModifierBridge.isCtrlEdgeToggleEnabled(this)
                 ) {
                     toggleCtrlOverlay()

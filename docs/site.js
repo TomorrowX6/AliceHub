@@ -8,6 +8,7 @@ const ASSET_SUFFIXES = {
   ios: '.ipa',
   harmonyos: '-ohos-unsigned.hap',
   macos: '-macos-arm64.zip',
+  macos_intel: '-macos-x86_64.zip',
   windows: '-windows-x86_64-setup.exe',
   switch: '-switch.zip',
   psvita: '-psvita.vpk',
@@ -125,7 +126,8 @@ const I18N = {
     'dl.ios': 'iOS 15+ · 自签侧载',
     'dl.harmonyos': 'HarmonyOS NEXT · 自签侧载',
     'dl.ohosGuide': '自签指南',
-    'dl.macos': 'macOS 13+ · Apple Silicon',
+    'dl.macos': 'macOS 13+ · M 系列 (arm64)',
+    'dl.macosIntel': 'macOS 13+ · Intel (x86_64)',
     'dl.windows': 'Windows 10 (19041+) / 11 · 安装版',
     'dl.mirror': '镜像',
     'dl.switch': 'Homebrew · 解压至 /switch/',
@@ -163,7 +165,8 @@ const I18N = {
     'dl.ios': 'iOS 15+ · Sideload IPA',
     'dl.harmonyos': 'HarmonyOS NEXT · Sideload HAP',
     'dl.ohosGuide': 'Sign Guide',
-    'dl.macos': 'macOS 13+ · Apple Silicon',
+    'dl.macos': 'macOS 13+ · Apple Silicon (arm64)',
+    'dl.macosIntel': 'macOS 13+ · Intel (x86_64)',
     'dl.windows': 'Windows 10 (19041+) / 11 · Installer',
     'dl.mirror': 'Mirror',
     'dl.switch': 'Homebrew · Extract to /switch/',
@@ -201,7 +204,8 @@ const I18N = {
     'dl.ios': 'iOS 15+ · 署名して導入',
     'dl.harmonyos': 'HarmonyOS NEXT · 署名して導入',
     'dl.ohosGuide': '導入ガイド',
-    'dl.macos': 'macOS 13+ · Apple Silicon',
+    'dl.macos': 'macOS 13+ · Apple Silicon (arm64)',
+    'dl.macosIntel': 'macOS 13+ · Intel (x86_64)',
     'dl.windows': 'Windows 10 (19041+) / 11 · インストーラー',
     'dl.mirror': 'ミラー',
     'dl.switch': 'Homebrew · /switch/ へ展開',
@@ -328,10 +332,21 @@ function initThreeWall() {
   const HALF_WIDTH = LOOP_WIDTH * 0.5;
   const ROW_SPEEDS = [-0.46, 0.38, -0.42, 0.45, -0.36];
 
+  let reducedRenderRaf = 0;
+  function renderOnce() {
+    if (!REDUCED_MOTION || reducedRenderRaf) return;
+    reducedRenderRaf = requestAnimationFrame(() => {
+      reducedRenderRaf = 0;
+      renderer.render(scene, camera);
+    });
+  }
+
   const textures = new Map();
   function getTexture(slug) {
     if (!textures.has(slug)) {
-      const tex = texLoader.load(`assets/games/${slug}.webp`);
+      const tex = texLoader.load(`assets/games/${slug}.webp`, () => {
+        if (REDUCED_MOTION) renderOnce();
+      });
       tex.colorSpace = THREE.NoColorSpace;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.generateMipmaps = true;
@@ -494,11 +509,13 @@ function initThreeWall() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
+    camera.position.z = w < 720 ? 15.2 : 12.8;
     camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     pMat.uniforms.uPixelRatio.value = dpr;
+    if (REDUCED_MOTION) renderOnce();
   }, { passive: true });
 
   let lastTime = performance.now();

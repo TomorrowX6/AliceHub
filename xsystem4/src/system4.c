@@ -37,7 +37,9 @@
 #if !defined(ALICEHUB_IOS) && !defined(ALICEHUB_OHOS)
 #ifdef ALICEHUB_MACOS
 #include <sys/ucontext.h>
+#if defined(__aarch64__)
 #include <mach/arm/thread_status.h>
+#endif
 #else
 #include <ucontext.h>
 #endif
@@ -1434,6 +1436,16 @@ static void write_crash_report(const char *kind, const char *msg, int sig,
 				cbuf_put_hex(crash_report_buf, cap, &off, arm_thread_state64_get_fp(uc->uc_mcontext->__ss), 16);
 				cbuf_puts(crash_report_buf, cap, &off, "\n");
 			}
+#elif defined(ALICEHUB_MACOS) && defined(__x86_64__)
+			if (uc->uc_mcontext) {
+				cbuf_puts(crash_report_buf, cap, &off, "Registers   : RIP=0x");
+				cbuf_put_hex(crash_report_buf, cap, &off, (uint64_t)uc->uc_mcontext->__ss.__rip, 16);
+				cbuf_puts(crash_report_buf, cap, &off, " RSP=0x");
+				cbuf_put_hex(crash_report_buf, cap, &off, (uint64_t)uc->uc_mcontext->__ss.__rsp, 16);
+				cbuf_puts(crash_report_buf, cap, &off, " RBP=0x");
+				cbuf_put_hex(crash_report_buf, cap, &off, (uint64_t)uc->uc_mcontext->__ss.__rbp, 16);
+				cbuf_puts(crash_report_buf, cap, &off, "\n");
+			}
 #elif defined(__aarch64__)
 			cbuf_puts(crash_report_buf, cap, &off, "Registers   : PC=0x");
 			cbuf_put_hex(crash_report_buf, cap, &off, (uint64_t)uc->uc_mcontext.pc, 16);
@@ -2112,7 +2124,7 @@ int main(int argc, char *argv[])
 	// NOTE: some command line options are handled here so that they
 	//       will override settings from .xsys4rc files
 	if (font_mincho) {
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS)
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS) || defined(ALICEHUB_VITA)
 		free(config.font_paths[FONT_MINCHO]);
 		config.font_paths[FONT_MINCHO] = xstrdup(font_mincho);
 #else
@@ -2120,7 +2132,7 @@ int main(int argc, char *argv[])
 #endif
 	}
 	if (font_gothic) {
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS)
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS) || defined(ALICEHUB_VITA)
 		free(config.font_paths[FONT_GOTHIC]);
 		config.font_paths[FONT_GOTHIC] = xstrdup(font_gothic);
 #else
@@ -2128,7 +2140,7 @@ int main(int argc, char *argv[])
 #endif
 	}
 	if (font_fnl) {
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS)
+#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_OHOS) || defined(ALICEHUB_VITA)
 		free(config.fnl_path);
 		config.fnl_path = xstrdup(font_fnl);
 #else

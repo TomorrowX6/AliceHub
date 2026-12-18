@@ -26,8 +26,21 @@ class AdapterChecks(unittest.TestCase):
         before=snapshot();subprocess.run([sys.executable,str(root/'macos/Scripts/port-pages.py')],check=True)
         self.assertEqual(before,snapshot())
     def test_packaging_accepts_only_system_dependencies(self):
-        for path in ['/opt/homebrew/lib/libarchive.dylib','@rpath/libarchive.dylib']:
+        for path in ['/opt/homebrew/lib/libarchive.dylib','@rpath/libarchive.dylib','/usr/lib/libhvf.dylib']:
             with patch.object(deps.subprocess,'check_output',return_value='binary:\n\t'+path+' (compatibility version 1)\n'):
                 with self.assertRaises(ValueError):deps.check('binary')
         with patch.object(deps.subprocess,'check_output',return_value='binary:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1)\n'):deps.check('binary')
+    def test_game_detail_encoding_row_label_value_order(self):
+        for rel in ('ios/App/GameDetailView.swift','macos/Shared/GameDetailView.swift'):
+            src=(root/rel).read_text(encoding='utf-8')
+            start=src.index('private func textEncodingPicker')
+            end=src.index('private func upscalingActionRow',start)
+            body=src[start:end]
+            label='Label("文字编码", systemImage: "globe")'
+            value='Text(localized(library.textEncoding(for: game).labelKey))'
+            self.assertIn(label,body,rel)
+            self.assertIn(value,body,rel)
+            self.assertLess(body.index(label),body.index(value),rel)
+            self.assertNotIn('Label(localized(library.textEncoding(for: game).labelKey), systemImage: "globe")',body,rel)
+
 if __name__=='__main__':unittest.main()
