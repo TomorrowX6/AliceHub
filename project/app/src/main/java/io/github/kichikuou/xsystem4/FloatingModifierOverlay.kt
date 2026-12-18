@@ -1150,8 +1150,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
     }
 
     private fun toggleKeepScreenOn() {
-        val next = !GameScreenOn.isEnabled(activity)
-        val saved = DeveloperConfig.update(activity) { it.copy(keepScreenOn = next) }
+        val saved = DeveloperConfig.update(activity) { current -> current.copy(keepScreenOn = !current.keepScreenOn) }
         (activity as? XSystem4Activity)?.let { GameScreenOn.apply(it.window, saved.keepScreenOn) }
         Toast.makeText(
             activity,

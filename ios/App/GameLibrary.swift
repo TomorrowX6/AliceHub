@@ -2130,8 +2130,10 @@ final class GameLibrary: ObservableObject {
                         unsetenv(HubAudioMixerStore.envKey)
                     }
 #if os(iOS)
-                    let previousIdleTimerDisabled = HubScreenAwake.beginGame()
-                    defer { HubScreenAwake.restore(previousIdleTimerDisabled) }
+                    setenv("SDL_VIDEO_ALLOW_SCREENSAVER", HubScreenAwake.isEnabled ? "0" : "1", 1)
+                    defer { unsetenv("SDL_VIDEO_ALLOW_SCREENSAVER") }
+                    let previousIdleTimerDisabled = MainActor.assumeIsolated { HubScreenAwake.beginGame() }
+                    defer { MainActor.assumeIsolated { HubScreenAwake.restore(previousIdleTimerDisabled) } }
 #endif
                     SDL_SetMainReady()
                     alicehub_ios_begin_game()

@@ -9,6 +9,7 @@ import {
   clonePerGameSettings,
   EngineLaunchBundle,
   GamepadLayoutConfig,
+  GlobalSettings,
   PerGameSettings,
   UpscalerMode
 } from '../model/Types';
@@ -328,7 +329,7 @@ struct GamePage {
 
   private updateKeepScreenOn(enabled: boolean): void {
     this.keepScreenOn = enabled;
-    const settings = SettingsService.getInstance().getGlobalSettings();
+    const settings: GlobalSettings = SettingsService.getInstance().getGlobalSettings();
     settings.keepScreenOn = enabled;
     SettingsService.getInstance().saveGlobalSettings(settings);
     this.applyKeepScreenOn(enabled);
@@ -645,6 +646,7 @@ struct GamePage {
         envCopy['ALICEHUB_UPSCALER_VIBRANCE'] = this.upscalerVibrance.toString();
         envCopy['ALICEHUB_UPSCALER_GAMMA'] = this.upscalerGamma.toString();
       }
+      envCopy['SDL_VIDEO_ALLOW_SCREENSAVER'] = this.keepScreenOn ? '0' : '1';
       return {
         engine: this.engine,
         args: this.parsedArgs,
@@ -660,12 +662,15 @@ struct GamePage {
     this.engine = bundle.engine;
     this.saveDir = bundle.saveDir;
 
-    if (this.hasExplicitEnv && bundle.launchConfig.env !== undefined) {
+    const env: Record<string, string> = bundle.launchConfig.env !== undefined ? bundle.launchConfig.env : {};
+    if (this.hasExplicitEnv) {
       const keys: string[] = Object.keys(this.parsedEnv);
       for (let i = 0; i < keys.length; i++) {
-        bundle.launchConfig.env[keys[i]] = this.parsedEnv[keys[i]];
+        env[keys[i]] = this.parsedEnv[keys[i]];
       }
     }
+    env['SDL_VIDEO_ALLOW_SCREENSAVER'] = this.keepScreenOn ? '0' : '1';
+    bundle.launchConfig.env = env;
     return bundle.launchConfig;
   }
 

@@ -1,6 +1,7 @@
 import Foundation
 
 #if os(iOS)
+import Darwin
 import UIKit
 
 /// Keeps the screen awake while a game is running.
@@ -18,18 +19,27 @@ enum HubScreenAwake {
     }
 
     /// Applies the setting to the game session and returns the previous value to restore.
+    @MainActor
     static func beginGame() -> Bool {
         let previous = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = isEnabled
         return previous
     }
 
+    @MainActor
     static func restore(_ previous: Bool) {
         UIApplication.shared.isIdleTimerDisabled = previous
     }
 
     /// Applies a live change made from the in-game modifier menu.
+    @MainActor
     static func applyEnabled(_ enabled: Bool) {
+        setenv("SDL_VIDEO_ALLOW_SCREENSAVER", enabled ? "0" : "1", 1)
+        if enabled {
+            SDL_DisableScreenSaver()
+        } else {
+            SDL_EnableScreenSaver()
+        }
         UIApplication.shared.isIdleTimerDisabled = enabled
     }
 }

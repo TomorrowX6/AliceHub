@@ -195,9 +195,8 @@ class SettingsActivity : ThemedActivity() {
             trackDialog(targetFpsPicker(this) { bindTargetFps(it.targetFps) }.show())
         }
         findViewById<View>(R.id.row_settings_keep_screen_on).setOnClickListener {
-            val next = !DeveloperConfig.load(this).keepScreenOn
-            DeveloperConfig.update(this) { current -> current.copy(keepScreenOn = next) }
-            findViewById<Switch>(R.id.switch_settings_keep_screen_on).isChecked = next
+            val saved = DeveloperConfig.update(this) { current -> current.copy(keepScreenOn = !current.keepScreenOn) }
+            findViewById<Switch>(R.id.switch_settings_keep_screen_on).isChecked = saved.keepScreenOn
         }
         findViewById<View>(R.id.row_settings_gamepad).setOnClickListener {
             startActivity(Intent(this, GamepadSettingsActivity::class.java))

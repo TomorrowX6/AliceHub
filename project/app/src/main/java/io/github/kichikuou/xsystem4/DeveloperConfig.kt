@@ -75,6 +75,7 @@ object DeveloperConfig {
             if (glesShaderCacheEnabled && shaderCacheDir != null) {
                 env["ALICEHUB_SHADER_CACHE_DIR"] = shaderCacheDir.absolutePath
             }
+            env["SDL_VIDEO_ALLOW_SCREENSAVER"] = if (keepScreenOn) "0" else "1"
             return env
         }
 
