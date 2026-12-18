@@ -112,17 +112,42 @@ public sealed record TranslationSettings
     public GameTranslation ForGame(string instanceId) =>
         Games.TryGetValue(instanceId, out var game) ? game : new();
 
+    /// <summary>Default translation target derived from the app's current language (auto resolves via the current UI culture).</summary>
+    public static string DefaultTargetForLanguage(string? languageSetting) =>
+        Strings.ResolveLanguage(languageSetting) switch
+        {
+            "zh" => "简体中文",
+            "ja" => "日本語",
+            _ => "English",
+        };
+
     private static string SettingsPath(string root) => Path.Combine(root, "translation.json");
     public static TranslationSettings Load(string root)
     {
+        string fallbackTarget = DefaultTargetForLanguage(AppSettings.Load(root).Language);
         try
         {
-            var settings = JsonSerializer.Deserialize<TranslationSettings>(File.ReadAllText(SettingsPath(root)));
-            return settings is { Games: not null } ? settings.Normalize() : new();
+            string path = SettingsPath(root);
+            if (!File.Exists(path))
+                return new TranslationSettings { Target = fallbackTarget };
+            string json = File.ReadAllText(path);
+            var settings = JsonSerializer.Deserialize<TranslationSettings>(json);
+            if (settings is not { Games: not null })
+                return new TranslationSettings { Target = fallbackTarget };
+            bool hasTarget = false;
+            using (JsonDocument document = JsonDocument.Parse(json))
+            {
+                hasTarget = document.RootElement.TryGetProperty(nameof(TranslationSettings.Target), out JsonElement target) &&
+                    target.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(target.GetString());
+            }
+            if (!hasTarget)
+                settings = settings with { Target = fallbackTarget };
+            return settings.Normalize();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            return new();
+            return new TranslationSettings { Target = fallbackTarget };
         }
     }
 

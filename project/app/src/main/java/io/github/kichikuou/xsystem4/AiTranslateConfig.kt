@@ -144,6 +144,21 @@ object AiTranslateConfig {
         )
     )
 
+    /**
+     * Default translation target derived from the app's current effective language setting:
+     * follow system -> zh / en / ja, then use the matching target-language name.
+     */
+    fun defaultTargetLanguage(context: Context): String {
+        val locale = AppSettings.resolveLocale(context)
+        return when (locale.language.lowercase(Locale.ROOT)) {
+            "zh" -> if (locale.country.uppercase(Locale.ROOT) in setOf("TW", "HK", "MO") ||
+                locale.script.equals("Hant", ignoreCase = true)) "繁體中文" else "简体中文"
+            "ja" -> "日本語"
+            "en" -> "English"
+            else -> "简体中文"
+        }
+    }
+
     val TARGET_LANGUAGE_OPTIONS: List<String> = listOf(
         "简体中文",
         "繁體中文",
@@ -335,11 +350,12 @@ object AiTranslateConfig {
 
     fun load(context: Context): GlobalConfig = synchronized(fileLock) {
         val file = configFile(context)
-        if (!file.isFile) return GlobalConfig()
+        val fallbackTargetLanguage = defaultTargetLanguage(context)
+        if (!file.isFile) return GlobalConfig(targetLanguage = fallbackTargetLanguage)
         return try {
-            fromJson(JSONObject(file.readText(Charsets.UTF_8)))
+            fromJson(JSONObject(file.readText(Charsets.UTF_8)), fallbackTargetLanguage)
         } catch (_: Throwable) {
-            GlobalConfig()
+            GlobalConfig(targetLanguage = fallbackTargetLanguage)
         }
     }
 
@@ -387,7 +403,7 @@ object AiTranslateConfig {
             apiBaseUrl = config.apiBaseUrl.trim(),
             apiKey = config.apiKey.trim(),
             model = config.model.trim(),
-            targetLanguage = config.targetLanguage.trim().ifEmpty { DEFAULT_TARGET_LANG },
+            targetLanguage = config.targetLanguage.trim().ifEmpty { defaultTargetLanguage(context) },
             contextTurns = config.contextTurns.coerceIn(MIN_CONTEXT_TURNS, MAX_CONTEXT_TURNS),
             prefetchCount = config.prefetchCount.coerceIn(MIN_PREFETCH_COUNT, MAX_PREFETCH_COUNT),
             timeoutSeconds = config.timeoutSeconds.coerceIn(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS),
@@ -484,7 +500,9 @@ object AiTranslateConfig {
         return root
     }
 
-    fun fromJson(root: JSONObject): GlobalConfig {
+    fun fromJson(root: JSONObject): GlobalConfig = fromJson(root, DEFAULT_TARGET_LANG)
+
+    fun fromJson(root: JSONObject, fallbackTargetLanguage: String): GlobalConfig {
         val games = LinkedHashMap<String, GameSettings>()
         val gamesObj = root.optJSONObject("games")
         if (gamesObj != null) {
@@ -508,7 +526,7 @@ object AiTranslateConfig {
             apiBaseUrl = root.optString("apiBaseUrl", DEFAULT_BASE_URL),
             apiKey = root.optString("apiKey", ""),
             model = root.optString("model", DEFAULT_MODEL),
-            targetLanguage = root.optString("targetLanguage", DEFAULT_TARGET_LANG).ifBlank { DEFAULT_TARGET_LANG },
+            targetLanguage = root.optString("targetLanguage", fallbackTargetLanguage).ifBlank { fallbackTargetLanguage },
             contextTurns = root.optInt("contextTurns", DEFAULT_CONTEXT_TURNS)
                 .coerceIn(MIN_CONTEXT_TURNS, MAX_CONTEXT_TURNS),
             timeoutSeconds = root.optInt("timeoutSeconds", DEFAULT_TIMEOUT_SECONDS)

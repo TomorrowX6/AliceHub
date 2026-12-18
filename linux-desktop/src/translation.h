@@ -29,6 +29,7 @@
 #include <utility>
 
 class SecretStore;
+class AppSettings;
 
 struct TranslationGameConfig { int mode = 0; QString source = "auto", target, glossary, instructions; };   // mode: 0 off, 1 subtitles, 2 in-game
 
@@ -163,7 +164,7 @@ class TranslationManager : public QObject
     Q_PROPERTY(QVariantList providerPresets READ providerPresets CONSTANT)
     Q_PROPERTY(QVariantList subtitles READ subtitles NOTIFY subtitlesChanged)   // [{instanceId,title,source,text,paused}]
 public:
-    explicit TranslationManager(SecretStore *secrets, QObject *parent = nullptr);
+    explicit TranslationManager(SecretStore *secrets, AppSettings *appSettings = nullptr, QObject *parent = nullptr);
     ~TranslationManager() override;
     QString endpoint() const { return m_endpoint; }
     QString model() const { return m_model; }
@@ -268,6 +269,7 @@ private:
     void storeCacheEntry(const QString &key, const QString &text, const QString &legacyFileToRemove = {});
     void onCacheScanCompleted(quint64 gen, const QList<QPair<QString, QString>> &loaded);
     friend class TranslationSession;
+    AppSettings *m_appSettings = nullptr;
     SecretStore *m_secrets;
     QNetworkAccessManager m_net;
     QString m_endpoint = "https://api.deepseek.com/v1", m_model = "deepseek-flash", m_target = QStringLiteral("简体中文"), m_testResult;

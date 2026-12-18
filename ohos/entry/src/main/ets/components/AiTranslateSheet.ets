@@ -130,7 +130,14 @@ export struct AiTranslateSheet {
 
   aboutToAppear(): void {
     SettingsService.getInstance().ensureInit();
-    this.draft = SettingsService.getInstance().getGlobalSettings();
+    const loaded: GlobalSettings = SettingsService.getInstance().getGlobalSettings();
+    if (loaded.aiTargetLanguage.trim().length === 0) {
+      const next: GlobalSettings = cloneGlobalSettings(loaded);
+      next.aiTargetLanguage = AiTranslateService.getInstance().effectiveTargetLanguage(next);
+      this.draft = next;
+    } else {
+      this.draft = loaded;
+    }
   }
 
   private resolvedAccent(): string {
@@ -442,6 +449,34 @@ export struct AiTranslateSheet {
                 .onChange((val: string) => {
                   const next: GlobalSettings = cloneGlobalSettings(this.draft);
                   next.aiModel = val;
+                  this.draft = next;
+                })
+            }
+            .width('100%')
+
+            // Target language input; blank on disk falls back to the app language.
+            Column({ space: 5 }) {
+              Text('目标语言')
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.textSecondary)
+                .width('100%')
+
+              TextInput({
+                placeholder: '例如：简体中文 / English / 日本語',
+                text: this.draft.aiTargetLanguage
+              })
+                .width('100%')
+                .height(42)
+                .fontSize(14)
+                .fontColor(this.palette.textPrimary)
+                .placeholderColor(this.palette.textMuted)
+                .backgroundColor(this.palette.surfaceVariant)
+                .borderRadius(12)
+                .padding({ left: 12, right: 12 })
+                .onChange((val: string) => {
+                  const next: GlobalSettings = cloneGlobalSettings(this.draft);
+                  next.aiTargetLanguage = val;
                   this.draft = next;
                 })
             }

@@ -3,6 +3,7 @@ package io.github.kichikuou.xsystem4
 import android.app.AlertDialog
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.MenuItem
@@ -366,7 +367,7 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         apiBaseUrl = inputBaseUrl.text?.toString()?.trim().orEmpty(),
         apiKey = inputApiKey.text?.toString()?.trim().orEmpty(),
         model = inputModel.text?.toString()?.trim().orEmpty(),
-        targetLanguage = selectedTargetLang.trim().ifEmpty { AiTranslateConfig.DEFAULT_TARGET_LANG },
+        targetLanguage = selectedTargetLang.trim().ifEmpty { AiTranslateConfig.defaultTargetLanguage(this) },
         sourceLanguage = selectedSourceLang.trim().ifEmpty { AiTranslateConfig.SOURCE_AUTO },
         contextTurns = (AiTranslateConfig.MIN_CONTEXT_TURNS + seekContextTurns.progress)
             .coerceIn(AiTranslateConfig.MIN_CONTEXT_TURNS, AiTranslateConfig.MAX_CONTEXT_TURNS),
@@ -653,17 +654,48 @@ class AiTranslateSettingsActivity : ThemedActivity(), GameAccentHost {
         )
     }
 
-    private fun showTargetLanguagePicker() {
-        val options = AiTranslateConfig.TARGET_LANGUAGE_OPTIONS.toTypedArray()
-        val checked = options.indexOf(selectedTargetLang).coerceAtLeast(0)
+    private fun applySelectedTargetLanguage(value: String) {
+        selectedTargetLang = value.trim().ifEmpty { AiTranslateConfig.defaultTargetLanguage(this) }
+        btnTargetLang.text = selectedTargetLang
+        refreshHeaderSummary()
+    }
+
+    private fun showTargetLanguageInputDialog() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            setText(selectedTargetLang)
+            setSelection(text.length)
+            hint = getString(
+                R.string.ai_translate_target_lang_hint,
+                AiTranslateConfig.defaultTargetLanguage(this@AiTranslateSettingsActivity)
+            )
+        }
         showTrackedDialog(
             AlertDialog.Builder(this)
                 .setTitle(R.string.ai_translate_target_lang)
-                .setSingleChoiceItems(options, checked) { dialog, which ->
-                    selectedTargetLang = options[which]
-                    btnTargetLang.text = selectedTargetLang
+                .setView(UiKit.dialogContent(this, input))
+                .setPositiveButton(R.string.ok) { _, _ ->
+                    applySelectedTargetLanguage(input.text?.toString().orEmpty())
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
+    }
+
+    private fun showTargetLanguagePicker() {
+        val options = AiTranslateConfig.TARGET_LANGUAGE_OPTIONS
+        val labels = options + getString(R.string.ai_translate_target_lang_custom)
+        val checked = options.indexOf(selectedTargetLang)
+        showTrackedDialog(
+            AlertDialog.Builder(this)
+                .setTitle(R.string.ai_translate_target_lang)
+                .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
                     dialog.dismiss()
-                    refreshHeaderSummary()
+                    if (which == options.size) {
+                        showTargetLanguageInputDialog()
+                    } else {
+                        applySelectedTargetLanguage(options[which])
+                    }
                 }
                 .setNegativeButton(R.string.cancel, null)
         )

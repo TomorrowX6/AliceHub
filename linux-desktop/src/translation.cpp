@@ -1,5 +1,6 @@
 #include "translation.h"
 #include "paths.h"
+#include "appsettings.h"
 #include "runtimecontrol.h"
 #include "secretstore.h"
 #include <QCryptographicHash>
@@ -618,9 +619,18 @@ struct StreamReplyState {
 }
 
 // ------------------------------------------------------------------ TranslationManager
-TranslationManager::TranslationManager(SecretStore *secrets, QObject *parent)
+static QString defaultTranslationTarget(const QString &language)
+{
+    if (language == QLatin1String("zh")) return QStringLiteral("简体中文");
+    if (language == QLatin1String("ja")) return QStringLiteral("日本語");
+    return QStringLiteral("English");
+}
+
+TranslationManager::TranslationManager(SecretStore *secrets, AppSettings *appSettings, QObject *parent)
     : QObject(parent), m_secrets(secrets), m_memCache(kMaxMemCacheEntries), m_games(new QJsonObject)
 {
+    m_appSettings = appSettings;
+    if (m_appSettings != nullptr) m_target = defaultTranslationTarget(m_appSettings->effectiveLanguage());
     load();
     m_cacheWorker = std::make_unique<CacheWorker>(cacheRoot(), this);
 }
@@ -661,9 +671,11 @@ void TranslationManager::load()
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     // Windows TranslationSettings (System.Text.Json default PascalCase names).
+    const QString fallbackTarget = m_target;
     m_endpoint = o.value("Endpoint").toString(m_endpoint);
     m_model = o.value("Model").toString(m_model);
-    m_target = o.value("Target").toString(m_target);
+    m_target = o.value("Target").toString(fallbackTarget).trimmed();
+    if (m_target.isEmpty()) m_target = fallbackTarget;
     m_timeout = std::clamp(o.value("TimeoutSeconds").toInt(m_timeout), 5, 60);
     m_context = std::clamp(o.value("ContextTurns").toInt(m_context), 0, 10);
     m_temperature = std::round(std::clamp(o.value("Temperature").toDouble(m_temperature), 0.0, 1.0) * 100.0) / 100.0;

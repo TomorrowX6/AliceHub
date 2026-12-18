@@ -66,6 +66,7 @@ interface RawGlobalSettings {
   aiApiKey?: string;
   aiModel?: string;
   aiPrompt?: string;
+  aiTargetLanguage?: string;
   aiPrefetch?: boolean;
   downloadConcurrency?: number;
 }
@@ -354,6 +355,7 @@ export class SettingsService {
         aiApiKey: parsed.aiApiKey !== undefined ? parsed.aiApiKey : '',
         aiModel: parsed.aiModel !== undefined ? parsed.aiModel : defaults.aiModel,
         aiPrompt: parsed.aiPrompt !== undefined ? parsed.aiPrompt : '',
+        aiTargetLanguage: parsed.aiTargetLanguage !== undefined ? parsed.aiTargetLanguage : defaults.aiTargetLanguage,
         aiPrefetch: parsed.aiPrefetch !== undefined ? parsed.aiPrefetch : defaults.aiPrefetch,
         downloadConcurrency: clampNumber(parsed.downloadConcurrency, 1, 16, defaults.downloadConcurrency)
       };
