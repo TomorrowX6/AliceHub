@@ -34,7 +34,7 @@
 
 ### 可选：核对下载完整性
 
-下载 `SHA256SUMS.txt`，在下载目录执行 `shasum -a 256 AliceHub-macOS-arm64.zip`，与同名条目比较。若应用包、源码包、`BUILD-INFO.txt` 和校验文件均已下载，可运行 `shasum -a 256 -c SHA256SUMS.txt`。安装应用本身不需要下载源码包。
+下载 `SHA256SUMS.txt`，在下载目录执行 `shasum -a 256 AliceHub-macOS-<arch>.zip`（或对应 Release 文件名），与同名条目比较。若应用包、源码包、`BUILD-INFO.txt` 和校验文件均已下载，可运行 `shasum -a 256 -c SHA256SUMS.txt`。安装应用本身不需要下载源码包。
 
 ## 功能与操作
 
@@ -143,7 +143,7 @@ bash macos/package-release.sh
 在贡献者 fork 的 Releases 页面选择 Draft a new release：
 
 1. 创建唯一的实验版 tag，并指向已验证的源码提交。
-2. 标题标明 macOS / arm64 / Experimental；勾选 pre-release，不设置为正式最新版。
+2. 标题标明 macOS / arm64 & x86_64 / Experimental；勾选 pre-release，不设置为正式最新版。
 3. 上传上述四个文件，说明本次构建是否重建引擎、是否复用第三方依赖、已完成与未完成的测试。
 4. 发布后核对附件名称、下载链接和源码 tag，再将链接补充到 PR。
 

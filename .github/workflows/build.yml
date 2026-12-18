@@ -588,6 +588,11 @@ jobs:
           codesign --verify --deep --strict "$APP"
           for binary in AliceHub system3 xsystem35 xsystem4; do
             lipo "$APP/Contents/MacOS/$binary" -verify_arch arm64
+            ARCHS_OUT=$(lipo -archs "$APP/Contents/MacOS/$binary")
+            if [ "$ARCHS_OUT" != "arm64" ]; then
+              echo "::error::Expected single arm64 slice in ${binary}, got: ${ARCHS_OUT}"
+              exit 1
+            fi
             python3 macos/Scripts/check-system-libraries.py "$APP/Contents/MacOS/$binary"
             BAD_DEPS=$(otool -L "$APP/Contents/MacOS/$binary" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/System/Library/|/usr/lib/|@executable_path/|@loader_path/|@rpath/)' || true)
             if [ -n "$BAD_DEPS" ]; then
@@ -596,6 +601,8 @@ jobs:
               exit 1
             fi
           done
+          "$APP/Contents/MacOS/xsystem4" --version
+          "$APP/Contents/MacOS/system3" -version
 
       - name: Run macOS native tests
         run: |

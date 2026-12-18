@@ -129,7 +129,7 @@ ExternalProject_Add(freetype
   URL https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-15-0
   URL_HASH SHA256=87c7f1f8699b91e89f773f7dcfa505b044e1dae67f62a55d4e29c3afdcac4fb8
   LIST_SEPARATOR | CMAKE_ARGS ${common} -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
-    -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON)
+    -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HVF=ON)
 # macOS ships Bison 2.3; the engine grammar requires modern Bison.
 ExternalProject_Add(bison
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
