@@ -473,6 +473,8 @@ class XSystem4Activity : SDLActivity() {
     @Volatile
     private var ctrlSkipLatched: Boolean = false
     @Volatile
+    private var lastTouchCancelledUptimeMs: Long = 0L
+    @Volatile
     private var lastSyncedConfigSeq: Int = -1
     private var activeMessageBoxDialog: Dialog? = null
     private var activeInputDialog: Dialog? = null
@@ -778,6 +780,11 @@ class XSystem4Activity : SDLActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
+    override fun applyKeepScreenOnCommand(enabled: Boolean) {
+        val win = window ?: return
+        GameScreenOn.applyFromSettings(this, win)
+    }
+
     override fun createSDLSurface(context: Context): SDLSurface = SDLSurface(context, targetFps)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -841,7 +848,7 @@ class XSystem4Activity : SDLActivity() {
         super.onCreate(savedInstanceState)
         // Apply immersive fullscreen directly without blocking UI thread on SDL wait(500)
         applyImmersiveFullscreen()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        GameScreenOn.apply(window, launchConfig.keepScreenOn)
         val devCfg = launchConfig
         if (devCfg.resumeTraceEnabled || devCfg.fullLogEnabled) {
             val appCtx = applicationContext
@@ -964,33 +971,33 @@ class XSystem4Activity : SDLActivity() {
         )
 
     fun currentAiTranslateEffectiveConfig(): AiTranslateConfig.EffectiveConfig =
-        AiTranslateConfig.load(this).effectiveForGame(currentAiTranslateGameKey())
+        AiTranslateConfig.load(this).effectiveForGame(this, currentAiTranslateGameKey())
 
     fun toggleAiTranslateEnabled(): AiTranslateConfig.EffectiveConfig {
         val key = currentAiTranslateGameKey()
-        val cur = AiTranslateConfig.load(this).effectiveForGame(key)
+        val cur = AiTranslateConfig.load(this).effectiveForGame(this, key)
         val updated = AiTranslateConfig.updateEnabledForGame(this, key, !cur.enabled)
         ensureAiTranslatorAttached()
         aiTranslatorOverlay?.reloadConfigAndSync()
-        return updated.effectiveForGame(key)
+        return updated.effectiveForGame(this, key)
     }
 
     fun toggleAiOverlayTransparent(): AiTranslateConfig.EffectiveConfig {
         val key = currentAiTranslateGameKey()
-        val cur = AiTranslateConfig.load(this).effectiveForGame(key)
+        val cur = AiTranslateConfig.load(this).effectiveForGame(this, key)
         val updated = AiTranslateConfig.updateOverlayTransparent(this, !cur.overlayTransparent)
         ensureAiTranslatorAttached()
         aiTranslatorOverlay?.reloadConfigAndSync()
-        return updated.effectiveForGame(key)
+        return updated.effectiveForGame(this, key)
     }
 
     fun toggleAiOverlayLocked(): AiTranslateConfig.EffectiveConfig {
         val key = currentAiTranslateGameKey()
-        val cur = AiTranslateConfig.load(this).effectiveForGame(key)
+        val cur = AiTranslateConfig.load(this).effectiveForGame(this, key)
         val updated = AiTranslateConfig.updateOverlayLocked(this, !cur.overlayLocked)
         ensureAiTranslatorAttached()
         aiTranslatorOverlay?.reloadConfigAndSync()
-        return updated.effectiveForGame(key)
+        return updated.effectiveForGame(this, key)
     }
 
     fun currentGameAccentColor(): Int {
@@ -1637,6 +1644,9 @@ class XSystem4Activity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.actionMasked == MotionEvent.ACTION_CANCEL) {
+            lastTouchCancelledUptimeMs = SystemClock.uptimeMillis()
+        }
         developerDebugHud?.observeTouch(ev)
         return super.dispatchTouchEvent(ev)
     }
@@ -2167,6 +2177,21 @@ class XSystem4Activity : SDLActivity() {
     override fun onResume() {
         traceEditorReturn("onResume.begin")
         super.onResume()
+        // Re-read the cross-process setting every time so a change made in the hub or the
+        // in-game menu takes effect immediately when returning to the game.
+        try {
+            val enabled = GameScreenOn.isEnabled(this)
+            GameScreenOn.apply(window, enabled)
+            // On recent Android releases the first onResume can run before the window is
+            // focused. Re-apply after it is attached so the setting is honored from launch,
+            // not only after the user toggles it or unlocks the screen.
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    GameScreenOn.apply(window, enabled)
+                }
+            }
+        } catch (_: Throwable) {
+        }
         isActivityResumed = true
         developerDebugHud?.onResume()
         aiTranslatorOverlay?.onActivityResume()
@@ -2272,8 +2297,17 @@ class XSystem4Activity : SDLActivity() {
             return
         }
         if (!isFinishing && !isDestroyed) {
+            // Re-apply after focus is granted (including after unlocking the screen), and
+            // once more after the focus pass has rebuilt the window/frame-rate attributes.
+            val enabled = GameScreenOn.isEnabled(this)
+            GameScreenOn.apply(window, enabled)
             restoreWindowAndFrameRate(reapplyStyle = true)
-            window.decorView.post { restoreWindowAndFrameRate(reapplyStyle = false) }
+            window.decorView.post {
+                restoreWindowAndFrameRate(reapplyStyle = false)
+                if (!isFinishing && !isDestroyed) {
+                    GameScreenOn.apply(window, enabled)
+                }
+            }
         }
     }
 
@@ -2797,7 +2831,7 @@ class XSystem4Activity : SDLActivity() {
         applyUpscalingEnvInternal(launchedUpscaling, SDLActivity::nativeSetenv)
         val crashLogPath = java.io.File(getExternalFilesDir(null) ?: filesDir, "crash.log").absolutePath
         SDLActivity.nativeSetenv("XSYSTEM4_CRASH_LOG_PATH", crashLogPath)
-        val aiLaunchCfg = AiTranslateConfig.load(this).effectiveForGame(currentAiTranslateGameKey())
+        val aiLaunchCfg = AiTranslateConfig.load(this).effectiveForGame(this, currentAiTranslateGameKey())
         if (aiLaunchCfg.enabled && aiLaunchCfg.isInjectMode) {
             SDLActivity.nativeSetenv("XSYSTEM4_AI_INJECT_FONTS", "1")
         }
@@ -3041,6 +3075,13 @@ class XSystem4Activity : SDLActivity() {
             GameCatalog.clearRunningGameRoot(this)
             GameModifierBridge.clearActiveUiScaleGameKey()
             syncLockMasksFromNativeForExit()
+            // Wake the per-game hub (main process) so its play button can switch to
+            // "Start Game" without polling; the :game process may finish tearing down
+            // after the hub Activity has already resumed.
+            try {
+                sendBroadcast(Intent(GameCatalog.ACTION_GAME_PROCESS_EXITED).setPackage(packageName))
+            } catch (_: Throwable) {
+            }
         }
         virtualGamepadView = null
         virtualCursorView = null
@@ -3074,7 +3115,13 @@ class XSystem4Activity : SDLActivity() {
                 return true
             }
             COMMAND_TOGGLE_CTRL_OVERLAY -> {
-                if (GameModifierBridge.isCtrlOverlayEnabled(this)) {
+                val lastCancel = lastTouchCancelledUptimeMs
+                val recentlyCancelled =
+                    lastCancel > 0L && (SystemClock.uptimeMillis() - lastCancel) in 0L until 250L
+                if (!recentlyCancelled &&
+                    GameModifierBridge.isCtrlOverlayEnabled(this) &&
+                    GameModifierBridge.isCtrlEdgeToggleEnabled(this)
+                ) {
                     toggleCtrlOverlay()
                 }
                 return true

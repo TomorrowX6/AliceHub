@@ -389,7 +389,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val xsAct = activity as? XSystem4Activity
         val isLegacySystem3 = xsAct?.isLegacySystem3GameCached() == true
         val aiCfg = xsAct?.currentAiTranslateEffectiveConfig()
-            ?: AiTranslateConfig.load(activity).effectiveForGame(null)
+            ?: AiTranslateConfig.load(activity).effectiveForGame(activity, null)
         val aiModeShort = if (aiCfg.isInjectMode) {
             tr("注入", "注入", "Inject")
         } else {
@@ -836,6 +836,12 @@ class FloatingModifierOverlay(private val activity: Activity) {
         } else {
             tr("Ctrl 快进键 · 已隐藏", "Ctrl早送り · 非表示", "Ctrl Skip · Hidden")
         }
+        val ctrlEdgeToggleEnabled = GameModifierBridge.isCtrlEdgeToggleEnabled(activity)
+        val ctrlEdgeItemLabel = if (ctrlEdgeToggleEnabled) {
+            tr("触碰黑边显隐 Ctrl · 开", "黒帯タップでCtrl切替 · ON", "Tap Edge to Toggle Ctrl · ON")
+        } else {
+            tr("触碰黑边显隐 Ctrl · 关", "黒帯タップでCtrl切替 · OFF", "Tap Edge to Toggle Ctrl · OFF")
+        }
 
         val uiScaleGameKey = currentUiScaleGameKey()
         val activeFontPath = currentGameFontPath()
@@ -998,6 +1004,14 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 }
             )
         }
+        val keepScreenOn = GameScreenOn.isEnabled(activity)
+        menuEntries.add(
+            (if (keepScreenOn) {
+                tr("屏幕常亮 · 开", "画面点灯 · ON", "Keep Screen On · ON")
+            } else {
+                tr("屏幕常亮 · 关", "画面点灯 · OFF", "Keep Screen On · OFF")
+            }) to { toggleKeepScreenOn() }
+        )
         if (isRance10) {
             menuEntries.add(streamerItemLabel to { triggerDisableStreamerModeInGame(inGame) })
         }
@@ -1043,6 +1057,29 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         activity,
                         if (applied) tr("已显示 Ctrl 快进键", "Ctrl早送りを表示しました", "Ctrl skip shown")
                         else tr("已隐藏 Ctrl 快进键", "Ctrl早送りを非表示にしました", "Ctrl skip hidden"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
+            menuEntries.add(
+                ctrlEdgeItemLabel to {
+                    val nextEdgeToggle = !ctrlEdgeToggleEnabled
+                    GameModifierBridge.setCtrlEdgeToggleEnabled(activity, nextEdgeToggle)
+                    Toast.makeText(
+                        activity,
+                        if (nextEdgeToggle) {
+                            tr(
+                                "已开启触碰黑边显隐 Ctrl",
+                                "黒帯タップでのCtrl切替を有効にしました",
+                                "Tap edge to toggle Ctrl enabled"
+                            )
+                        } else {
+                            tr(
+                                "已关闭触碰黑边显隐 Ctrl",
+                                "黒帯タップでのCtrl切替を無効にしました",
+                                "Tap edge to toggle Ctrl disabled"
+                            )
+                        },
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -1139,6 +1176,20 @@ class FloatingModifierOverlay(private val activity: Activity) {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun toggleKeepScreenOn() {
+        val saved = DeveloperConfig.update(activity) { current -> current.copy(keepScreenOn = !current.keepScreenOn) }
+        (activity as? XSystem4Activity)?.let { GameScreenOn.apply(it.window, saved.keepScreenOn) }
+        Toast.makeText(
+            activity,
+            if (saved.keepScreenOn) {
+                tr("已开启屏幕常亮", "画面を常時点灯にしました", "Screen will stay on")
+            } else {
+                tr("已关闭屏幕常亮", "画面の常時点灯をオフにしました", "Screen may turn off")
+            },
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun showGamepadSensitivityDialog(initialProfile: GamepadProfile, xsAct: XSystem4Activity?) {

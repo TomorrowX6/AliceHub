@@ -275,11 +275,16 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertIn("XComponentType.SURFACE", src)
         self.assertIn("libraryname: 'SDL3'", src)
         self.assertIn("AUTO_ROTATION_LANDSCAPE", src)
-        self.assertIn("setWindowKeepScreenOn(true)", src)
+        self.assertIn("setWindowKeepScreenOn(this.keepScreenOn)", src)
         self.assertIn("setWindowKeepScreenOn(false)", src)
+        self.assertIn("SDL_VIDEO_ALLOW_SCREENSAVER", src)
+        self.assertIn("const settings: GlobalSettings =", src)
         self.assertIn("setWindowSystemBarEnable([])", src)
         self.assertIn("onBackPress()", src)
         self.assertIn("router.back()", src)
+
+        sdl3_patch = (OHOS_DIR / "patch-sdl3-ohos.cmake").read_text(encoding="utf-8")
+        self.assertIn('getenv("SDL_VIDEO_ALLOW_SCREENSAVER")', sdl3_patch)
 
     def test_modifier_panel_uses_native_xsystem4_action_keys(self) -> None:
         src = (OVERLAY_DIR / "ModifierPanel.ets").read_text(encoding="utf-8")
@@ -726,6 +731,18 @@ class OhosArkTsOverlayContractTests(unittest.TestCase):
         self.assertNotIn("rowTitle: '字体设置'", card3)
 
 
+
+    def test_game_detail_text_encoding_label_value_order(self) -> None:
+        detail_src = (ETS_DIR / "pages/GameDetailPage.ets").read_text(encoding="utf-8")
+        start = detail_src.index("// Text encoding row")
+        end = detail_src.index("// Primary Play / Install CTA Button", start)
+        row = detail_src[start:end]
+        label = "Text('文字编码')"
+        value = "Button(this.shortEncodingLabel(this.gameSettings.encoding))"
+        self.assertIn(label, row)
+        self.assertIn(value, row)
+        self.assertLess(row.index(label), row.index(value))
+        self.assertNotIn("Text(this.shortEncodingLabel(this.gameSettings.encoding))", row)
 class OhosCiReleaseWebsiteTests(unittest.TestCase):
     def test_release_assets_and_notes_include_ohos_hap(self) -> None:
         ra = _load_module("release_assets", RELEASE_ASSETS_SCRIPT)
@@ -1010,7 +1027,9 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
 
         index_src = (ETS_DIR / "pages/Index.ets").read_text(encoding="utf-8")
         self.assertNotIn("listItemKey", index_src)
-        self.assertIn("(item: GameListItem) => item.key", index_src)
+        self.assertNotIn("listRevision", index_src)
+        self.assertIn("LazyForEach(this.dataSource", index_src)
+        self.assertIn("(item: GameListItem) => this.buildItemKey(item)", index_src)
 
         qs_src = (OVERLAY_DIR / "QuickSavePanel.ets").read_text(encoding="utf-8")
         self.assertIn("(item: QuickSaveSlotItem) => item.slot.toString()", qs_src)

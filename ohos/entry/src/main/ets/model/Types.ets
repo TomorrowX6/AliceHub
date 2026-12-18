@@ -154,6 +154,7 @@ export interface GlobalSettings {
   defaultSort: CatalogSort;
   defaultHomeFilter: CatalogFilter;
   highRefreshRate: boolean;
+  keepScreenOn: boolean;
   onlineDisclaimerAgreed: boolean;
   onlineInstallEnabled: boolean;
   autoCheckUpdates: boolean;
@@ -162,6 +163,8 @@ export interface GlobalSettings {
   aiApiKey: string;
   aiModel: string;
   aiPrompt: string;
+  /** Empty = follow the app's current language setting. */
+  aiTargetLanguage: string;
   aiPrefetch: boolean;
   downloadConcurrency: number;
 }
@@ -468,6 +471,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     defaultSort: 'default',
     defaultHomeFilter: 'all',
     highRefreshRate: true,
+    keepScreenOn: true,
     onlineDisclaimerAgreed: false,
     onlineInstallEnabled: false,
     autoCheckUpdates: true,
@@ -476,6 +480,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     aiApiKey: '',
     aiModel: 'deepseek-chat',
     aiPrompt: '',
+    aiTargetLanguage: '',
     aiPrefetch: true,
     downloadConcurrency: 8
   };
@@ -490,6 +495,7 @@ export function cloneGlobalSettings(src: GlobalSettings): GlobalSettings {
     defaultSort: src.defaultSort,
     defaultHomeFilter: src.defaultHomeFilter,
     highRefreshRate: src.highRefreshRate,
+    keepScreenOn: src.keepScreenOn,
     onlineDisclaimerAgreed: src.onlineDisclaimerAgreed,
     onlineInstallEnabled: src.onlineInstallEnabled,
     autoCheckUpdates: src.autoCheckUpdates,
@@ -498,6 +504,7 @@ export function cloneGlobalSettings(src: GlobalSettings): GlobalSettings {
     aiApiKey: src.aiApiKey,
     aiModel: src.aiModel,
     aiPrompt: src.aiPrompt,
+    aiTargetLanguage: src.aiTargetLanguage !== undefined ? src.aiTargetLanguage : '',
     aiPrefetch: src.aiPrefetch,
     downloadConcurrency: src.downloadConcurrency
   };

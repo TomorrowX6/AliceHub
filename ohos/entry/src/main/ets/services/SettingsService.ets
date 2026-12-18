@@ -58,6 +58,7 @@ interface RawGlobalSettings {
   defaultSort?: string;
   defaultHomeFilter?: string;
   highRefreshRate?: boolean;
+  keepScreenOn?: boolean;
   onlineDisclaimerAgreed?: boolean;
   onlineInstallEnabled?: boolean;
   autoCheckUpdates?: boolean;
@@ -66,6 +67,7 @@ interface RawGlobalSettings {
   aiApiKey?: string;
   aiModel?: string;
   aiPrompt?: string;
+  aiTargetLanguage?: string;
   aiPrefetch?: boolean;
   downloadConcurrency?: number;
 }
@@ -344,6 +346,7 @@ export class SettingsService {
         defaultSort: normalizeCatalogSort(parsed.defaultSort),
         defaultHomeFilter: normalizeCatalogFilter(parsed.defaultHomeFilter),
         highRefreshRate: parsed.highRefreshRate !== undefined ? parsed.highRefreshRate : defaults.highRefreshRate,
+        keepScreenOn: parsed.keepScreenOn !== undefined ? parsed.keepScreenOn === true : defaults.keepScreenOn,
         onlineDisclaimerAgreed: onlineEnabled,
         onlineInstallEnabled: onlineEnabled,
         autoCheckUpdates: parsed.autoCheckUpdates !== undefined ? parsed.autoCheckUpdates : defaults.autoCheckUpdates,
@@ -354,6 +357,7 @@ export class SettingsService {
         aiApiKey: parsed.aiApiKey !== undefined ? parsed.aiApiKey : '',
         aiModel: parsed.aiModel !== undefined ? parsed.aiModel : defaults.aiModel,
         aiPrompt: parsed.aiPrompt !== undefined ? parsed.aiPrompt : '',
+        aiTargetLanguage: parsed.aiTargetLanguage !== undefined ? parsed.aiTargetLanguage.trim() : defaults.aiTargetLanguage,
         aiPrefetch: parsed.aiPrefetch !== undefined ? parsed.aiPrefetch : defaults.aiPrefetch,
         downloadConcurrency: clampNumber(parsed.downloadConcurrency, 1, 16, defaults.downloadConcurrency)
       };
@@ -381,6 +385,7 @@ export class SettingsService {
     next.defaultSort = normalizeCatalogSort(next.defaultSort);
     next.defaultHomeFilter = normalizeCatalogFilter(next.defaultHomeFilter);
     next.downloadConcurrency = clampNumber(next.downloadConcurrency, 1, 16, 8);
+    next.aiTargetLanguage = next.aiTargetLanguage.trim();
     if (next.aiProviderPreset.trim().length === 0) {
       next.aiProviderPreset = 'deepseek';
     }
