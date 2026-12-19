@@ -462,13 +462,11 @@ static bool mixer_rename_replace(const char *tmp_path, const char *dst_path)
 	if (ok)
 		file_note_fs_mutation();
 	return ok;
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(__vita__) || defined(ALICEHUB_VITA)
 	if (rename(tmp_path, dst_path) == 0) {
 		file_note_fs_mutation();
 		return true;
 	}
-	if (errno != EEXIST)
-		return false;
 	struct stat st;
 	if (stat(dst_path, &st) != 0 || !S_ISREG(st.st_mode))
 		return false;
@@ -638,8 +636,8 @@ void mixer_flush_state(bool force)
 #ifdef _WIN32
 			if (ok && _commit(_fileno(fp)) != 0)
 				ok = false;
-#else
-			if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS)
+#elif !defined(__SWITCH__) && !defined(__vita__) && !defined(ALICEHUB_VITA)
+			if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
 				ok = false;
 #endif
 			if (fclose(fp) != 0)

@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifdef _WIN32
 #include <io.h>
@@ -380,8 +381,8 @@ static bool save_commit_atomic_target(FILE *fp, const char *canonical, char *tmp
 #ifdef _WIN32
 	if (ok && _commit(_fileno(fp)) != 0)
 		ok = false;
-#else
-	if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS)
+#elif !defined(__SWITCH__) && !defined(__vita__) && !defined(ALICEHUB_VITA)
+	if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
 		ok = false;
 #endif
 	if (fclose(fp) != 0)
@@ -413,27 +414,39 @@ static bool save_commit_atomic_target(FILE *fp, const char *canonical, char *tmp
 		free(tmp);
 		return false;
 	}
-#elif defined(__SWITCH__)
-	size_t bn = strlen(canonical) + 5;
-	char *bak = malloc(bn);
-	bool had_existing = (access(canonical, F_OK) == 0);
-	bool backed_up = false;
-	if (had_existing && bak) {
+#elif defined(__SWITCH__) || defined(__vita__) || defined(ALICEHUB_VITA)
+	if (rename(tmp, canonical) != 0) {
+		struct stat st;
+		if (stat(canonical, &st) != 0 || !S_ISREG(st.st_mode)) {
+			remove(tmp);
+			free(tmp);
+			return false;
+		}
+		size_t bn = strlen(canonical) + 5;
+		char *bak = malloc(bn);
+		if (!bak) {
+			remove(tmp);
+			free(tmp);
+			return false;
+		}
 		snprintf(bak, bn, "%s.bak", canonical);
 		remove(bak);
-		backed_up = (rename(canonical, bak) == 0);
-	}
-	if (rename(tmp, canonical) != 0) {
-		if (backed_up && bak)
+		if (rename(canonical, bak) != 0) {
+			remove(tmp);
+			free(bak);
+			free(tmp);
+			return false;
+		}
+		if (rename(tmp, canonical) != 0) {
 			rename(bak, canonical);
-		remove(tmp);
-		free(bak);
-		free(tmp);
-		return false;
-	}
-	if (backed_up && bak)
+			remove(tmp);
+			free(bak);
+			free(tmp);
+			return false;
+		}
 		remove(bak);
-	free(bak);
+		free(bak);
+	}
 #else
 	if (rename(tmp, canonical) != 0) {
 		remove(tmp);

@@ -2498,10 +2498,11 @@ bool atomic_replace_save(const std::string& tmp_path, const std::string& final_p
 		Sleep(static_cast<DWORD>(10u * static_cast<unsigned>(attempt + 1)));
 	}
 	return false;
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(__vita__) || defined(ALICEHUB_VITA)
 	if (rename(tmp_path.c_str(), final_path.c_str()) == 0)
 		return true;
-	if (errno != EEXIST)
+	struct stat st;
+	if (stat(final_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
 		return false;
 	std::string bak = final_path + ".switch-old";
 	remove(bak.c_str());
@@ -2577,8 +2578,8 @@ FILEIO::~FILEIO(void)
 #ifdef _WIN32
 		if (ok && _commit(_fileno(fp)) != 0)
 			ok = false;
-#else
-		if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS)
+#elif !defined(__SWITCH__) && !defined(__vita__) && !defined(ALICEHUB_VITA)
+		if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
 			ok = false;
 #endif
 		if (fclose(fp) != 0)

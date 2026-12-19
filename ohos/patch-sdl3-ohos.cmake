@@ -3382,7 +3382,7 @@ bool OPENHARMONY_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
         EGLSurface old_surface = data->egl_surface;
         void *old_window = NULL;
         void *target_window = cur_window;
-        OH_NativeXComponent *target_xcomp = (OH_NativeXComponent *) cur_xcomp;
+        void *target_xcomp = cur_xcomp;
 
         data->egl_surface = EGL_NO_SURFACE;
         if (data->native_window != target_window) {

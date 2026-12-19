@@ -2377,6 +2377,97 @@ int main() {{
         )
         self.assertEqual(out_s3, "OK")
 
+        # 9C-Vita: Verify ALICEHUB_VITA non-replacing rename (EEXIST on existing dst) overwrites cleanly
+        vita_sys3_harness = f"""
+#include <assert.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <memory>
+#include <mutex>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <unordered_map>
+
+#define FILEIO_READ_BINARY  1
+#define FILEIO_WRITE_BINARY 2
+#define FILEIO_SAVEDATA     4
+
+extern "C" int __real_rename(const char *o, const char *n);
+extern "C" int __wrap_rename(const char *o, const char *n) {{
+    if (access(n, F_OK) == 0) {{ errno = EEXIST; return -1; }}
+    return __real_rename(o, n);
+}}
+
+class FILEIO {{
+public:
+    FILE *fp;
+    int mode_;
+    static std::string savedir;
+    FILEIO(FILE *f, int m) : fp(f), mode_(m) {{}}
+    ~FILEIO();
+    static void set_savedir(const std::string& dir);
+    static int stat_save(int index, struct stat* buf);
+    static std::unique_ptr<FILEIO> open(const char *file_name, int mode);
+    static std::string savefile_name(int index) {{ return "SAVE" + std::to_string(index) + ".DAT"; }}
+}};
+std::string FILEIO::savedir = ".";
+
+namespace {{
+{fio_body}
+
+int main() {{
+    char tmpdir[] = "/tmp/sys3_vita_fio_XXXXXX";
+    assert(mkdtemp(tmpdir) != nullptr);
+    FILEIO::set_savedir(tmpdir);
+
+    std::string final_p = std::string(tmpdir) + "/SAVE0.DAT";
+    std::string tmp_p = final_p + ".tmp";
+    std::string bak_p = final_p + ".switch-old";
+
+    {{
+        auto fio = FILEIO::open("SAVE0.DAT", FILEIO_SAVEDATA | FILEIO_WRITE_BINARY);
+        assert(fio != nullptr);
+        assert(fwrite("VITA_V1", 1, 7, fio->fp) == 7);
+    }}
+    {{
+        auto fio = FILEIO::open("SAVE0.DAT", FILEIO_SAVEDATA | FILEIO_WRITE_BINARY);
+        assert(fio != nullptr);
+        assert(fwrite("VITA_V2_OK", 1, 10, fio->fp) == 10);
+    }}
+    assert(access(tmp_p.c_str(), F_OK) != 0);
+    assert(access(bak_p.c_str(), F_OK) != 0);
+    {{
+        auto fio = FILEIO::open("SAVE0.DAT", FILEIO_SAVEDATA | FILEIO_READ_BINARY);
+        assert(fio != nullptr);
+        char buf[32] = {{0}};
+        assert(fread(buf, 1, sizeof(buf) - 1, fio->fp) == 10);
+        assert(strcmp(buf, "VITA_V2_OK") == 0);
+    }}
+
+    unlink(final_p.c_str());
+    rmdir(tmpdir);
+    puts("OK");
+    return 0;
+}}
+"""
+        out_s3_vita = compile_and_run_c(
+            vita_sys3_harness,
+            sources=[],
+            include_dirs=[],
+            compiler="g++",
+            std="c++17",
+            ext=".cpp",
+            cflags=["-DALICEHUB_VITA"],
+            ldflags=["-Wl,--wrap=rename"],
+        )
+        self.assertEqual(out_s3_vita, "OK")
+
         # 9D. Finding 13: libsys4/src/file.c Apple normalize_to_nfc NULL guards & Windows realpath_utf8 free(relpath)
         file_c = (LIBSYS4_SRC / "file.c").read_text(encoding="utf-8")
         self.assertIn("if (!cfstr)\n\t\treturn xstrdup(str);", file_c.replace("\r\n", "\n"))

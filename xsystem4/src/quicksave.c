@@ -371,13 +371,11 @@ static bool qs_rename_replace(const char *src, const char *dst)
 	if (ok)
 		file_note_fs_mutation();
 	return ok;
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(__vita__) || defined(ALICEHUB_VITA)
 	if (rename(src, dst) == 0) {
 		file_note_fs_mutation();
 		return true;
 	}
-	if (errno != EEXIST)
-		return false;
 	struct stat st;
 	if (stat(dst, &st) != 0 || !S_ISREG(st.st_mode))
 		return false;
