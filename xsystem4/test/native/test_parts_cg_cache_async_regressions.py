@@ -469,6 +469,7 @@ bool parts_input_is_busy(void) { return false; }
 void parts_input_save_state(struct iarray_writer *w) { (void)w; }
 void parts_input_load_state(struct iarray_reader *r, int v) { (void)r;(void)v; }
 void parts_input_load_legacy_state(void) {}
+void parts_input_load_native_depth(int d) { (void)d; }
 void PE_UpdateInputState(int t) { (void)t; }
 void PE_ReleaseActivities(void) {}
 bool PE_IsEnableInput(void) { return true; }

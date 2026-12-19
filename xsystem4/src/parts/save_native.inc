@@ -2241,8 +2241,9 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 	}
 
 	/* CGUIControllerStack */
+	int32_t begin_input_refcount = 0;
 	if (version >= 10)
-		(void)npe_read_i32(&r); /* begin_input_refcount */
+		begin_input_refcount = npe_read_i32(&r);
 	struct string *click_miss = npe_read_sound_name(&r);
 	if (r.error) {
 		free_string(click_miss);
@@ -2519,7 +2520,10 @@ static bool npe_parse_scene_pass(const uint8_t *raw, size_t raw_len, int version
 						parts_activity_recover_legacy_named(act_names[i]);
 				}
 			}
-			parts_input_load_legacy_state();
+			if (version >= 10)
+				parts_input_load_native_depth(begin_input_refcount);
+			else
+				parts_input_load_legacy_state();
 		}
 		parts_engine_clean();
 	}

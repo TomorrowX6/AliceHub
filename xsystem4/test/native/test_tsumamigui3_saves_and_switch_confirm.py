@@ -966,14 +966,14 @@ int main(void)
             elems = ", ".join(str(w) for w in words)
             return f"static const int32_t {cname}[] = {{ {elems} }};\nstatic const int {cname}_len = {len(words)};\n"
 
-        # 1. v8 scene (act_ver=2, no close_parts, plus empty dynamic activity with 0 parts)
+        # 1. v8 scene (act_ver=2, no close_parts, 0-dest intent, 1-empty-dest intent, plus empty dynamic activity)
         v8_scene = pack_scene(
             8,
             [(1001, pack_single_part(8, 7, mtb_text=b"v8_box")), (1002, pack_single_part(8, 10))],
             [
                 {"name": b"ActV8", "file": b"ActV8File", "act_ver": 2,
                  "parts": [(b"Root", 1001), (b"Btn", 1002)],
-                 "intents": [(b"Btn", [], 2)], "end_keys": [27]},
+                 "intents": [(b"Btn", [], 2), (b"Root", [b""], 3)], "end_keys": [27]},
                 {"name": b"EmptyV8", "file": b"", "act_ver": 2,
                  "parts": [], "intents": [], "end_keys": []},
             ],
@@ -986,15 +986,15 @@ int main(void)
             [],
             click_miss=b"miss_v9",
         )
-        # 3. v10 scene (ControllerStack begin_input_refcount before click_miss)
+        # 3. v10 scene (ControllerStack begin_input_refcount=2 before click_miss)
         v10_scene = pack_scene(
             10,
             [(1001, pack_single_part(10, 10))],
             [],
             click_miss=b"miss_v10",
-            begin_input_ref=1,
+            begin_input_ref=2,
         )
-        # 4. v11 UTF-8 scene (swipe_type=3, MultiTextBox padding + UTF-8 '×' symbol, cproc ops 23/24, act_ver=3)
+        # 4. v11 UTF-8 scene (swipe_type=3, MultiTextBox padding + UTF-8 '×' symbol, cproc ops 23/24, act_ver=3, refcount=0)
         u8_save = "セーブ".encode("utf-8")
         u8_root = "ルートパーツ".encode("utf-8")
         u8_back = "戻る".encode("utf-8")
@@ -1016,7 +1016,7 @@ int main(void)
                 "end_keys": [2, 27, 32],
             }],
             click_miss=b"miss_v11",
-            begin_input_ref=1,
+            begin_input_ref=0,
         )
         # 5. v11 GBK scene (0xC2 0xA9 '漏' + GBK 'セーブ' must NOT be falsely detected as UTF-8)
         gbk_lou_and_save = b"\xc2\xa9" + "セーブ".encode("gbk")
@@ -1028,13 +1028,13 @@ int main(void)
             click_miss=b"",
             begin_input_ref=1,
         )
-        # 6. v11 BackScene (must not clobber foreground activities)
+        # 6. v11 BackScene (must not clobber foreground activities or input depth)
         v11_backscene = pack_scene(
             11,
             [(3001, pack_single_part(11, 10, swipe_type=1))],
             [{"name": b"BgOnlyAct", "file": b"", "act_ver": 3,
               "parts": [(b"BgPart", 3001)], "close_parts": [], "intents": [], "end_keys": [27]}],
-            begin_input_ref=0,
+            begin_input_ref=3,
         )
         # 7. v11 single-part UTF-8 payload for PE_LoadPartsNative
         v11_single_utf8 = pack_i32(11) + pack_single_part(11, 7, swipe_type=4, mtb_text=u8_mtb)
@@ -1146,42 +1146,59 @@ int main(void) {
     sys4_text_is_gbk = true;
     PE_Init();
 
-    /* 1. v8 scene (act_ver=2, no close_parts) */
+    /* 1. v8 scene (act_ver=2, no close_parts, 0-dest intent & 1-empty-dest intent, legacy input loader) */
+    captured_legacy_input_calls = 0;
+    captured_native_input_calls = 0;
+    captured_native_input_depth = -1;
     struct page *pg = mk_iarr(arr_v8, arr_v8_len);
     assert(PE_Load(&pg));
     free_page(pg);
     assert(captured_click_miss && strcmp(captured_click_miss->text, "miss_v8") == 0);
+    assert(captured_legacy_input_calls == 1 && captured_native_input_calls == 0);
     struct string *s_v8 = cstr_to_string("ActV8");
+    struct string *s_v8_root = cstr_to_string("Root");
     struct string *s_btn = cstr_to_string("Btn");
     assert(PE_IsExistActivity(s_v8));
     assert(PE_NumofActivityParts(s_v8) == 2);
     assert(PE_GetActivityPartsNumber(s_v8, s_btn) == 1002);
     assert(PE_IsExistActivityIntentData(s_v8, s_btn));
     assert(PE_GetActivityIntentDataType(s_v8, s_btn) == 2);
+    assert(PE_NumofActivityIntentDataDestination(s_v8, s_btn) == 0);
+    assert(PE_IsExistActivityIntentData(s_v8, s_v8_root));
+    assert(PE_GetActivityIntentDataType(s_v8, s_v8_root) == 3);
+    assert(PE_NumofActivityIntentDataDestination(s_v8, s_v8_root) == 1);
+    struct string *d_empty = PE_GetActivityIntentDataDestination(0, s_v8, s_v8_root);
+    assert(strcmp(d_empty->text, "") == 0);
+    free_string(d_empty);
     assert(PE_NumofActivityEndKey(s_v8) == 1 && PE_IsExistActivityEndKey(s_v8, 27));
     struct string *s_empty_v8 = cstr_to_string("EmptyV8");
     assert(PE_IsExistActivity(s_empty_v8) && PE_NumofActivityParts(s_empty_v8) == 0);
     free_string(s_empty_v8);
-    free_string(s_v8); free_string(s_btn);
+    free_string(s_v8); free_string(s_v8_root); free_string(s_btn);
 
-    /* 2. v9 scene (MultiTextBox padding) */
+    /* 2. v9 scene (MultiTextBox padding, legacy input loader) */
     pg = mk_iarr(arr_v9, arr_v9_len);
     assert(PE_Load(&pg));
     free_page(pg);
     assert(captured_click_miss && strcmp(captured_click_miss->text, "miss_v9") == 0);
+    assert(captured_legacy_input_calls == 2 && captured_native_input_calls == 0);
     assert(!parts_has_activities()); /* empty CActivityDataList clears prior activities */
 
-    /* 3. v10 scene (ControllerStack begin_input_refcount before click_miss) */
+    /* 3. v10 scene (ControllerStack begin_input_refcount=2 restored via native depth loader) */
+    PE_SetEnableInput(false);
     pg = mk_iarr(arr_v10, arr_v10_len);
     assert(PE_Load(&pg));
     free_page(pg);
     assert(captured_click_miss && strcmp(captured_click_miss->text, "miss_v10") == 0);
+    assert(PE_IsEnableInput());
+    assert(captured_legacy_input_calls == 2 && captured_native_input_calls == 1 && captured_native_input_depth == 2);
 
-    /* 4. v11 UTF-8 scene in GBK VM mode (swipe_type, cproc 23/24, act_ver=3, mixed 2-byte UTF-8 '×') */
+    /* 4. v11 UTF-8 scene in GBK VM mode (swipe_type, cproc 23/24, act_ver=3, refcount=0, mixed 2-byte UTF-8 '×') */
     captured_op_count = 0;
     pg = mk_iarr(arr_v11_utf8, arr_v11_utf8_len);
     assert(PE_Load(&pg));
     assert(captured_click_miss && strcmp(captured_click_miss->text, "miss_v11") == 0);
+    assert(captured_legacy_input_calls == 2 && captured_native_input_calls == 2 && captured_native_input_depth == 0);
     struct parts *p1 = parts_try_get(1001);
     struct parts *p2 = parts_try_get(1002);
     assert(p1 && p1->swipe_type == 3);
@@ -1223,21 +1240,23 @@ int main(void) {
     assert(PE_NumofActivityEndKey(s_save) == 3);
     assert(PE_IsExistActivityEndKey(s_save, 2) && PE_IsExistActivityEndKey(s_save, 27) && PE_IsExistActivityEndKey(s_save, 32));
 
-    /* 5. BackScene v11 load must NOT clobber foreground activities */
+    /* 5. BackScene v11 load must NOT clobber foreground activities or input depth */
     struct page *pg_bg = mk_iarr(arr_v11_back, arr_v11_back_len);
     assert(PE_LoadBackScene(&pg_bg));
     free_page(pg_bg);
     struct string *s_bg_act = cstr_to_string("BgOnlyAct");
     assert(!PE_IsExistActivity(s_bg_act));
     assert(PE_IsExistActivity(s_save) && PE_NumofActivityParts(s_save) == 2);
+    assert(captured_legacy_input_calls == 2 && captured_native_input_calls == 2 && captured_native_input_depth == 0);
     free_string(s_bg_act);
 
-    /* 6. Corrupt/truncated v11 load must fail & preserve live parts + activities */
+    /* 6. Corrupt/truncated v11 load must fail & preserve live parts, activities, and input depth */
     struct page *pg_bad = mk_iarr(arr_v11_trunc, arr_v11_trunc_len);
     assert(!PE_Load(&pg_bad));
     free_page(pg_bad);
     assert(parts_try_get(1001) != NULL && parts_try_get(1001)->swipe_type == 3);
     assert(PE_IsExistActivity(s_save) && PE_NumofActivityParts(s_save) == 2);
+    assert(captured_legacy_input_calls == 2 && captured_native_input_calls == 2 && captured_native_input_depth == 0);
     free_string(s_save); free_string(s_root); free_string(s_back);
 
     /* 7. UTF-8 -> SJIS transcoding when sys4_text_is_gbk = false */
@@ -1309,6 +1328,79 @@ int main(void) {
             extra_libs=["-lSDL2"],
         )
         self.assertIn("NATIVE_PE_V8_V11_OK", out)
+
+        # Also directly exercise real input.c parts_input_load_native_depth + PE_BeginInput/PE_EndInput
+        fn_native_depth = extract_function("src/parts/input.c", "void parts_input_load_native_depth(")
+        fn_begin_input = extract_function("src/parts/input.c", "void PE_BeginInput(")
+        fn_end_input = extract_function("src/parts/input.c", "void PE_EndInput(")
+        input_harness = (
+            """
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+static bool parts_v2 = true;
+bool parts_began_click = false;
+static bool parts_input_enabled = true;
+static int input_depth = 0;
+static bool prev_clicking = true, prev_rclicking = true, prev_mclicking = true;
+static bool whole_lclick_down = true, whole_rclick_down = true, whole_mclick_down = true;
+static int clicked_parts = 7, click_down_parts = 7;
+static uint64_t click_touch_press_id = 9;
+static int reset_transient_calls = 0;
+struct parts { int dummy; };
+static struct parts *text_box_focus = NULL;
+static void parts_clear_focus(int c) { (void)c; }
+static void parts_set_focus(struct parts *p, bool f) { (void)p; (void)f; }
+static void reset_whole_key_state(void) {}
+static void swipe_state_reset(void) {}
+static void drag_state_reset(void) {}
+static void reset_transient_pointer_state(void) {
+    reset_transient_calls++;
+    prev_clicking = prev_rclicking = prev_mclicking = false;
+    whole_lclick_down = whole_rclick_down = whole_mclick_down = false;
+    clicked_parts = click_down_parts = 0;
+    click_touch_press_id = 0;
+}
+static void PE_SetEnableInput(bool e) { parts_input_enabled = e; }
+"""
+            + fn_native_depth + "\n" + fn_begin_input + "\n" + fn_end_input + "\n"
+            + """
+int main(void) {
+    /* 1. Nested refcount=2 from runtime depth 0 restores began_click and survives one PE_EndInput */
+    parts_input_enabled = false;
+    parts_input_load_native_depth(2);
+    assert(parts_input_enabled);
+    assert(reset_transient_calls == 1 && !prev_clicking && clicked_parts == 0);
+    assert(input_depth == 2 && parts_began_click);
+    PE_EndInput();
+    assert(input_depth == 1 && parts_began_click);
+    PE_EndInput();
+    assert(input_depth == 0 && !parts_began_click);
+
+    /* 2. Zero refcount clears active input depth; negative refcount clamps to 0 */
+    PE_BeginInput();
+    assert(input_depth == 1 && parts_began_click);
+    parts_input_load_native_depth(0);
+    assert(input_depth == 0 && !parts_began_click);
+    PE_BeginInput();
+    parts_input_load_native_depth(-5);
+    assert(input_depth == 0 && !parts_began_click);
+
+    /* 3. Non-v2 mode preserves began_click boolean without leaking positive input_depth */
+    parts_v2 = false;
+    parts_input_load_native_depth(3);
+    assert(input_depth == 0 && parts_began_click);
+    parts_input_load_native_depth(0);
+    assert(input_depth == 0 && !parts_began_click);
+
+    printf("NATIVE_INPUT_DEPTH_OK\\n");
+    return 0;
+}
+"""
+        )
+        out_input = compile_and_run(input_harness)
+        self.assertIn("NATIVE_INPUT_DEPTH_OK", out_input)
 
 
 class TestSwitchConfirmDialog(unittest.TestCase):
