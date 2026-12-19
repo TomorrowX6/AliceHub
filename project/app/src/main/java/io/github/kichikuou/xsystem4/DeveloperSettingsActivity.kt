@@ -252,8 +252,10 @@ class DeveloperSettingsActivity : ThemedActivity() {
     }
 
     private fun updateConfig(transform: (DeveloperConfig.Config) -> DeveloperConfig.Config) {
+        val previous = config
         config = DeveloperConfig.update(this, transform)
         bindConfigToUi()
+        if (config != previous) GameRestartHint.showIfGameRunning(this)
     }
 
     private fun reloadState() {
@@ -662,9 +664,11 @@ class DeveloperSettingsActivity : ThemedActivity() {
                 .setTitle(R.string.dev_reset_all_title)
                 .setMessage(R.string.dev_reset_all_msg)
                 .setPositiveButton(R.string.ok) { _, _ ->
+                    val previous = config
                     config = DeveloperConfig.reset(this)
                     bindConfigToUi()
                     Toast.makeText(this, R.string.dev_reset_all_done, Toast.LENGTH_SHORT).show()
+                    if (config != previous) GameRestartHint.showIfGameRunning(this)
                 }
                 .setNegativeButton(R.string.cancel, null)
         )

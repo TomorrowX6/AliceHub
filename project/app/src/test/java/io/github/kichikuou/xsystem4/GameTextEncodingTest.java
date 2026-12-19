@@ -1,5 +1,6 @@
 package io.github.kichikuou.xsystem4;
 
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -17,11 +18,13 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowToast;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -195,6 +198,14 @@ public class GameTextEncodingTest {
             assertEquals("setting name stays on the left", sys4Act.getString(R.string.hub_text_encoding), encLabel.getText().toString());
             assertEquals("setting value is shown in the right pill", sys4Act.getString(R.string.hub_text_encoding_auto), encValue.getText().toString());
 
+            ActivityManager manager = sys4Act.getSystemService(ActivityManager.class);
+            Shadows.shadowOf(manager).setProcesses(Collections.singletonList(
+                    new ActivityManager.RunningAppProcessInfo(
+                            sys4Act.getPackageName() + ":game", 9131,
+                            new String[]{sys4Act.getPackageName()})));
+            GameCatalog.INSTANCE.writeRunningGameRoot(sys4Act, sys4Dir.getPath());
+            ShadowToast.reset();
+
             sys4Act.findViewById(R.id.btn_hub_text_encoding).performClick();
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
             assertNotNull(dialog);
@@ -202,6 +213,9 @@ public class GameTextEncodingTest {
             Shadows.shadowOf(dialog).clickOnItem(2);
             assertEquals(GameTextEncoding.GBK, GameTextEncoding.get(context, sys4Dir));
             assertEquals("GBK", encValue.getText().toString());
+            assertEquals("editing the running game's encoding must warn about a restart",
+                    sys4Act.getString(R.string.game_restart_required_toast),
+                    ShadowToast.getTextOfLatestToast());
             assertFalse(dialog.isShowing());
 
             sys4Act.findViewById(R.id.btn_hub_text_encoding).performClick();
@@ -211,6 +225,9 @@ public class GameTextEncodingTest {
             assertEquals(GameTextEncoding.UTF8, GameTextEncoding.get(context, sys4Dir));
             assertEquals("UTF-8", encValue.getText().toString());
             assertFalse(utf8Dialog.isShowing());
+
+            GameCatalog.INSTANCE.clearRunningGameRoot(sys4Act);
+            Shadows.shadowOf(manager).setProcesses(Collections.emptyList());
 
             // 2. Legacy System 3 hides the encoding row.
             Intent sys3Intent = new Intent(context, GameHubActivity.class);

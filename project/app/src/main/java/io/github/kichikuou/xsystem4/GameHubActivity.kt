@@ -965,10 +965,12 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 .setTitle(R.string.hub_boot_entry)
                 .setSingleChoiceItems(labels, curIdx) { dlg, which ->
                     val chosen = if (which > 0 && which <= entries.size) entries[which - 1] else ""
+                    val changed = chosen != selected
                     System4BootEntry.setSelectedEntry(this, item.path, chosen)
                     gameList.refreshItemMetadata(item)
                     rebindGameState()
                     refreshUi()
+                    if (changed) GameRestartHint.showIfSameGameRunning(this, item.path.path)
                     dlg.dismiss()
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -998,8 +1000,10 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
                 .setTitle(R.string.hub_text_encoding)
                 .setSingleChoiceItems(labels, curIdx) { dlg, which ->
                     val chosen = values.getOrElse(which) { GameTextEncoding.AUTO }
+                    val changed = chosen != current
                     GameTextEncoding.set(this, item.path, chosen)
                     refreshUi()
+                    if (changed) GameRestartHint.showIfSameGameRunning(this, item.path.path)
                     dlg.dismiss()
                 }
                 .setNegativeButton(R.string.cancel, null)
