@@ -236,6 +236,11 @@ public class GameTextEncodingTest {
             GameHubActivity sys3Act = Robolectric.buildActivity(GameHubActivity.class, sys3Intent).create().resume().get();
             assertEquals(View.GONE, sys3Act.findViewById(R.id.hub_text_encoding_row).getVisibility());
         } finally {
+            GameCatalog.INSTANCE.clearRunningGameRoot(context);
+            ActivityManager manager = context.getSystemService(ActivityManager.class);
+            if (manager != null) {
+                Shadows.shadowOf(manager).setProcesses(Collections.emptyList());
+            }
             GameTextEncoding.clear(context, sys4Dir);
             GameTextEncoding.clear(context, sys3Dir);
             deleteRecursively(sys4Dir);

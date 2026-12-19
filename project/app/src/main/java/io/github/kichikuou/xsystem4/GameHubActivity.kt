@@ -960,12 +960,13 @@ class GameHubActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         }
         val selected = System4BootEntry.getSelectedEntry(this, item.path)
         val curIdx = entries.indexOf(selected).let { if (it >= 0) it + 1 else 0 }
+        val effectiveSelected = if (curIdx > 0) entries[curIdx - 1] else ""
         trackDialog(
             AlertDialog.Builder(this)
                 .setTitle(R.string.hub_boot_entry)
                 .setSingleChoiceItems(labels, curIdx) { dlg, which ->
                     val chosen = if (which > 0 && which <= entries.size) entries[which - 1] else ""
-                    val changed = chosen != selected
+                    val changed = chosen != effectiveSelected
                     System4BootEntry.setSelectedEntry(this, item.path, chosen)
                     gameList.refreshItemMetadata(item)
                     rebindGameState()
