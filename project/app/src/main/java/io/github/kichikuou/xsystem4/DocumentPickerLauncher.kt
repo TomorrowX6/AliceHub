@@ -29,6 +29,8 @@ internal object DocumentPickerLauncher {
             return true
         } catch (_: ActivityNotFoundException) {
             // Fall through to the platform's generic content picker.
+        } catch (_: SecurityException) {
+            // Some OEM ROMs / work profiles reject ACTION_OPEN_DOCUMENT with SecurityException.
         }
 
         val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -46,6 +48,8 @@ internal object DocumentPickerLauncher {
             activity.startActivityForResult(launchIntent, requestCode)
             true
         } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
             false
         }
     }

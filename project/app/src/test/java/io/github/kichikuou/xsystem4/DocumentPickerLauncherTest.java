@@ -38,6 +38,23 @@ public class DocumentPickerLauncherTest {
         }
     }
 
+    public static class DocumentPickerSecurityErrorActivity extends Activity {
+        @Override
+        public void startActivityForResult(Intent intent, int requestCode) {
+            if (Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction())) {
+                throw new SecurityException("document picker denied");
+            }
+            super.startActivityForResult(intent, requestCode);
+        }
+    }
+
+    public static class AllPickersSecurityErrorActivity extends Activity {
+        @Override
+        public void startActivityForResult(Intent intent, int requestCode) {
+            throw new SecurityException("picker denied");
+        }
+    }
+
     @Test
     public void opensTheDefaultDocumentPickerDirectlyWithoutAChooserWrapper() {
         try (ActivityController<Activity> controller =
@@ -86,6 +103,33 @@ public class DocumentPickerLauncherTest {
                      Robolectric.buildActivity(NoPickerActivity.class).setup()) {
             assertFalse(DocumentPickerLauncher.INSTANCE.launch(
                     controller.get(), 779, false, "Pick"));
+        }
+    }
+
+    @Test
+    public void fallsBackToPlatformGetContentWhenDocumentPickerThrowsSecurityException() {
+        try (ActivityController<DocumentPickerSecurityErrorActivity> controller =
+                     Robolectric.buildActivity(DocumentPickerSecurityErrorActivity.class).setup()) {
+            DocumentPickerSecurityErrorActivity activity = controller.get();
+            assertTrue(DocumentPickerLauncher.INSTANCE.launch(activity, 780, false, "Pick"));
+            ShadowActivity.IntentForResult started =
+                    Shadows.shadowOf(activity).getNextStartedActivityForResult();
+            assertNotNull(started);
+            Intent chooser = started.intent;
+            assertEquals(780, started.requestCode);
+            assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+            Intent fallback = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+            assertNotNull(fallback);
+            assertEquals(Intent.ACTION_GET_CONTENT, fallback.getAction());
+        }
+    }
+
+    @Test
+    public void returnsFalseWhenBothPickersThrowSecurityException() {
+        try (ActivityController<AllPickersSecurityErrorActivity> controller =
+                     Robolectric.buildActivity(AllPickersSecurityErrorActivity.class).setup()) {
+            assertFalse(DocumentPickerLauncher.INSTANCE.launch(
+                    controller.get(), 781, false, "Pick"));
         }
     }
 }
