@@ -747,6 +747,43 @@ static inline int sceIoSync(const char *dev, unsigned int unk) { (void)dev; (voi
 """,
                 encoding="utf-8",
             )
+            # Self-contained zlib.h (real IEEE CRC-32 + deflate stubs) so the test
+            # runs cleanly inside minimal cross-build containers without host zlib1g-dev.
+            (inc / "zlib.h").write_text(
+                r"""#pragma once
+#include <stddef.h>
+#include <stdint.h>
+typedef unsigned char Bytef;
+typedef unsigned int uInt;
+typedef unsigned long uLong;
+#define Z_NULL 0
+#define Z_OK 0
+#define Z_STREAM_END 1
+#define Z_DATA_ERROR (-3)
+#define Z_NO_FLUSH 0
+#define MAX_WBITS 15
+typedef struct {
+    const Bytef *next_in;
+    uInt avail_in;
+    Bytef *next_out;
+    uInt avail_out;
+} z_stream;
+static inline uLong crc32(uLong crc, const Bytef *buf, uInt len) {
+    if (!buf) return 0;
+    uint32_t c = (uint32_t)crc ^ 0xFFFFFFFFu;
+    for (uInt i = 0; i < len; i++) {
+        c ^= buf[i];
+        for (int b = 0; b < 8; b++)
+            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return (uLong)(c ^ 0xFFFFFFFFu);
+}
+static inline int inflateInit2(z_stream *s, int wb) { (void)s; (void)wb; return Z_DATA_ERROR; }
+static inline int inflate(z_stream *s, int f) { (void)s; (void)f; return Z_DATA_ERROR; }
+static inline int inflateEnd(z_stream *s) { (void)s; return Z_OK; }
+""",
+                encoding="utf-8",
+            )
 
             # Build real small ZIP64 tail payload placed at virtual offset >= 2.5 GiB (0xA0000000)
             # and real ISO 9660 volume with file extent at LBA 1310720 (offset 0xA0000000).
@@ -761,7 +798,7 @@ static inline int sceIoSync(const char *dev, unsigned int unk) { (void)dev; (voi
                         "support_files.c", "local_import.c", "import_zip.c",
                         "import_iso.c", "import_fdi.c",
                     )),
-                    "-x", "c", "-", "-lz", "-o", str(exe),
+                    "-x", "c", "-", "-o", str(exe),
                 ],
                 input=r"""
 #include "local_import.h"
