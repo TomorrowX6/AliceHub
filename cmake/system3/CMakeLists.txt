@@ -9405,17 +9405,21 @@ elseif(ALICEHUB_OHOS)
 #endif]=]
     "System 3 OHOS fullscreen window flags")
   alicehub_patch_replace(ohos_main
-    [=[	g_window = create_window(config, game_id);
-	g_renderer = SDL_CreateRenderer(g_window, -1, 0);]=]
+    [=[	g_window = create_window(config, game_id);]=]
     [=[	g_window = create_window(config, game_id);
 	if (!g_window) {
 		sys_error("SDL_CreateWindow failed: %s", SDL_GetError());
-	}
-	g_renderer = SDL_CreateRenderer(g_window, -1, 0);
+	}]=]
+    "System 3 OHOS g_window null check")
+  alicehub_patch_replace(ohos_main
+    [=[	if (!g_renderer)
+		g_renderer = SDL_CreateRenderer(g_window, -1, 0);]=]
+    [=[	if (!g_renderer)
+		g_renderer = SDL_CreateRenderer(g_window, -1, 0);
 	if (!g_renderer) {
 		sys_error("SDL_CreateRenderer failed: %s", SDL_GetError());
 	}]=]
-    "System 3 OHOS g_window and g_renderer null checks")
+    "System 3 OHOS g_renderer null check")
   alicehub_patch_replace(ohos_main
     [=[int main(int argc, char *argv[])
 {]=]
@@ -9482,8 +9486,7 @@ elseif(ALICEHUB_OHOS)
 	if (g_sys3_ohos_engine_thread) {
 		throw System3OhosError{};
 	}
-	SDL_Event quit_ev;
-	memset(&quit_ev, 0, sizeof(quit_ev));
+	SDL_Event quit_ev = {};
 	quit_ev.type = SDL_QUIT;
 	SDL_PushEvent(&quit_ev);
 	pthread_exit(nullptr);]=]
