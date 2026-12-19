@@ -135,6 +135,7 @@ const state = {
   preferredOrientation: null,
   rotatedLandscape: false,
   nativeOrientationLocked: false,
+  orientationEnteredFullscreen: false,
   orientationSeq: 0,
   canvasResizeObserver: null,
   canvasMutationObserver: null,
@@ -1016,6 +1017,9 @@ async function requestPlayerOrientation(targetOrientation, { fromUserGesture = f
       return;
     }
     state.nativeOrientationLocked = lockedNative;
+    if (enteredFs) {
+      state.orientationEnteredFullscreen = true;
+    }
     syncViewportHeight();
     applyPlayerOrientationUi();
     if (announce && !els.playerView.hidden) {
@@ -1032,7 +1036,8 @@ async function requestPlayerOrientation(targetOrientation, { fromUserGesture = f
   } catch {
     // ignore
   }
-  if (state.nativeOrientationLocked && getFsEl() && typeof exitFs === 'function') {
+  const shouldExitFs = Boolean((state.nativeOrientationLocked || state.orientationEnteredFullscreen) && getFsEl());
+  if (shouldExitFs && typeof exitFs === 'function') {
     try {
       await exitFs.call(document);
     } catch {
@@ -1041,6 +1046,7 @@ async function requestPlayerOrientation(targetOrientation, { fromUserGesture = f
   }
   if (seq !== state.orientationSeq) return;
   state.nativeOrientationLocked = false;
+  state.orientationEnteredFullscreen = false;
   syncViewportHeight();
   applyPlayerOrientationUi();
   if (announce && !els.playerView.hidden) {
@@ -1061,13 +1067,14 @@ function resetPlayerOrientation() {
   } catch {
     // ignore
   }
-  if (state.nativeOrientationLocked) {
+  if (state.nativeOrientationLocked || state.orientationEnteredFullscreen) {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
     const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
     if (fsEl && typeof exitFs === 'function') {
       exitFs.call(document).catch?.(() => {});
     }
     state.nativeOrientationLocked = false;
+    state.orientationEnteredFullscreen = false;
   }
 }
 
@@ -4085,6 +4092,9 @@ function bindEvents() {
 
   const syncFullscreenUi = () => {
     const isFs = Boolean(getFullscreenElement());
+    if (!isFs) {
+      state.orientationEnteredFullscreen = false;
+    }
     const fsLabel = t(isFs ? 'player.exitFullscreen' : 'player.fullscreen');
     els.btnFullscreen.classList.toggle('is-active', isFs);
     els.btnFullscreen.title = fsLabel;
