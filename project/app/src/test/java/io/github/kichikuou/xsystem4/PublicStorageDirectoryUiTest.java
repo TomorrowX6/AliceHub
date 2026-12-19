@@ -40,6 +40,7 @@ import java.nio.file.Files;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -340,6 +341,109 @@ public class PublicStorageDirectoryUiTest {
             assertNoDialogMessage(options);
             assertEquals(activity.getString(R.string.link_path_opt_pick_folder),
                     options.getListView().getItemAtPosition(0).toString());
+        }
+    }
+
+    @Test
+    public void restoreDefaultDirectoryClearsOverrideToNull() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File volume = enableSharedStorage(context);
+        File custom = new File(volume, "CustomAliceHub");
+        assertTrue(custom.mkdirs());
+        AppSettings.INSTANCE.setPublicStorageDirectory(context, custom.getAbsolutePath());
+        assertFalse(AppStorage.INSTANCE.isUsingDefaultSharedStorageDirectory(context));
+
+        try (ActivityController<SettingsActivity> controller =
+                     Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity activity = controller.get();
+            AlertDialog options = openPublicDirectoryOptions(activity);
+            assertEquals(3, options.getListView().getCount());
+            assertEquals(activity.getString(R.string.public_storage_directory_restore_default),
+                    options.getListView().getItemAtPosition(2).toString());
+
+            Shadows.shadowOf(options).clickOnItem(2);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            assertNull(AppSettings.INSTANCE.getPublicStorageDirectory(activity));
+            assertTrue(AppStorage.INSTANCE.isUsingDefaultSharedStorageDirectory(activity));
+        }
+    }
+
+    @Test
+    public void rejectsTopLevelMediaFoldersDirectlyButAllowsAliceHubSubfolder() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File volume = enableSharedStorage(context);
+        File dcim = new File(volume, "DCIM");
+        assertTrue(dcim.mkdirs());
+        Uri dcimUri = Uri.parse(
+                "content://com.android.externalstorage.documents/tree/primary%3ADCIM");
+
+        try (ActivityController<SettingsActivity> controller =
+                     Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity activity = controller.get();
+            // Selecting DCIM directly must be rejected.
+            activity.onActivityResult(42, Activity.RESULT_OK, new Intent().setData(dcimUri));
+            AlertDialog mode = ShadowAlertDialog.getLatestAlertDialog();
+            Shadows.shadowOf(mode).clickOnItem(0);
+            assertNull(AppSettings.INSTANCE.getPublicStorageDirectory(activity));
+
+            // Creating and using DCIM/AliceHub is allowed.
+            activity.onActivityResult(42, Activity.RESULT_OK, new Intent().setData(dcimUri));
+            AlertDialog modeChild = ShadowAlertDialog.getLatestAlertDialog();
+            Shadows.shadowOf(modeChild).clickOnItem(1);
+            assertEquals(new File(dcim, "AliceHub").getAbsoluteFile(),
+                    new File(AppSettings.INSTANCE.getPublicStorageDirectory(activity)).getAbsoluteFile());
+        }
+    }
+
+    @Test
+    public void settingsPathPillWithoutPermissionDoesNotFlipPrefAndOpensEditorAfterGrant() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File volume = tmp.newFolder("settings-perm-volume");
+        ShadowEnvironment.setExternalStorageDirectory(volume.toPath());
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
+        AppSettings.INSTANCE.setPublicStorage(context, false);
+        AppSettings.INSTANCE.setPublicStorageDirectory(context, null);
+        Shadows.shadowOf(context.getSystemService(AppOpsManager.class)).setMode(
+                "android:manage_external_storage",
+                context.getApplicationInfo().uid, context.getPackageName(), AppOpsManager.MODE_IGNORED);
+        Intent permission = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + context.getPackageName()));
+        ResolveInfo resolver = new ResolveInfo();
+        resolver.activityInfo = new ActivityInfo();
+        resolver.activityInfo.packageName = "com.android.settings";
+        resolver.activityInfo.name = "AllFilesAccess";
+        Shadows.shadowOf(context.getPackageManager()).addResolveInfoForIntent(permission, resolver);
+
+        try (ActivityController<SettingsActivity> controller =
+                     Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsActivity activity = controller.get();
+            activity.findViewById(R.id.row_settings_storage).performClick();
+            AlertDialog storage = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(storage);
+            storage.findViewById(R.id.storage_option_public).performClick();
+            View change = storage.findViewById(R.id.storage_public_path);
+            assertTrue(change.isEnabled());
+            change.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            // Must NOT flip prefersPublicStorage before permission & directory are applied.
+            assertFalse(AppSettings.INSTANCE.prefersPublicStorage(activity));
+            ShadowActivity.IntentForResult permReq =
+                    Shadows.shadowOf(activity).getNextStartedActivityForResult();
+            assertNotNull(permReq);
+            assertEquals(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, permReq.intent.getAction());
+
+            // After permission is granted, Settings must open directory options rather than migrating to default.
+            setStorageAccess(context);
+            activity.onActivityResult(33, Activity.RESULT_OK, null);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            AlertDialog options = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(options);
+            assertEquals(activity.getString(R.string.link_path_opt_pick_folder),
+                    options.getListView().getItemAtPosition(0).toString());
+            assertFalse(new File(volume, "AliceHub").exists());
         }
     }
 }

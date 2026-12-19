@@ -904,8 +904,8 @@
     <string name="public_storage_directory_manual_placeholder">/storage/emulated/0/Games/AliceHub</string>
     <string name="public_storage_directory_manual_invalid">请输入以 / 开头的绝对路径</string>
     <string name="public_storage_directory_append_alicehub">在已输入内容后添加/AliceHub</string>
-    <string name="manual_path_read_clipboard">读取剪切板中的内容</string>
-    <string name="manual_path_clipboard_empty">剪切板中没有可读取的内容</string>
+    <string name="manual_path_read_clipboard">读取剪贴板中的内容</string>
+    <string name="manual_path_clipboard_empty">剪贴板中没有可读取的内容</string>
     <string name="public_storage_directory_missing_folder">文件夹%1$s不存在，请检查是否输入正确，如果继续，则将在%2$s下创建该目录</string>
     <string name="manual_path_prefill_root">预输入根目录(%1$s)</string>
     <string name="public_storage_directory_continue">继续</string>

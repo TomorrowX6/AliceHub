@@ -621,9 +621,11 @@ object AppSettings {
     /** Pass null (or the default path) to return to the default shared-storage directory. */
     fun setPublicStorageDirectory(context: Context, path: String?) {
         val clean = path?.trim()?.takeIf { it.isNotEmpty() && File(it).isAbsolute }
+        val normalized = clean?.let { File(it).toPath().normalize() }
+        val isDefault = normalized == AppStorage.defaultSharedStorageDirectory().toPath().normalize()
         val editor = prefs(context).edit()
-        if (clean == null) editor.remove(KEY_PUBLIC_STORAGE_DIRECTORY)
-        else editor.putString(KEY_PUBLIC_STORAGE_DIRECTORY, clean)
+        if (clean == null || isDefault) editor.remove(KEY_PUBLIC_STORAGE_DIRECTORY)
+        else editor.putString(KEY_PUBLIC_STORAGE_DIRECTORY, normalized.toString())
         editor.apply()
         AppStorage.invalidateStoragePreparationCache()
     }

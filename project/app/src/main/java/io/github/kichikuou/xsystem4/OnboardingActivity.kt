@@ -75,6 +75,7 @@ internal fun Activity.createStorageOptions(
             benefits.visibility = if (usePublic) View.VISIBLE else View.GONE
             drawbacks.visibility = if (usePublic) View.GONE else View.VISIBLE
             publicPath.isEnabled = usePublic && onEditPublicDirectory != null
+            publicPath.alpha = if (publicPath.isEnabled) 1f else 0.45f
         }
         publicPath.setOnClickListener { onEditPublicDirectory?.invoke() }
         group.check(

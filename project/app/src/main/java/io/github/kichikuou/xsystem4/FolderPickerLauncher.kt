@@ -28,12 +28,16 @@ internal object FolderPickerLauncher {
             return true
         } catch (_: ActivityNotFoundException) {
             // Try the platform DocumentsUI below.
+        } catch (_: SecurityException) {
+            // Some OEM ROMs / work profiles reject implicit ACTION_OPEN_DOCUMENT_TREE.
         }
         for (packageName in nativeDocumentsPackages) {
             try {
                 activity.startActivityForResult(Intent(baseIntent).setPackage(packageName), requestCode)
                 return true
             } catch (_: ActivityNotFoundException) {
+                // Try the next native package.
+            } catch (_: SecurityException) {
                 // Try the next native package.
             }
         }

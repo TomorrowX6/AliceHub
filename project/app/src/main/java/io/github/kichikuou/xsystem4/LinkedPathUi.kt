@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -233,9 +234,12 @@ object LinkedPathUi {
         container.addView(input)
         container.addView(errorView)
 
+        val scrollContainer = ScrollView(activity).apply {
+            addView(container)
+        }
         val dlg = AlertDialog.Builder(activity)
             .setTitle(titleRes)
-            .setView(container)
+            .setView(scrollContainer)
             .setPositiveButton(R.string.ok, null)
             .setNegativeButton(R.string.cancel, null)
             .create()

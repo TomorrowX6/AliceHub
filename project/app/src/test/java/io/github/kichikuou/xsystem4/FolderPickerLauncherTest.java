@@ -39,6 +39,23 @@ public class FolderPickerLauncherTest {
         }
     }
 
+    public static class SecurityFallbackActivity extends Activity {
+        @Override
+        public void startActivityForResult(Intent intent, int requestCode) {
+            if (intent.getPackage() == null) {
+                throw new SecurityException("OEM folder picker denied");
+            }
+            super.startActivityForResult(intent, requestCode);
+        }
+    }
+
+    public static class AllSecurityErrorActivity extends Activity {
+        @Override
+        public void startActivityForResult(Intent intent, int requestCode) {
+            throw new SecurityException("folder picker denied");
+        }
+    }
+
     @Test
     public void launchesImplicitTreePickerFirst() {
         try (ActivityController<Activity> controller =
@@ -77,6 +94,27 @@ public class FolderPickerLauncherTest {
         try (ActivityController<NoFolderPickerActivity> controller =
                      Robolectric.buildActivity(NoFolderPickerActivity.class).setup()) {
             assertFalse(FolderPickerLauncher.INSTANCE.launch(controller.get(), 779));
+        }
+    }
+
+    @Test
+    public void fallsBackToNativeDocumentsUiWhenImplicitPickerThrowsSecurityException() {
+        try (ActivityController<SecurityFallbackActivity> controller =
+                     Robolectric.buildActivity(SecurityFallbackActivity.class).setup()) {
+            SecurityFallbackActivity activity = controller.get();
+            assertTrue(FolderPickerLauncher.INSTANCE.launch(activity, 780));
+            ShadowActivity.IntentForResult started =
+                    Shadows.shadowOf(activity).getNextStartedActivityForResult();
+            assertNotNull(started);
+            assertEquals("com.android.documentsui", started.intent.getPackage());
+        }
+    }
+
+    @Test
+    public void returnsFalseWhenAllFolderPickersThrowSecurityException() {
+        try (ActivityController<AllSecurityErrorActivity> controller =
+                     Robolectric.buildActivity(AllSecurityErrorActivity.class).setup()) {
+            assertFalse(FolderPickerLauncher.INSTANCE.launch(controller.get(), 781));
         }
     }
 }
