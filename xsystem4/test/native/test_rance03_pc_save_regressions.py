@@ -752,6 +752,8 @@ bool parts_has_activities(void) { return false; }
 void parts_activities_save(struct iarray_writer *w) { (void)w; }
 void parts_activities_load(struct iarray_reader *r) { (void)r; }
 void parts_activities_reconcile_legacy(void) {}
+struct parts_native_activity;
+void parts_activities_restore_native(const struct parts_native_activity *a, int n) { (void)a;(void)n; }
 void parts_activity_recover_legacy_named(struct string *name) { (void)name; }
 int PE_GetSpecialComponentType(int no) { struct parts *p = parts_try_get(no); return p && (p->widget || p->component_type) ? p->component_type : -1; }
 void PE_SetSpecialComponentType(int no, int t) { (void)no;(void)t; }

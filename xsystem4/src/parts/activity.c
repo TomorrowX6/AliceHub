@@ -3609,6 +3609,59 @@ void parts_activity_recover_legacy_named(struct string *name)
 	recover_legacy_cas_activity(name, NULL);
 }
 
+void parts_activities_restore_native(const struct parts_native_activity *acts, int nr_acts)
+{
+	clear_activities_metadata();
+	if (!acts || nr_acts <= 0)
+		return;
+	for (int i = 0; i < nr_acts; i++) {
+		const struct parts_native_activity *src = &acts[i];
+		if (!src->name || src->name->size <= 0)
+			continue;
+		if (!PE_CreateActivity(src->name))
+			continue;
+		if (src->file_name && src->file_name->size > 0) {
+			struct ex *ex = open_legacy_activity_ex(src->name, src->file_name);
+			if (ex) {
+				bool prev_sjis_under_gbk = current_pact_sjis_under_gbk;
+				current_pact_sjis_under_gbk = pact_ex_detect_sjis_under_gbk(ex);
+				struct ex_value *v = block2(ex, "扩大", "扩张");
+				PE_SetActivityEXText(src->name, v && v->type == EX_STRING ? v->s : &EMPTY_STRING);
+				v = block2(ex, "背景图片", "背景画像");
+				if (v && v->type == EX_STRING)
+					PE_SetActivityBG(src->name, v->s);
+				current_pact_sjis_under_gbk = prev_sjis_under_gbk;
+				ex_free(ex);
+			}
+		}
+		for (int j = 0; j < src->nr_parts; j++) {
+			if (src->parts[j].name && parts_try_get(src->parts[j].no))
+				PE_AddActivityParts(src->name, src->parts[j].name, src->parts[j].no);
+		}
+		for (int j = 0; j < src->nr_close_parts; j++) {
+			if (src->close_parts[j])
+				PE_AddActivityCloseParts(src->name, src->close_parts[j]);
+		}
+		for (int j = 0; j < src->nr_intents; j++) {
+			const struct parts_native_activity_intent *it = &src->intents[j];
+			if (!it->src)
+				continue;
+			if (it->nr_dests <= 0 || !it->dests) {
+				PE_SetActivityIntentData(src->name, it->src, &EMPTY_STRING, it->type);
+			} else {
+				PE_SetActivityIntentData(src->name, it->src,
+					it->dests[0] ? it->dests[0] : &EMPTY_STRING, it->type);
+				for (int k = 1; k < it->nr_dests; k++) {
+					if (it->dests[k])
+						PE_AddActivityIntentDataDestination(src->name, it->src, it->dests[k]);
+				}
+			}
+		}
+		for (int j = 0; j < src->nr_end_keys; j++)
+			PE_SetActivityEndKey(src->name, src->end_keys[j]);
+	}
+}
+
 void parts_activities_reconcile_legacy(void)
 {
 	for (struct activity **at = &activities; *at; ) {
