@@ -161,13 +161,25 @@ public class LinkedGameStorageTest {
         assertNull(LinkedGameStorage.extractVolumeRootFromAppExternalDir(new File("/data/user/0/pkg/files")));
 
         assertEquals(new File("/storage/1234-5678/Rance10"), LinkedGameStorage.resolveManualPath("  \"/storage/1234-5678/Rance10\"  "));
-        assertEquals(new File("/sdcard/Games/Rance10"), LinkedGameStorage.resolveManualPath("sdcard/Games/Rance10"));
+        assertEquals(new File("/storage/emulated/0/Games/Rance10"), LinkedGameStorage.resolveManualPath("sdcard/Games/Rance10"));
+        assertEquals(new File("/storage/emulated/0/Games/Rance10"), LinkedGameStorage.resolveManualPath("/sdcard/Games/Rance10"));
+        assertEquals(new File("/storage/emulated/0"), LinkedGameStorage.resolveManualPath("sdcard"));
         assertNull(LinkedGameStorage.resolveManualPath("\""));
         assertNull(LinkedGameStorage.resolveManualPath("'"));
         assertNull(LinkedGameStorage.resolveManualPath("  \"  "));
         assertNull(LinkedGameStorage.resolveManualPath("Games/Rance10"));
         assertNull(LinkedGameStorage.resolveManualPath("   "));
         assertNull(LinkedGameStorage.resolveManualPath("/storage/bad\u0000path"));
+    }
+
+    @Test
+    public void resolvesSdcardAliasToEmulatedStorageRoot() {
+        assertEquals(new File("/storage/emulated/0"),
+                LinkedGameStorage.resolveManualPath("sdcard"));
+        assertEquals(new File("/storage/emulated/0/Games/Rance10"),
+                LinkedGameStorage.resolveManualPath("sdcard/Games/Rance10"));
+        assertEquals(new File("/storage/emulated/0/Games/Rance10"),
+                LinkedGameStorage.resolveManualPath("/sdcard/Games/Rance10"));
     }
 
     @Test

@@ -945,7 +945,11 @@ object LinkedGameStorage {
         }
         if (cleaned.isEmpty() || cleaned.indexOf('\u0000') >= 0) return null
         if (cleaned.startsWith("sdcard/", ignoreCase = true) || cleaned.equals("sdcard", ignoreCase = true)) {
-            cleaned = "/$cleaned"
+            cleaned = "/storage/emulated/0" + cleaned.substring("sdcard".length)
+        } else if (cleaned.startsWith("/sdcard/", ignoreCase = true) ||
+            cleaned.equals("/sdcard", ignoreCase = true)
+        ) {
+            cleaned = "/storage/emulated/0" + cleaned.substring("/sdcard".length)
         }
         if (!cleaned.startsWith("/")) return null
         return File(cleaned)

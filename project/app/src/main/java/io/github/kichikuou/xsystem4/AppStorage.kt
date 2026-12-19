@@ -76,18 +76,33 @@ object AppStorage {
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager(Environment.getExternalStorageDirectory())
         else context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
-    fun publicRoot(context: Context): File? =
-        if (AppSettings.prefersPublicStorage(context) && hasPermission(context) &&
+    fun publicRoot(context: Context): File? {
+        if (!AppSettings.prefersPublicStorage(context) || !hasPermission(context)) return null
+        val shared = sharedStorageDirectory(context)
+        return shared.takeIf { isSharedStorageMounted(shared) }
+    }
+
+    internal fun isSharedStorageMounted(root: File): Boolean {
+        val state = runCatching { Environment.getExternalStorageState(root) }.getOrNull()
+        if (state == Environment.MEDIA_MOUNTED) return true
+        // Some providers/older test harnesses cannot resolve the state of a subdirectory.
+        // Only treat that unknown result as mounted when the primary volume is mounted.
+        return (state == null || state == Environment.MEDIA_UNKNOWN) &&
             Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED
-        ) {
-            sharedStorageDirectory()
-        } else {
-            null
-        }
+    }
 
-    private fun sharedStorageDirectory(): File = File(Environment.getExternalStorageDirectory(), "AliceHub")
+    fun defaultSharedStorageDirectory(): File =
+        File(Environment.getExternalStorageDirectory(), "AliceHub")
 
-    fun sharedStoragePath(): String = sharedStorageDirectory().absolutePath
+    /** The configured public root, or the default AliceHub directory when no override is set. */
+    fun sharedStorageDirectory(context: Context): File =
+        AppSettings.getPublicStorageDirectory(context)?.let(::File) ?: defaultSharedStorageDirectory()
+
+    fun sharedStoragePath(context: Context): String = sharedStorageDirectory(context).absolutePath
+
+    fun isUsingDefaultSharedStorageDirectory(context: Context): Boolean =
+        sharedStorageDirectory(context).toPath().normalize() ==
+            defaultSharedStorageDirectory().toPath().normalize()
 
     fun privateGamesPath(context: Context): String {
         val external = mountedLegacyGameRoots(context).firstOrNull {
@@ -101,15 +116,21 @@ object AppStorage {
     fun activeDisplayPath(context: Context): String =
         publicRoot(context)?.absolutePath ?: privateGamesPath(context)
 
-    fun isSharedSaveDocument(uri: Uri, tree: Boolean = false): Boolean {
-        if (uri.authority != "com.android.externalstorage.documents") return false
-        val id = if (tree) DocumentsContract.getTreeDocumentId(uri) else DocumentsContract.getDocumentId(uri)
-        if (!id.startsWith("primary:")) return false
-        val relativePath = id.removePrefix("primary:")
-        if (relativePath.isEmpty()) return false
-        val destination = File(Environment.getExternalStorageDirectory(), relativePath).canonicalPath.lowercase(Locale.ROOT)
-        val saves = File(sharedStorageDirectory(), SAVES).canonicalPath.lowercase(Locale.ROOT)
-        return destination == saves || destination.startsWith(saves + File.separator)
+    fun isSharedSaveDocument(context: Context, uri: Uri, tree: Boolean = false): Boolean {
+        val resolved = if (uri.scheme.equals("file", ignoreCase = true)) {
+            uri.path?.takeIf { it.isNotBlank() }?.let(::File)
+        } else {
+            val authority = uri.authority ?: return false
+            val documentId = try {
+                if (tree) DocumentsContract.getTreeDocumentId(uri) else DocumentsContract.getDocumentId(uri)
+            } catch (_: Throwable) {
+                null
+            } ?: return false
+            LinkedGameStorage.resolveDocumentIdToFile(context, authority, documentId)
+        } ?: return false
+        val destination = resolved.toPath().normalize()
+        val saves = File(sharedStorageDirectory(context), SAVES).toPath().normalize()
+        return destination == saves || destination.startsWith(saves)
     }
 
     /**
@@ -297,13 +318,10 @@ object AppStorage {
             name == UncensoredPatchManager.CACHE_DIR_NAME
 
     private fun existingWritableSharedRoot(context: Context): File? {
-        if (!hasPermission(context) || Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
-            return null
-        }
-        val shared = sharedStorageDirectory()
+        if (!hasPermission(context)) return null
+        val shared = sharedStorageDirectory(context)
         if (!isRealDirectory(shared)) return null
-        val state = runCatching { Environment.getExternalStorageState(shared) }.getOrNull()
-        if (state == Environment.MEDIA_MOUNTED_READ_ONLY || !shared.canWrite()) return null
+        if (!isSharedStorageMounted(shared) || !shared.canWrite()) return null
         return shared
     }
 
@@ -675,7 +693,7 @@ object AppStorage {
     fun resolveSavePath(context: Context, path: String, forLaunch: Boolean = false): String {
         val candidate = File(path).toPath().normalize()
         val privateSaves = File(context.filesDir, SAVES).toPath()
-        val sharedSaves = File(sharedStorageDirectory(), SAVES).toPath()
+        val sharedSaves = File(sharedStorageDirectory(context), SAVES).toPath()
         val from = when {
             candidate != privateSaves && candidate.startsWith(privateSaves) -> privateSaves
             forLaunch && candidate != sharedSaves && candidate.startsWith(sharedSaves) -> sharedSaves

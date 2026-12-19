@@ -287,6 +287,19 @@ class SettingsActivity : ThemedActivity() {
                 onResolvedDir = { dir -> linkExternalDirectory(dir) },
                 onTrackDialog = { trackDialog(it) }
             )
+            return
+        }
+        if (requestCode == PublicStorageDirectoryUi.REQUEST_CODE && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            PublicStorageDirectoryUi.handlePickedTreeUri(
+                activity = this,
+                uri = uri,
+                onTrackDialog = { trackDialog(it) },
+                onApplied = {
+                    refreshStorageLabel()
+                    applyStoragePermission()
+                }
+            )
         }
     }
 
@@ -418,14 +431,23 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private fun showStorageLocationDialog() {
-        val options = createStorageOptions(AppSettings.prefersPublicStorage(this))
+        var dialog: AlertDialog? = null
+        val options = createStorageOptions(
+            AppSettings.prefersPublicStorage(this),
+            onEditPublicDirectory = {
+                dialog?.dismiss()
+                AppSettings.setPublicStorage(this, true)
+                refreshStorageLabel()
+                showPublicStorageDirectoryDialog()
+            }
+        )
         options.findViewById<RadioGroup>(R.id.storage_options).apply {
             background = null
             setPadding(0, 0, 0, 0)
         }
         options.findViewById<TextView>(R.id.storage_option_public).setText(R.string.storage_option_shared_directory)
         options.findViewById<TextView>(R.id.storage_option_private).setText(R.string.storage_option_app_directory)
-        trackDialog(AlertDialog.Builder(this)
+        val shown = AlertDialog.Builder(this)
             .setTitle(R.string.storage_location)
             .setView(UiKit.dialogContent(this, options))
             .setNegativeButton(R.string.cancel, null)
@@ -440,7 +462,32 @@ class SettingsActivity : ThemedActivity() {
                     ErrorReportKit.markExistingCrashesSeen(this)
                 }
             }
-            .show())
+            .create()
+        dialog = shown
+        trackDialog(shown)
+        shown.show()
+    }
+
+    private fun showPublicStorageDirectoryDialog() {
+        if (isFinishing || isDestroyed) return
+        if (!AppSettings.prefersPublicStorage(this)) {
+            Toast.makeText(this, R.string.public_storage_directory_enable_first, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!AppStorage.hasPermission(this)) {
+            requestSharedStorageAccess()
+            return
+        }
+        ensureGameNotRunning(this) {
+            PublicStorageDirectoryUi.showOptions(
+                activity = this,
+                onTrackDialog = { trackDialog(it) },
+                onApplied = {
+                    refreshStorageLabel()
+                    applyStoragePermission()
+                }
+            )
+        }
     }
 
     override fun onDestroy() {
