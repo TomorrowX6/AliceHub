@@ -12310,7 +12310,10 @@ object GameCatalog {
         val normalizedEncoding = GameTextEncoding.normalize(textEncoding)
         val i = Intent().apply {
             setClass(context.applicationContext, XSystem4Activity::class.java)
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // XSystem4Activity has its own taskAffinity, so NEW_TASK puts the running game in a
+            // separate task/window. Recents can then show the launcher and the game side by side,
+            // and selecting the running game again reuses its existing task/activity.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(XSystem4Activity.EXTRA_GAME_ROOT, gameRoot)
             putExtra(XSystem4Activity.EXTRA_SAVE_DIR, saveDir)
             if (!instanceKey.isNullOrBlank()) {
