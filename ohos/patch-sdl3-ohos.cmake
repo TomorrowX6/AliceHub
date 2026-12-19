@@ -76,6 +76,48 @@ function(sdl3_patch_exact_or_upgrade file_path desc old_str prev_str new_str)
   file(WRITE "${file_path}" "${content}")
 endfunction()
 
+function(sdl3_patch_exact_or_upgrade2 file_path desc old_str prev1_str prev2_str new_str)
+  if(NOT EXISTS "${file_path}")
+    message(FATAL_ERROR "Missing SDL3 source file for patch (${desc}): ${file_path}")
+  endif()
+  file(READ "${file_path}" content)
+  string(FIND "${content}" "${new_str}" already_pos)
+  if(NOT already_pos EQUAL -1)
+    return()
+  endif()
+  string(FIND "${content}" "${prev2_str}" prev2_pos)
+  if(NOT prev2_pos EQUAL -1)
+    string(REPLACE "${prev2_str}" "${new_str}" content "${content}")
+    file(WRITE "${file_path}" "${content}")
+    return()
+  endif()
+  string(FIND "${content}" "${prev1_str}" prev1_pos)
+  if(NOT prev1_pos EQUAL -1)
+    string(REPLACE "${prev1_str}" "${new_str}" content "${content}")
+    file(WRITE "${file_path}" "${content}")
+    return()
+  endif()
+  string(FIND "${content}" "${old_str}" old_pos)
+  if(old_pos EQUAL -1)
+    message(FATAL_ERROR "Expected SDL3 source pattern not found (${desc}) in ${file_path}:\n${old_str}")
+  endif()
+  string(REPLACE "${old_str}" "${new_str}" content "${content}")
+  file(WRITE "${file_path}" "${content}")
+endfunction()
+
+function(sdl3_patch_optional_replace file_path old_str new_str)
+  if(NOT EXISTS "${file_path}")
+    return()
+  endif()
+  file(READ "${file_path}" content)
+  string(FIND "${content}" "${old_str}" old_pos)
+  if(old_pos EQUAL -1)
+    return()
+  endif()
+  string(REPLACE "${old_str}" "${new_str}" content "${content}")
+  file(WRITE "${file_path}" "${content}")
+endfunction()
+
 # ---------------------------------------------------------------------------
 # 1a. src/core/openharmony/SDL_openharmony.h (Fix 6: SDL_OpenHarmonyTakesOverAbility)
 # ---------------------------------------------------------------------------
@@ -339,7 +381,7 @@ static void CallJSOpenURL(napi_env env, napi_value js_callback, void *context, v
     napi_close_handle_scope(env, scope);
 }]=])
 
-sdl3_patch_exact_or_upgrade("${ohos_core_c}" "Fix 1: CallJSChangeSysBars handle scope, AliceHub guard, and modern API"
+sdl3_patch_exact_or_upgrade2("${ohos_core_c}" "Fix 1+6: CallJSChangeSysBars handle scope, AliceHub guard, takesOverAbility helper, and modern API"
 [=[// this function is called from the main Javascript thread when it's convenient to fire it.
 static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *context, void *userdata)
 {
@@ -391,6 +433,43 @@ static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *cont
     }
     napi_value args[] = { arr, CreateNapiFunction(env, NULL, SDL_JS_ChangeSysBarsResult, NULL) };
     CallNapiMethod(env, window, "setSystemBarEnable", SDL_arraysize(args), args);
+}]=]
+[=[static bool sdl_take_over_ability = true;
+
+// this function is called from the main Javascript thread when it's convenient to fire it.
+static void CallJSChangeSysBars(napi_env env, napi_value js_callback, void *context, void *userdata)
+{
+    if (!env || !window_ref || !sdl_take_over_ability) {
+        return;
+    }
+    napi_handle_scope scope = NULL;
+    if (napi_open_handle_scope(env, &scope) != napi_ok || !scope) {
+        return;
+    }
+    const intptr_t flags = (const intptr_t) userdata;
+    const bool status_bar = (flags & (1 << 0)) != 0;
+    const bool navigation_bar = (flags & (1 << 1)) != 0;
+    int arrlen = 0;
+    if (status_bar) { arrlen++; }
+    if (navigation_bar) { arrlen++; }
+
+    napi_value arr = CreateNapiArray(env, arrlen);
+    arrlen = 0;
+    if (status_bar) {
+        SetNapiArrayElement(env, arr, arrlen++, CreateNapiString(env, "status"));
+    }
+    if (navigation_bar) {
+        SetNapiArrayElement(env, arr, arrlen++, CreateNapiString(env, "navigation"));
+    }
+
+    napi_value window = GetNapiRefValue(env, window_ref);
+    if (window) {
+        napi_value args[] = { arr, CreateNapiFunction(env, NULL, SDL_JS_ChangeSysBarsResult, NULL) };
+        if (!CallNapiMethod(env, window, "setWindowSystemBarEnable", SDL_arraysize(args), args)) {
+            CallNapiMethod(env, window, "setSystemBarEnable", SDL_arraysize(args), args);
+        }
+    }
+    napi_close_handle_scope(env, scope);
 }]=]
 [=[static bool sdl_take_over_ability = true;
 
@@ -1412,19 +1491,25 @@ extern void SDL_OpenHarmonySetBackgroundState(bool in_background);
 extern bool SDL_OpenHarmonyIsInBackground(void);
 extern bool SDL_OpenHarmonyHasValidSurface(void);
 extern bool SDL_OpenHarmonyConsumeSurfaceChanged(void);
-extern bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window);
+extern bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window);]=])
+
+sdl3_patch_exact("${ohos_video_h}" "Fix 6: Declare OpenHarmony deferred resize & theme helpers"
+[=[extern bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window);]=]
+[=[extern bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window);
 extern void SDL_OpenHarmonyQueueSystemTheme(SDL_SystemTheme theme);
 extern bool SDL_OpenHarmonyConsumePendingResizeLocked(int *w, int *h);
 extern bool SDL_OpenHarmonyConsumePendingThemeLocked(SDL_SystemTheme *theme);]=])
 
 set(ohos_video_c "${SOURCE_DIR}/src/video/openharmony/SDL_openharmonyvideo.c")
-sdl3_patch_exact("${ohos_video_c}" "Fix 5+6: Include pthread.h and external_window.h in SDL_openharmonyvideo.c"
+sdl3_patch_exact_or_upgrade("${ohos_video_c}" "Fix 5+6: Include pthread.h and external_window.h in SDL_openharmonyvideo.c"
 [=[#include <window_manager/oh_display_manager.h>]=]
+[=[#include <pthread.h>
+#include <window_manager/oh_display_manager.h>]=]
 [=[#include <pthread.h>
 #include <native_window/external_window.h>
 #include <window_manager/oh_display_manager.h>]=])
 
-sdl3_patch_exact_or_upgrade("${ohos_video_c}" "Fix 4+5: Mutex-guarded surface/background state & VideoSurfaceChanged null guard"
+sdl3_patch_exact_or_upgrade2("${ohos_video_c}" "Fix 4+5+6: Mutex-guarded surface/background state, OHNativeWindow refcount & deferred resize/theme"
 [=[static OH_NativeXComponent *native_xcomponent = NULL;
 static void *native_window = NULL;
 
@@ -1525,6 +1610,122 @@ void SDL_OpenHarmonyVideoSurfaceDestroyed(void *component, void *window)
         }
     }
     pthread_mutex_unlock(&ohos_activity_mutex);
+}
+
+void SDL_OpenHarmonyVideoSurfaceChanged(void *component, void *window)
+{
+    if (!OPENHARMONY_Window) {
+        return;
+    }
+    pthread_mutex_lock(&ohos_activity_mutex);
+    if (!OPENHARMONY_Window || !native_xcomponent || !native_window ||
+        native_xcomponent != ((OH_NativeXComponent *) component)) {
+        pthread_mutex_unlock(&ohos_activity_mutex);
+        return;
+    }
+    uint64_t w = 0, h = 0;
+    OH_NativeXComponent_GetXComponentSize(native_xcomponent, native_window, &w, &h);
+    if (w > 0 && h > 0) {
+        SDL_SendWindowEvent(OPENHARMONY_Window, SDL_EVENT_WINDOW_RESIZED, (int) w, (int) h);
+    }
+    pthread_mutex_unlock(&ohos_activity_mutex);
+}
+
+void SDL_OpenHarmonyVideoSurfaceCreated(void *component, void *window)
+{
+    pthread_mutex_lock(&ohos_activity_mutex);
+    native_xcomponent = (OH_NativeXComponent *) component;
+    native_window = window;
+    ohos_surface_valid = (native_xcomponent != NULL && native_window != NULL);
+    if (OPENHARMONY_Window && OPENHARMONY_Window->internal) {
+        SDL_WindowData *data = OPENHARMONY_Window->internal;
+        if (data->native_window != window) {
+            ohos_surface_changed = true;
+        }
+        data->native_xcomponent = native_xcomponent;
+        data->native_window = native_window;
+    }
+    pthread_mutex_unlock(&ohos_activity_mutex);
+}]=]
+[=[static pthread_mutex_t ohos_activity_mutex = PTHREAD_MUTEX_INITIALIZER;
+static OH_NativeXComponent *native_xcomponent = NULL;
+static void *native_window = NULL;
+static bool ohos_in_background = false;
+static bool ohos_surface_valid = false;
+static bool ohos_surface_changed = false;
+
+void SDL_OpenHarmonyLockActivityMutex(void)
+{
+    pthread_mutex_lock(&ohos_activity_mutex);
+}
+
+void SDL_OpenHarmonyUnlockActivityMutex(void)
+{
+    pthread_mutex_unlock(&ohos_activity_mutex);
+}
+
+void SDL_OpenHarmonySetBackgroundState(bool in_background)
+{
+    pthread_mutex_lock(&ohos_activity_mutex);
+    ohos_in_background = in_background;
+    pthread_mutex_unlock(&ohos_activity_mutex);
+}
+
+bool SDL_OpenHarmonyIsInBackground(void)
+{
+    return ohos_in_background;
+}
+
+bool SDL_OpenHarmonyHasValidSurface(void)
+{
+    return ohos_surface_valid && native_xcomponent != NULL && native_window != NULL;
+}
+
+bool SDL_OpenHarmonyConsumeSurfaceChanged(void)
+{
+    const bool changed = ohos_surface_changed;
+    ohos_surface_changed = false;
+    return changed;
+}
+
+void SDL_OpenHarmonyGetNativeWindowPointersLocked(void **xcomponent, void **window)
+{
+    *xcomponent = (void *) native_xcomponent;
+    *window = (void *) native_window;
+}
+
+void SDL_OpenHarmonyGetNativeWindowPointers(void **xcomponent, void **window)
+{
+    pthread_mutex_lock(&ohos_activity_mutex);
+    *xcomponent = (void *) native_xcomponent;
+    *window = (void *) native_window;
+    pthread_mutex_unlock(&ohos_activity_mutex);
+}
+
+bool SDL_OpenHarmonyVideoSurfaceDestroyedMatched(void *component, void *window)
+{
+    bool matched = false;
+    pthread_mutex_lock(&ohos_activity_mutex);
+    if ((component != NULL && native_xcomponent == ((OH_NativeXComponent *) component)) ||
+        (window != NULL && native_window == window)) {
+        matched = true;
+        native_xcomponent = NULL;
+        native_window = NULL;
+        ohos_surface_valid = false;
+        if (OPENHARMONY_Window && OPENHARMONY_Window->internal) {
+            SDL_WindowData *data = OPENHARMONY_Window->internal;
+            data->native_xcomponent = NULL;
+            data->native_window = NULL;
+            ohos_surface_changed = true;
+        }
+    }
+    pthread_mutex_unlock(&ohos_activity_mutex);
+    return matched;
+}
+
+void SDL_OpenHarmonyVideoSurfaceDestroyed(void *component, void *window)
+{
+    (void) SDL_OpenHarmonyVideoSurfaceDestroyedMatched(component, window);
 }
 
 void SDL_OpenHarmonyVideoSurfaceChanged(void *component, void *window)
@@ -1730,9 +1931,17 @@ void SDL_OpenHarmonyVideoSurfaceCreated(void *component, void *window)
     }
 }]=])
 
-sdl3_patch_exact("${ohos_video_c}" "Fix 5+6: Clear OPENHARMONY_Window cleanly in OPENHARMONY_VideoQuit"
+sdl3_patch_exact_or_upgrade("${ohos_video_c}" "Fix 5+6: Clear OPENHARMONY_Window and pending resize cleanly in OPENHARMONY_VideoQuit"
 [=[void OPENHARMONY_VideoQuit(SDL_VideoDevice *_this)
 {
+    OPENHARMONY_QuitClipboard(_this);]=]
+[=[void OPENHARMONY_VideoQuit(SDL_VideoDevice *_this)
+{
+    SDL_OpenHarmonyLockActivityMutex();
+    OPENHARMONY_Window = NULL;
+    ohos_surface_changed = false;
+    SDL_OpenHarmonyUnlockActivityMutex();
+
     OPENHARMONY_QuitClipboard(_this);]=]
 [=[void OPENHARMONY_VideoQuit(SDL_VideoDevice *_this)
 {
@@ -1844,7 +2053,7 @@ sdl3_patch_exact("${ohos_window_c}" "Fix 6: Reference OHNativeWindow in OPENHARM
         }
     }]=])
 
-sdl3_patch_exact("${ohos_window_c}" "Fix 5+6: Consume surface_changed/pending resize & unlock mutex in OPENHARMONY_CreateWindow"
+sdl3_patch_exact_or_upgrade("${ohos_window_c}" "Fix 5+6: Consume surface_changed/pending resize & unlock mutex in OPENHARMONY_CreateWindow"
 [=[    window->internal = data;
     OPENHARMONY_Window = window;
 
@@ -1852,6 +2061,15 @@ endfunction:
 
     // !!! FIXME: Android has locking here; maybe it isn't necessary for OpenHarmony? What happens if we're in a background thread?
     //Android_UnlockActivityMutex();
+
+    return result;]=]
+[=[    window->internal = data;
+    OPENHARMONY_Window = window;
+    (void) SDL_OpenHarmonyConsumeSurfaceChanged();
+
+endfunction:
+
+    SDL_OpenHarmonyUnlockActivityMutex();
 
     return result;]=]
 [=[    window->internal = data;
@@ -1894,7 +2112,7 @@ sdl3_patch_exact("${ohos_window_c}" "Fix 6: Complete SetWindowFullscreen immedia
     return SDL_FULLSCREEN_FAILED;
 }]=])
 
-sdl3_patch_exact("${ohos_window_c}" "Fix 5+6: Mutex-guarded OPENHARMONY_DestroyWindow with clean EGL unbind & native window release"
+sdl3_patch_exact_or_upgrade("${ohos_window_c}" "Fix 5+6: Mutex-guarded OPENHARMONY_DestroyWindow with clean EGL unbind & native window release"
 [=[void OPENHARMONY_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     // !!! FIXME: Android has locking here; maybe it isn't necessary for OpenHarmony? What happens if we're in a background thread?
@@ -1920,6 +2138,33 @@ sdl3_patch_exact("${ohos_window_c}" "Fix 5+6: Mutex-guarded OPENHARMONY_DestroyW
     }
 
     //Android_UnlockActivityMutex();
+}]=]
+[=[void OPENHARMONY_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_OpenHarmonyLockActivityMutex();
+
+    if (window == OPENHARMONY_Window) {
+        OPENHARMONY_Window = NULL;
+    }
+
+    if (window && window->internal) {
+        SDL_WindowData *data = window->internal;
+
+#ifdef SDL_VIDEO_OPENGL_EGL
+        if (data->egl_surface != EGL_NO_SURFACE) {
+            SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, NULL);
+            SDL_EGL_DestroySurface(_this, data->egl_surface);
+            data->egl_surface = EGL_NO_SURFACE;
+        }
+#endif
+
+        // the XComponent and native window live past the SDL_Window; it can be reused for future windows.
+
+        SDL_free(window->internal);
+        window->internal = NULL;
+    }
+
+    SDL_OpenHarmonyUnlockActivityMutex();
 }]=]
 [=[void OPENHARMONY_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
@@ -1970,7 +2215,7 @@ sdl3_patch_exact("${ohos_opengl_c}" "Fix 6: Include external_window.h in SDL_ope
 [=[#include <native_window/external_window.h>
 #include "../SDL_egl_c.h"]=])
 
-sdl3_patch_exact("${ohos_opengl_c}" "Fix 5+6: Mutex-guarded EGL surface detach/recreate, OHNativeWindow refcount, MakeCurrent sync & SwapWindow"
+sdl3_patch_exact_or_upgrade("${ohos_opengl_c}" "Fix 5+6: Mutex-guarded EGL surface detach/recreate, OHNativeWindow refcount, MakeCurrent sync & SwapWindow"
 [=[bool OPENHARMONY_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
 {
     if (window && context) {
@@ -2006,6 +2251,124 @@ bool OPENHARMONY_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     result = SDL_EGL_SwapBuffers(_this, window->internal->egl_surface);
 
     //OPENHARMONY_UnlockActivityMutex();
+
+    return result;
+}]=]
+[=[void OPENHARMONY_GLES_SyncSurfaceLocked(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    if (!window || !window->internal || !(window->flags & SDL_WINDOW_OPENGL)) {
+        return;
+    }
+
+    SDL_WindowData *data = window->internal;
+    if (!SDL_OpenHarmonyHasValidSurface()) {
+        if (data->egl_surface != EGL_NO_SURFACE) {
+            SDL_GLContext cur_ctx = SDL_GL_GetCurrentContext();
+            if (cur_ctx) {
+                data->egl_context = (EGLContext) cur_ctx;
+            }
+            int interval = 0;
+            if (SDL_EGL_GetSwapInterval(_this, &interval)) {
+                data->has_swap_interval = 1;
+                data->swap_interval = interval;
+            }
+            SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, NULL);
+            SDL_EGL_DestroySurface(_this, data->egl_surface);
+            data->egl_surface = EGL_NO_SURFACE;
+            SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_OPENHARMONY_SURFACE_POINTER, data->egl_surface);
+            data->backup_done = true;
+        }
+        return;
+    }
+
+    if (!SDL_OpenHarmonyIsInBackground() && data->native_window) {
+        const bool surface_changed = SDL_OpenHarmonyConsumeSurfaceChanged();
+        if (data->egl_surface == EGL_NO_SURFACE || surface_changed) {
+            EGLContext prev_ctx = data->backup_done ? data->egl_context : (EGLContext) SDL_GL_GetCurrentContext();
+            if (data->egl_surface != EGL_NO_SURFACE) {
+                SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, NULL);
+                SDL_EGL_DestroySurface(_this, data->egl_surface);
+                data->egl_surface = EGL_NO_SURFACE;
+            }
+            data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType) data->native_window);
+            SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_OPENHARMONY_SURFACE_POINTER, data->egl_surface);
+            if (data->egl_surface != EGL_NO_SURFACE) {
+                if (prev_ctx) {
+                    SDL_EGL_MakeCurrent(_this, data->egl_surface, (SDL_GLContext) prev_ctx);
+                }
+                if (data->has_swap_interval) {
+                    SDL_EGL_SetSwapInterval(_this, data->swap_interval);
+                }
+                data->backup_done = false;
+            }
+        }
+    }
+}
+
+bool OPENHARMONY_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
+{
+    bool result;
+    SDL_OpenHarmonyLockActivityMutex();
+    if (window && context) {
+        SDL_WindowData *data = window->internal;
+        if (!data || !SDL_OpenHarmonyHasValidSurface() || data->egl_surface == EGL_NO_SURFACE) {
+            if (data && data->backup_done) {
+                data->egl_context = (EGLContext) context;
+                SDL_OpenHarmonyUnlockActivityMutex();
+                return true;
+            }
+            result = SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, NULL);
+        } else {
+            result = SDL_EGL_MakeCurrent(_this, data->egl_surface, context);
+        }
+    } else {
+        result = SDL_EGL_MakeCurrent(_this, NULL, NULL);
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();
+    return result;
+}
+
+SDL_GLContext OPENHARMONY_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_GLContext result = NULL;
+    if (!window || !window->internal) {
+        SDL_SetError("Invalid OpenHarmony window");
+        return NULL;
+    }
+
+    SDL_OpenHarmonyLockActivityMutex();
+    OPENHARMONY_GLES_SyncSurfaceLocked(_this, window);
+    if (window->internal && window->internal->egl_surface != EGL_NO_SURFACE) {
+        result = SDL_EGL_CreateContext(_this, window->internal->egl_surface);
+    } else {
+        SDL_SetError("OpenHarmony EGL surface is not available");
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();
+
+    return result;
+}
+
+bool OPENHARMONY_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    bool result = true;
+    if (!window || !window->internal) {
+        return false;
+    }
+
+    SDL_OpenHarmonyLockActivityMutex();
+    OPENHARMONY_GLES_SyncSurfaceLocked(_this, window);
+
+    if (SDL_OpenHarmonyIsInBackground() || !SDL_OpenHarmonyHasValidSurface()) {
+        SDL_OpenHarmonyUnlockActivityMutex();
+        SDL_Delay(16);
+        return true;
+    }
+
+    if (window->internal && window->internal->egl_surface != EGL_NO_SURFACE) {
+        result = SDL_EGL_SwapBuffers(_this, window->internal->egl_surface);
+    }
+
+    SDL_OpenHarmonyUnlockActivityMutex();
 
     return result;
 }]=]
@@ -2154,14 +2517,33 @@ bool OPENHARMONY_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 # ---------------------------------------------------------------------------
 set(ohos_events_c "${SOURCE_DIR}/src/video/openharmony/SDL_openharmonyevents.c")
 
-sdl3_patch_exact("${ohos_events_c}" "Fix 4+5+6: Include SDL_openharmonyvideo.h, SDL_openharmonyopengl.h, and SDL_windowevents_c.h"
+sdl3_patch_exact("${ohos_events_c}" "Fix 4+5: Include SDL_openharmonyvideo.h and SDL_openharmonyopengl.h"
 [=[#include "SDL_openharmonywindow.h"]=]
+[=[#include "SDL_openharmonyvideo.h"
+#include "SDL_openharmonyopengl.h"
+#include "SDL_openharmonywindow.h"]=])
+
+sdl3_patch_exact("${ohos_events_c}" "Fix 6: Include SDL_windowevents_c.h in SDL_openharmonyevents.c"
+[=[#include "SDL_openharmonyvideo.h"
+#include "SDL_openharmonyopengl.h"
+#include "SDL_openharmonywindow.h"]=]
 [=[#include "SDL_openharmonyvideo.h"
 #include "SDL_openharmonyopengl.h"
 #include "SDL_openharmonywindow.h"
 #include "../../events/SDL_windowevents_c.h"]=])
 
-sdl3_patch_exact("${ohos_events_c}" "Fix 4+5+6: Lock activity mutex when reading OPENHARMONY_Window in DispatchTouchEvent"
+sdl3_patch_optional_replace("${ohos_events_c}"
+[=[void SDL_OpenHarmonyDispatchTouchEvent(void *component, void *window)
+{
+    if (!OPENHARMONY_Window) {
+        return;
+    }
+    OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;]=]
+[=[void SDL_OpenHarmonyDispatchTouchEvent(void *component, void *window)
+{
+    OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;]=])
+
+sdl3_patch_exact_or_upgrade("${ohos_events_c}" "Fix 4+5+6: Lock activity mutex when reading OPENHARMONY_Window in DispatchTouchEvent"
 [=[    const float normalized_x = OPENHARMONY_Window->w ? (event.x / ((float) OPENHARMONY_Window->w)) : 0.0f;
     const float normalized_y = OPENHARMONY_Window->h ? (event.y / ((float) OPENHARMONY_Window->h)) : 0.0f;
 
@@ -2175,6 +2557,27 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+5+6: Lock activity mutex when reading
         }
         return;
     }]=]
+[=[    SDL_OpenHarmonyLockActivityMutex();
+    if (!OPENHARMONY_Window) {
+        SDL_OpenHarmonyUnlockActivityMutex();
+        return;
+    }
+
+    const float normalized_x = OPENHARMONY_Window->w ? (event.x / ((float) OPENHARMONY_Window->w)) : 0.0f;
+    const float normalized_y = OPENHARMONY_Window->h ? (event.y / ((float) OPENHARMONY_Window->h)) : 0.0f;
+
+    if (tooltype == OH_NATIVEXCOMPONENT_TOOL_TYPE_FINGER) {
+        const SDL_TouchID touchid = (SDL_TouchID)(((uintptr_t)event.deviceId) + 1);
+        SDL_AddTouch(touchid, SDL_TOUCH_DEVICE_DIRECT, NULL);
+        if (sdleventtype == SDL_EVENT_FINGER_MOTION) {
+            SDL_SendTouchMotion((Uint64) event.timeStamp, touchid, (SDL_FingerID)(((uintptr_t)event.id)+1), OPENHARMONY_Window, normalized_x, normalized_y, event.force);
+        } else {
+            SDL_SendTouch((Uint64) event.timeStamp, touchid, (SDL_FingerID)(((uintptr_t)event.id)+1), OPENHARMONY_Window, sdleventtype, normalized_x, normalized_y, event.force);
+        }
+        SDL_OpenHarmonyUnlockActivityMutex();
+        return;
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();]=]
 [=[    if (tooltype != OH_NATIVEXCOMPONENT_TOOL_TYPE_FINGER) {
         return;
     }
@@ -2197,7 +2600,7 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+5+6: Lock activity mutex when reading
     SDL_OpenHarmonyUnlockActivityMutex();
     return;]=])
 
-sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check and disable mouse debug log in SDL_OpenHarmonyDispatchMouseEvent"
+sdl3_patch_exact_or_upgrade("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check and disable mouse debug log in SDL_OpenHarmonyDispatchMouseEvent"
 [=[void SDL_OpenHarmonyDispatchMouseEvent(void *component, void *window)
 {
     OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;
@@ -2233,6 +2636,52 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check and disab
 
         default: break;  // nothing to do?
     }
+}]=]
+[=[void SDL_OpenHarmonyDispatchMouseEvent(void *component, void *window)
+{
+    if (!OPENHARMONY_Window) {
+        return;
+    }
+    OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;
+    OH_NativeXComponent_MouseEvent event;
+    if (OH_NativeXComponent_GetMouseEvent(xcomponent, window, &event) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
+        return;  // oh well.
+    }
+
+#if 0
+    SDL_Log("MOUSE EVENT! screenX=%f screenY=%f x=%f y=%f timestamp=%lld action=%d button=0x%X", event.screenX, event.screenY, event.x, event.y, (long long) event.timestamp, (int) event.action, (unsigned int) event.button);
+#endif
+
+    SDL_OpenHarmonyLockActivityMutex();
+    if (!OPENHARMONY_Window) {
+        SDL_OpenHarmonyUnlockActivityMutex();
+        return;
+    }
+
+    const SDL_MouseID mouseid = SDL_DEFAULT_MOUSE_ID;  // !!! FIXME: should this be SDL_GLOBAL_MOUSE_ID or SDL_DEFAULT_MOUSE_ID?
+    bool down = false;
+    switch (event.action) {
+        case OH_NATIVEXCOMPONENT_MOUSE_PRESS:
+            down = true;
+            SDL_FALLTHROUGH;
+        case OH_NATIVEXCOMPONENT_MOUSE_RELEASE:
+            // these are bitmasks, so while I _assume_ you won't see more than one button per event, check them all separately, just in case.
+            #define CHECK_BUTTON(ohos, sdl) if (event.button & OH_NATIVEXCOMPONENT_##ohos##_BUTTON) { SDL_SendMouseButton((Uint64) event.timestamp, OPENHARMONY_Window, mouseid, SDL_BUTTON_##sdl, down); }
+            CHECK_BUTTON(LEFT, LEFT);
+            CHECK_BUTTON(RIGHT, RIGHT);
+            CHECK_BUTTON(MIDDLE, MIDDLE);
+            CHECK_BUTTON(BACK, X1);
+            CHECK_BUTTON(FORWARD, X2);
+            #undef CHECK_BUTTON
+            break;
+
+        case OH_NATIVEXCOMPONENT_MOUSE_MOVE:
+            SDL_SendMouseMotion((Uint64) event.timestamp, OPENHARMONY_Window, mouseid, false, event.x, event.y);
+            break;
+
+        default: break;  // nothing to do?
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();
 }]=]
 [=[void SDL_OpenHarmonyDispatchMouseEvent(void *component, void *window)
 {
@@ -2278,7 +2727,7 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check and disab
     SDL_OpenHarmonyUnlockActivityMutex();
 }]=])
 
-sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check in SDL_OpenHarmonyDispatchUIInputEvent"
+sdl3_patch_exact_or_upgrade("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check in SDL_OpenHarmonyDispatchUIInputEvent"
 [=[void SDL_OpenHarmonyDispatchUIInputEvent(void *vcomponent, void *vevent, int32_t vtype)
 {
 //    OH_NativeXComponent *component = (OH_NativeXComponent *) vcomponent;
@@ -2298,6 +2747,33 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check in SDL_Op
         // !!! FIXME: don't know how to access it right now.
         // a single "click" of the wheel on my mouse is 45 degrees (360 / 8 click positions), so let's assume that's normal (and what Windows would do with WHEEL_DELTA, which is a different value with the same concept).
         SDL_SendMouseWheel((Uint64) OH_ArkUI_UIInputEvent_GetEventTime(event), OPENHARMONY_Window, mouseid, 0.0f, -(vertical / 45.0f), SDL_MOUSEWHEEL_NORMAL);
+    }]=]
+[=[void SDL_OpenHarmonyDispatchUIInputEvent(void *vcomponent, void *vevent, int32_t vtype)
+{
+    if (!OPENHARMONY_Window) {
+        return;
+    }
+//    OH_NativeXComponent *component = (OH_NativeXComponent *) vcomponent;
+    ArkUI_UIInputEvent *event = (ArkUI_UIInputEvent *) vevent;
+    const ArkUI_UIInputEvent_Type type = (const ArkUI_UIInputEvent_Type) vtype;
+
+    if (type != ARKUI_UIINPUTEVENT_TYPE_AXIS) {
+        return;  // this is all we handle here for now. Maybe more in the future!
+    } else if (OH_ArkUI_UIInputEvent_GetSourceType(event) != UI_INPUT_EVENT_SOURCE_TYPE_MOUSE) {
+        return;  // skip two-finger scrolling (...for now...?)
+    }
+
+    const SDL_MouseID mouseid = SDL_DEFAULT_MOUSE_ID;  // !!! FIXME: should this be SDL_GLOBAL_MOUSE_ID or SDL_DEFAULT_MOUSE_ID?
+    const double vertical = OH_ArkUI_AxisEvent_GetVerticalAxisValue(event);
+    if (vertical != 0.0) {
+        // !!! FIXME: OpenHarmony has a system setting for "natural" scrolling we can use for SDL_MouseWheelDirection, but I
+        // !!! FIXME: don't know how to access it right now.
+        // a single "click" of the wheel on my mouse is 45 degrees (360 / 8 click positions), so let's assume that's normal (and what Windows would do with WHEEL_DELTA, which is a different value with the same concept).
+        SDL_OpenHarmonyLockActivityMutex();
+        if (OPENHARMONY_Window) {
+            SDL_SendMouseWheel((Uint64) OH_ArkUI_UIInputEvent_GetEventTime(event), OPENHARMONY_Window, mouseid, 0.0f, -(vertical / 45.0f), SDL_MOUSEWHEEL_NORMAL);
+        }
+        SDL_OpenHarmonyUnlockActivityMutex();
     }]=]
 [=[void SDL_OpenHarmonyDispatchUIInputEvent(void *vcomponent, void *vevent, int32_t vtype)
 {
@@ -2324,7 +2800,18 @@ sdl3_patch_exact("${ohos_events_c}" "Fix 4+6: Mutex-guarded null check in SDL_Op
         SDL_OpenHarmonyUnlockActivityMutex();
     }]=])
 
-sdl3_patch_exact("${ohos_events_c}" "Fix 4+5+6: Mutex-guarded DispatchKeyEvent and PumpEvents EGL/resize/theme sync"
+sdl3_patch_optional_replace("${ohos_events_c}"
+[=[void SDL_OpenHarmonyDispatchKeyEvent(void *component, void *window)
+{
+    if (!OPENHARMONY_Window) {
+        return;
+    }
+    OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;]=]
+[=[void SDL_OpenHarmonyDispatchKeyEvent(void *component, void *window)
+{
+    OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;]=])
+
+sdl3_patch_exact_or_upgrade("${ohos_events_c}" "Fix 4+5+6: Mutex-guarded DispatchKeyEvent and PumpEvents EGL/resize/theme sync"
 [=[    SDL_SendKeyboardKey((Uint64) timestamp, SDL_DEFAULT_KEYBOARD_ID, keycode, scancode, down);
 }
 
@@ -2334,6 +2821,27 @@ void OPENHARMONY_InitEvents(void)
 
 void OPENHARMONY_PumpEvents(SDL_VideoDevice *_this)
 {
+}]=]
+[=[    SDL_OpenHarmonyLockActivityMutex();
+    if (OPENHARMONY_Window) {
+        SDL_SendKeyboardKey((Uint64) timestamp, SDL_DEFAULT_KEYBOARD_ID, keycode, scancode, down);
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();
+}
+
+void OPENHARMONY_InitEvents(void)
+{
+}
+
+void OPENHARMONY_PumpEvents(SDL_VideoDevice *_this)
+{
+#ifdef SDL_VIDEO_OPENGL_EGL
+    SDL_OpenHarmonyLockActivityMutex();
+    if (OPENHARMONY_Window) {
+        OPENHARMONY_GLES_SyncSurfaceLocked(_this, OPENHARMONY_Window);
+    }
+    SDL_OpenHarmonyUnlockActivityMutex();
+#endif
 }]=]
 [=[    SDL_OpenHarmonyLockActivityMutex();
     if (OPENHARMONY_Window) {
@@ -2379,7 +2887,7 @@ void OPENHARMONY_PumpEvents(SDL_VideoDevice *_this)
 # ---------------------------------------------------------------------------
 set(ohos_audio_c "${SOURCE_DIR}/src/audio/ohaudio/SDL_ohaudio.c")
 
-sdl3_patch_exact("${ohos_audio_c}" "Fix 5+6: OHAudio fresh NORMAL-latency builder fallback and zero-frame divide-by-zero guard"
+sdl3_patch_exact_or_upgrade("${ohos_audio_c}" "Fix 5+6: OHAudio fresh NORMAL-latency builder fallback and zero-frame divide-by-zero guard"
 [=[    if (device->recording) {
         // try to use a microphone that is for recording external audio, otherwise you might end up with one used for telephone calls right when holding the device near your face.
         ctx.OH_AudioStreamBuilder_SetCapturerInfo(builder, AUDIOSTREAM_SOURCE_TYPE_CAMCORDER);
@@ -2422,6 +2930,68 @@ sdl3_patch_exact("${ohos_audio_c}" "Fix 5+6: OHAudio fresh NORMAL-latency builde
     }
 
     device->sample_frames = (int) sample_frames;  // OHAudio docs claim this is always consistent, never returns something like AAUDIO_UNSPECIFIED like AAudio.
+    device->spec.freq = (int) freq;
+    device->spec.channels = (int) channels;]=]
+[=[    if (device->recording) {
+        // try to use a microphone that is for recording external audio, otherwise you might end up with one used for telephone calls right when holding the device near your face.
+        ctx.OH_AudioStreamBuilder_SetCapturerInfo(builder, AUDIOSTREAM_SOURCE_TYPE_CAMCORDER);
+        ctx.OH_AudioStreamBuilder_SetCapturerReadDataCallback(builder, ReadDataCallback, device);
+        // !!! FIXME: we can't seem to bind a stream to a specific device, so I don't see a lot of value in knowing when routing changes.
+        //OH_AudioStream_Result OH_AudioStreamBuilder_SetCapturerDeviceChangeCallback(OH_AudioStreamBuilder* builder, OH_AudioCapturer_OnDeviceChangeCallback  callback, void* userData);
+        ctx.OH_AudioStreamBuilder_SetCapturerErrorCallback(builder, ErrorCallbackCapturer, device);
+        res = ctx.OH_AudioStreamBuilder_GenerateCapturer(builder, &hidden->stream.capturer);
+        if (res != AUDIOSTREAM_SUCCESS) {
+            ctx.OH_AudioStreamBuilder_SetLatencyMode(builder, AUDIOSTREAM_LATENCY_MODE_NORMAL);
+            res = ctx.OH_AudioStreamBuilder_GenerateCapturer(builder, &hidden->stream.capturer);
+        }
+    } else {
+        SetOptionalStreamUsage(builder);
+        ctx.OH_AudioStreamBuilder_SetRendererErrorCallback(builder, ErrorCallbackRenderer, device);
+        ctx.OH_AudioStreamBuilder_SetRendererWriteDataCallback(builder, WriteDataCallback, device);
+        // !!! FIXME: we can't seem to bind a stream to a specific device, so I don't see a lot of value in knowing when routing changes.
+        //OH_AudioStream_Result OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(OH_AudioStreamBuilder* builder, OH_AudioRenderer_OutputDeviceChangeCallback callback, void* userData);
+        res = ctx.OH_AudioStreamBuilder_GenerateRenderer(builder, &hidden->stream.renderer);
+        if (res != AUDIOSTREAM_SUCCESS) {
+            ctx.OH_AudioStreamBuilder_SetLatencyMode(builder, AUDIOSTREAM_LATENCY_MODE_NORMAL);
+            res = ctx.OH_AudioStreamBuilder_GenerateRenderer(builder, &hidden->stream.renderer);
+        }
+    }
+
+    ctx.OH_AudioStreamBuilder_Destroy(builder);
+
+    if (res != AUDIOSTREAM_SUCCESS) {
+        LOGI("SDL Failed OH_AudioStreamBuilder_Generate%s %d %s", streamtypestr, res, AudioStreamResultToString(res));
+        return SDL_SetError("%s : %s", SDL_FUNCTION, AudioStreamResultToString(res));
+    }
+
+    // !!! FIXME: it's not clear to me if OHAudio streams will promise you the format you requested, converting if necessary, if Generate(Renderer|Capturer) succeeded.
+    // !!! FIXME:  AAudio goes and queries to see what it _actually_ got from the stream, so we'll do that too.
+
+    // I assume all of these succeed...why would it fail to tell you the sampling rate of the stream, etc?
+    int32_t sample_frames = 0, freq = 0, channels = 0;
+    if (device->recording) {
+        ctx.OH_AudioCapturer_GetFrameSizeInCallback(hidden->stream.capturer, &sample_frames);
+        ctx.OH_AudioCapturer_GetSamplingRate(hidden->stream.capturer, &freq);
+        ctx.OH_AudioCapturer_GetChannelCount(hidden->stream.capturer, &channels);
+        ctx.OH_AudioCapturer_GetSampleFormat(hidden->stream.capturer, &format);
+    } else {
+        ctx.OH_AudioRenderer_GetFrameSizeInCallback(hidden->stream.renderer, &sample_frames);
+        ctx.OH_AudioRenderer_GetSamplingRate(hidden->stream.renderer, &freq);
+        ctx.OH_AudioRenderer_GetChannelCount(hidden->stream.renderer, &channels);
+        ctx.OH_AudioRenderer_GetSampleFormat(hidden->stream.renderer, &format);
+    }
+
+    if (sample_frames <= 0) {
+        sample_frames = (device->sample_frames > 0) ? device->sample_frames : 1024;
+    }
+    if (freq <= 0) {
+        freq = (device->spec.freq > 0) ? device->spec.freq : 48000;
+    }
+    if (channels <= 0) {
+        channels = (device->spec.channels > 0) ? device->spec.channels : 2;
+    }
+
+    device->sample_frames = (int) sample_frames;
     device->spec.freq = (int) freq;
     device->spec.channels = (int) channels;]=]
 [=[    if (device->recording) {
