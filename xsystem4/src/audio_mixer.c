@@ -81,6 +81,7 @@ struct channel {
 	struct archive_data *dfile;
 	uint8_t *file_buf;
 	size_t file_buf_size;
+	char *file_path;
 	int no;
 	int mixer_no;
 
@@ -1425,6 +1426,11 @@ int channel_reverse_LR(struct channel *ch)
 	return 1;
 }
 
+bool channel_is_reversed_LR(struct channel *ch)
+{
+	return ch ? atomic_load(&ch->swapped) : false;
+}
+
 int channel_get_volume(struct channel *ch)
 {
 	return ch->volume;
@@ -1439,7 +1445,16 @@ int channel_get_time_length(struct channel *ch)
 
 int channel_get_data_no(struct channel *ch)
 {
+	if (!ch)
+		return -1;
+	if (ch->no >= 0)
+		return ch->no;
 	return ch->dfile ? ch->dfile->no : -1;
+}
+
+const char *channel_get_file_path(struct channel *ch)
+{
+	return ch ? ch->file_path : NULL;
 }
 
 static inline const uint8_t *channel_vio_data(const struct channel *ch)
@@ -1598,7 +1613,10 @@ struct channel *channel_open_archive_data(struct archive_data *dfile,
 
 struct channel *channel_open_file(const char *path)
 {
+	if (!path || !path[0])
+		return NULL;
 	struct channel *ch = xcalloc(1, sizeof(struct channel));
+	ch->file_path = xstrdup(path);
 #ifdef _WIN32
 	wchar_t *wpath = utf8_to_wchar(path);
 	ch->file = sf_wchar_open(wpath, SFM_READ, &ch->info);
@@ -1617,6 +1635,7 @@ struct channel *channel_open_file(const char *path)
 		if (ch->file)
 			sf_close(ch->file);
 		free(ch->file_buf);
+		free(ch->file_path);
 		free(ch);
 		return NULL;
 	}
@@ -1630,6 +1649,7 @@ void channel_close(struct channel *ch)
 	if (ch->dfile)
 		archive_free_data(ch->dfile);
 	free(ch->file_buf);
+	free(ch->file_path);
 	free(ch);
 }
 

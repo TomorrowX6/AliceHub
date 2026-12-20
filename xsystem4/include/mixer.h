@@ -125,9 +125,11 @@ int channel_get_sample_length(struct channel *ch);
 int channel_seek(struct channel *ch, int pos);
 int channel_seek_sample(struct channel *ch, int sample_pos);
 int channel_reverse_LR(struct channel *ch);
+bool channel_is_reversed_LR(struct channel *ch);
 int channel_get_volume(struct channel *ch);
 int channel_get_time_length(struct channel *ch);
 int channel_get_data_no(struct channel *ch);
+const char *channel_get_file_path(struct channel *ch);
 int channel_get_group(struct channel *ch);
 bool channel_set_group(struct channel *ch, int group);
 

@@ -15,7 +15,9 @@
  */
 
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "system4.h"
 #include "system4/archive.h"
@@ -210,9 +212,14 @@ int bgm_play(int id) { return audio_play(&bgm, id); }
 
 static int audio_stop(struct id_pool *pool, int id)
 {
+	if (id < 0)
+		return 0;
 	struct channel *ch = id_pool_get(pool, id);
 	if (!ch) {
-		return 0;
+		/* Stopping an already-stopped / unprepared valid channel is an
+		 * idempotent success in SACT2.dll (avoids "!SACT.Sound_Stop(%d)"
+		 * script errors in Rance 06 / Sengoku Rance). */
+		return 1;
 	}
 	return channel_stop(ch);
 }
@@ -287,9 +294,11 @@ int bgm_fade(int id, int time, int volume, bool stop) { return audio_fade(&bgm, 
 
 static int audio_stop_fade(struct id_pool *pool, int id)
 {
+	if (id < 0)
+		return 0;
 	struct channel *ch = id_pool_get(pool, id);
 	if (!ch)
-		return 0;
+		return 1;
 	return channel_stop_fade(ch);
 }
 int wav_stop_fade(int id) { return audio_stop_fade(&wav, id); }
@@ -602,7 +611,18 @@ bool audio_quickload_bgm(const uint8_t *data, size_t len)
 		int32_t loop_end = buffer_read_int32(&r);
 		int32_t sample_pos = buffer_read_int32(&r);
 
-		if (id >= 0 && data_no > 0 && bgm_prepare(id, data_no)) {
+		bool prepared = false;
+		if (id >= 0 && id < 262144 && data_no > 0) {
+			prepared = bgm_prepare(id, data_no) != 0;
+			if (!prepared) {
+				char name[16];
+				snprintf(name, sizeof(name), "%05d", data_no);
+				struct archive_data *dfile = asset_get_by_name(ASSET_BGM, name, NULL);
+				if (dfile)
+					prepared = bgm_prepare_from_archive_data(id, data_no, dfile) != 0;
+			}
+		}
+		if (prepared) {
 			struct channel *ch = id_pool_get(&bgm, id);
 			if (ch) {
 				channel_set_loop_count(ch, loop_count);
@@ -614,6 +634,156 @@ bool audio_quickload_bgm(const uint8_t *data, size_t len)
 				if (sample_pos > 0)
 					channel_seek_sample(ch, sample_pos);
 				if (playing) {
+					channel_play(ch);
+					if (paused)
+						channel_pause(ch);
+				}
+			}
+		}
+	}
+	return true;
+}
+
+uint8_t *audio_quicksave_wav(size_t *len_out)
+{
+	if (!len_out)
+		return NULL;
+	*len_out = 0;
+	if (!audio_initialized)
+		return NULL;
+
+	struct buffer w;
+	buffer_init(&w, NULL, 0);
+	buffer_write_int32(&w, 1); // version
+	size_t count_pos = w.index;
+	buffer_write_int32(&w, 0);
+
+	int count = 0;
+	for (int id = id_pool_get_first(&wav); id >= 0; id = id_pool_get_next(&wav, id)) {
+		struct channel *ch = id_pool_get(&wav, id);
+		if (!ch)
+			continue;
+		int data_no = channel_get_data_no(ch);
+		const char *fpath = channel_get_file_path(ch);
+		size_t path_len = (data_no <= 0 && fpath && fpath[0]) ? strlen(fpath) : 0;
+		if ((data_no <= 0 && path_len == 0) || path_len > 4096)
+			continue;
+		buffer_write_int32(&w, id);
+		buffer_write_int32(&w, data_no > 0 ? data_no : 0);
+		buffer_write_int32(&w, (uint32_t)path_len);
+		if (path_len > 0)
+			buffer_write_bytes(&w, (const uint8_t *)fpath, path_len);
+		buffer_write_int32(&w, channel_is_playing(ch) ? 1 : 0);
+		buffer_write_int32(&w, channel_is_paused(ch) ? 1 : 0);
+		buffer_write_int32(&w, channel_get_volume(ch));
+		buffer_write_int32(&w, channel_get_loop_count(ch));
+		buffer_write_int32(&w, channel_get_loop_start_pos(ch));
+		buffer_write_int32(&w, channel_get_loop_end_pos(ch));
+		buffer_write_int32(&w, channel_get_sample_pos(ch));
+		buffer_write_int32(&w, channel_is_reversed_LR(ch) ? 1 : 0);
+		count++;
+	}
+	if (count == 0) {
+		free(w.buf);
+		return NULL;
+	}
+	buffer_write_int32_at(&w, count_pos, (uint32_t)count);
+	*len_out = w.index;
+	return w.buf;
+}
+
+bool audio_quickload_wav(const uint8_t *data, size_t len)
+{
+	if (!audio_initialized)
+		return true;
+
+	if (data && len > 0) {
+		struct buffer vr;
+		buffer_init(&vr, (uint8_t *)data, len);
+		if (buffer_remaining(&vr) < 8)
+			return false;
+		int32_t ver = buffer_read_int32(&vr);
+		int32_t count = buffer_read_int32(&vr);
+		if (ver != 1 || count < 0 || count > 4096)
+			return false;
+		for (int i = 0; i < count; i++) {
+			if (buffer_remaining(&vr) < 12)
+				return false;
+			int32_t id = buffer_read_int32(&vr);
+			(void)buffer_read_int32(&vr);
+			int32_t path_len = buffer_read_int32(&vr);
+			if (id < 0 || id >= 262144 || path_len < 0 || path_len > 4096 ||
+					buffer_remaining(&vr) < (size_t)path_len + 32)
+				return false;
+			if (path_len > 0 && memchr(buffer_data(&vr), '\0', (size_t)path_len))
+				return false;
+			buffer_skip(&vr, (size_t)path_len + 32);
+		}
+		if (buffer_remaining(&vr) != 0)
+			return false;
+	}
+
+	for (int id = id_pool_get_first(&wav); id >= 0; id = id_pool_get_next(&wav, id)) {
+		wav_unprepare(id);
+	}
+	if (!data || len == 0)
+		return true;
+
+	struct buffer r;
+	buffer_init(&r, (uint8_t *)data, len);
+	(void)buffer_read_int32(&r);
+	int32_t count = buffer_read_int32(&r);
+	for (int i = 0; i < count; i++) {
+		int32_t id = buffer_read_int32(&r);
+		int32_t data_no = buffer_read_int32(&r);
+		int32_t path_len = buffer_read_int32(&r);
+		char *path_buf = NULL;
+		if (path_len > 0) {
+			path_buf = xmalloc((size_t)path_len + 1);
+			memcpy(path_buf, buffer_data(&r), (size_t)path_len);
+			path_buf[path_len] = '\0';
+			buffer_skip(&r, (size_t)path_len);
+		}
+		int32_t playing = buffer_read_int32(&r);
+		int32_t paused = buffer_read_int32(&r);
+		int32_t volume = buffer_read_int32(&r);
+		int32_t loop_count = buffer_read_int32(&r);
+		int32_t loop_start = buffer_read_int32(&r);
+		int32_t loop_end = buffer_read_int32(&r);
+		int32_t sample_pos = buffer_read_int32(&r);
+		int32_t swapped = buffer_read_int32(&r);
+
+		bool prepared = false;
+		if (id >= 0) {
+			if (path_buf) {
+				prepared = wav_prepare_from_file(id, path_buf) != 0;
+			} else if (data_no > 0) {
+				prepared = wav_prepare(id, data_no) != 0;
+				if (!prepared) {
+					char name[16];
+					snprintf(name, sizeof(name), "%05d", data_no);
+					struct archive_data *dfile = asset_get_by_name(ASSET_SOUND, name, NULL);
+					if (dfile)
+						prepared = wav_prepare_from_archive_data(id, data_no, dfile) != 0;
+				}
+			}
+		}
+		free(path_buf);
+
+		if (prepared) {
+			struct channel *ch = id_pool_get(&wav, id);
+			if (ch) {
+				channel_set_loop_count(ch, loop_count);
+				if (loop_end > loop_start) {
+					channel_set_loop_start_pos(ch, loop_start);
+					channel_set_loop_end_pos(ch, loop_end);
+				}
+				channel_fade(ch, 0, volume, false);
+				if (swapped)
+					channel_reverse_LR(ch);
+				if (playing) {
+					if (sample_pos > 0)
+						channel_seek_sample(ch, sample_pos);
 					channel_play(ch);
 					if (paused)
 						channel_pause(ch);

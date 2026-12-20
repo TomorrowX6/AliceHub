@@ -99,6 +99,8 @@ int bgm_prepare_from_archive_data(int id, int metadata_no, struct archive_data *
 
 uint8_t *audio_quicksave_bgm(size_t *len_out);
 bool audio_quickload_bgm(const uint8_t *data, size_t len);
+uint8_t *audio_quicksave_wav(size_t *len_out);
+bool audio_quickload_wav(const uint8_t *data, size_t len);
 uint8_t *kiwi_v12_quicksave_sounds(size_t *len_out);
 bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len);
 
