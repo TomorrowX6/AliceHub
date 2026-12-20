@@ -444,8 +444,11 @@ int main(void) {
         self.assertIn("emscripten_sleep(0);\n\t\tmixer_note_main_thread_yield();", input_c.replace("\r\n", "\n"))
 
         audio_mixer_c = (REPO_ROOT / "xsystem4/src/audio_mixer.c").read_text(encoding="utf-8")
-        self.assertIn("Module.__alicehubPumpWorklet()", audio_mixer_c)
+        self.assertGreaterEqual(audio_mixer_c.count("Module.__alicehubPumpWorklet()"), 2)
         self.assertIn("emscripten_sleep(EMSCRIPTEN_AUDIO_POLL_SLEEP_MS);", audio_mixer_c)
+        sleep_pos = audio_mixer_c.index("emscripten_sleep(EMSCRIPTEN_AUDIO_POLL_SLEEP_MS);")
+        self.assertIn("Module.__alicehubPumpWorklet()", audio_mixer_c[sleep_pos:])
+        self.assertIn("emscripten_audio_yield_in_progress", audio_mixer_c)
 
         # 2. Extract and compile the actual C implementations from audio_mixer.c, audio.c, KiwiSoundEngine_v12.c
         mixer_block = extract_block(
@@ -528,6 +531,9 @@ static struct channel *g_pumped_channel = NULL;
 static bool g_evict_slot_on_pump = false;
 static struct id_pool *g_evict_pool = NULL;
 static int g_evict_id = -1;
+static bool g_reenter_poll_on_pump = false;
+static unsigned g_reenter_calls = 0;
+bool wav_is_playing(int id);
 
 uint64_t alicehub_test_get_ticks64(void) { return g_now_ms; }
 
@@ -535,6 +541,12 @@ void alicehub_test_pump_and_sleep(unsigned ms) {
     g_sleep_calls++;
     g_last_sleep_ms = ms;
     g_now_ms += ms;
+    if (g_reenter_poll_on_pump) {
+        g_reenter_poll_on_pump = false;
+        g_reenter_calls++;
+        // Must not recursively unwind/sleep even when burst/interval thresholds are met.
+        assert(wav_is_playing(2) == true);
+    }
     if (g_evict_slot_on_pump && g_evict_pool && g_evict_id >= 0) {
         g_evict_pool->slots[g_evict_id] = NULL;
         g_evict_slot_on_pump = false;
@@ -729,6 +741,20 @@ int main(void) {
     mixer_note_main_thread_yield();
     g_now_ms += 16;
     assert(kiwi_playing(1) == false);
+
+    // 9. Re-entrancy guard: polling inside an active yield must never recurse into a nested sleep.
+    ch2.playing = 1;
+    ch2.remaining_pumps = 1;
+    wav.slots[2] = &ch2;
+    g_pumped_channel = &ch2;
+    g_reenter_poll_on_pump = true;
+    g_reenter_calls = 0;
+    mixer_note_main_thread_yield();
+    g_sleep_calls = 0;
+    g_now_ms += 16;
+    assert(wav_is_playing(2) == false);
+    assert(g_reenter_calls == 1);
+    assert(g_sleep_calls == 1);
 
     puts("OK");
     return 0;

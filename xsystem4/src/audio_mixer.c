@@ -804,6 +804,7 @@ extern void alicehub_test_pump_and_sleep(unsigned ms);
 #define EMSCRIPTEN_AUDIO_POLL_SLEEP_MS    8u
 
 static bool emscripten_audio_yield_initialized = false;
+static bool emscripten_audio_yield_in_progress = false;
 static uint64_t emscripten_audio_last_yield_ms = 0;
 static unsigned emscripten_audio_poll_burst = 0;
 
@@ -820,6 +821,8 @@ void mixer_note_main_thread_yield(void)
 
 bool mixer_yield_on_audio_poll(void)
 {
+	if (emscripten_audio_yield_in_progress)
+		return false;
 #ifdef ALICEHUB_TEST_EMSCRIPTEN_AUDIO_YIELD
 	uint64_t now = alicehub_test_get_ticks64();
 #else
@@ -834,6 +837,7 @@ bool mixer_yield_on_audio_poll(void)
 		(now - emscripten_audio_last_yield_ms) >= EMSCRIPTEN_AUDIO_POLL_INTERVAL_MS;
 	if (emscripten_audio_poll_burst < EMSCRIPTEN_AUDIO_POLL_BURST_LIMIT && !interval_due)
 		return false;
+	emscripten_audio_yield_in_progress = true;
 #ifdef ALICEHUB_TEST_EMSCRIPTEN_AUDIO_YIELD
 	alicehub_test_pump_and_sleep(EMSCRIPTEN_AUDIO_POLL_SLEEP_MS);
 	emscripten_audio_last_yield_ms = alicehub_test_get_ticks64();
@@ -843,9 +847,17 @@ bool mixer_yield_on_audio_poll(void)
 			Module.__alicehubPumpWorklet();
 	});
 	emscripten_sleep(EMSCRIPTEN_AUDIO_POLL_SLEEP_MS);
+	/* AudioWorklet onmessage requests arriving while Asyncify is suspended are
+	 * queued in JS; pump them immediately upon resume so callers observe fresh
+	 * playback/fade state without an extra burst + sleep cycle. */
+	EM_ASM({
+		if (typeof Module !== 'undefined' && typeof Module.__alicehubPumpWorklet === 'function')
+			Module.__alicehubPumpWorklet();
+	});
 	emscripten_audio_last_yield_ms = SDL_GetTicks64();
 #endif
 	emscripten_audio_poll_burst = 0;
+	emscripten_audio_yield_in_progress = false;
 	return true;
 }
 #endif
