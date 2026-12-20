@@ -2432,6 +2432,24 @@ export function createStreamingPreloader(
   let doneFlag = normalizedMode === 'off' || budgetBytes <= 0;
   let wakeResolvers = [];
   let runPromise = Promise.resolve();
+  // Deduplicates pending RAM promotion handlers per (file, chunkIdx) while lookahead is in flight
+  const pendingHotPromotions = new WeakMap(); // file -> Set<chunkIdx>
+
+  function claimPendingHot(file, chunkIdx) {
+    let set = pendingHotPromotions.get(file);
+    if (!set) {
+      set = new Set();
+      pendingHotPromotions.set(file, set);
+    }
+    if (set.has(chunkIdx)) return false;
+    set.add(chunkIdx);
+    return true;
+  }
+
+  function releasePendingHot(file, chunkIdx) {
+    const set = pendingHotPromotions.get(file);
+    if (set) set.delete(chunkIdx);
+  }
 
   // Build prioritized task plan:
   // Pass 1: warm the first 1 MiB (4 chunks) of every priority 0..2 remote file so every archive
@@ -2579,24 +2597,37 @@ export function createStreamingPreloader(
 
     if (aheadCount <= 0) return true;
 
-    // Push in reverse order (farthest -> nearest) so LIFO hotQueue pops `lastChunk + 1` FIRST!
+    // Batch insertions in reverse order (farthest -> nearest) with deferPump:true, then flush ONCE
+    // so LIFO hotQueue dispatches `lastChunk + 1`, `+2`, ... to free workers FIRST!
+    let queuedAny = false;
     for (let step = aheadCount; step >= 1; step--) {
       const nextIdx = lastChunk + step;
       if (nextIdx * cSize >= size) continue;
       if (isChunkInRam?.(file, nextIdx)) continue;
+      if (!claimPendingHot(file, nextIdx)) continue;
 
       if (file.isRemoteSubRangeFile && typeof file.getParentChunkDescriptors === 'function') {
         const parentInfo = file.getParentChunkDescriptors(nextIdx, cSize);
-        if (!parentInfo) continue;
-        const parentPromises = parentInfo.descriptors.map((d) =>
-          pool.enqueueHot({
-            ...d,
-            transferBytes: true,
-            checkOpfsFirst: true,
-            fallbackFn: ({ signal: s, bypassExternalPool }) =>
-              file.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s, bypassExternalPool }),
-          }),
-        );
+        if (!parentInfo) {
+          releasePendingHot(file, nextIdx);
+          continue;
+        }
+        // Push parent chunks in reverse order with deferPump:true so earlier parent chunk dispatches first
+        const parentPromises = new Array(parentInfo.descriptors.length);
+        for (let pi = parentInfo.descriptors.length - 1; pi >= 0; pi--) {
+          const d = parentInfo.descriptors[pi];
+          parentPromises[pi] = pool.enqueueHot(
+            {
+              ...d,
+              transferBytes: true,
+              checkOpfsFirst: true,
+              fallbackFn: ({ signal: s, bypassExternalPool }) =>
+                file.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s, bypassExternalPool }),
+            },
+            { deferPump: true },
+          );
+        }
+        queuedAny = true;
         Promise.all(parentPromises)
           .then((outcomes) => {
             if (stopped || linked.signal.aborted) return;
@@ -2608,34 +2639,52 @@ export function createStreamingPreloader(
             }
             emit();
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            releasePendingHot(file, nextIdx);
+          });
         continue;
       }
 
       if (typeof file.getChunkDescriptor === 'function') {
         const desc = file.getChunkDescriptor(nextIdx);
-        if (!desc) continue;
+        if (!desc) {
+          releasePendingHot(file, nextIdx);
+          continue;
+        }
+        queuedAny = true;
         pool
-          .enqueueHot({
-            ...desc,
-            transferBytes: true,
-            checkOpfsFirst: true,
-            fallbackFn: ({ signal: s, bypassExternalPool }) =>
-              file.prefetchChunk(nextIdx, { signal: s, bypassExternalPool }),
-            onBytes: (bytes, outcome) => {
-              if (stopped || linked.signal.aborted) return;
-              hotWarmedChunks += 1;
-              if (outcome && !outcome.fromCache && outcome.size > 0) {
-                preloadedBytes += outcome.size;
-              }
-              if (onHotChunk && onHotChunk(file, nextIdx, bytes) !== false) {
-                ramPromotedChunks += 1;
-              }
-              emit();
+          .enqueueHot(
+            {
+              ...desc,
+              transferBytes: true,
+              checkOpfsFirst: true,
+              fallbackFn: ({ signal: s, bypassExternalPool }) =>
+                file.prefetchChunk(nextIdx, { signal: s, bypassExternalPool }),
+              onBytes: (bytes, outcome) => {
+                if (stopped || linked.signal.aborted) return;
+                hotWarmedChunks += 1;
+                if (outcome && !outcome.fromCache && outcome.size > 0) {
+                  preloadedBytes += outcome.size;
+                }
+                if (onHotChunk && onHotChunk(file, nextIdx, bytes) !== false) {
+                  ramPromotedChunks += 1;
+                }
+                emit();
+              },
             },
-          })
-          .catch(() => {});
+            { deferPump: true },
+          )
+          .catch(() => {})
+          .finally(() => {
+            releasePendingHot(file, nextIdx);
+          });
+      } else {
+        releasePendingHot(file, nextIdx);
       }
+    }
+    if (queuedAny) {
+      pool.flush?.();
     }
     return true;
   }

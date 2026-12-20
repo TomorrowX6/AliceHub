@@ -540,7 +540,7 @@ export function createPreloadWorkerPool({
     });
   }
 
-  function enqueueHot(desc) {
+  function enqueueHot(desc, { deferPump = false } = {}) {
     if (stopped || !desc || !desc.url || !desc.cacheKey) {
       return Promise.resolve({ ok: false, aborted: true, fromCache: false, size: 0, bytes: null });
     }
@@ -578,7 +578,7 @@ export function createPreloadWorkerPool({
           syncQueueStats();
           return outcome;
         }
-        return enqueueHot({ ...desc, checkOpfsFirst: false });
+        return enqueueHot({ ...desc, checkOpfsFirst: false }, { deferPump: false });
       });
     }
 
@@ -619,7 +619,7 @@ export function createPreloadWorkerPool({
         }
       }
       hotQueue.push(existing);
-      pump();
+      if (!deferPump) pump();
       return makeTaskPromise(existing);
     }
 
@@ -636,8 +636,12 @@ export function createPreloadWorkerPool({
     queuedByKey.set(cacheKey, task);
     hotQueue.push(task);
     const p = makeTaskPromise(task);
-    pump();
+    if (!deferPump) pump();
     return p;
+  }
+
+  function flush() {
+    pump();
   }
 
   function enqueueIdle(desc) {
@@ -828,6 +832,7 @@ export function createPreloadWorkerPool({
   return {
     enqueueHot,
     enqueueIdle,
+    flush,
     awaitInFlight,
     isInFlight,
     setIdlePaused,

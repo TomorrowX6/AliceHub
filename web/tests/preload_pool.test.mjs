@@ -845,4 +845,91 @@ describe('In-game predictive LAZYFS RAM promotion + multi-threaded headers + STO
     assert.equal(server2.requests.length, 3, 'Subsequent reads must hit RAM cache populated by IDLE workers');
     preloader2.stop();
   });
+
+  it('dispatches nearest lookahead chunks (+1, +2) before distant ones (+3, +4) and deduplicates repeated pending promotions', async () => {
+    const chunkSize = 16 * 1024;
+    const payload = new Uint8Array(chunkSize * 10);
+    for (let i = 0; i < payload.byteLength; i++) payload[i] = (i * 17 + 3) & 0xff;
+    const afaUrl = `${DEFAULT_CDN_BASE_URL}/order/files/Audio.afa`;
+    const zipUrl = `${DEFAULT_CDN_BASE_URL}/order/mods/Mod.zip`;
+
+    const dispatchOrder = [];
+    const gates = [];
+    const server = createMockRangeServer(
+      { [afaUrl]: payload, [zipUrl]: payload },
+      {
+        gate: async (rec) => {
+          dispatchOrder.push(`${rec.url.endsWith('.zip') ? 'zip' : 'afa'}:${rec.range}`);
+          await new Promise((resolve) => gates.push(resolve));
+        },
+      },
+    );
+    const { factory } = createVmWorkerFactory({ fetchFn: server.fetchFn });
+
+    const chunkStore = createPersistentChunkStore({ useOpfs: false, maxBytes: 8 * 1024 * 1024 });
+    const afaRf = createRemoteRangeFile({ url: afaUrl, size: payload.byteLength, name: 'Audio.afa', chunkSize, chunkStore, fetchFn: server.fetchFn });
+    const zipParent = createRemoteRangeFile({ url: zipUrl, size: payload.byteLength, name: 'Mod.zip', chunkSize, chunkStore, fetchFn: server.fetchFn });
+    const subFile = createRemoteSubRangeFile(zipParent, 1000, chunkSize * 6, 'Sub.afa');
+
+    const promotedCounts = new Map();
+    const preloader = createStreamingPreloader(
+      new Map([
+        ['Audio.afa', afaRf],
+        ['Sub.afa', subFile],
+      ]),
+      {
+        mode: 'balanced',
+        threads: 2,
+        chunkStore,
+        workerFactory: factory,
+        saveData: false,
+        onHotChunk: (file, idx) => {
+          const k = `${file.name}:${idx}`;
+          promotedCounts.set(k, (promotedCounts.get(k) || 0) + 1);
+          return true;
+        },
+        isChunkInRam: () => false,
+      },
+    );
+
+    // 1. Trigger sustained sequential lookahead (aheadCount = 4) with 2 free workers ->
+    //    workers MUST immediately start chunks +1 and +2 (NOT +4 and +3)!
+    preloader.notifyAccess({ file: afaRf, firstChunk: 2, lastChunk: 2, chunkSize, fileSize: afaRf.size, seqStreak: 3, isMiss: false, isJump: false });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(
+      dispatchOrder.slice(0, 2),
+      [
+        `afa:bytes=${3 * chunkSize}-${4 * chunkSize - 1}`,
+        `afa:bytes=${4 * chunkSize}-${5 * chunkSize - 1}`,
+      ],
+      'Free workers must dispatch nearest lookahead chunks (+1, +2) before distant ones (+3, +4)',
+    );
+
+    // 2. Spam 200 repeated accesses to both afaRf and unaligned STORE .zip subFile while lookahead is still pending ->
+    //    each upcoming chunk MUST promote AT MOST ONCE (zero duplicate assemblies or callback storms)!
+    for (let i = 0; i < 200; i++) {
+      preloader.notifyAccess({ file: afaRf, firstChunk: 2, lastChunk: 2, chunkSize, fileSize: afaRf.size, seqStreak: 3, isMiss: false, isJump: false });
+      preloader.notifyAccess({ file: subFile, firstChunk: 0, lastChunk: 0, chunkSize, fileSize: subFile.size, seqStreak: 0, isMiss: true, isJump: false });
+    }
+
+    // Drain all gated HTTP responses
+    for (let round = 0; round < 20; round++) {
+      while (gates.length > 0) gates.shift()();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    // Verify exact order (+1, +2 before +3, +4) and single promotion per chunk!
+    const afaDispatches = dispatchOrder.filter((s) => s.startsWith('afa:'));
+    assert.deepEqual(afaDispatches, [
+      `afa:bytes=${3 * chunkSize}-${4 * chunkSize - 1}`,
+      `afa:bytes=${4 * chunkSize}-${5 * chunkSize - 1}`,
+      `afa:bytes=${5 * chunkSize}-${6 * chunkSize - 1}`,
+      `afa:bytes=${6 * chunkSize}-${7 * chunkSize - 1}`,
+    ]);
+    assert.equal(promotedCounts.get('Audio.afa:3'), 1, 'Chunk +1 must promote exactly once despite 200 accesses');
+    assert.equal(promotedCounts.get('Audio.afa:4'), 1, 'Chunk +2 must promote exactly once despite 200 accesses');
+    assert.equal(promotedCounts.get('Sub.afa:1'), 1, 'STORE .zip sub-chunk +1 must assemble & promote exactly once despite 200 accesses');
+    assert.equal(promotedCounts.get('Sub.afa:2'), 1, 'STORE .zip sub-chunk +2 must assemble & promote exactly once despite 200 accesses');
+    preloader.stop();
+  });
 });
