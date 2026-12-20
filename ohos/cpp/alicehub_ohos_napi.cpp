@@ -1787,10 +1787,11 @@ napi_value NapiStopGame(napi_env env, napi_callback_info /*info*/)
                 void_fn clear_vinputs_fn = session->clear_virtual_inputs;
                 set_str_void_fn apply_action_fn = session->modifier_apply_action;
                 if (kind == EngineKind::XSystem4 && quit_game_fn) {
-                    if (is_sdl3_video_active()) {
-                        quit_game_fn();
-                        quit_pushed_by_engine = true;
-                    }
+                    /* Always record the atomic engine quit request even before SDL
+                     * video init (e.g. during AIN load); input_request_force_quit()
+                     * guards SDL_PushEvent() with gfx_is_sdl_video_active() internally. */
+                    quit_game_fn();
+                    quit_pushed_by_engine = true;
                 } else if (kind == EngineKind::XSystem35 && apply_action_fn) {
                     if (clear_vinputs_fn)
                         clear_vinputs_fn();

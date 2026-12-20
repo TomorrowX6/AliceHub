@@ -387,7 +387,9 @@ export class ModAndPatchService {
 
       cancelToken.throwIfCancelled();
       onProgress({ message: '正在应用补丁文件…', completedBytes: 0, totalBytes: 0, percent: 92 });
-      await this.applyOverlayWithBackup(stagingDir, installed.dirPath, cancelToken);
+      // Once live game-directory mutation starts, run non-cancellably through metadata
+      // persistence so neither vanilla backups nor game assets can be left half-written.
+      await this.applyOverlayWithBackup(stagingDir, installed.dirPath);
       storage.invalidateDirSizeCache(installed.dirPath);
 
       const meta: InstalledModInfo = {
@@ -484,10 +486,9 @@ export class ModAndPatchService {
       }
 
       onProgress({ message: '正在备份原版文件并写入补丁…', completedBytes: 0, totalBytes: 0, percent: 90 });
-      await this.applyOverlayWithBackup(stagingDir, installed.dirPath, cancelToken);
-      if (cancelToken !== undefined) {
-        cancelToken.throwIfCancelled();
-      }
+      // Live overlay publication is non-cancellable through metadata persistence so
+      // backups, game files, added-files list, and MOD metadata stay consistent.
+      await this.applyOverlayWithBackup(stagingDir, installed.dirPath);
       storage.invalidateDirSizeCache(installed.dirPath);
 
       const label: string = pickedName.replace(/\.(tar\.gz|tar\.xz|zip|7z|rar|tar|tgz)$/i, '');
@@ -579,8 +580,7 @@ export class ModAndPatchService {
 
   private async applyOverlayWithBackup(
     stagingDir: string,
-    gameDir: string,
-    cancelToken?: CancelToken
+    gameDir: string
   ): Promise<void> {
     const overlayRoot: string = this.unwrapOverlayRoot(stagingDir, gameDir);
     const backupDir: string = joinPath(gameDir, VANILLA_BACKUP_DIR);
@@ -593,14 +593,8 @@ export class ModAndPatchService {
     }
 
     const walk = async (srcCur: string, relPrefix: string): Promise<void> => {
-      if (cancelToken !== undefined) {
-        cancelToken.throwIfCancelled();
-      }
       const entries: string[] = await fs.listFile(srcCur);
       for (let i = 0; i < entries.length; i++) {
-        if (cancelToken !== undefined) {
-          cancelToken.throwIfCancelled();
-        }
         const name: string = entries[i];
         if (shouldSkipImportedEntry(name)) {
           continue;
@@ -616,12 +610,12 @@ export class ModAndPatchService {
           const backupPath: string = joinPath(backupDir, rel);
           if (isFilePath(dstPath)) {
             if (!isFilePath(backupPath) && !addedSet.has(rel)) {
-              await copyFileStreamAsync(dstPath, backupPath, undefined, cancelToken);
+              await copyFileStreamAsync(dstPath, backupPath);
             }
           } else {
             addedSet.add(rel);
           }
-          await copyFileStreamAsync(srcPath, dstPath, undefined, cancelToken);
+          await copyFileStreamAsync(srcPath, dstPath);
         }
       }
     };

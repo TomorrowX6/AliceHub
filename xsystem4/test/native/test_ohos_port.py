@@ -1405,7 +1405,6 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
             "push_sdl2_lifecycle_event",
             "push_sdl2_key_event",
             "push_sdl2_mouse_button_event",
-            "NapiStopGame",
         ):
             m = re.search(rf"\b{fn_name}\b(.*?)^\}}", napi_code, re.S | re.M)
             self.assertIsNotNone(m, f"Missing {fn_name} in alicehub_ohos_napi.cpp")
@@ -1414,6 +1413,12 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
                 m.group(1),
                 f"{fn_name} must check is_sdl3_video_active() before touching SDL events",
             )
+        # NapiStopGame must preserve XSystem4's atomic quit request even before SDL video init
+        # (input_request_force_quit() gates SDL_PushEvent() internally on gfx_is_sdl_video_active()).
+        m_stop = re.search(r"\bNapiStopGame\b(.*?)^\}", napi_code, re.S | re.M)
+        self.assertIsNotNone(m_stop)
+        self.assertIn("quit_game_fn();", m_stop.group(1))
+        self.assertNotIn("if (is_sdl3_video_active()) {\n                        quit_game_fn();", m_stop.group(1))
 
         game_page_src = GAME_PAGE_ETS.read_text(encoding="utf-8")
         m_disappear = re.search(r"aboutToDisappear\(\): void \{(.*?)^  \}", game_page_src, re.S | re.M)
@@ -1541,7 +1546,9 @@ class OhosCiReleaseWebsiteTests(unittest.TestCase):
         self.assertIn("cancelToken?: CancelToken", m_local_mod.group(1))
         self.assertIn("cancelToken.onCancel(abortExtract)", m_local_mod.group(1))
         self.assertIn("copyFileStreamAsync(pickedUri, archivePath, undefined, cancelToken)", m_local_mod.group(1))
-        self.assertIn("applyOverlayWithBackup(stagingDir, installed.dirPath, cancelToken)", m_local_mod.group(1))
+        # Live overlay publication must stay non-cancellable through metadata persistence.
+        self.assertIn("applyOverlayWithBackup(stagingDir, installed.dirPath)", m_local_mod.group(1))
+        self.assertNotIn("applyOverlayWithBackup(stagingDir, installed.dirPath, cancelToken)", mod_svc_src)
 
         detail_src = (ETS_DIR / "pages/GameDetailPage.ets").read_text(encoding="utf-8")
         m_back = re.search(r"onBackPress\(\): boolean \{(.*?)^  \}", detail_src, re.S | re.M)
