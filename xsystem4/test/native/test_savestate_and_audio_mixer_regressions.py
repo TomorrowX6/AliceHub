@@ -977,7 +977,9 @@ int main(int argc, char **argv) {
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             wav_path = tmp_path / "se_sample.wav"
+            wav_collide_path = tmp_path / "se_collide.wav"
             write_constant_wav(wav_path, 0.25, frames=16384)
+            write_constant_wav(wav_collide_path, 0.25, frames=8192)
             src_path = tmp_path / "test_xs4_wav_qs.c"
             exe_path = tmp_path / "test_xs4_wav_qs"
 
@@ -1013,6 +1015,11 @@ bool game_escalayer_reboot, game_tsumamigui3, game_maman;
 
 static uint8_t *g_wav_bytes = NULL;
 static size_t g_wav_len = 0;
+static uint8_t *g_collide_bytes = NULL;
+static size_t g_collide_len = 0;
+static bool g_supports_name = true;
+static bool g_fail_numeric_lookup = false;
+static int g_colliding_id_lookups = 0;
 
 int SDL_InitSubSystem(Uint32 flags) { (void)flags; return 0; }
 SDL_AudioDeviceID SDL_OpenAudioDevice(const char *dev, int cap, const SDL_AudioSpec *want,
@@ -1042,36 +1049,54 @@ static void mem_free_data(struct archive_data *d) {
 static struct archive_ops mem_ar_ops = { .free_data = mem_free_data };
 static struct archive mem_ar = { .ops = &mem_ar_ops };
 
-static struct archive_data *make_mem_asset(int no) {
+static struct archive_data *make_mem_asset_buf(int no, const uint8_t *buf, size_t len) {
     struct archive_data *d = xcalloc(1, sizeof(*d));
     d->archive = &mem_ar;
     d->no = no;
-    d->size = g_wav_len;
-    d->data = xmalloc(g_wav_len);
-    memcpy(d->data, g_wav_bytes, g_wav_len);
+    d->size = len;
+    d->data = xmalloc(len);
+    memcpy(d->data, buf, len);
     return d;
 }
 
 bool asset_exists(enum asset_type t, int no) {
+    if (g_fail_numeric_lookup)
+        return false;
     if (t == ASSET_SOUND)
-        return no == 42 || no == 108;
+        return no == 42 || no == 108 || no == 777;
     if (t == ASSET_BGM)
-        return no == 11;
+        return no == 11 || no == 888;
     return false;
+}
+
+bool asset_supports_name(enum asset_type t) {
+    (void)t;
+    return g_supports_name;
 }
 
 struct archive_data *asset_get(enum asset_type t, int no) {
     if (!asset_exists(t, no))
         return NULL;
-    return make_mem_asset(no);
+    // Simulate AFA index collision: numeric lookup for 777/888 succeeds with a DIFFERENT
+    // 8192-frame asset, whereas named lookup "00777"/"00888" returns the 16384-frame asset!
+    if ((t == ASSET_SOUND && no == 777) || (t == ASSET_BGM && no == 888)) {
+        g_colliding_id_lookups++;
+        return make_mem_asset_buf(no, g_collide_bytes, g_collide_len);
+    }
+    return make_mem_asset_buf(no, g_wav_bytes, g_wav_len);
 }
 
 struct archive_data *asset_get_by_name(enum asset_type t, const char *name, int *id) {
     (void)id;
+    if (!g_supports_name) {
+        // Mirror asset_manager.c ERROR("get_by_name not supported on this archive type")
+        fprintf(stderr, "FATAL: asset_get_by_name called on ALD archive without name support!\n");
+        abort();
+    }
     if (t == ASSET_SOUND && name && strcmp(name, "00777") == 0)
-        return make_mem_asset(-1);
+        return make_mem_asset_buf(-1, g_wav_bytes, g_wav_len);
     if (t == ASSET_BGM && name && strcmp(name, "00888") == 0)
-        return make_mem_asset(-1);
+        return make_mem_asset_buf(-1, g_wav_bytes, g_wav_len);
     return NULL;
 }
 
@@ -1079,10 +1104,12 @@ struct archive_data *asset_get_by_name(enum asset_type t, const char *name, int 
 #include "audio.c"
 
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 3);
     const char *loose_wav = argv[1];
     g_wav_bytes = file_read(loose_wav, &g_wav_len);
+    g_collide_bytes = file_read(argv[2], &g_collide_len);
     assert(g_wav_bytes && g_wav_len > 44);
+    assert(g_collide_bytes && g_collide_len > 44);
 
     config.default_volume = 100;
     audio_init();
@@ -1098,9 +1125,37 @@ int main(int argc, char **argv) {
     assert(wav_stop_fade(-1) == 0);
     assert(bgm_stop_fade(-1) == 0);
 
-    // 2. Prepare diverse WAV & BGM channels matching Rance 06 / Sengoku Rance / Rance 9 usage:
+    // 2. ALD archive test (no get_by_name support):
+    //    - Numeric BGM emits v1 format (backward-compatible 36-byte records).
+    //    - Missing/unreadable numeric BGM & WAV during quickload skip cleanly without
+    //      ever invoking asset_get_by_name (which would fatally ERROR on ALD archives!).
+    g_supports_name = false;
+    assert(bgm_prepare(0, 11) == 1);
+    assert(bgm_play(0) == 1);
+    assert(wav_prepare(9, 42) == 1);
+    size_t ald_bgm_len = 0, ald_wav_len = 0;
+    uint8_t *ald_bgm_blob = audio_quicksave_bgm(&ald_bgm_len);
+    uint8_t *ald_wav_blob = audio_quicksave_wav(&ald_wav_len);
+    assert(ald_bgm_blob && ald_bgm_len == 8 + 36); // v1 format preserved!
+    assert(ald_bgm_blob[0] == 1);                  // version == 1
+    assert(ald_wav_blob && ald_wav_len > 8);
+
+    g_fail_numeric_lookup = true;
+    assert(audio_quickload_bgm(ald_bgm_blob, ald_bgm_len));
+    assert(id_pool_get(&bgm, 0) == NULL);
+    assert(audio_quickload_wav(ald_wav_blob, ald_wav_len));
+    assert(id_pool_get(&wav, 9) == NULL);
+    g_fail_numeric_lookup = false;
+    free(ald_bgm_blob);
+    free(ald_wav_blob);
+
+    // 3. Prepare diverse WAV & BGM channels matching Rance 06 / Sengoku Rance / Rance 9 usage:
+    g_supports_name = true;
+    g_colliding_id_lookups = 0;
+
     // ch 9: prepared-but-stopped cached SE (exact Rance 06 crash scenario!)
     assert(wav_prepare(9, 42) == 1);
+    assert(channel_get_source(id_pool_get(&wav, 9)) == CHANNEL_SOURCE_ARCHIVE_ID);
     assert(wav_fade(9, 0, 75, false) == 1);
     assert(wav_reverse_LR(9) == 1);
     assert(channel_seek_sample(id_pool_get(&wav, 9), 2000) == 1);
@@ -1124,41 +1179,54 @@ int main(int argc, char **argv) {
 
     // ch 5: loose-file SE prepared via wav_prepare_from_file
     assert(wav_prepare_from_file(5, (char *)loose_wav) == 1);
+    assert(channel_get_source(id_pool_get(&wav, 5)) == CHANNEL_SOURCE_FILE);
     assert(wav_fade(5, 0, 50, false) == 1);
 
-    // ch 6: named Rance 9 SE prepared via wav_prepare_from_archive_data
+    // ch 6: named Rance 9 SE prepared via wav_prepare_by_name (collides with numeric ID 777!)
+    assert(wav_prepare_by_name(6, 777, "00777") == 1);
+    assert(channel_get_source(id_pool_get(&wav, 6)) == CHANNEL_SOURCE_ARCHIVE_NAME);
+    assert(channel_get_data_no(id_pool_get(&wav, 6)) == 777);
+    assert(channel_get_sample_length(id_pool_get(&wav, 6)) == 16384);
+
+    // ch 7: external custom-archive SE prepared via wav_prepare_from_archive_data (must NOT be mis-saved!)
     {
-        struct archive_data *d = asset_get_by_name(ASSET_SOUND, "00777", NULL);
-        assert(d != NULL);
-        assert(wav_prepare_from_archive_data(6, 777, d) == 1);
-        assert(channel_get_data_no(id_pool_get(&wav, 6)) == 777);
+        struct archive_data *ext = make_mem_asset_buf(42, g_collide_bytes, g_collide_len);
+        assert(wav_prepare_from_archive_data(7, AUDIO_NO_METADATA, ext) == 1);
+        assert(channel_get_source(id_pool_get(&wav, 7)) == CHANNEL_SOURCE_NONE);
     }
 
-    // BGM ch 0: named Rance 9 BGM prepared via bgm_prepare_from_archive_data
-    {
-        struct archive_data *d = asset_get_by_name(ASSET_BGM, "00888", NULL);
-        assert(d != NULL);
-        assert(bgm_prepare_from_archive_data(0, 888, d) == 1);
-        assert(bgm_play(0) == 1);
-    }
+    // BGM ch 0: named Rance 9 BGM prepared via bgm_prepare_by_name (collides with numeric ID 888!)
+    assert(bgm_prepare_by_name(0, 888, "00888") == 1);
+    assert(channel_get_source(id_pool_get(&bgm, 0)) == CHANNEL_SOURCE_ARCHIVE_NAME);
+    assert(channel_get_sample_length(id_pool_get(&bgm, 0)) == 16384);
+    assert(bgm_play(0) == 1);
+    assert(g_colliding_id_lookups == 0);
 
-    // 3. Quicksave both BGM and WAV chunks
+    // 4. Quicksave both BGM (v2 because named channel present) and WAV chunks
     size_t bgm_len = 0, wav_len = 0;
     uint8_t *bgm_blob = audio_quicksave_bgm(&bgm_len);
     uint8_t *wav_blob = audio_quicksave_wav(&wav_len);
-    assert(bgm_blob && bgm_len > 8);
-    assert(wav_blob && wav_len > 8);
+    assert(bgm_blob && bgm_len > 8 && bgm_blob[0] == 2);
+    assert(wav_blob && wav_len > 8 && wav_blob[0] == 1);
 
-    // 4. Simulate Quickload: audio_quickload_bgm() calls audio_reset() (wiping &wav!),
+    // 5. Simulate Quickload: audio_quickload_bgm() calls audio_reset() (wiping &wav!),
     //    followed immediately by audio_quickload_wav().
     assert(audio_quickload_bgm(bgm_blob, bgm_len));
     assert(id_pool_get(&wav, 9) == NULL); // audio_reset wiped &wav
-    assert(bgm_is_playing(0));            // Rance 9 named BGM restored!
+    assert(bgm_is_playing(0));
+    // Must have restored the 16384-frame NAMED BGM, NOT the colliding 8192-frame numeric ID 888!
+    assert(channel_get_source(id_pool_get(&bgm, 0)) == CHANNEL_SOURCE_ARCHIVE_NAME);
+    assert(channel_get_data_no(id_pool_get(&bgm, 0)) == 888);
+    assert(strcmp(channel_get_asset_name(id_pool_get(&bgm, 0)), "00888") == 0);
+    assert(channel_get_sample_length(id_pool_get(&bgm, 0)) == 16384);
+
     assert(audio_quickload_wav(wav_blob, wav_len));
+    assert(g_colliding_id_lookups == 0); // NEVER fell into wrong numeric lookup!
 
     // Verify ch 9: re-prepared, NOT auto-played, rewound to 0, volume & reverse_LR preserved
     struct channel *ch9 = id_pool_get(&wav, 9);
     assert(ch9 != NULL);
+    assert(channel_get_source(ch9) == CHANNEL_SOURCE_ARCHIVE_ID);
     assert(channel_get_data_no(ch9) == 42);
     assert(!wav_is_playing(9));
     assert(wav_get_volume(9) == 75);
@@ -1184,25 +1252,51 @@ int main(int argc, char **argv) {
     // Verify ch 5: loose-file SE restored
     struct channel *ch5 = id_pool_get(&wav, 5);
     assert(ch5 != NULL);
+    assert(channel_get_source(ch5) == CHANNEL_SOURCE_FILE);
     assert(channel_get_file_path(ch5) != NULL);
     assert(strcmp(channel_get_file_path(ch5), loose_wav) == 0);
     assert(wav_get_volume(5) == 50);
     assert(wav_play(5) == 1);
     assert(wav_stop(5) == 1);
 
-    // Verify ch 6: Rance 9 named SE restored
+    // Verify ch 6: Rance 9 named SE restored with exact 16384-frame named asset (not 8192-frame collision!)
     struct channel *ch6 = id_pool_get(&wav, 6);
     assert(ch6 != NULL);
+    assert(channel_get_source(ch6) == CHANNEL_SOURCE_ARCHIVE_NAME);
     assert(channel_get_data_no(ch6) == 777);
+    assert(strcmp(channel_get_asset_name(ch6), "00777") == 0);
+    assert(channel_get_sample_length(ch6) == 16384);
     assert(wav_play(6) == 1);
     assert(wav_stop(6) == 1);
 
-    // 5. Corrupt / invalid WAV chunks MUST fail cleanly WITHOUT clearing existing live channels
-    // 5a. Truncated chunk
+    // Verify ch 7 (external custom archive) was skipped rather than mis-restored as ASSET_SOUND #42
+    assert(id_pool_get(&wav, 7) == NULL);
+
+    // Verify a SECOND quicksave/quickload round-trip preserves named lookup semantics
+    size_t wav_len2 = 0;
+    uint8_t *wav_blob2 = audio_quicksave_wav(&wav_len2);
+    assert(wav_blob2 && wav_len2 > 8);
+    assert(audio_quickload_wav(wav_blob2, wav_len2));
+    assert(g_colliding_id_lookups == 0);
+    assert(channel_get_sample_length(id_pool_get(&wav, 6)) == 16384);
+    free(wav_blob2);
+
+    // Verify loading a named-source chunk when archive lacks name support skips safely without abort()!
+    g_supports_name = false;
+    assert(audio_quickload_bgm(bgm_blob, bgm_len));
+    assert(id_pool_get(&bgm, 0) == NULL);
+    assert(audio_quickload_wav(wav_blob, wav_len));
+    assert(id_pool_get(&wav, 6) == NULL);  // named channel skipped safely
+    assert(id_pool_get(&wav, 9) != NULL);  // numeric channel still restored!
+    g_supports_name = true;
+    assert(audio_quickload_wav(wav_blob, wav_len));
+
+    // 6. Corrupt / invalid WAV chunks MUST fail cleanly WITHOUT clearing existing live channels
+    // 6a. Truncated chunk
     assert(!audio_quickload_wav(wav_blob, 5));
     assert(id_pool_get(&wav, 9) != NULL && wav_is_playing(3));
 
-    // 5b. Bad version
+    // 6b. Bad version
     {
         uint8_t *bad_ver = xmalloc(wav_len);
         memcpy(bad_ver, wav_blob, wav_len);
@@ -1212,13 +1306,14 @@ int main(int argc, char **argv) {
         free(bad_ver);
     }
 
-    // 5c. Out-of-range channel id (prevents OOM in id_pool_set)
+    // 6c. Out-of-range channel id (prevents OOM in id_pool_set)
     {
         struct buffer b;
         buffer_init(&b, NULL, 0);
         buffer_write_int32(&b, 1);
         buffer_write_int32(&b, 1);
         buffer_write_int32(&b, 0x10000000); // huge id
+        buffer_write_int32(&b, CHANNEL_SOURCE_ARCHIVE_ID);
         buffer_write_int32(&b, 42);
         buffer_write_int32(&b, 0);
         for (int k = 0; k < 8; k++) buffer_write_int32(&b, 0);
@@ -1227,13 +1322,14 @@ int main(int argc, char **argv) {
         free(b.buf);
     }
 
-    // 5d. Embedded NUL in loose file path
+    // 6d. Embedded NUL in loose file path
     {
         struct buffer b;
         buffer_init(&b, NULL, 0);
         buffer_write_int32(&b, 1);
         buffer_write_int32(&b, 1);
         buffer_write_int32(&b, 5);
+        buffer_write_int32(&b, CHANNEL_SOURCE_FILE);
         buffer_write_int32(&b, 0);
         buffer_write_int32(&b, 4);
         buffer_write_bytes(&b, (const uint8_t *)"a\0bc", 4);
@@ -1243,7 +1339,23 @@ int main(int argc, char **argv) {
         free(b.buf);
     }
 
-    // 6. Legacy save without WAV chunk: audio_quickload_wav(NULL, 0) clears &wav cleanly,
+    // 6e. Unknown source kind
+    {
+        struct buffer b;
+        buffer_init(&b, NULL, 0);
+        buffer_write_int32(&b, 1);
+        buffer_write_int32(&b, 1);
+        buffer_write_int32(&b, 5);
+        buffer_write_int32(&b, 99);
+        buffer_write_int32(&b, 42);
+        buffer_write_int32(&b, 0);
+        for (int k = 0; k < 8; k++) buffer_write_int32(&b, 0);
+        assert(!audio_quickload_wav(b.buf, b.index));
+        assert(id_pool_get(&wav, 9) != NULL);
+        free(b.buf);
+    }
+
+    // 7. Legacy save without WAV chunk: audio_quickload_wav(NULL, 0) clears &wav cleanly,
     //    and subsequent SACT2 Sound_Stop(9) still succeeds idempotently!
     assert(audio_quickload_wav(NULL, 0));
     assert(id_pool_get(&wav, 9) == NULL);
@@ -1254,6 +1366,7 @@ int main(int argc, char **argv) {
     free(wav_blob);
     audio_reset();
     free(g_wav_bytes);
+    free(g_collide_bytes);
     printf("ALL_SACT_WAV_QUICKSAVE_TESTS_PASSED\n");
     return 0;
 }
@@ -1275,7 +1388,7 @@ int main(int argc, char **argv) {
                 "-o", str(exe_path),
             ]
             subprocess.run(cmd, check=True)
-            res = subprocess.run([str(exe_path), str(wav_path)],
+            res = subprocess.run([str(exe_path), str(wav_path), str(wav_collide_path)],
                                  capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"stdout={res.stdout}\nstderr={res.stderr}")
             self.assertIn("ALL_SACT_WAV_QUICKSAVE_TESTS_PASSED", res.stdout)
