@@ -360,7 +360,7 @@ export function createPreloadWorkerPool({
         return;
       }
       if (task.checkOpfsFirst && chunkStore && task.cacheKey) {
-        const cached = await chunkStore.get(task.cacheKey, task.expectedLen);
+        const cached = await chunkStore.get(task.cacheKey, task.expectedLen, { bypassExternalPool: true });
         if (controller.signal.aborted || stopped) {
           settleTask(task, { ok: false, aborted: true, fromCache: false, opfsWritten: false, size: 0, bytes: null });
           return;
@@ -381,7 +381,11 @@ export function createPreloadWorkerPool({
       let bytes = null;
       let fromCache = false;
       if (typeof task.fallbackFn === 'function') {
-        const res = await task.fallbackFn({ signal: controller.signal, transferBytes: task.transferBytes });
+        const res = await task.fallbackFn({
+          signal: controller.signal,
+          transferBytes: task.transferBytes,
+          bypassExternalPool: true,
+        });
         if (res instanceof Uint8Array) {
           bytes = res;
         } else if (res && typeof res === 'object') {
@@ -413,6 +417,9 @@ export function createPreloadWorkerPool({
         return;
       }
 
+      if (!bytes && fromCache && task.transferBytes && chunkStore && task.cacheKey) {
+        bytes = await chunkStore.get(task.cacheKey, task.expectedLen, { bypassExternalPool: true });
+      }
       const size = bytes ? bytes.byteLength : task.expectedLen;
       if (bytes && !fromCache && chunkStore && task.cacheKey && bytes.byteLength === task.expectedLen) {
         await chunkStore.put(task.cacheKey, bytes).catch(() => {});

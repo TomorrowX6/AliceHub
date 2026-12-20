@@ -305,7 +305,7 @@ async function handleFetchChunk(msg) {
       throw new DOMException('Aborted', 'AbortError');
     }
 
-    const shouldTransfer = state.transferBytes || (useOpfs && !opfsWritten);
+    const shouldTransfer = state.transferBytes || !opfsWritten;
     if (shouldTransfer) {
       const buf = toStandaloneBuffer(bytes);
       self.postMessage(

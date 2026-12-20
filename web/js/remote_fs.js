@@ -184,7 +184,7 @@ export function createPersistentChunkStore({
     if (evicted > 0) scheduleIndexFlush();
   }
 
-  async function get(rawKey, expectedSize = 0) {
+  async function get(rawKey, expectedSize = 0, { bypassExternalPool = false } = {}) {
     const key = sanitizeCacheKey(rawKey);
 
     // Write-through fast path (checked synchronously before any await): return in-flight
@@ -199,7 +199,7 @@ export function createPersistentChunkStore({
 
     // Worker-pool coalescing barrier: if a Dedicated Worker currently owns an OPFS
     // createSyncAccessHandle() lock on `key`, wait for it and take its transferred bytes directly.
-    if (externalPool?.isInFlight?.(key)) {
+    if (!bypassExternalPool && externalPool?.isInFlight?.(key)) {
       const workerBytes = await externalPool.awaitInFlight(key);
       if (workerBytes && workerBytes.byteLength > 0 && (!expectedSize || workerBytes.byteLength === expectedSize)) {
         hits += 1;
@@ -674,7 +674,7 @@ export function createRemoteRangeFile({
     }
   }
 
-  async function loadChunk(chunkIdx, { background = false, signal = null, meta = null } = {}) {
+  async function loadChunk(chunkIdx, { background = false, signal = null, meta = null, bypassExternalPool = false } = {}) {
     const start = chunkIdx * cSize;
     const end = Math.min(fileSize, start + cSize);
     const expectedLen = end - start;
@@ -685,7 +685,7 @@ export function createRemoteRangeFile({
 
     const cacheKey = `${keyPrefix}_${cSize}_${chunkIdx}`;
     const pool = getActivePool();
-    if (!background && pool && typeof pool.awaitInFlight === 'function') {
+    if (!background && !bypassExternalPool && pool && typeof pool.awaitInFlight === 'function') {
       const coalesced = pool.awaitInFlight(cacheKey);
       if (coalesced) {
         const workerBytes = await coalesced;
@@ -695,7 +695,7 @@ export function createRemoteRangeFile({
       }
     }
     if (chunkStore) {
-      const cached = await chunkStore.get(cacheKey, expectedLen);
+      const cached = await chunkStore.get(cacheKey, expectedLen, { bypassExternalPool });
       if (cached && cached.byteLength === expectedLen) {
         if (meta) meta.fromCache = true;
         return cached;
@@ -739,7 +739,7 @@ export function createRemoteRangeFile({
     return p;
   }
 
-  async function prefetchChunk(chunkIdx, { signal = null } = {}) {
+  async function prefetchChunk(chunkIdx, { signal = null, bypassExternalPool = false } = {}) {
     const start = chunkIdx * cSize;
     const end = Math.min(fileSize, start + cSize);
     const expectedLen = end - start;
@@ -759,7 +759,7 @@ export function createRemoteRangeFile({
       return { bytesFetched: 0, fromCache: true };
     }
     const meta = { fromCache: false };
-    const bytes = await loadChunk(chunkIdx, { background: true, signal, meta });
+    const bytes = await loadChunk(chunkIdx, { background: true, signal, meta, bypassExternalPool });
     return {
       bytesFetched: meta.fromCache ? 0 : bytes.byteLength,
       fromCache: meta.fromCache,

@@ -2210,7 +2210,8 @@ export async function preloadStreamingArchiveHeaders(
             ...d,
             transferBytes: needBytes || Boolean(promoteToRam),
             checkOpfsFirst: true,
-            fallbackFn: ({ signal: s }) => fileObj.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s }),
+            fallbackFn: ({ signal: s, bypassExternalPool }) =>
+              fileObj.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s, bypassExternalPool }),
           }),
         ),
       );
@@ -2239,7 +2240,8 @@ export async function preloadStreamingArchiveHeaders(
         ...desc,
         transferBytes: needBytes || Boolean(promoteToRam),
         checkOpfsFirst: true,
-        fallbackFn: ({ signal: s }) => fileObj.prefetchChunk(chunkIdx, { signal: s }),
+        fallbackFn: ({ signal: s, bypassExternalPool }) =>
+          fileObj.prefetchChunk(chunkIdx, { signal: s, bypassExternalPool }),
       });
       if (!outcome?.ok || signal?.aborted) {
         return { ok: false, bytes: null, bytesFetched: 0, chunksFromCache: 0 };
@@ -2591,7 +2593,8 @@ export function createStreamingPreloader(
             ...d,
             transferBytes: true,
             checkOpfsFirst: true,
-            fallbackFn: ({ signal: s }) => file.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s }),
+            fallbackFn: ({ signal: s, bypassExternalPool }) =>
+              file.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s, bypassExternalPool }),
           }),
         );
         Promise.all(parentPromises)
@@ -2617,7 +2620,8 @@ export function createStreamingPreloader(
             ...desc,
             transferBytes: true,
             checkOpfsFirst: true,
-            fallbackFn: ({ signal: s }) => file.prefetchChunk(nextIdx, { signal: s }),
+            fallbackFn: ({ signal: s, bypassExternalPool }) =>
+              file.prefetchChunk(nextIdx, { signal: s, bypassExternalPool }),
             onBytes: (bytes, outcome) => {
               if (stopped || linked.signal.aborted) return;
               hotWarmedChunks += 1;
@@ -2660,7 +2664,8 @@ export function createStreamingPreloader(
             ...d,
             transferBytes: false,
             checkOpfsFirst: true,
-            fallbackFn: ({ signal: s }) => task.fileObj.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s }),
+            fallbackFn: ({ signal: s, bypassExternalPool }) =>
+              task.fileObj.parentRangeFile.prefetchChunk(d.chunkIdx, { signal: s, bypassExternalPool }),
           });
         }),
       );
@@ -2684,7 +2689,8 @@ export function createStreamingPreloader(
         ...desc,
         transferBytes: false,
         checkOpfsFirst: true,
-        fallbackFn: ({ signal: s }) => task.fileObj.prefetchChunk(task.chunkIdx, { signal: s }),
+        fallbackFn: ({ signal: s, bypassExternalPool }) =>
+          task.fileObj.prefetchChunk(task.chunkIdx, { signal: s, bypassExternalPool }),
       });
       if (!outcome?.ok) {
         return { bytesFetched: 0, fromCache: false, aborted: Boolean(outcome?.aborted) };

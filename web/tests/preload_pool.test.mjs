@@ -766,29 +766,83 @@ describe('In-game predictive LAZYFS RAM promotion + multi-threaded headers + STO
     lazy.dispose();
   });
 
-  it('gracefully falls back when worker creation fails mid-flight or Worker is unavailable', async () => {
+  it('gracefully falls back when Worker is unavailable with a registered chunkStore (no self-deadlock) and persists IDLE worker bytes when OPFS is disabled', async () => {
     const chunkSize = 16 * 1024;
-    const payload = new Uint8Array(chunkSize * 2).fill(0x5a);
+    const payload = new Uint8Array(chunkSize * 3);
+    for (let i = 0; i < payload.byteLength; i++) payload[i] = (i * 59 + 17) & 0xff;
     const url = `${DEFAULT_CDN_BASE_URL}/fallback/files/Data.afa`;
-    const server = createMockRangeServer({ [url]: payload });
 
-    const pool = createPreloadWorkerPool({
-      workerCount: 2,
-      useOpfs: false,
-      workerFactory: () => null, // Simulate environment with no Worker support
-      fallbackFetchChunk: async (task, signal) => {
-        const res = await server.fetchFn(task.url, {
-          headers: { Range: `bytes=${task.start}-${task.end - 1}` },
-          signal,
-        });
-        return new Uint8Array(await res.arrayBuffer());
-      },
+    // 1. Regression test for P1 finding: Worker unavailable (workerFactory: () => null) +
+    //    real RAM-backed chunkStore registered with the pool via createStreamingPreloader().
+    //    Fallback tasks AND concurrent foreground reads must complete with zero deadlock!
+    const server1 = createMockRangeServer({ [url]: payload }, { delayMs: 15 });
+    const ramStore1 = createPersistentChunkStore({ useOpfs: false, maxBytes: 8 * 1024 * 1024 });
+    const rf1 = createRemoteRangeFile({
+      url,
+      size: payload.byteLength,
+      name: 'Data.afa',
+      chunkSize,
+      chunkStore: ramStore1,
+      fetchFn: server1.fetchFn,
     });
-    assert.equal(pool.isUsingWorkers(), false);
-    const rf = createRemoteRangeFile({ url, size: payload.byteLength, name: 'Data.afa', chunkSize, fetchFn: server.fetchFn });
-    const out = await pool.enqueueHot({ ...rf.getChunkDescriptor(0), transferBytes: true });
-    assert.equal(out.ok, true);
-    assert.deepEqual(out.bytes, payload.subarray(0, chunkSize));
-    pool.stop();
+    const preloader1 = createStreamingPreloader(new Map([['Data.afa', rf1]]), {
+      mode: 'balanced',
+      threads: 2,
+      chunkStore: ramStore1,
+      workerFactory: () => null,
+      saveData: false,
+    });
+    assert.equal(preloader1.getPool().isUsingWorkers(), false);
+    assert.equal(ramStore1.getExternalPool(), preloader1.getPool());
+
+    // Run both IDLE preload and a concurrent foreground read on chunk 0
+    const idleRun = preloader1.start();
+    const fgAb = await rf1.slice(0, 64).arrayBuffer();
+    await idleRun;
+    assert.deepEqual(new Uint8Array(fgAb), payload.subarray(0, 64));
+    assert.equal(preloader1.getStats().done, true);
+    assert.equal((await ramStore1.getStats()).entries, 3, 'All 3 chunks must be cached in RAM fallback without deadlock');
+
+    // Subsequent reads hit RAM store with zero additional HTTP requests
+    const reqAfterFallback = server1.requests.length;
+    const cachedChunk2 = new Uint8Array(await rf1.slice(chunkSize * 2, chunkSize * 2 + 64).arrayBuffer());
+    assert.deepEqual(cachedChunk2, payload.subarray(chunkSize * 2, chunkSize * 2 + 64));
+    assert.equal(server1.requests.length, reqAfterFallback);
+    preloader1.stop();
+
+    // 2. Regression test for P2 finding: real preload_worker.js threads + RAM-backed chunkStore
+    //    (useOpfs: false) running IDLE preload (transferBytes: false) MUST still transfer bytes
+    //    back when !opfsWritten so settleTask() populates the RAM cache!
+    const server2 = createMockRangeServer({ [url]: payload });
+    const { factory } = createVmWorkerFactory({ fetchFn: server2.fetchFn, opfsRoot: null });
+    const ramStore2 = createPersistentChunkStore({ useOpfs: false, maxBytes: 8 * 1024 * 1024 });
+    const rf2 = createRemoteRangeFile({
+      url,
+      size: payload.byteLength,
+      name: 'Data.afa',
+      chunkSize,
+      chunkStore: ramStore2,
+      fetchFn: server2.fetchFn,
+    });
+    const preloader2 = createStreamingPreloader(new Map([['Data.afa', rf2]]), {
+      mode: 'balanced',
+      threads: 2,
+      chunkStore: ramStore2,
+      workerFactory: factory,
+      saveData: false,
+    });
+    assert.equal(preloader2.getPool().isUsingWorkers(), true);
+    await preloader2.start();
+    assert.equal(server2.requests.length, 3);
+
+    // Every IDLE-preloaded chunk MUST now exist in RAM chunkStore with 0 extra HTTP fetches!
+    for (let i = 0; i < 3; i++) {
+      const desc = rf2.getChunkDescriptor(i);
+      const cached = await ramStore2.get(desc.cacheKey, chunkSize);
+      assert.ok(cached instanceof Uint8Array, `Chunk ${i} must be populated in RAM store when OPFS is disabled`);
+      assert.deepEqual(cached, payload.subarray(i * chunkSize, (i + 1) * chunkSize));
+    }
+    assert.equal(server2.requests.length, 3, 'Subsequent reads must hit RAM cache populated by IDLE workers');
+    preloader2.stop();
   });
 });
