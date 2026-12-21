@@ -566,6 +566,97 @@ int main(void) {
         )
         self.assertEqual(out, "OK")
 
+    def test_real_c_vm_thread_live_state_snapshot_is_synchronous(self):
+        fn = extract_function("xsystem4/src/modifier.c", "char *modifier_api_get_live_state_json(")
+        harness = (
+            r'''
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_mod_cond = PTHREAD_COND_INITIALIZER;
+static bool g_vm_ready_cached = true;
+static pthread_t g_vm_thread;
+static bool g_vm_thread_valid = false;
+static bool s_in_modifier_frame = false;
+static int g_live_lock_mask = 0;
+static uint32_t g_live_state_req_seq = 0;
+static uint32_t g_live_state_built_seq = 0;
+static char *g_cached_live_state_json = NULL;
+static int g_build_calls = 0;
+static int g_bump_calls = 0;
+
+static bool vm_is_ready(void) { return true; }
+static void modifier_bump_state_ver(void) { g_bump_calls++; }
+static char *vm_build_live_state_json(int lock_mask) {
+    (void)lock_mask;
+    g_build_calls++;
+    char buf[64];
+    snprintf(buf, sizeof(buf), "{\"inGame\":true,\"seq\":%d}", g_build_calls);
+    return strdup(buf);
+}
+
+'''
+            + fn
+            + r'''
+
+static void *other_thread_fn(void *arg) {
+    (void)arg;
+    /* Non-VM thread must NOT call vm_build_live_state_json() directly; it bumps state ver & waits. */
+    char *res = modifier_api_get_live_state_json();
+    assert(res != NULL);
+    assert(strstr(res, "\"seq\":2") != NULL);
+    free(res);
+    return NULL;
+}
+
+int main(void) {
+    g_vm_thread = pthread_self();
+    g_vm_thread_valid = true;
+    g_cached_live_state_json = strdup("{\"inGame\":false}");
+
+    /* 1. Same thread (Switch / Steam Deck / Vita pause menu): builds synchronously without stalling. */
+    char *s1 = modifier_api_get_live_state_json();
+    assert(g_build_calls == 1 && g_bump_calls == 0);
+    assert(!strcmp(s1, "{\"inGame\":true,\"seq\":1}"));
+    free(s1);
+
+    /* 2. Subsequent menu open on VM thread gets fresh snapshot immediately. */
+    char *s2 = modifier_api_get_live_state_json();
+    assert(g_build_calls == 2 && g_bump_calls == 0);
+    assert(!strcmp(s2, "{\"inGame\":true,\"seq\":2}"));
+    free(s2);
+
+    /* 3. Re-entrant call while s_in_modifier_frame==true returns cached without blocking. */
+    s_in_modifier_frame = true;
+    char *s3 = modifier_api_get_live_state_json();
+    assert(g_build_calls == 2 && g_bump_calls == 0);
+    assert(!strcmp(s3, "{\"inGame\":true,\"seq\":2}"));
+    free(s3);
+    s_in_modifier_frame = false;
+
+    /* 4. Background UI/IPC thread uses async request path and never invokes vm_build_live_state_json directly. */
+    pthread_t th;
+    assert(pthread_create(&th, NULL, other_thread_fn, NULL) == 0);
+    assert(pthread_join(th, NULL) == 0);
+    assert(g_build_calls == 2 && g_bump_calls == 1);
+
+    free(g_cached_live_state_json);
+    printf("OK\n");
+    return 0;
+}
+'''
+        )
+        out = compile_and_run_c(harness)
+        self.assertEqual(out, "OK")
+
     def test_crossplatform_ui_wiring_contracts(self):
         checks = {
             "project/app/src/main/java/io/github/kichikuou/xsystem4/FloatingModifierOverlay.kt": [

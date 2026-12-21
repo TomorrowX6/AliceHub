@@ -259,6 +259,10 @@ static pthread_cond_t g_mod_cond = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t g_cfg_io_mutex = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_cfg_tmp_seq = 0;
 static bool g_vm_ready_cached = false;
+#ifndef __EMSCRIPTEN__
+static pthread_t g_vm_thread;
+static bool g_vm_thread_valid = false;
+#endif
 static int g_live_lock_mask = 0;
 static bool g_has_lock_mask_init = false;
 static int g_dohna_lock_mask = 0;
@@ -8446,6 +8450,9 @@ void modifier_on_ain_init(void)
 	input_clear_force_quit_request();
 	pthread_mutex_lock(&g_mod_mutex);
 	g_vm_ready_cached = false;
+#ifndef __EMSCRIPTEN__
+	g_vm_thread_valid = false;
+#endif
 	free(g_cached_live_state_json);
 	g_cached_live_state_json = NULL;
 	modifier_clear_actions_locked();
@@ -8513,6 +8520,9 @@ void modifier_end_session(void)
 	input_clear_force_quit_request();
 	pthread_mutex_lock(&g_mod_mutex);
 	g_vm_ready_cached = false;
+#ifndef __EMSCRIPTEN__
+	g_vm_thread_valid = false;
+#endif
 	free(g_cached_live_state_json);
 	g_cached_live_state_json = NULL;
 	modifier_clear_actions_locked();
@@ -10509,6 +10519,10 @@ static void modifier_take_frame_snapshot(bool consume_pending_sm, int *out_pendi
 	pthread_mutex_lock(&g_mod_mutex);
 	if (!s_vm_ready_published) {
 		g_vm_ready_cached = true;
+#ifndef __EMSCRIPTEN__
+		g_vm_thread = pthread_self();
+		g_vm_thread_valid = true;
+#endif
 		s_vm_ready_published = true;
 	}
 	s_mod_snap.initial_cfg_checked = g_initial_cfg_checked;
@@ -11145,24 +11159,28 @@ char *modifier_api_get_live_state_json(void)
 {
 	pthread_mutex_lock(&g_mod_mutex);
 #ifdef __EMSCRIPTEN__
-	if (g_vm_ready_cached && !s_in_modifier_frame) {
+	bool on_vm_thread = true;
+#else
+	bool on_vm_thread = g_vm_thread_valid && pthread_equal(pthread_self(), g_vm_thread);
+#endif
+	if (g_vm_ready_cached && on_vm_thread && !s_in_modifier_frame) {
 		int lock_mask = g_live_lock_mask;
 		uint32_t target_seq = ++g_live_state_req_seq;
+		s_in_modifier_frame = true;
 		pthread_mutex_unlock(&g_mod_mutex);
-		char *snap = vm_build_live_state_json(lock_mask);
+		char *snap = vm_is_ready() ? vm_build_live_state_json(lock_mask) : NULL;
+		pthread_mutex_lock(&g_mod_mutex);
+		s_in_modifier_frame = false;
 		if (snap) {
-			pthread_mutex_lock(&g_mod_mutex);
 			free(g_cached_live_state_json);
 			g_cached_live_state_json = snap;
 			g_live_state_built_seq = target_seq;
+			pthread_cond_broadcast(&g_mod_cond);
 			char *ret = strdup(g_cached_live_state_json);
 			pthread_mutex_unlock(&g_mod_mutex);
 			return ret;
 		}
-		pthread_mutex_lock(&g_mod_mutex);
-	}
-#else
-	if (g_vm_ready_cached) {
+	} else if (g_vm_ready_cached && !on_vm_thread) {
 		uint32_t target_seq = ++g_live_state_req_seq;
 		modifier_bump_state_ver();
 		struct timespec ts;
@@ -11178,7 +11196,6 @@ char *modifier_api_get_live_state_json(void)
 			}
 		}
 	}
-#endif
 	char *ret = strdup(g_cached_live_state_json ? g_cached_live_state_json : "{\"inGame\":false}");
 	pthread_mutex_unlock(&g_mod_mutex);
 	return ret;
