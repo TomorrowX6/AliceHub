@@ -754,7 +754,6 @@ body.is-playing .ambient-glow {
   gap: 8px;
   background: #0a0a0f;
   border-bottom: 1px solid var(--line);
-  contain: layout style paint;
   transition: transform 0.25s var(--ease), opacity 0.22s;
 }
 
