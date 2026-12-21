@@ -845,7 +845,7 @@ static void method_call(int fno, int return_address)
 	int struct_page = stack_pop().i;
 	if (unlikely(struct_page <= 0 || !page_index_valid(struct_page) ||
 	             heap[struct_page].type != VM_PAGE || !heap[struct_page].page ||
-	             heap[struct_page].page->type != STRUCT_PAGE || heap[struct_page].exiting)) {
+	             heap[struct_page].page->type != STRUCT_PAGE)) {
 		const struct ain_function *f = (ain && fno >= 0 && fno < ain->nr_functions)
 			? &ain->functions[fno] : NULL;
 		if (invalid_var_warn_count++ < INVALID_VAR_WARN_LIMIT)

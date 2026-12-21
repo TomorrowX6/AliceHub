@@ -2321,7 +2321,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 }
             }
             if (ce.length() <= 2) return@showDohnaFormDialog
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("srCharEdit", ce),
                     tr("武将属性已更新", "武将ステータスを更新しました", "General updated")
@@ -3106,7 +3106,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             if (vals.isEmpty()) return@showDohnaFormDialog
             val ce = JSONObject().put("target", target)
             for ((k, v) in vals) ce.put(k, v)
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("r02CharEdit", ce),
                     tr("角色属性已更新", "ステータスを更新しました", "Character updated")
@@ -3270,7 +3270,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             if (vals.isEmpty()) return@showDohnaFormDialog
             val ce = JSONObject().put("target", target)
             for ((k, v) in vals) ce.put(k, v)
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("r03CharEdit", ce),
                     tr("角色属性已更新", "ステータスを更新しました", "Character updated")
@@ -3454,7 +3454,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             if (vals.isEmpty()) return@showDohnaFormDialog
             val ce = JSONObject().put("target", target)
             for ((k, v) in vals) ce.put(k, v)
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("r08CharEdit", ce),
                     tr("角色属性已更新", "ステータスを更新しました", "Character updated")
@@ -3643,7 +3643,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             if (vals.isEmpty()) return@showDohnaFormDialog
             val ce = JSONObject().put("target", target)
             for ((k, v) in vals) ce.put(k, v)
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("r09CharEdit", ce),
                     tr("角色属性已更新", "ステータスを更新しました", "Character updated")
@@ -3750,7 +3750,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             if (vals.isEmpty()) return@showDohnaFormDialog
             val ce = JSONObject().put("target", target)
             for ((k, v) in vals) ce.put(k, v)
-            val apply = {
+            val apply: () -> Unit = {
                 sendDohnaInGameAction(
                     JSONObject().put("evCharEdit", ce),
                     tr("角色属性修改已生效", "ステータスを更新しました", "Character updated")
@@ -4065,7 +4065,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     Toast.makeText(activity, tr("未输入需要修改的数值", "変更する数値が入力されていません", "No values entered"), Toast.LENGTH_SHORT).show()
                     return@showDohnaFormDialog
                 }
-                val apply = {
+                val apply: () -> Unit = {
                     sendDohnaInGameAction(
                         JSONObject().put("ddPlayerEdit", pe),
                         tr("战斗成员数值修改已生效", "適用しました", "Applied")
@@ -4188,7 +4188,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     .put("scope", scope)
                     .put("index", index)
                 for ((k, v) in values) we.put(k, v)
-                val apply = {
+                val apply: () -> Unit = {
                     sendDohnaInGameAction(
                         JSONObject().put("ddWorkerEdit", we),
                         tr("春销人材数值修改已生效", "適用しました", "Applied")
