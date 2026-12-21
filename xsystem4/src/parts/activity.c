@@ -63,8 +63,10 @@ static void free_activity_intents_and_funcs(struct activity *a)
 		struct activity_intent *it = a->intents;
 		a->intents = it->next;
 		free_string(it->src);
-		for (int i = 0; i < it->nr_dests; i++)
-			free_string(it->dests[i]);
+		for (int i = 0; i < it->nr_dests; i++) {
+			if (it->dests[i])
+				free_string(it->dests[i]);
+		}
 		free(it->dests);
 		free(it);
 	}
@@ -3342,11 +3344,13 @@ void parts_activities_load(struct iarray_reader *r, int version)
 				struct activity_intent *it = xcalloc(1, sizeof(*it));
 				it->src = src;
 				it->type = type;
-				it->nr_dests = nr_dests;
+				it->nr_dests = 0;
 				it->dests = nr_dests > 0
 					? xcalloc((size_t)nr_dests, sizeof(*it->dests)) : NULL;
-				for (int k = 0; k < nr_dests && !r->error; k++)
+				for (int k = 0; k < nr_dests && !r->error; k++) {
 					it->dests[k] = iarray_read_string(r);
+					it->nr_dests = k + 1;
+				}
 				*itail = it;
 				itail = &it->next;
 			}

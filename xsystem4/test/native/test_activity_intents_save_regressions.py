@@ -104,7 +104,7 @@ static void mainex_v12_unregister_activity(int id) { (void)id; }
 void *_xcalloc(size_t n, size_t s, const char *f) { (void)f; return calloc(n, s); }
 void *_xmalloc(size_t n, const char *f) { (void)f; return malloc(n); }
 void *_xrealloc(void *p, size_t n, const char *f) { (void)f; return realloc(p, n); }
-void free_string(struct string *s) { if (s && s != &EMPTY_STRING) free(s); }
+void free_string(struct string *s) { assert(s != NULL); if (s != &EMPTY_STRING) free(s); }
 struct string *string_dup(const struct string *s)
 {
     size_t len = s ? s->size : 0;
@@ -332,6 +332,20 @@ int main(void)
     struct iarray_reader rb = { .data = bad_vals, .size = (unsigned)(sizeof(bad_intents) / sizeof(bad_intents[0])), .pos = 0, .error = 0 };
     parts_activities_load(&rb, 39);
     assert(rb.error == 1);
+
+    /* 4. Truncated v39 save mid-destination-string must free safely (no NULL free_string). */
+    int trunc_dest[] = {
+        1, 'r', 0, 0, 0, -1, 0, 0,
+        1,          /* nr_intents */
+        'b', 0, 1,  /* src="b", type=1 */
+        2,          /* nr_dests=2 */
+        'x', 'y'    /* truncated before NUL terminator of dest 0 */
+    };
+    union vm_value td_vals[sizeof(trunc_dest) / sizeof(trunc_dest[0])];
+    for (size_t i = 0; i < sizeof(trunc_dest) / sizeof(trunc_dest[0]); i++) td_vals[i].i = trunc_dest[i];
+    struct iarray_reader rtd = { .data = td_vals, .size = (unsigned)(sizeof(trunc_dest) / sizeof(trunc_dest[0])), .pos = 0, .error = 0 };
+    parts_activities_load(&rtd, 39);
+    assert(rtd.error == 1);
 
     clear_activities_metadata();
     free(act_name);
