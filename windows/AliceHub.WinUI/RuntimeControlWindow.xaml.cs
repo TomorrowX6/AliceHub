@@ -84,7 +84,8 @@ public sealed partial class RuntimeControlWindow : Window
         bool Stackable,
         string Owner,
         string ModId = "",
-        int MaxCount = 99);
+        int MaxCount = 99,
+        string Category = "");
 
     private static readonly int[] SrItemCategoryValues = { 0, 1, 2, 3, 9, -1 };
 
@@ -1249,7 +1250,10 @@ public sealed partial class RuntimeControlWindow : Window
                 string owner = el.TryGetProperty("owner", out var oProp) && oProp.ValueKind == JsonValueKind.String
                     ? (oProp.GetString() ?? string.Empty).Trim()
                     : string.Empty;
-                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner, modId, maxCnt));
+                string category = el.TryGetProperty("category", out var catProp) && catProp.ValueKind == JsonValueKind.String
+                    ? (catProp.GetString() ?? string.Empty).Trim()
+                    : string.Empty;
+                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner, modId, maxCnt, category));
             }
 
             if (updated.Count == 0)
@@ -1293,12 +1297,23 @@ public sealed partial class RuntimeControlWindow : Window
         foreach (var item in _liveSrItems)
         {
             if (item.Count > 0) ownedCount++;
-            bool catOk = _srItemCategory switch
-            {
-                0 => true,
-                -1 => item.Count > 0,
-                _ => item.Type == _srItemCategory,
-            };
+            bool catOk = !string.IsNullOrEmpty(item.ModId)
+                ? _srItemCategory switch
+                {
+                    0 => true,
+                    -1 => item.Count > 0,
+                    1 => item.Category == "consumable",
+                    2 => item.Category == "equip",
+                    3 => item.Category == "badge" || item.Category == "card",
+                    9 => item.Category == "key" || item.Category == "item",
+                    _ => false,
+                }
+                : _srItemCategory switch
+                {
+                    0 => true,
+                    -1 => item.Count > 0,
+                    _ => item.Type == _srItemCategory,
+                };
             if (!catOk) continue;
             if (!string.IsNullOrEmpty(q))
             {

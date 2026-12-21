@@ -108,6 +108,7 @@ class SrItemCategoryTab {
 class SrItemEntry {
   itemId: number;
   modId: string;
+  category: string;
   name: string;
   desc: string;
   type: number;
@@ -127,10 +128,12 @@ class SrItemEntry {
     stackable: boolean,
     owner: string,
     modId: string = '',
-    maxCount: number = 99
+    maxCount: number = 99,
+    category: string = ''
   ) {
     this.itemId = itemId;
     this.modId = modId;
+    this.category = category;
     this.name = name;
     this.desc = desc;
     this.type = type;
@@ -1188,7 +1191,8 @@ export struct ModifierPanel {
             stackable,
             entry.owner !== undefined ? entry.owner.trim() : '',
             modId,
-            maxCnt
+            maxCnt,
+            entry.category !== undefined ? entry.category.trim() : ''
           ));
         }
       }
@@ -1201,9 +1205,26 @@ export struct ModifierPanel {
     const out: SrItemEntry[] = [];
     for (let i = 0; i < this.srItems.length; i++) {
       const it: SrItemEntry = this.srItems[i];
-      const catOk: boolean = this.srItemCategory === 0
-        ? true
-        : (this.srItemCategory === -1 ? it.count > 0 : it.type === this.srItemCategory);
+      let catOk: boolean = false;
+      if (it.modId.length > 0) {
+        if (this.srItemCategory === 0) {
+          catOk = true;
+        } else if (this.srItemCategory === -1) {
+          catOk = it.count > 0;
+        } else if (this.srItemCategory === 1) {
+          catOk = it.category === 'consumable';
+        } else if (this.srItemCategory === 2) {
+          catOk = it.category === 'equip';
+        } else if (this.srItemCategory === 3) {
+          catOk = it.category === 'badge' || it.category === 'card';
+        } else if (this.srItemCategory === 9) {
+          catOk = it.category === 'key' || it.category === 'item';
+        }
+      } else {
+        catOk = this.srItemCategory === 0
+          ? true
+          : (this.srItemCategory === -1 ? it.count > 0 : it.type === this.srItemCategory);
+      }
       if (!catOk) {
         continue;
       }
@@ -1252,7 +1273,8 @@ export struct ModifierPanel {
           cur.stackable,
           clamped === 0 ? '' : cur.owner,
           cur.modId,
-          cur.maxCount
+          cur.maxCount,
+          cur.category
         ));
       } else {
         updated.push(cur);
@@ -1609,6 +1631,7 @@ export struct ModifierPanel {
               }
               .width('100%')
 
+              if (this.srItems.length > 0 && this.srItems[0].modId.length === 0) {
               Row({ space: 8 }) {
                 Button('全部消耗品 ×99')
                   .type(ButtonType.Capsule)
@@ -1637,6 +1660,7 @@ export struct ModifierPanel {
                   })
               }
               .width('100%')
+              }
 
               Column({ space: 6 }) {
                 ForEach(

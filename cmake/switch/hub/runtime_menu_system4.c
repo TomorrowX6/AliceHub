@@ -1372,12 +1372,13 @@ static void activate(void *context, int action, int direction, char *status)
                 SrMenuItem *it = &s_sr_items[sel];
                 int next = it->count;
                 if (it->stackable) {
+                    int hi = it->max_count > 0 ? it->max_count : 99;
                     if (direction == 0)
-                        next = (it->count >= 99) ? 0 : 99;
+                        next = (it->count >= hi) ? 0 : hi;
                     else
                         next = it->count + (direction < 0 ? -1 : 1);
                     if (next < 0) next = 0;
-                    if (next > 99) next = 99;
+                    if (next > hi) next = hi;
                 } else {
                     if (direction < 0) next = 0;
                     else if (direction > 0) next = 1;

@@ -2363,6 +2363,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         data class SrItemRow(
             val id: Int,
             val modId: String,
+            val category: String,
             val name: String,
             val desc: String,
             val type: Int,
@@ -2391,6 +2392,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     SrItemRow(
                         id = id,
                         modId = modId,
+                        category = o.optString("category", ""),
                         name = name,
                         desc = o.optString("desc", "").trim(),
                         type = o.optInt("type", 0),
@@ -2615,15 +2617,17 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 scheduleVmSync()
             }
         }
-        batchRow.addView(allConsBtn, LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-        ).apply { rightMargin = dp(6) })
-        batchRow.addView(allEqBtn, LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-        ))
-        root.addView(batchRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(8) })
+        if (!useModItems) {
+            batchRow.addView(allConsBtn, LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { rightMargin = dp(6) })
+            batchRow.addView(allEqBtn, LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ))
+            root.addView(batchRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+        }
 
         root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxListH))
 
@@ -2632,10 +2636,22 @@ class FloatingModifierOverlay(private val activity: Activity) {
             val q = query.trim().lowercase()
             val ownedCount = items.count { it.count > 0 }
             val filtered = items.filter { it ->
-                val catOk = when (selectedCat) {
-                    0 -> true
-                    -1 -> it.count > 0
-                    else -> it.type == selectedCat
+                val catOk = if (it.modId.isNotEmpty()) {
+                    when (selectedCat) {
+                        0 -> true
+                        -1 -> it.count > 0
+                        1 -> it.category == "consumable"
+                        2 -> it.category == "equip"
+                        3 -> it.category == "badge" || it.category == "card"
+                        9 -> it.category == "key" || it.category == "item"
+                        else -> false
+                    }
+                } else {
+                    when (selectedCat) {
+                        0 -> true
+                        -1 -> it.count > 0
+                        else -> it.type == selectedCat
+                    }
                 }
                 val qOk = q.isEmpty() ||
                     it.name.lowercase().contains(q) ||

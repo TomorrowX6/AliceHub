@@ -812,7 +812,7 @@ Kirigami.ScrollablePage {
                 QQC2.SpinBox {
                     id: srItemSpin
                     from: 0
-                    to: 99
+                    to: (page.selectedSrItem() && page.selectedSrItem().maxCount) ? page.selectedSrItem().maxCount : 99
                     editable: true
                     value: 0
                 }
@@ -822,10 +822,11 @@ Kirigami.ScrollablePage {
                     onClicked: {
                         const it = page.selectedSrItem()
                         if (page.session && it) {
+                            const hi = it.maxCount ? it.maxCount : 99
                             const parsed = parseInt(srItemSpin.contentItem ? srItemSpin.contentItem.text : srItemSpin.value, 10)
-                            const nextVal = Math.max(0, Math.min(99, Number.isNaN(parsed) ? srItemSpin.value : parsed))
+                            const nextVal = Math.max(0, Math.min(hi, Number.isNaN(parsed) ? srItemSpin.value : parsed))
                             srItemSpin.value = nextVal
-                            it.modId ? page.session.applyModItemEdit(it.modId, nextVal, it.maxCount) : page.session.applySrItemEdit(it.itemId, nextVal)
+                            it.modId ? page.session.applyModItemEdit(it.modId, nextVal, hi) : page.session.applySrItemEdit(it.itemId, nextVal)
                         }
                     }
                 }
@@ -834,17 +835,26 @@ Kirigami.ScrollablePage {
                     onClicked: {
                         const it = page.selectedSrItem()
                         if (page.session && it) {
-                            const nextVal = Math.min(99, it.count + 1)
+                            const hi = it.maxCount ? it.maxCount : 99
+                            const nextVal = Math.min(hi, it.count + 1)
                             srItemSpin.value = nextVal
-                            it.modId ? page.session.applyModItemEdit(it.modId, nextVal, it.maxCount) : page.session.applySrItemEdit(it.itemId, nextVal)
+                            it.modId ? page.session.applyModItemEdit(it.modId, nextVal, hi) : page.session.applySrItemEdit(it.itemId, nextVal)
                         }
                     }
                 }
                 QQC2.Button {
-                    text: "99"
+                    text: {
+                        const it = page.selectedSrItem()
+                        return String((it && it.maxCount) ? Math.min(99, it.maxCount) : 99)
+                    }
                     onClicked: {
                         const it = page.selectedSrItem()
-                        if (page.session && it) { srItemSpin.value = 99; it.modId ? page.session.applyModItemEdit(it.modId, Math.min(99, it.maxCount), it.maxCount) : page.session.applySrItemEdit(it.itemId, 99) }
+                        if (page.session && it) {
+                            const hi = it.maxCount ? it.maxCount : 99
+                            const target = Math.min(99, hi)
+                            srItemSpin.value = target
+                            it.modId ? page.session.applyModItemEdit(it.modId, target, hi) : page.session.applySrItemEdit(it.itemId, target)
+                        }
                     }
                 }
                 QQC2.Button {
