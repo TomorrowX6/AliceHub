@@ -100,6 +100,7 @@ public sealed partial class RuntimeControlWindow : Window
     private int _selectedSrItemId = -1;
     private int _srItemCategory;
     private DateTime _lastSrItemUserEditUtc = DateTime.MinValue;
+    private bool _srItemsRebuildDeferred;
 
     private bool _isCollapsed;
     private bool _suppressEvents = true;
@@ -1232,8 +1233,15 @@ public sealed partial class RuntimeControlWindow : Window
                 _liveSrItems.Clear();
                 _liveSrItems.AddRange(updated);
                 SrItemsCard.Visibility = Visibility.Visible;
-                if (!SrItemSelectorCombo.IsDropDownOpen)
+                if (SrItemSelectorCombo.IsDropDownOpen)
+                {
+                    _srItemsRebuildDeferred = true;
+                }
+                else
+                {
+                    _srItemsRebuildDeferred = false;
                     RebuildFilteredSrItems(preserveFocusedCount: true);
+                }
             }
         }
         catch
@@ -1480,6 +1488,15 @@ public sealed partial class RuntimeControlWindow : Window
         {
             _srItemCategory = SrItemCategoryValues[idx];
             RebuildFilteredSrItems(preserveFocusedCount: false);
+        }
+    }
+
+    private void SrItemSelectorCombo_DropDownClosed(object? sender, object e)
+    {
+        if (_srItemsRebuildDeferred)
+        {
+            _srItemsRebuildDeferred = false;
+            RebuildFilteredSrItems(preserveFocusedCount: true);
         }
     }
 

@@ -40,6 +40,7 @@
 #include "input.h"
 #include "message_layout.h"
 #include "modifier.h"
+#include "modifier_api.h"
 #include "quicksave.h"
 #include "savedata.h"
 #include "vm.h"
@@ -6248,7 +6249,7 @@ int vm_execute_ain(struct ain *program)
 	modifier_on_ain_init();
 #if defined(ALICEHUB_OHOS) || defined(__ANDROID__) || defined(ALICEHUB_IOS)
 	if (modifier_api_is_quit_requested()) {
-		return;
+		return 0;
 	}
 #endif
 

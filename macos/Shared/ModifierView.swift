@@ -1154,7 +1154,7 @@ private struct UnifiedModItemPickerView: View {
     @State private var searchText = ""
     @State private var categoryFilter = "all"
     @State private var optimisticCounts: [String: Int] = [:]
-    @State private var syncTask: Task<Void, Never>?
+    @State private var syncTasks: [String: Task<Void, Never>] = [:]
 
     private func effectiveCount(for item: UnifiedModItem) -> Int {
         optimisticCounts[item.id] ?? item.count
@@ -1166,8 +1166,9 @@ private struct UnifiedModItemPickerView: View {
         optimisticCounts[item.id] = clamped
         ModifierBridge.send(ModifierGamePanel.modItemEditAction(id: item.id, count: clamped, maxCount: item.maxCount))
         let targetId = item.id
-        syncTask?.cancel()
-        syncTask = Task { @MainActor in
+        syncTasks[targetId]?.cancel()
+        syncTasks[targetId] = Task { @MainActor in
+            defer { syncTasks.removeValue(forKey: targetId) }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             onRefresh()
@@ -1266,10 +1267,18 @@ private struct UnifiedModItemPickerView: View {
         .modifier(HubListStyle())
         .navigationTitle(localized(isCardMode ? "自选卡牌（已拥有）" : "自选物品"))
 
-        .onDisappear { syncTask?.cancel(); syncTask = nil }
+        .onDisappear {
+            syncTasks.values.forEach { $0.cancel() }
+            syncTasks.removeAll()
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("刷新") { optimisticCounts.removeAll(); onRefresh() }
+                Button("刷新") {
+                    syncTasks.values.forEach { $0.cancel() }
+                    syncTasks.removeAll()
+                    optimisticCounts.removeAll()
+                    onRefresh()
+                }
             }
         }
     }
@@ -1282,7 +1291,7 @@ private struct SengokuItemPickerView: View {
     @State private var searchText = ""
     @State private var category = 0
     @State private var optimisticCounts: [Int: Int] = [:]
-    @State private var syncTask: Task<Void, Never>?
+    @State private var syncTasks: [Int: Task<Void, Never>] = [:]
     @State private var pendingBatch: ModifierCheat?
 
     private var rawItems: [SengokuItem] {
@@ -1322,8 +1331,9 @@ private struct SengokuItemPickerView: View {
         optimisticCounts[item.itemId] = clamped
         ModifierBridge.send(ModifierGamePanel.srItemEditAction(itemId: item.itemId, count: clamped, stackable: item.stackable))
         let targetId = item.itemId
-        syncTask?.cancel()
-        syncTask = Task { @MainActor in
+        syncTasks[targetId]?.cancel()
+        syncTasks[targetId] = Task { @MainActor in
+            defer { syncTasks.removeValue(forKey: targetId) }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             onRefresh()
@@ -1433,10 +1443,15 @@ private struct SengokuItemPickerView: View {
         .modifier(HubListStyle())
         .navigationTitle(hubText("自选物品"))
 
-        .onDisappear { syncTask?.cancel(); syncTask = nil }
+        .onDisappear {
+            syncTasks.values.forEach { $0.cancel() }
+            syncTasks.removeAll()
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("刷新") {
+                    syncTasks.values.forEach { $0.cancel() }
+                    syncTasks.removeAll()
                     optimisticCounts.removeAll()
                     onRefresh()
                 }
