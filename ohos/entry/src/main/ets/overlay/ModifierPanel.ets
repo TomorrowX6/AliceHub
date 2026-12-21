@@ -64,11 +64,14 @@ interface ActionResponsePayload {
 }
 
 interface RawSrItemEntry {
+  id?: string;
   itemId?: number;
   name?: string;
   desc?: string;
+  category?: string;
   type?: number;
   count?: number;
+  maxCount?: number;
   found?: boolean;
   stackable?: boolean;
   owner?: string;
@@ -83,6 +86,15 @@ interface SrItemEditPayload {
   srItemEdit: SrItemEditInner;
 }
 
+interface ModItemEditInner {
+  id: string;
+  count: number;
+}
+
+interface ModItemEditPayload {
+  modItemEdit: ModItemEditInner;
+}
+
 class SrItemCategoryTab {
   id: number;
   label: string;
@@ -95,10 +107,12 @@ class SrItemCategoryTab {
 
 class SrItemEntry {
   itemId: number;
+  modId: string;
   name: string;
   desc: string;
   type: number;
   count: number;
+  maxCount: number;
   found: boolean;
   stackable: boolean;
   owner: string;
@@ -111,13 +125,17 @@ class SrItemEntry {
     count: number,
     found: boolean,
     stackable: boolean,
-    owner: string
+    owner: string,
+    modId: string = '',
+    maxCount: number = 99
   ) {
     this.itemId = itemId;
+    this.modId = modId;
     this.name = name;
     this.desc = desc;
     this.type = type;
     this.count = count;
+    this.maxCount = maxCount > 0 ? maxCount : (stackable ? 99 : 1);
     this.found = found;
     this.stackable = stackable;
     this.owner = owner;
@@ -1134,27 +1152,43 @@ export struct ModifierPanel {
   private syncSrItemsFromState(stateRec: Record<string, Object> | null): void {
     const parsed: SrItemEntry[] = [];
     if (stateRec !== null) {
-      const rawItems: Object | undefined = stateRec['srItems'];
+      const srRaw: Object | undefined = stateRec['srItems'];
+      const modRaw: Object | undefined = stateRec['modItems'];
+      const useMod: boolean = (srRaw === undefined || !Array.isArray(srRaw)) && modRaw !== undefined && Array.isArray(modRaw);
+      const rawItems: Object | undefined = useMod ? modRaw : srRaw;
       if (rawItems !== undefined && Array.isArray(rawItems)) {
         const list: RawSrItemEntry[] = rawItems as RawSrItemEntry[];
         for (let i = 0; i < list.length; i++) {
           const entry: RawSrItemEntry = list[i];
-          if (entry.itemId === undefined || entry.name === undefined) {
+          if (entry.name === undefined) {
             continue;
           }
           const name: string = entry.name.trim();
-          if (entry.itemId < 1 || name.length === 0) {
+          if (name.length === 0) {
             continue;
           }
+          const modId: string = useMod && entry.id !== undefined ? entry.id.trim() : '';
+          const numericId: number = entry.itemId !== undefined ? Math.floor(entry.itemId) : (useMod ? i + 1 : -1);
+          if (useMod && modId.length === 0) {
+            continue;
+          }
+          if (!useMod && numericId < 1) {
+            continue;
+          }
+          const stackable: boolean = useMod ? (entry.stackable !== false) : (entry.stackable === true);
+          const maxCnt: number = entry.maxCount !== undefined ? Math.max(1, Math.floor(entry.maxCount)) : (stackable ? 99 : 1);
+          const count: number = entry.count !== undefined ? Math.floor(entry.count) : 0;
           parsed.push(new SrItemEntry(
-            Math.floor(entry.itemId),
+            numericId,
             name,
             entry.desc !== undefined ? entry.desc.trim() : '',
             entry.type !== undefined ? Math.floor(entry.type) : 0,
-            entry.count !== undefined ? Math.floor(entry.count) : 0,
-            entry.found === true,
-            entry.stackable === true,
-            entry.owner !== undefined ? entry.owner.trim() : ''
+            count,
+            entry.found === true || count > 0,
+            stackable,
+            entry.owner !== undefined ? entry.owner.trim() : '',
+            modId,
+            maxCnt
           ));
         }
       }
@@ -1199,18 +1233,15 @@ export struct ModifierPanel {
   }
 
   private applySrItemCount(item: SrItemEntry, nextCount: number): void {
-    const maxCnt: number = item.stackable ? 99 : 1;
-    const clamped: number = Math.max(0, Math.min(maxCnt, Math.floor(nextCount)));
-    const payload: SrItemEditPayload = {
-      srItemEdit: {
-        itemId: item.itemId,
-        count: clamped
-      }
-    };
+    const clamped: number = Math.max(0, Math.min(item.maxCount, Math.floor(nextCount)));
+    const payloadJson: string = item.modId.length > 0
+      ? JSON.stringify({ modItemEdit: { id: item.modId, count: clamped } } as ModItemEditPayload)
+      : JSON.stringify({ srItemEdit: { itemId: item.itemId, count: clamped } } as SrItemEditPayload);
     const updated: SrItemEntry[] = [];
     for (let i = 0; i < this.srItems.length; i++) {
       const cur: SrItemEntry = this.srItems[i];
-      if (cur.itemId === item.itemId) {
+      const match: boolean = item.modId.length > 0 ? (cur.modId === item.modId) : (cur.itemId === item.itemId);
+      if (match) {
         updated.push(new SrItemEntry(
           cur.itemId,
           cur.name,
@@ -1219,7 +1250,9 @@ export struct ModifierPanel {
           clamped,
           clamped > 0 ? true : cur.found,
           cur.stackable,
-          clamped === 0 ? '' : cur.owner
+          clamped === 0 ? '' : cur.owner,
+          cur.modId,
+          cur.maxCount
         ));
       } else {
         updated.push(cur);
@@ -1229,7 +1262,7 @@ export struct ModifierPanel {
     const actionLabel: string = clamped === 0
       ? `移除 ${item.name}`
       : (item.stackable ? `${item.name} ×${clamped}` : `获得 ${item.name}`);
-    this.runAction(JSON.stringify(payload), actionLabel);
+    this.runAction(payloadJson, actionLabel);
   }
 
   private toggleLockBit(bit: number, enabled: boolean): void {

@@ -82,7 +82,9 @@ public sealed partial class RuntimeControlWindow : Window
         int Count,
         bool Found,
         bool Stackable,
-        string Owner);
+        string Owner,
+        string ModId = "",
+        int MaxCount = 99);
 
     private static readonly int[] SrItemCategoryValues = { 0, 1, 2, 3, 9, -1 };
 
@@ -1172,9 +1174,14 @@ public sealed partial class RuntimeControlWindow : Window
         }
     }
 
+    private static readonly HashSet<string> UnifiedItemPickerGames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sengokurance", "dohnadohna", "evenicle", "eveniclerance", "eveniclegaiden", "rance01", "rance03", "rance10",
+    };
+
     private void RefreshSrItemsFromState(ModifierGameDefinition def, string rawStateJson)
     {
-        if (!string.Equals(def.GameId, "sengokurance", StringComparison.OrdinalIgnoreCase))
+        if (!UnifiedItemPickerGames.Contains(def.GameId))
         {
             SrItemsCard.Visibility = Visibility.Collapsed;
             return;
@@ -1183,20 +1190,44 @@ public sealed partial class RuntimeControlWindow : Window
         try
         {
             using var doc = JsonDocument.Parse(rawStateJson);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("srItems", out var arr) ||
-                arr.ValueKind != JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                SrItemsCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+            bool readingMod = false;
+            JsonElement arr;
+            if (doc.RootElement.TryGetProperty("srItems", out var srArr) && srArr.ValueKind == JsonValueKind.Array)
+            {
+                arr = srArr;
+            }
+            else if (doc.RootElement.TryGetProperty("modItems", out var modArr) && modArr.ValueKind == JsonValueKind.Array)
+            {
+                arr = modArr;
+                readingMod = true;
+            }
+            else
             {
                 SrItemsCard.Visibility = Visibility.Collapsed;
                 return;
             }
 
             var updated = new List<SrItemEntry>();
+            int seqId = 1;
             foreach (var el in arr.EnumerateArray())
             {
-                if (el.ValueKind != JsonValueKind.Object ||
-                    !el.TryGetProperty("itemId", out var idProp) ||
-                    !idProp.TryGetInt32(out int id) || id < 1)
+                if (el.ValueKind != JsonValueKind.Object)
+                    continue;
+                string modId = readingMod && el.TryGetProperty("id", out var midProp) && midProp.ValueKind == JsonValueKind.String
+                    ? (midProp.GetString() ?? string.Empty).Trim()
+                    : string.Empty;
+                int id = el.TryGetProperty("itemId", out var idProp) && idProp.TryGetInt32(out int parsedId)
+                    ? parsedId
+                    : (readingMod ? seqId : -1);
+                seqId++;
+                if (readingMod && string.IsNullOrEmpty(modId))
+                    continue;
+                if (!readingMod && id < 1)
                     continue;
                 string name = el.TryGetProperty("name", out var nProp) && nProp.ValueKind == JsonValueKind.String
                     ? (nProp.GetString() ?? string.Empty).Trim()
@@ -1208,14 +1239,17 @@ public sealed partial class RuntimeControlWindow : Window
                     : string.Empty;
                 int type = el.TryGetProperty("type", out var tProp) && tProp.TryGetInt32(out int tv) ? tv : 0;
                 int count = el.TryGetProperty("count", out var cProp) && cProp.TryGetInt32(out int cv) ? cv : 0;
-                bool found = el.TryGetProperty("found", out var fProp) && fProp.ValueKind == JsonValueKind.True;
+                bool found = (el.TryGetProperty("found", out var fProp) && fProp.ValueKind == JsonValueKind.True) || count > 0;
                 bool stackable = el.TryGetProperty("stackable", out var sProp)
                     ? sProp.ValueKind == JsonValueKind.True
-                    : (type == 1 || (id == 5 && type == 9));
+                    : (readingMod || type == 1 || (id == 5 && type == 9));
+                int maxCnt = el.TryGetProperty("maxCount", out var mProp) && mProp.TryGetInt32(out int mv) && mv > 0
+                    ? mv
+                    : (stackable ? 99 : 1);
                 string owner = el.TryGetProperty("owner", out var oProp) && oProp.ValueKind == JsonValueKind.String
                     ? (oProp.GetString() ?? string.Empty).Trim()
                     : string.Empty;
-                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner));
+                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner, modId, maxCnt));
             }
 
             if (updated.Count == 0)
@@ -1379,16 +1413,25 @@ public sealed partial class RuntimeControlWindow : Window
             return;
 
         string lang = Strings.ResolveLanguage(App.Settings.Language);
-        int clamped = Math.Clamp(nextCount, 0, item.Stackable ? 99 : 1);
-        bool ok = await _session.Client.ApplySystem4ActionAsync(
-            new Dictionary<string, object?>
+        int clamped = Math.Clamp(nextCount, 0, item.MaxCount);
+        Dictionary<string, object?> payload = !string.IsNullOrEmpty(item.ModId)
+            ? new Dictionary<string, object?>
+            {
+                ["modItemEdit"] = new Dictionary<string, object?>
+                {
+                    ["id"] = item.ModId,
+                    ["count"] = clamped,
+                },
+            }
+            : new Dictionary<string, object?>
             {
                 ["srItemEdit"] = new Dictionary<string, object?>
                 {
                     ["itemId"] = item.ItemId,
                     ["count"] = clamped,
                 },
-            });
+            };
+        bool ok = await _session.Client.ApplySystem4ActionAsync(payload);
         if (_isClosed)
             return;
 
