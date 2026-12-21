@@ -254,7 +254,11 @@ static bool joy_init(void) {
 	/* HarmonyOS NEXT SDL3 is built with -DSDL_JOYSTICK=OFF; avoid leaving a stale SDL error. */
 	return false;
 #endif
-#ifdef ALICEHUB_LINUX
+#ifdef ALICEHUB_VITA
+	// Reopening a gamepad must not increase SDL's subsystem reference count.
+	if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER))
+		SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
+#elif defined(ALICEHUB_LINUX)
 	SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
 #else
 	SDL_Init(SDL_INIT_JOYSTICK);
@@ -368,17 +372,7 @@ bool event_get_vita_cursor(int *x, int *y, bool *clicking) {
 	return true;
 }
 
-static void vita_poll_gamepad(void) {
-	if (gc && !SDL_GameControllerGetAttached(gc))
-		joy_close();
-	if (!gc)
-		joy_init();
-	if (!gc)
-		return;
-
-	SDL_GameControllerUpdate();
-	uint32_t now = (uint32_t)SDL_GetTicks();
-
+static void vita_poll_sticks(uint32_t now) {
 	int vw = 640, vh = 480;
 	gfx_getViewSize(&vw, &vh);
 	if (vw <= 0) vw = 640;
@@ -426,7 +420,27 @@ static void vita_poll_gamepad(void) {
 		event_inject_mouse_wheel(ry < 0.0f ? 1 : -1);
 		vita_last_wheel_tick = now;
 	}
+}
 
+static void vita_poll_gamepad(void) {
+	static uint32_t last_probe = 0;
+	uint32_t now = (uint32_t)SDL_GetTicks();
+	if (gc && !SDL_GameControllerGetAttached(gc))
+		joy_close();
+	// SDL_JOYDEVICEADDED handles normal hotplug. Only rescan as a fallback.
+	if (!js && now - last_probe >= 1000u) {
+		last_probe = now;
+		joy_init();
+	}
+	if (gc) {
+		SDL_GameControllerUpdate();
+		vita_poll_sticks(now);
+	} else {
+		vita_cursor_last_step_tick = 0;
+	}
+
+	// A missing controller yields an empty mask, releasing held buttons/keys
+	// without resetting a simultaneous touchscreen gesture.
 	uint32_t mask = vita_effective_gc_mask(gc);
 	bool lmb = (mask & (1u << CP_A)) != 0;
 	bool rmb = (mask & (1u << CP_B)) != 0;

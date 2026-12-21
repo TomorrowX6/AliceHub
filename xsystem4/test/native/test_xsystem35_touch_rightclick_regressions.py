@@ -227,22 +227,25 @@ int SDL_PushEvent(SDL_Event *e);
 Uint32 SDL_RegisterEvents(int numevents);
 int SDL_GetNumTouchFingers(SDL_TouchID touchID);
 
-static inline int SDL_Init(Uint32 flags) { (void)flags; return 0; }
 #ifdef ALICEHUB_VITA
 #define SDL_INIT_GAMECONTROLLER 0x2000
 #define SDL_JOYDEVICEREMOVED 0x606
 typedef struct SDL_GameController SDL_GameController;
 enum { SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTY };
-static inline int SDL_NumJoysticks(void) { return 1; }
+extern int attached, probes, init_calls;
+static inline int SDL_Init(Uint32 flags) { (void)flags; init_calls++; return 0; }
+static inline Uint32 SDL_WasInit(Uint32 flags) { return init_calls ? flags : 0; }
+static inline int SDL_NumJoysticks(void) { probes++; return attached; }
 static inline int SDL_IsGameController(int i) { return i == 0; }
 static inline SDL_GameController *SDL_GameControllerOpen(int i) { (void)i; return (SDL_GameController *)1; }
 static inline void SDL_GameControllerClose(SDL_GameController *gc) { (void)gc; }
 static inline SDL_Joystick *SDL_GameControllerGetJoystick(SDL_GameController *gc) { return (SDL_Joystick *)gc; }
 static inline SDL_JoystickID SDL_JoystickInstanceID(SDL_Joystick *js) { (void)js; return 1; }
-static inline int SDL_GameControllerGetAttached(SDL_GameController *gc) { return gc != NULL; }
+static inline int SDL_GameControllerGetAttached(SDL_GameController *gc) { return gc && attached; }
 static inline void SDL_GameControllerUpdate(void) {}
 int SDL_GameControllerGetAxis(SDL_GameController *gc, int axis);
 #else
+static inline int SDL_Init(Uint32 flags) { (void)flags; return 0; }
 static inline int SDL_NumJoysticks(void) { return 0; }
 #endif
 static inline SDL_Joystick *SDL_JoystickOpen(int idx) { (void)idx; return NULL; }
@@ -328,6 +331,7 @@ static int g_on_menu_open_clear_queue = 0;
 
 #ifdef ALICEHUB_VITA
 #include "hub/controller_runtime.h"
+int attached = 1, probes, init_calls;
 static int stick_x, stick_y, presents;
 static uint32_t buttons;
 int SDL_GameControllerGetAxis(SDL_GameController *gc, int axis) {
@@ -938,6 +942,26 @@ static void check_vita_click_after_touch(int x, int y) {
     buttons = 0;
     assert(event_get_mouse(&p) == 0);
 }
+
+static void test_vita_controller_disconnect(void) {
+    reset_env();
+    buttons = (1u << CP_A) | (1u << CP_MINUS);
+    assert(event_get_mouse(NULL) == SYS35KEY_RET && event_rawkey_down(KEY_CTRL));
+    attached = 0;
+    probes = 0;
+    for (int i = 0; i < 100; ++i) {
+        g_ticks++;
+        assert(event_get_mouse(NULL) == 0 && !event_rawkey_down(KEY_CTRL));
+    }
+    assert(count_ags(AGSEVENT_BUTTON_RELEASE, AGSEVENT_BUTTON_LEFT) == 1);
+    assert(probes <= 1 && init_calls == 1);
+    attached = 1;
+    buttons = 1u << CP_B;
+    eq_push((SDL_Event){ .type = SDL_JOYDEVICEADDED });
+    assert(event_get_mouse(NULL) == SYS35KEY_SPC);
+    buttons = 0;
+    assert(event_get_mouse(NULL) == 0);
+}
 #endif
 
 int main(void) {
@@ -962,6 +986,7 @@ int main(void) {
     check_vita_click_after_touch(256, 120);
     test_13_two_finger_right_click_preserves_cursor_position();
     check_vita_click_after_touch(320, 240);
+    test_vita_controller_disconnect();
 #endif
     event_remove();
     printf("ALL 14 xsystem35 touch right-click ASan/UBSan tests PASSED!\n");
