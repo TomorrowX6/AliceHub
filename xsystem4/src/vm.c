@@ -855,17 +855,19 @@ static void method_call(int fno, int return_address)
 		call_stack_ptr--;
 		if (f) {
 			enum ain_data_type dt = f->return_type.data;
+			int w = ain_return_type_width(&f->return_type);
 			if (dt == AIN_STRING) {
 				stack_push(heap_alloc_string(string_ref(&EMPTY_STRING)));
 			} else if (dt == AIN_OPTION) {
-				int w = ain_type_slot_width(&f->return_type);
 				stack_push(-1);
 				for (int i = 1; i < w - 1; i++)
 					stack_push(0);
 				if (w >= 2)
 					stack_push(1);
-			} else if (dt != AIN_VOID) {
-				stack_push(ain_type_is_null_handle(dt) ? -1 : 0);
+			} else if (w > 0) {
+				int32_t fill = ain_type_is_null_handle(dt) ? -1 : 0;
+				for (int i = 0; i < w; i++)
+					stack_push(fill);
 			}
 		}
 		instr_ptr = return_address;
