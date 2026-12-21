@@ -22,12 +22,18 @@ final class OnlineGameInstaller {
         if isCancelled() { throw CancellationError() }
     }
 
-    func install(_ game: OnlineGame, manifest: OnlineGameManifest, in games: URL,
+    func install(_ game: OnlineGame, manifest fullManifest: OnlineGameManifest, in games: URL,
                  baseURL: URL? = nil,
+                 streamMinBytes: Int64? = nil,
                  concurrency: Int = DownloadConcurrency.current,
                  minSegmentedBytes: Int64 = ModInstaller.defaultMinSegmentedBytes,
                  progress: @escaping (String, Int64, Int64) -> Void) throws -> URL {
         try checkCancelled()
+        // ストリーミング: 大きいファイルは置かず、起動中に必要な部分だけ取る (libsys4 stream.c)
+        let streamed = streamMinBytes.map { min in fullManifest.files.filter { $0.size >= min && $0.extract != true } } ?? []
+        let streamedPaths = Set(streamed.map(\.path))
+        let manifest = OnlineGameManifest(gameName: fullManifest.gameName, baseName: fullManifest.baseName,
+                                          files: fullManifest.files.filter { !streamedPaths.contains($0.path) })
         let destination = games.appendingPathComponent(manifest.baseName, isDirectory: true)
         guard !files.fileExists(atPath: destination.path) else { throw LibraryError.alreadyExists }
         try files.createDirectory(at: games, withIntermediateDirectories: true)
@@ -253,6 +259,11 @@ final class OnlineGameInstaller {
             progress(hubText("已校验 %lld / %lld", index + 1, totalFiles), total, total)
         }
         try checkCancelled()
+        for entry in streamed {
+            var url = (baseURL ?? game.baseURL).appendingPathComponent("files")
+            for component in entry.key.split(separator: "/") { url.appendPathComponent(String(component)) }
+            try EbookServer.createStreamPlaceholder(entry, url: url, in: staging)
+        }
         guard GameLibrary.isGame(staging) else { throw LibraryError.notGame }
         try GameLibrary.normalizeRance06DungeonData(staging)
         guard !files.fileExists(atPath: destination.path) else { throw LibraryError.alreadyExists }
@@ -281,7 +292,7 @@ final class OnlineGameDownloadModel: ObservableObject {
     var completed: Int64 { progress.completed }
     var total: Int64 { progress.total }
     private var installer: OnlineGameInstaller?
-    private var paused: (game: OnlineGame, manifest: OnlineGameManifest)?
+    private var paused: (game: OnlineGame, manifest: OnlineGameManifest, baseURL: URL?, stream: Int64?)?
 
     deinit {
         HubTransferActivity.setActive(false, token: transferToken)
@@ -292,10 +303,13 @@ final class OnlineGameDownloadModel: ObservableObject {
     /// Continues a download the system paused while the app was in the background.
     func resumePaused(library: GameLibrary) {
         guard let paused, !running else { return }
-        start(paused.game, manifest: paused.manifest, library: library)
+        guard OnlineInstall.enabled || paused.baseURL != nil else { return }
+        start(paused.game, manifest: paused.manifest, library: library, baseURL: paused.baseURL, streamMinBytes: paused.stream)
     }
 
-    func start(_ game: OnlineGame, manifest: OnlineGameManifest, library: GameLibrary) {
+    /// `baseURL` を渡すと AliceHub の CDN ではなくそのサーバー (ebook server など) から取る。
+    func start(_ game: OnlineGame, manifest: OnlineGameManifest, library: GameLibrary, baseURL: URL? = nil,
+               streamMinBytes: Int64? = nil) {
         guard !running && !library.importing && !library.launching else { return }
         let installer = OnlineGameInstaller()
         self.installer = installer
@@ -312,7 +326,8 @@ final class OnlineGameDownloadModel: ObservableObject {
             var installedURL: URL?
             var result: Error?
             do {
-                installedURL = try installer.install(game, manifest: manifest, in: games) { message, completed, total in
+                installedURL = try installer.install(game, manifest: manifest, in: games, baseURL: baseURL,
+                                                     streamMinBytes: streamMinBytes) { message, completed, total in
                     activity.update(fraction: total > 0 ? Double(completed) / Double(total) : nil, detail: message)
                     uiLock.lock()
                     if finished { uiLock.unlock(); return }
@@ -356,8 +371,8 @@ final class OnlineGameDownloadModel: ObservableObject {
                 }
                 library.refreshAsync()
                 if autoResume {
-                    self.paused = (game, manifest)
-                    if BackgroundActivity.appActive && OnlineInstall.enabled { self.resumePaused(library: library) }
+                    self.paused = (game, manifest, baseURL, streamMinBytes)
+                    if BackgroundActivity.appActive { self.resumePaused(library: library) }
                 }
             }
         }

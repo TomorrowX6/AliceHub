@@ -29,6 +29,7 @@
 #include "system4/afa.h"
 #include "system4/utfsjis.h"
 #include "system4/archive.h"
+#include "system4/stream.h"
 #include "system4/buffer.h"
 #include "system4/file.h"
 #include "system4/hashtable.h"
@@ -174,6 +175,9 @@ static bool afa_load_file(struct archive_data *data)
 		return true;
 	}
 
+	/* Streamed archives: queue what the script needs next. */
+	sys4_stream_plan_entry_loaded(ar, (uint32_t)(e - ar->files));
+
 	if (e->size == 0) {
 		data->data = xcalloc(1, 1);
 		return true;
@@ -186,8 +190,21 @@ static bool afa_load_file(struct archive_data *data)
 	}
 	int fd = fileno(ar->f);
 	if (fd < 0) {
-		WARNING("Failed to read '%s': %s", ar->filename ? ar->filename : "<afa>", strerror(errno));
-		return false;
+		/* Streamed archive (system4/stream.h): no descriptor, read through
+		 * the FILE under its lock so concurrent loaders don't race on the
+		 * file position. */
+		data->data = xmalloc(e->size);
+		flockfile(ar->f);
+		bool ok = fseeko(ar->f, (off_t)(start + off), SEEK_SET) == 0
+			&& fread(data->data, e->size, 1, ar->f) == 1;
+		funlockfile(ar->f);
+		if (!ok) {
+			WARNING("Failed to read '%s': %s", ar->filename ? ar->filename : "<afa>", strerror(errno));
+			free(data->data);
+			data->data = NULL;
+			return false;
+		}
+		return true;
 	}
 	data->data = xmalloc(e->size);
 	size_t done = 0;
@@ -578,7 +595,7 @@ struct afa_archive *afa_open_conv(const char *file, int flags, int *error,
 		fclose(fp);
 		goto exit_err;
 	}
-	if (flags & ARCHIVE_MMAP) {
+	if ((flags & ARCHIVE_MMAP) && !sys4_stream_is_remote(file)) {
 		if (fclose(fp)) {
 			WARNING("fclose failed: %s", strerror(errno));
 			*error = ARCHIVE_FILE_ERROR;

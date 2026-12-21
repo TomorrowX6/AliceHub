@@ -79,6 +79,7 @@
 #include "system4/ini.h"
 #include "system4/instructions.h"
 #include "system4/little_endian.h"
+#include "system4/stream.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
 
@@ -2277,6 +2278,7 @@ int main(int argc, char *argv[])
 	init_text_dict();
 	if (config.msgskip_delay)
 		set_msgskip_delay(ain, config.msgskip_delay);
+	sys4_stream_plan_set_ain(ain);
 	asset_manager_init();
 	dbg_init(debug_info_path);
 	int exec_rc = vm_execute_ain(ain);

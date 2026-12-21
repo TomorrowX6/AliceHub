@@ -29,6 +29,7 @@
 #include "system4.h"
 #include "system4/aar.h"
 #include "system4/archive.h"
+#include "system4/stream.h"
 #include "system4/file.h"
 #include "system4/hashtable.h"
 #include "system4/utfsjis.h"
@@ -415,7 +416,7 @@ struct aar_archive *aar_open(const char *file, int flags, int *error)
 		fclose(fp);
 		goto exit_err;
 	}
-	if (flags & ARCHIVE_MMAP) {
+	if ((flags & ARCHIVE_MMAP) && !sys4_stream_is_remote(file)) {
 		if (fclose(fp)) {
 			WARNING("fclose failed: %s", strerror(errno));
 			*error = ARCHIVE_FILE_ERROR;

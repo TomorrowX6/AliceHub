@@ -37,6 +37,7 @@ enum AliceHubCDN {
             try Task.checkCancellation()
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeoutInterval)
             request.setValue("AliceHub", forHTTPHeaderField: "User-Agent")
+            EbookServer.applyCredentials(to: &request)
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             if acceptJSON {
                 request.setValue("application/json", forHTTPHeaderField: "Accept")

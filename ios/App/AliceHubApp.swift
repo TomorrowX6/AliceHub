@@ -544,6 +544,7 @@ struct AliceHubApp: App {
 
     init() {
         AliceHubCDN.clearLegacyPreferences()
+        EbookServer.installStreamFetcher()
         GameLibrary.titleResolver = { url, base in
             ModOverlay.displayName(url, baseName: base)
         }

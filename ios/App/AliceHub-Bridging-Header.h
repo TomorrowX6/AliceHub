@@ -21,3 +21,4 @@ void alicehub_s3_apply_action(const char *action_spec);
 void alicehub_s3_request_restart(void);
 bool alicehub_s3_save_screenshot(const char *path);
 #include "modifier_api.h"
+#include "../../xsystem4/subprojects/libsys4/include/system4/stream.h"
