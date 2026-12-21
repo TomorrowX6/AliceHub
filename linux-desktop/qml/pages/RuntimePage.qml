@@ -808,7 +808,8 @@ Kirigami.ScrollablePage {
                     onClicked: {
                         const it = page.selectedSrItem()
                         if (page.session && it) {
-                            const nextVal = Math.max(0, Math.min(99, parseInt(srItemSpin.contentItem ? srItemSpin.contentItem.text : srItemSpin.value, 10) || srItemSpin.value))
+                            const parsed = parseInt(srItemSpin.contentItem ? srItemSpin.contentItem.text : srItemSpin.value, 10)
+                            const nextVal = Math.max(0, Math.min(99, Number.isNaN(parsed) ? srItemSpin.value : parsed))
                             srItemSpin.value = nextVal
                             page.session.applySrItemEdit(it.itemId, nextVal)
                         }
