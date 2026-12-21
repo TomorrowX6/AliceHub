@@ -1353,6 +1353,14 @@ int main(void)
         assert(strstr(s4_last_action, "\"srItemEdits\"") != NULL);
         assert(strstr(s4_last_action, "\"itemId\":11") != NULL);
         assert(strstr(s4_last_action, "\"itemId\":31") != NULL);
+        /* Batch grant followed by 20 individual edits preserves batch grant + override in final snapshot. */
+        s4->activate(NULL, sr_rows[8].action, 0, status);
+        assert(strstr(s4_last_action, "\"srGiveAllConsumables\":true") != NULL);
+        s4->activate(NULL, sr_rows[11].action, -1, status); /* back to #11 Letter (count 99) */
+        for (int step = 0; step < 20; ++step)
+            s4->activate(NULL, sr_rows[12].action, -1, status); /* 99 -> 79 */
+        assert(strstr(s4_last_action, "\"srGiveAllConsumables\":true") != NULL);
+        assert(strstr(s4_last_action, "\"itemId\":11,\"count\":79") != NULL);
         s4_live_state_json = NULL;
     }
 

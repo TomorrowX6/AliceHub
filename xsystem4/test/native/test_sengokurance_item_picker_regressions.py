@@ -451,6 +451,11 @@ static void run_sjis_suite(void) {
     vm_execute_sr_action("{\"srGiveAllEquips\":true}");
     assert(iv7[0].i == 1 && iv7[4].i == 1);
     assert(iv1[0].i == 0 && iv5[0].i == 0 && iv8[0].i == 0); /* fixed equip & event untouched! */
+
+    /* 7. Consolidated batch grant + per-item override applies batch FIRST, then srItemEdits override */
+    iv6[0].i = 0; iv7[0].i = 0;
+    vm_execute_sr_action("{\"srGiveAllConsumables\":true,\"srGiveAllEquips\":true,\"srItemEdits\":[{\"itemId\":6,\"count\":5}]}");
+    assert(iv6[0].i == 5 && iv7[0].i == 1);
 }
 
 static void run_gbk_reordered_suite(void) {

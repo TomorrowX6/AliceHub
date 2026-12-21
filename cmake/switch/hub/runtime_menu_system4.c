@@ -405,6 +405,8 @@ typedef struct {
 static SrMenuItem s_sr_items[SR_MENU_MAX_ITEMS];
 static size_t s_sr_item_count = 0;
 static bool s_sr_items_loaded = false;
+static bool s_sr_pending_give_consumables = false;
+static bool s_sr_pending_give_equips = false;
 static int s_sr_item_cat = 0; /* 0=All, 1=Consumable, 2=Equip, 3=Fixed, 4=Event(9), 5=Owned */
 static int s_sr_selected_id = -1;
 static char s_sr_item_select_label[160];
@@ -439,6 +441,8 @@ static void sr_menu_reset_cache(void)
 {
     s_sr_items_loaded = false;
     s_sr_item_count = 0;
+    s_sr_pending_give_consumables = false;
+    s_sr_pending_give_equips = false;
 }
 
 static bool sr_menu_ensure_items_loaded(void)
@@ -556,7 +560,8 @@ static void sr_menu_dispatch_dirty_edits(const SrMenuItem *last_edited)
         if (s_sr_items[i].dirty)
             ++dirty_cnt;
     }
-    if (dirty_cnt <= 1 && last_edited) {
+    bool has_batch = s_sr_pending_give_consumables || s_sr_pending_give_equips;
+    if (!has_batch && dirty_cnt <= 1 && last_edited) {
         char buf[96];
         snprintf(buf, sizeof(buf), "{\"srItemEdit\":{\"itemId\":%d,\"count\":%d}}",
                  last_edited->item_id, last_edited->count);
@@ -564,29 +569,34 @@ static void sr_menu_dispatch_dirty_edits(const SrMenuItem *last_edited)
         return;
     }
     cJSON *root = cJSON_CreateObject();
-    cJSON *arr = cJSON_CreateArray();
-    if (root && arr) {
-        for (size_t i = 0; i < s_sr_item_count; ++i) {
-            if (!s_sr_items[i].dirty)
-                continue;
-            cJSON *e = cJSON_CreateObject();
-            if (!e)
-                continue;
-            cJSON_AddNumberToObject(e, "itemId", s_sr_items[i].item_id);
-            cJSON_AddNumberToObject(e, "count", s_sr_items[i].count);
-            cJSON_AddItemToArray(arr, e);
+    if (!root)
+        return;
+    if (s_sr_pending_give_consumables)
+        cJSON_AddBoolToObject(root, "srGiveAllConsumables", true);
+    if (s_sr_pending_give_equips)
+        cJSON_AddBoolToObject(root, "srGiveAllEquips", true);
+    if (dirty_cnt > 0) {
+        cJSON *arr = cJSON_CreateArray();
+        if (arr) {
+            for (size_t i = 0; i < s_sr_item_count; ++i) {
+                if (!s_sr_items[i].dirty)
+                    continue;
+                cJSON *e = cJSON_CreateObject();
+                if (!e)
+                    continue;
+                cJSON_AddNumberToObject(e, "itemId", s_sr_items[i].item_id);
+                cJSON_AddNumberToObject(e, "count", s_sr_items[i].count);
+                cJSON_AddItemToArray(arr, e);
+            }
+            cJSON_AddItemToObject(root, "srItemEdits", arr);
         }
-        cJSON_AddItemToObject(root, "srItemEdits", arr);
-        char *printed = cJSON_PrintUnformatted(root);
-        if (printed) {
-            modifier_api_apply_live_action(printed);
-            free(printed);
-        }
-        cJSON_Delete(root);
-    } else {
-        cJSON_Delete(arr);
-        cJSON_Delete(root);
     }
+    char *printed = cJSON_PrintUnformatted(root);
+    if (printed) {
+        modifier_api_apply_live_action(printed);
+        free(printed);
+    }
+    cJSON_Delete(root);
 }
 
 static size_t sr_menu_append_item_rows(SwitchMenuLang lang, SwitchMenuRow *rows, size_t count)
@@ -1409,9 +1419,11 @@ static void activate(void *context, int action, int direction, char *status)
         const LiveGameActions *acts = locks ? find_actions(locks->game) : NULL;
         size_t idx = (size_t)(action - ACTION_BASE);
         if (acts && idx < SDL_arraysize(acts->actions) && acts->actions[idx].json) {
-            modifier_api_apply_live_action(acts->actions[idx].json);
+            bool is_sr_batch = false;
             if (locks && !strcmp(locks->game, "sengokurance") && s_sr_items_loaded) {
                 if (strstr(acts->actions[idx].json, "srGiveAllConsumables")) {
+                    is_sr_batch = true;
+                    s_sr_pending_give_consumables = true;
                     for (size_t i = 0; i < s_sr_item_count; ++i) {
                         if (s_sr_items[i].type == 1) {
                             if (s_sr_items[i].count < 99) s_sr_items[i].count = 99;
@@ -1419,6 +1431,8 @@ static void activate(void *context, int action, int direction, char *status)
                         }
                     }
                 } else if (strstr(acts->actions[idx].json, "srGiveAllEquips")) {
+                    is_sr_batch = true;
+                    s_sr_pending_give_equips = true;
                     for (size_t i = 0; i < s_sr_item_count; ++i) {
                         if (s_sr_items[i].type == 2) {
                             if (s_sr_items[i].count < 1) s_sr_items[i].count = 1;
@@ -1427,6 +1441,10 @@ static void activate(void *context, int action, int direction, char *status)
                     }
                 }
             }
+            if (is_sr_batch)
+                sr_menu_dispatch_dirty_edits(NULL);
+            else
+                modifier_api_apply_live_action(acts->actions[idx].json);
             if (acts->actions[idx].status)
                 snprintf(status, SWITCH_MENU_STATUS, "%s",
                          sys4_tr_mod(lang, acts->actions[idx].status));

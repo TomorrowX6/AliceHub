@@ -7630,18 +7630,6 @@ static void vm_execute_sr_action(const char *json_str)
 	}
 
 	if (row) {
-		cJSON *ie = cJSON_GetObjectItem(act, "srItemEdit");
-		if (ie && cJSON_IsObject(ie))
-			sr_apply_single_item_edit(pf, ie);
-
-		cJSON *ies = cJSON_GetObjectItem(act, "srItemEdits");
-		if (ies && cJSON_IsArray(ies)) {
-			cJSON *entry = NULL;
-			cJSON_ArrayForEach(entry, ies) {
-				sr_apply_single_item_edit(pf, entry);
-			}
-		}
-
 		bool give_consumables = ((it = cJSON_GetObjectItem(act, "srGiveAllConsumables")) && cJSON_IsTrue(it));
 		bool give_equips = ((it = cJSON_GetObjectItem(act, "srGiveAllEquips")) && cJSON_IsTrue(it));
 		if (give_consumables || give_equips) {
@@ -7669,6 +7657,18 @@ static void vm_execute_sr_action(const char *json_str)
 							ip->values[s_sr_m_item_found].i = 1;
 					}
 				}
+			}
+		}
+
+		cJSON *ie = cJSON_GetObjectItem(act, "srItemEdit");
+		if (ie && cJSON_IsObject(ie))
+			sr_apply_single_item_edit(pf, ie);
+
+		cJSON *ies = cJSON_GetObjectItem(act, "srItemEdits");
+		if (ies && cJSON_IsArray(ies)) {
+			cJSON *entry = NULL;
+			cJSON_ArrayForEach(entry, ies) {
+				sr_apply_single_item_edit(pf, entry);
 			}
 		}
 	}
