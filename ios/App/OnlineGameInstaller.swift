@@ -293,6 +293,8 @@ final class OnlineGameDownloadModel: ObservableObject {
     var total: Int64 { progress.total }
     private var installer: OnlineGameInstaller?
     private var paused: (game: OnlineGame, manifest: OnlineGameManifest, baseURL: URL?, stream: Int64?)?
+    /// インストールが終わったときに 1 回だけ呼ぶ処理 (ゲームの id ごと)。一時停止から再開しても残る。
+    private var installHooks: [String: (URL) -> Void] = [:]
 
     deinit {
         HubTransferActivity.setActive(false, token: transferToken)
@@ -309,8 +311,9 @@ final class OnlineGameDownloadModel: ObservableObject {
 
     /// `baseURL` を渡すと AliceHub の CDN ではなくそのサーバー (ebook server など) から取る。
     func start(_ game: OnlineGame, manifest: OnlineGameManifest, library: GameLibrary, baseURL: URL? = nil,
-               streamMinBytes: Int64? = nil) {
+               streamMinBytes: Int64? = nil, onInstalled: ((URL) -> Void)? = nil) {
         guard !running && !library.importing && !library.launching else { return }
+        if let onInstalled { installHooks[game.id] = onInstalled }
         let installer = OnlineGameInstaller()
         self.installer = installer
         paused = nil
@@ -368,6 +371,9 @@ final class OnlineGameDownloadModel: ObservableObject {
                 self.running = false; self.installer = nil; self.failure = message; self.succeeded = message == nil
                 if let installedURL, message == nil {
                     library.setSelectedInstallation(installedURL.lastPathComponent, for: game.id)
+                    self.installHooks.removeValue(forKey: game.id)?(installedURL)
+                } else if !autoResume {
+                    self.installHooks.removeValue(forKey: game.id)
                 }
                 library.refreshAsync()
                 if autoResume {

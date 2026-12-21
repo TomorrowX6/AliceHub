@@ -1925,6 +1925,12 @@ final class GameLibrary: ObservableObject {
         return saveDirectoryName(for: game.url, target: target)
     }
 
+    /// ライブラリにまだ載っていないゲーム (インストール直後など) のセーブのフォルダ名。
+    func saveDirectoryName(forGameAt url: URL) -> String {
+        let target = (try? Self.launchInfo(url, bootEntry: ""))?.target ?? url
+        return saveDirectoryName(for: url, target: target)
+    }
+
     func saveDirectoryName(for game: Game) -> String {
         saveDirectoryName(for: game, bootEntry: bootEntry(for: game))
     }

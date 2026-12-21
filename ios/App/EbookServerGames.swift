@@ -109,6 +109,14 @@ enum EbookServer {
         let ain: [String]
         let hashed: Bool
         let hashing: Hashing?
+        /// サーバーの PC にあるセーブデータ (無ければ nil、古いサーバーでも nil)
+        let saves: Saves?
+        struct Saves: Decodable, Hashable {
+            let folder: String
+            let files: Int
+            let size: Int64
+            let updated: Int64
+        }
 
         var key: String { shelf + "/" + id }
 
@@ -223,6 +231,30 @@ enum EbookServer {
         let error: String?
     }
 
+    /// PC のセーブデータ (saves.zip) を取ってきて Documents/Saves/<saveDirectoryName> に取り込む。
+    /// 今あるセーブは SaveManager が先に自動でバックアップする。取り込んだファイル数を返す。
+    static func importSaves(base: URL, saveDirectoryName: String, saveFolder: String) async throws -> Int {
+        var request = URLRequest(url: base.appendingPathComponent("saves.zip"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+        request.setValue("AliceHub", forHTTPHeaderField: "User-Agent")
+        applyCredentials(to: &request)
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 404 { throw ModError.message("サーバーの PC にこのゲームのセーブデータがありません") }
+        try check(http, data: data)
+        let zip = FileManager.default.temporaryDirectory.appendingPathComponent("pc-saves-\(UUID().uuidString).zip")
+        try data.write(to: zip)
+        defer { try? FileManager.default.removeItem(at: zip) }
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let manager = SaveManager(game: saveDirectoryName, saveFolder: saveFolder) { _, _ in }
+                    try manager.importURLs([zip])
+                    continuation.resume(returning: try manager.list().count)
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+
     static func fetchGames(server: URL, prepare: Bool = true) async throws -> [Game] {
         var components = URLComponents(url: server.appendingPathComponent("api/games"), resolvingAgainstBaseURL: false)!
         if prepare { components.queryItems = [URLQueryItem(name: "prepare", value: "1")] }
@@ -273,6 +305,9 @@ struct EbookServerGamesView: View {
     @State private var preparing: String?
     @State private var preparingProgress: EbookServer.HashProgress?
     @State private var confirmGame: EbookServer.Game?
+    @State private var confirmSaves: EbookServer.Game?
+    @State private var saveMessage: String?
+    @State private var importingSaves: String?
     @AppStorage("hub.ebookServerStream") private var streamMode = true
     @State private var task: Task<Void, Never>?
     @State private var password = ""
@@ -316,6 +351,14 @@ struct EbookServerGamesView: View {
                         .foregroundColor(.green).modifier(HubCard())
                 }
 
+                if let importingSaves {
+                    HStack { ProgressView(); Text("\(importingSaves) の PC のセーブを取り込み中…") }
+                        .frame(maxWidth: .infinity).modifier(HubCard())
+                } else if let saveMessage {
+                    Text(saveMessage).font(.footnote).foregroundColor(HubTheme.text)
+                        .fixedSize(horizontal: false, vertical: true).modifier(HubCard())
+                }
+
                 if loading {
                     HStack { ProgressView(); Text("読み込み中…") }.frame(maxWidth: .infinity).modifier(HubCard())
                 }
@@ -357,7 +400,48 @@ struct EbookServerGamesView: View {
             Button("全部ダウンロード (\(ModCatalog.formatSize(game.size)))") { streamMode = false; install(game, stream: false); confirmGame = nil }
             Button("キャンセル", role: .cancel) { confirmGame = nil }
         } message: { game in
-            Text("\(game.title)\nストリーミングでは小さいファイルだけを先に入れ、CG・音声・ムービーなどはプレイ中に必要な部分だけ ebook server から取得します (取得した分は端末に残ります)。")
+            Text("\(game.title)\n" + (game.saves.map { "サーバーの PC のセーブ (\($0.files) ファイル) もいっしょに取り込みます。\n" } ?? "") + "ストリーミングでは小さいファイルだけを先に入れ、CG・音声・ムービーなどはプレイ中に必要な部分だけ ebook server から取得します (取得した分は端末に残ります)。")
+        }
+        .confirmationDialog("PC のセーブを取り込みますか？", isPresented: Binding(get: { confirmSaves != nil }, set: { if !$0 { confirmSaves = nil } }),
+                            titleVisibility: .visible, presenting: confirmSaves) { game in
+            Button("取り込む (同じ名前のセーブは上書き)") { importSaves(game); confirmSaves = nil }
+            Button("キャンセル", role: .cancel) { confirmSaves = nil }
+        } message: { game in
+            Text("\(game.title)\n" + (game.saves.map { savesText($0) } ?? "") + "\n今のセーブは取り込む前に自動でバックアップします (セーブ管理の「恢复备份」で戻せます)。")
+        }
+    }
+
+    private func savesText(_ saves: EbookServer.Game.Saves) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(saves.updated))
+        return "PC のセーブ: \(saves.files) ファイル · \(date.formatted(date: .numeric, time: .shortened)) 更新"
+    }
+
+    private func saveDirectory(for gameURL: URL) -> (name: String, folder: String) {
+        (library.saveDirectoryName(forGameAt: gameURL), SaveManager.resolveSaveFolder(in: gameURL))
+    }
+
+    private func importSaves(_ game: EbookServer.Game, onlyIfEmpty: Bool = false) {
+        guard let server, game.saves != nil else { return }
+        let gameURL = library.gamesDirectory.appendingPathComponent(game.id, isDirectory: true)
+        let target = saveDirectory(for: gameURL)
+        if onlyIfEmpty {
+            let existing = library.savesDirectory(named: target.name)
+            let contents = (try? FileManager.default.contentsOfDirectory(atPath: existing.path)) ?? []
+            if contents.contains(where: { !$0.hasPrefix(".") }) {
+                saveMessage = "この端末にもう \(game.title) のセーブがあるので、PC のセーブは取り込みませんでした (一覧のセーブのボタンから取り込めます)。"
+                return
+            }
+        }
+        importingSaves = game.title; saveMessage = nil
+        Task { @MainActor in
+            defer { importingSaves = nil }
+            do {
+                let count = try await EbookServer.importSaves(base: game.baseURL(server: server),
+                                                              saveDirectoryName: target.name, saveFolder: target.folder)
+                saveMessage = "\(game.title) に PC のセーブを取り込みました (\(count) ファイル)。"
+            } catch {
+                saveMessage = "PC のセーブを取り込めませんでした: " + error.localizedDescription
+            }
         }
     }
 
@@ -436,9 +520,19 @@ struct EbookServerGamesView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(ModCatalog.formatSize(game.size)) · \(game.files) ファイル" + (game.hashed ? "" : " · 確認待ち"))
                     .font(.footnote).foregroundColor(HubTheme.secondary)
+                if let saves = game.saves {
+                    Text(savesText(saves)).font(.footnote).foregroundColor(HubTheme.secondary)
+                }
             }
             Spacer(minLength: 8)
             if isInstalled {
+                if game.saves != nil {
+                    Button { confirmSaves = game } label: {
+                        Image(systemName: "square.and.arrow.down.on.square").font(.title3)
+                    }
+                    .disabled(importingSaves != nil || download.running)
+                    .accessibilityLabel("PC のセーブを取り込む")
+                }
                 HubBadge(title: "已安装", success: true)
             } else {
                 Button { confirmGame = game } label: {
@@ -473,7 +567,10 @@ struct EbookServerGamesView: View {
                 let manifest = try await EbookServer.fetchManifest(base: base) { preparingProgress = $0 }
                 try Task.checkCancellation()
                 download.start(game.onlineGame, manifest: manifest, library: library, baseURL: base,
-                               streamMinBytes: stream ? EbookServer.streamMinBytes : nil)
+                               streamMinBytes: stream ? EbookServer.streamMinBytes : nil) { _ in
+                    // PC のセーブがあれば続けて取り込む (この端末にセーブがまだ無いときだけ)
+                    importSaves(game, onlyIfEmpty: true)
+                }
             } catch {
                 if !Task.isCancelled && !(error is CancellationError) { failure = error.localizedDescription }
             }
