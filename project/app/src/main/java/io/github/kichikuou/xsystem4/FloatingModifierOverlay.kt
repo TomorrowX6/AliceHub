@@ -2525,7 +2525,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 addView(input)
             }
             dialogBuilder()
-                .setTitle("${item.name} (0-99)")
+                .setTitle("${item.name} (0-${item.maxCount})")
                 .setView(wrap)
                 .setPositiveButton(R.string.ok) { _, _ ->
                     val parsed = input.text?.toString()?.trim()?.toIntOrNull()
@@ -2736,14 +2736,14 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         ).apply { leftMargin = dp(6) }
                     }
                     if (item.stackable) {
-                        btnRow.addView(makeActionChip("+1", highlighted = true, enabled = item.count < 99) {
+                        btnRow.addView(makeActionChip("+1", highlighted = true, enabled = item.count < item.maxCount) {
                             applyItemCount(item, item.count + 1)
                         }, btnLp())
-                        btnRow.addView(makeActionChip("+10", enabled = item.count < 99) {
+                        btnRow.addView(makeActionChip("+10", enabled = item.count < item.maxCount) {
                             applyItemCount(item, item.count + 10)
                         }, btnLp())
-                        btnRow.addView(makeActionChip("99", enabled = item.count < 99) {
-                            applyItemCount(item, 99)
+                        btnRow.addView(makeActionChip("${item.maxCount}", enabled = item.count < item.maxCount) {
+                            applyItemCount(item, item.maxCount)
                         }, btnLp())
                         btnRow.addView(makeActionChip(tr("数量", "個数", "Set")) {
                             promptExactCount(item)

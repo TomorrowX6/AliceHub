@@ -845,15 +845,14 @@ Kirigami.ScrollablePage {
                 QQC2.Button {
                     text: {
                         const it = page.selectedSrItem()
-                        return String((it && it.maxCount) ? Math.min(99, it.maxCount) : 99)
+                        return String((it && it.maxCount) ? it.maxCount : 99)
                     }
                     onClicked: {
                         const it = page.selectedSrItem()
                         if (page.session && it) {
                             const hi = it.maxCount ? it.maxCount : 99
-                            const target = Math.min(99, hi)
-                            srItemSpin.value = target
-                            it.modId ? page.session.applyModItemEdit(it.modId, target, hi) : page.session.applySrItemEdit(it.itemId, target)
+                            srItemSpin.value = hi
+                            it.modId ? page.session.applyModItemEdit(it.modId, hi, hi) : page.session.applySrItemEdit(it.itemId, hi)
                         }
                     }
                 }
@@ -893,7 +892,7 @@ Kirigami.ScrollablePage {
                 }
             }
             RowLayout {
-                visible: page.srItems.length > 0
+                visible: page.srItems.length > 0 && !page.usingModItems
                 QQC2.Button {
                     text: I18n.tr("全部消耗品 ×99", "All Consumables ×99", "全消費アイテム ×99")
                     onClicked: {

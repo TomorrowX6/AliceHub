@@ -1261,6 +1261,7 @@ public sealed partial class RuntimeControlWindow : Window
                 SrItemsCard.Visibility = Visibility.Collapsed;
                 return;
             }
+            SrBatchRow.Visibility = readingMod ? Visibility.Collapsed : Visibility.Visible;
 
             bool changed = updated.Count != _liveSrItems.Count ||
                 updated.Where((item, idx) => !_liveSrItems[idx].Equals(item)).Any();
@@ -1405,9 +1406,10 @@ public sealed partial class RuntimeControlWindow : Window
             if (!preserveFocusedCount || SrItemCountBox.FocusState == FocusState.Unfocused)
                 SrItemCountBox.Text = item.Count.ToString();
             SrItemClearButton.IsEnabled = item.Count > 0;
-            SrItemAdd1Button.IsEnabled = item.Count < 99;
-            SrItemAdd10Button.IsEnabled = item.Count < 99;
-            SrItemMax99Button.IsEnabled = item.Count < 99;
+            SrItemAdd1Button.IsEnabled = item.Count < item.MaxCount;
+            SrItemAdd10Button.IsEnabled = item.Count < item.MaxCount;
+            SrItemMax99Button.Content = item.MaxCount.ToString();
+            SrItemMax99Button.IsEnabled = item.Count < item.MaxCount;
         }
         else
         {
@@ -1603,7 +1605,12 @@ public sealed partial class RuntimeControlWindow : Window
 
     private async void SrItemMax99Button_Click(object sender, RoutedEventArgs e)
     {
-        try { await ApplySelectedSrItemCountAsync(99); } catch { }
+        try
+        {
+            var item = GetSelectedSrItem();
+            if (item is not null) await ApplySelectedSrItemCountAsync(item.MaxCount);
+        }
+        catch { }
     }
 
     private async void SrItemGiveButton_Click(object sender, RoutedEventArgs e)

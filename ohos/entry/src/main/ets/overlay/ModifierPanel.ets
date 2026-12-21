@@ -779,6 +779,10 @@ export struct ModifierPanel {
   @State srItems: SrItemEntry[] = [];
   @State srItemSearch: string = '';
   @State srItemCategory: number = 0;
+  @State editingSrItem: SrItemEntry | null = null;
+  @State editingSrItemName: string = '';
+  @State editingSrItemMax: number = 99;
+  @State editingSrItemCountText: string = '';
   @State pendingHighRiskLabel: string = '';
   @State pendingHighRiskPayload: string = '';
   @State rawStatePreview: string = '';
@@ -1703,7 +1707,7 @@ export struct ModifierPanel {
                             .fontSize(11)
                             .fontColor(this.accentInk())
                             .backgroundColor(this.accentColor)
-                            .enabled(item.count < 99)
+                            .enabled(item.count < item.maxCount)
                             .onClick(() => {
                               this.applySrItemCount(item, item.count + 1);
                             })
@@ -1714,20 +1718,33 @@ export struct ModifierPanel {
                             .fontSize(11)
                             .fontColor('#F2F4F8')
                             .backgroundColor('#252B3B')
-                            .enabled(item.count < 99)
+                            .enabled(item.count < item.maxCount)
                             .onClick(() => {
                               this.applySrItemCount(item, item.count + 10);
                             })
 
-                          Button('99')
+                          Button(item.maxCount.toString())
                             .type(ButtonType.Capsule)
                             .height(26)
                             .fontSize(11)
                             .fontColor('#F2F4F8')
                             .backgroundColor('#252B3B')
-                            .enabled(item.count < 99)
+                            .enabled(item.count < item.maxCount)
                             .onClick(() => {
-                              this.applySrItemCount(item, 99);
+                              this.applySrItemCount(item, item.maxCount);
+                            })
+
+                          Button('数量')
+                            .type(ButtonType.Capsule)
+                            .height(26)
+                            .fontSize(11)
+                            .fontColor('#D6DCF0')
+                            .backgroundColor('#252B3B')
+                            .onClick(() => {
+                              this.editingSrItem = item;
+                              this.editingSrItemName = item.name;
+                              this.editingSrItemMax = item.maxCount;
+                              this.editingSrItemCountText = item.count.toString();
                             })
 
                           Button('清0')
@@ -1770,7 +1787,7 @@ export struct ModifierPanel {
                     .borderRadius(12)
                     .border({ width: 1, color: item.count > 0 ? '#337FD79A' : '#1AFFFFFF' })
                   },
-                  (item: SrItemEntry) => `${item.itemId}_${item.count}_${item.owner}`
+                  (item: SrItemEntry) => `${item.modId.length > 0 ? item.modId : item.itemId.toString()}_${item.count}_${item.owner}_${item.maxCount}`
                 )
               }
               .width('100%')
@@ -2009,6 +2026,88 @@ export struct ModifierPanel {
           .backgroundColor('#1E222E')
           .borderRadius(20)
           .border({ width: 1, color: '#55FF9C92' })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor('#B3000000')
+        .borderRadius(16)
+        .hitTestBehavior(HitTestMode.Default)
+        .onClick(() => {})
+      }
+
+      if (this.editingSrItem !== null) {
+        Column() {
+          Column({ space: 12 }) {
+            Text(`${this.editingSrItemName} (0-${this.editingSrItemMax})`)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#F2F4F8')
+              .width('100%')
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            TextInput({
+              text: this.editingSrItemCountText,
+              placeholder: `0 - ${this.editingSrItemMax}`
+            })
+              .type(InputType.Number)
+              .width('100%')
+              .height(38)
+              .fontSize(14)
+              .fontColor('#F2F4F8')
+              .placeholderColor('#6E778B')
+              .backgroundColor('#12151E')
+              .borderRadius(10)
+              .border({ width: 1, color: '#2EFFFFFF' })
+              .padding({ left: 10, right: 10 })
+              .onChange((val: string) => {
+                this.editingSrItemCountText = val;
+              })
+
+            Row({ space: 10 }) {
+              Button('取消')
+                .type(ButtonType.Capsule)
+                .layoutWeight(1)
+                .height(34)
+                .fontSize(12.5)
+                .fontColor('#D6DCF0')
+                .backgroundColor('#2A3040')
+                .onClick(() => {
+                  this.editingSrItem = null;
+                  this.editingSrItemName = '';
+                  this.editingSrItemMax = 99;
+                  this.editingSrItemCountText = '';
+                })
+
+              Button('应用')
+                .type(ButtonType.Capsule)
+                .layoutWeight(1)
+                .height(34)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.accentInk())
+                .backgroundColor(this.accentColor)
+                .onClick(() => {
+                  const target: SrItemEntry | null = this.editingSrItem;
+                  const parsed: number = parseInt(this.editingSrItemCountText.trim(), 10);
+                  this.editingSrItem = null;
+                  this.editingSrItemName = '';
+                  this.editingSrItemMax = 99;
+                  this.editingSrItemCountText = '';
+                  if (target !== null && !Number.isNaN(parsed)) {
+                    this.applySrItemCount(target, parsed);
+                  }
+                })
+            }
+            .width('100%')
+          }
+          .width('88%')
+          .padding(16)
+          .backgroundColor('#1E222E')
+          .borderRadius(18)
+          .border({ width: 1, color: withAlphaHex(this.readableAccent(), 0x44) })
         }
         .width('100%')
         .height('100%')
