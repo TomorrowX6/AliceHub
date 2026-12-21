@@ -99,6 +99,7 @@ public sealed partial class RuntimeControlWindow : Window
     private readonly List<SrItemEntry> _filteredSrItems = new();
     private int _selectedSrItemId = -1;
     private int _srItemCategory;
+    private DateTime _lastSrItemUserEditUtc = DateTime.MinValue;
 
     private bool _isCollapsed;
     private bool _suppressEvents = true;
@@ -1226,10 +1227,13 @@ public sealed partial class RuntimeControlWindow : Window
                 updated.Where((item, idx) => !_liveSrItems[idx].Equals(item)).Any();
             if (changed || SrItemsCard.Visibility != Visibility.Visible)
             {
+                if ((DateTime.UtcNow - _lastSrItemUserEditUtc).TotalMilliseconds < 1000 && SrItemsCard.Visibility == Visibility.Visible)
+                    return;
                 _liveSrItems.Clear();
                 _liveSrItems.AddRange(updated);
                 SrItemsCard.Visibility = Visibility.Visible;
-                RebuildFilteredSrItems(preserveFocusedCount: true);
+                if (!SrItemSelectorCombo.IsDropDownOpen)
+                    RebuildFilteredSrItems(preserveFocusedCount: true);
             }
         }
         catch
@@ -1359,6 +1363,7 @@ public sealed partial class RuntimeControlWindow : Window
 
     private async Task ApplySelectedSrItemCountAsync(int nextCount)
     {
+        _lastSrItemUserEditUtc = DateTime.UtcNow;
         if (_isClosed || _session.Client is null)
             return;
         var item = GetSelectedSrItem();

@@ -1905,7 +1905,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
     private fun dohnaWorkerRarityName(rarity: Int): String =
         arrayOf("N", "R", "SR", "SSR", "SSSR", "UR").getOrElse(rarity) { "N" }
 
-    private fun sendDohnaInGameAction(act: JSONObject, toastMsg: String, requireBattle: Boolean = false) {
+    private fun sendDohnaInGameAction(act: JSONObject, toastMsg: String, requireBattle: Boolean = false): Boolean {
         val live = readLiveJson()
         if (!live.optBoolean("inGame", false)) {
             Toast.makeText(
@@ -1913,7 +1913,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 tr("请先进入游戏存档", "ロード後に実行してください", "Load a game first"),
                 Toast.LENGTH_SHORT
             ).show()
-            return
+            return false
         }
         if (requireBattle && !live.optBoolean("inBattle", false)) {
             Toast.makeText(
@@ -1921,9 +1921,10 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 tr("仅限战斗中使用", "戦闘中のみ使用可能", "Battle only"),
                 Toast.LENGTH_SHORT
             ).show()
-            return
+            return false
         }
         sendAction(act, toastMsg)
+        return true
     }
 
     private fun showBitmaskLocksDialog(
@@ -2445,12 +2446,15 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val maxListH = (activity.resources.displayMetrics.heightPixels * 0.44f).toInt().coerceIn(dp(200), dp(380))
 
         var dialogRef: AlertDialog? = null
+        var pendingSyncRunnable: Runnable? = null
         var rebuildRows: () -> Unit = {}
 
         fun scheduleVmSync() {
-            mainHandler.postDelayed({
+            pendingSyncRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                pendingSyncRunnable = null
                 val dlg = dialogRef
-                if (activity.isDestroyed || dlg == null || !dlg.isShowing) return@postDelayed
+                if (activity.isFinishing || activity.isDestroyed || dlg == null || !dlg.isShowing) return@Runnable
                 val fresh = readLiveJson()
                 if (fresh.optBoolean("inGame", false)) {
                     val parsed = parseItems(fresh)
@@ -2459,7 +2463,9 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         rebuildRows()
                     }
                 }
-            }, 260L)
+            }
+            pendingSyncRunnable = r
+            mainHandler.postDelayed(r, 260L)
         }
 
         fun applyItemCount(item: SrItemRow, nextCount: Int) {
@@ -2476,10 +2482,11 @@ class FloatingModifierOverlay(private val activity: Activity) {
             } else {
                 tr("已获得：${item.name}", "入手しました：${item.name}", "Obtained: ${item.name}")
             }
-            sendDohnaInGameAction(payload, toastText)
-            item.count = clamped
-            if (clamped > 0) item.found = true
-            if (clamped == 0) item.owner = ""
+            if (!sendDohnaInGameAction(payload, toastText)) return
+            val target = items.firstOrNull { it.id == item.id } ?: item
+            target.count = clamped
+            if (clamped > 0) target.found = true
+            if (clamped == 0) target.owner = ""
             rebuildRows()
             scheduleVmSync()
         }

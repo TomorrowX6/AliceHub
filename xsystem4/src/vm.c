@@ -842,6 +842,34 @@ static void method_call(int fno, int return_address)
 {
 	function_call(fno, return_address);
 	int struct_page = stack_pop().i;
+	if (unlikely(struct_page <= 0 || !page_index_valid(struct_page) ||
+	             heap[struct_page].type != VM_PAGE || !heap[struct_page].page ||
+	             heap[struct_page].page->type != STRUCT_PAGE || heap[struct_page].exiting)) {
+		const struct ain_function *f = (ain && fno >= 0 && fno < ain->nr_functions)
+			? &ain->functions[fno] : NULL;
+		if (invalid_var_warn_count++ < INVALID_VAR_WARN_LIMIT)
+			WARNING("Skipping CALLMETHOD %s on invalid struct_page %d",
+				f && f->name ? f->name : "?", struct_page);
+		unref_call_frame(&call_stack[call_stack_ptr - 1]);
+		call_stack_ptr--;
+		if (f) {
+			enum ain_data_type dt = f->return_type.data;
+			if (dt == AIN_STRING) {
+				stack_push(heap_alloc_string(string_ref(&EMPTY_STRING)));
+			} else if (dt == AIN_OPTION) {
+				int w = ain_type_slot_width(&f->return_type);
+				stack_push(-1);
+				for (int i = 1; i < w - 1; i++)
+					stack_push(0);
+				if (w >= 2)
+					stack_push(1);
+			} else if (dt != AIN_VOID) {
+				stack_push(ain_type_is_null_handle(dt) ? -1 : 0);
+			}
+		}
+		instr_ptr = return_address;
+		return;
+	}
 	set_struct_page(struct_page);
 	heap[call_stack[call_stack_ptr-1].page_slot].page->local.struct_ptr = struct_page;
 	if (game_rance01 || game_rance02 || game_rance03 || game_rance8 || game_rance9)
@@ -6218,6 +6246,11 @@ int vm_execute_ain(struct ain *program)
 	atomic_store_explicit(&vm_pending_reset, false, memory_order_release);
 	vm_irq_clear(VM_IRQ_RESET);
 	modifier_on_ain_init();
+#if defined(ALICEHUB_OHOS) || defined(__ANDROID__) || defined(ALICEHUB_IOS)
+	if (modifier_api_is_quit_requested()) {
+		return;
+	}
+#endif
 
 	// initialize VM state
 	if (!stack) {
