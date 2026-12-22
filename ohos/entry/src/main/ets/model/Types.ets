@@ -180,6 +180,8 @@ export interface GlobalSettings {
   aiTargetLanguage: string;
   aiPrefetch: boolean;
   downloadConcurrency: number;
+  /** Custom floating orb menu entry ID order; empty means default order. */
+  floatingMenuOrder: string[];
   /** Prefer public Download/<bundleName>/ storage over private app sandbox. */
   prefersPublicStorage: boolean;
   /** Last URI returned by DocumentPickerMode.DOWNLOAD (Download/<bundleName>/). */
@@ -503,6 +505,7 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     aiTargetLanguage: '',
     aiPrefetch: true,
     downloadConcurrency: 8,
+    floatingMenuOrder: [],
     prefersPublicStorage: true,
     publicStorageDirUri: '',
     publicStorageDirPath: '',
@@ -530,6 +533,7 @@ export function cloneGlobalSettings(src: GlobalSettings): GlobalSettings {
     aiTargetLanguage: src.aiTargetLanguage !== undefined ? src.aiTargetLanguage : '',
     aiPrefetch: src.aiPrefetch,
     downloadConcurrency: src.downloadConcurrency,
+    floatingMenuOrder: src.floatingMenuOrder !== undefined ? src.floatingMenuOrder.slice() : [],
     prefersPublicStorage: src.prefersPublicStorage !== undefined ? src.prefersPublicStorage : true,
     publicStorageDirUri: src.publicStorageDirUri !== undefined ? src.publicStorageDirUri : '',
     publicStorageDirPath: src.publicStorageDirPath !== undefined ? src.publicStorageDirPath : '',
