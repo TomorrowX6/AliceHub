@@ -22,3 +22,6 @@ void alicehub_s3_request_restart(void);
 bool alicehub_s3_save_screenshot(const char *path);
 #include "modifier_api.h"
 #include "../../xsystem4/subprojects/libsys4/include/system4/stream.h"
+#include "../../exhibit/exh_image.h"
+#include "../../exhibit/exh_ogg.h"
+#include "../../exhibit/exh_vm.h"

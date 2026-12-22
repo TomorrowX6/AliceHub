@@ -14,6 +14,10 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: ../exhibit
+        excludes:
+          - README.md
+          - tests
       - path: ../project/app/src/main/res/drawable-nodpi
         excludes:
           - qq_group_qr.webp

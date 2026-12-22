@@ -343,7 +343,7 @@ enum LocalGameImport {
         case .system4:
             guard let local = try? names(url) else { return false }
             return hasSystem4Root(local) || launch.target.pathExtension.lowercased() == "ini"
-        case .system3, .legacySystem3, .web:
+        case .system3, .legacySystem3, .web, .exhibit:
             return true
         }
     }

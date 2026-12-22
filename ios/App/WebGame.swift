@@ -39,6 +39,42 @@ struct WebGameMarker: Decodable {
     }
 }
 
+/// ExHIBIT エンジンのゲーム。ルートの `alicehub-exhibit.json` が目印 (PC の package_exhibit.py が作る)。
+struct ExhibitGameMarker: Decodable {
+    static let fileName = "alicehub-exhibit.json"
+
+    struct Keys: Decodable {
+        /// シナリオの鍵 (16 進)
+        let scenario: String
+        /// 定義 (def.rld) だけの鍵
+        let def: String
+    }
+
+    let title: String?
+    let version: Int
+    let width: Int
+    let height: Int
+    /// 最初に実行するシナリオ
+    let entry: String
+    let keys: Keys
+
+    static func read(in root: URL) -> ExhibitGameMarker? {
+        let file = root.appendingPathComponent(fileName)
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 64 * 1024,
+              let data = try? Data(contentsOf: file),
+              let marker = try? JSONDecoder().decode(Self.self, from: data),
+              marker.version == 1, (320...4096).contains(marker.width), (200...4096).contains(marker.height),
+              WebGamePath.isSafe(marker.entry), key(marker.keys.scenario) != nil, key(marker.keys.def) != nil else { return nil }
+        return marker
+    }
+
+    static func key(_ hex: String) -> [UInt8]? {
+        let digits = hex.utf8.compactMap { Character(UnicodeScalar($0)).hexDigitValue }
+        guard digits.count == 2048, digits.count == hex.utf8.count else { return nil }
+        return stride(from: 0, to: 2048, by: 2).map { UInt8(digits[$0] << 4 | digits[$0 + 1]) }
+    }
+}
+
 enum WebGamePath {
     /// `..` や隠しファイル (AliceHub が置く索引など) を含まない相対パスだけを通す。
     static func isSafe(_ path: String) -> Bool {
@@ -49,7 +85,8 @@ enum WebGamePath {
 
     /// 遊ぶときに取ればよいファイル (画像・音・フォント・モデル)。
     static func isMedia(_ path: String) -> Bool {
-        ["png", "jpg", "jpeg", "webp", "wav", "m4a", "mp3", "ogg", "mp4", "ttf", "otf", "woff", "woff2", "moc3"]
+        ["png", "jpg", "jpeg", "webp", "wav", "m4a", "mp3", "ogg", "mp4", "ttf", "otf", "woff", "woff2", "moc3",
+         "gyu", "dlt", "grp", "wmv"]
             .contains((path as NSString).pathExtension.lowercased())
     }
 

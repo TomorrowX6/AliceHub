@@ -30,8 +30,8 @@ final class OnlineGameInstaller {
                  progress: @escaping (String, Int64, Int64) -> Void) throws -> URL {
         try checkCancelled()
         // ストリーミング: 大きいファイルは置かず、起動中に必要な部分だけ取る (libsys4 stream.c)
-        // WebView のゲームは画像・音声などを入れずに一覧だけを残し、使うときに取る (WebGame.swift)
-        let web = fullManifest.files.contains { $0.path == WebGameMarker.fileName }
+        // WebView と ExHIBIT のゲームは画像・音声などを入れずに一覧だけを残し、使うときに取る (WebGame.swift)
+        let web = fullManifest.files.contains { $0.path == WebGameMarker.fileName || $0.path == ExhibitGameMarker.fileName }
         let streamed = streamMinBytes.map { min in
             fullManifest.files.filter { $0.extract != true && (web ? WebGamePath.isMedia($0.path) : $0.size >= min) }
         } ?? []

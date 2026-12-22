@@ -355,8 +355,8 @@ struct LauncherView: View {
                         installed: entry.primary != nil,
                         download: onlineDownload
                     )
-                    if entry.engine == .web {
-                        HubBadge(title: "Web")
+                    if entry.engine.opensInHub {
+                        HubBadge(title: entry.engine.rawValue)
                     } else {
                         HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
                     }

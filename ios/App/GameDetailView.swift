@@ -114,7 +114,7 @@ private enum GameDetailLoader {
         }
         let saveDirName = library.saveDirectoryName(for: target, bootEntry: bootEntry)
         let savesDir = library.savesDirectory(named: saveDirName)
-        let selectedCustomFont = target.engine == .legacySystem3 || target.engine == .web ? nil : library.selectedCustomFontName(for: target)
+        let selectedCustomFont = target.engine == .legacySystem3 || target.engine.opensInHub ? nil : library.selectedCustomFontName(for: target)
         return GameDetailDiskState(
             gameID: target.id,
             gameURL: target.url,
@@ -257,7 +257,7 @@ struct GameDetailView: View {
                         .font(.title2.bold()).multilineTextAlignment(.center)
                     HStack(spacing: 8) {
                         HubBadge(title: "已安装", success: true)
-                        if active.engine != .web {
+                        if !active.engine.opensInHub {
                             HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
                         }
                         HubBadge(title: active.engine.rawValue)
@@ -343,7 +343,7 @@ struct GameDetailView: View {
                         .buttonStyle(.plain)
                         .disabled(bootMatchedState == nil)
                         .opacity(bootMatchedState == nil ? 0.5 : 1)
-                        if active.engine != .legacySystem3 && active.engine != .web {
+                        if active.engine != .legacySystem3 && !active.engine.opensInHub {
                             Divider()
                             customFontsActionRow(selectedName: state?.selectedCustomFont)
                         }
@@ -356,7 +356,7 @@ struct GameDetailView: View {
                             action(state?.uncensoredInstalled == true ? "无码补丁 · 已安装" : "无码补丁", "sparkles", .uncensored(unc))
                         }
                     }.modifier(HubCard())
-                    if active.engine != .web { VStack(spacing: 0) {
+                    if !active.engine.opensInHub { VStack(spacing: 0) {
                         upscalingActionRow(for: active)
                         Divider()
                         if active.engine != .legacySystem3 {
@@ -548,7 +548,7 @@ struct GameDetailView: View {
 
     @ViewBuilder
     private func textEncodingPicker(for game: Game) -> some View {
-        if game.engine != .legacySystem3 && game.engine != .web {
+        if game.engine != .legacySystem3 && !game.engine.opensInHub {
             HStack(spacing: 10) {
                 Label("文字编码", systemImage: "globe")
                     .font(.subheadline)

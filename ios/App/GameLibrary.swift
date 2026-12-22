@@ -9,6 +9,11 @@ enum GameEngine: String {
     case system4 = "System 4"
     /// WebView で動かすゲーム (WebGame.swift)
     case web = "Web"
+    /// ExHIBIT のゲーム。進行は C (exhibit/)、画面と音は Swift (ExhibitPlayer.swift)
+    case exhibit = "ExHIBIT"
+
+    /// SDL のエンジンを起動せず、AliceHub の画面の上に開くゲーム。
+    var opensInHub: Bool { self == .web || self == .exhibit }
 }
 
 typealias GameLaunchInfo = (engine: GameEngine, target: URL, system39: Bool)
@@ -482,6 +487,9 @@ final class GameLibrary: ObservableObject {
         if regularFiles.contains(where: { $0.lastPathComponent == WebGameMarker.fileName }), let marker = WebGameMarker.read(in: url) {
             return (.web, url.appendingPathComponent(marker.entry), false)
         }
+        if regularFiles.contains(where: { $0.lastPathComponent == ExhibitGameMarker.fileName }), ExhibitGameMarker.read(in: url) != nil {
+            return (.exhibit, url.appendingPathComponent(ExhibitGameMarker.fileName), false)
+        }
         if regularFiles.contains(where: { system4BootIniNames.contains($0.lastPathComponent.lowercased()) }) {
             return (.system4, url, false)
         }
@@ -776,6 +784,7 @@ final class GameLibrary: ObservableObject {
         else if otomeSenki { displayName = "乙女战记" }
         else if hiyoko2 { displayName = "高速小鸡2" }
         else if engine == .web, let title = WebGameMarker.read(in: url)?.title, !title.isEmpty { displayName = title }
+        else if engine == .exhibit, let title = ExhibitGameMarker.read(in: url)?.title, !title.isEmpty { displayName = title }
         else { displayName = url.lastPathComponent }
 
         let erumeiWakare: Bool
@@ -891,7 +900,7 @@ final class GameLibrary: ObservableObject {
         let artworkKey: String?
         if let detectedArtworkID {
             artworkKey = detectedArtworkID
-        } else if engine == .web {
+        } else if engine.opensInHub {
             artworkKey = nil
         } else {
             let names = contents.map { $0.lastPathComponent } + [url.lastPathComponent] + (sys4GameName.map { [$0] } ?? [])
@@ -1393,7 +1402,7 @@ final class GameLibrary: ObservableObject {
             }
             args.append(info.target.path)
             return args
-        case .web:
+        case .web, .exhibit:
             return []  // エンジンのプログラムは使わない
         }
     }
@@ -2077,8 +2086,8 @@ final class GameLibrary: ObservableObject {
                 try files.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             let log = logs.appendingPathComponent("engine.log")
-            if info.engine == .web {
-                launchWeb(game, saveName: saveName, saves: saves, log: log)
+            if info.engine.opensInHub {
+                launchInHub(game, engine: info.engine, saveName: saveName, saves: saves, log: log)
                 return
             }
             let descriptor = open(log.path, O_WRONLY | O_CREAT | O_TRUNC, mode_t(0o644))
@@ -2216,8 +2225,8 @@ final class GameLibrary: ObservableObject {
                                 unsetenv("ALICEHUB_GAME_SPEED")
                             }
                             _ = xsystem4_main(Int32(arguments.count), buffer.baseAddress)
-                        case .web:
-                            break  // launchWeb が先に処理している
+                        case .web, .exhibit:
+                            break  // launchInHub が先に処理している
                         }
                     }
                     for argument in argv { free(argument) }
@@ -2226,8 +2235,8 @@ final class GameLibrary: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
-    // WebView はメインスレッドを止めずに動くので、閉じたと知らされるまで launching のままにする
-    private func launchWeb(_ game: Game, saveName: String, saves: URL, log: URL) {
+    // 画面の上に開くゲームはメインスレッドを止めずに動くので、閉じたと知らされるまで launching のままにする
+    private func launchInHub(_ game: Game, engine: GameEngine, saveName: String, saves: URL, log: URL) {
         launching = true
         SaveSyncSession.begin(game: saveName) { [weak self] in
             MainActor.assumeIsolated {
@@ -2236,7 +2245,9 @@ final class GameLibrary: ObservableObject {
                     self?.launching = false
                 }
 #if os(iOS)
-                if let marker = WebGameMarker.read(in: game.url),
+                if engine == .exhibit, let marker = ExhibitGameMarker.read(in: game.url),
+                   ExhibitPlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
+                if engine == .web, let marker = WebGameMarker.read(in: game.url),
                    WebGamePlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
 #endif
                 self?.error = LibraryError.resourcePath.localizedDescription

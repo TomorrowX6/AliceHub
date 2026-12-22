@@ -54,6 +54,18 @@ struct WebGameChecks {
         try put(WebGameMarker.fileName, Data(#"{"entry":"runtime/none.html"}"#.utf8))
         expect(WebGameMarker.read(in: root) == nil)
 
+        // ExHIBIT の目印。鍵は 1024 バイトちょうどの 16 進だけを通す
+        let key = String(repeating: "0f", count: 1024)
+        func exhibit(entry: String = "start", key: String) throws -> ExhibitGameMarker? {
+            try put(ExhibitGameMarker.fileName, Data("{\"title\":\"E\",\"version\":1,\"width\":1280,\"height\":720,\"entry\":\"\(entry)\",\"keys\":{\"scenario\":\"\(key)\",\"def\":\"\(key)\"}}".utf8))
+            return ExhibitGameMarker.read(in: root)
+        }
+        expect(try exhibit(key: key)?.entry == "start" && ExhibitGameMarker.key(key) == [UInt8](repeating: 15, count: 1024))
+        expect(try exhibit(key: String(key.dropLast(2))) == nil)
+        expect(try exhibit(entry: "../start", key: key) == nil)
+        try FileManager.default.removeItem(at: root.appendingPathComponent(ExhibitGameMarker.fileName))
+        expect(["res/a.gyu", "res/a.dlt", "res/a.grp", "res/a.wmv", "res/a.ogg"].allSatisfy(WebGamePath.isMedia) && !WebGamePath.isMedia("rld/start.rld"))
+
         // 取得
         let small = Data((0..<5000).map { UInt8($0 % 251) }), wav = Data((0..<3_000_000).map { UInt8($0 % 253) })
         let wrong = Data("published".utf8), json = Data("{}".utf8)

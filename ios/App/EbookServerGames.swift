@@ -109,9 +109,10 @@ enum EbookServer {
         let ain: [String]
         let hashed: Bool
         let hashing: Hashing?
-        /// WebView で動かすゲームなら `web` (古いサーバーでは nil)
+        /// WebView で動かすゲームなら `web`、ExHIBIT なら `exhibit` (古いサーバーでは nil)
         let kind: String?
-        var isWeb: Bool { kind == "web" }
+        /// 一覧だけを入れて、画像や音は使うときに取るゲーム (WebGameStore)
+        var isWeb: Bool { kind == "web" || kind == "exhibit" }
         /// サーバーの PC にあるセーブデータ (無ければ nil、古いサーバーでも nil)
         let saves: Saves?
         /// PC とセーブを双方向に同期できるか (古いサーバーでは nil)
