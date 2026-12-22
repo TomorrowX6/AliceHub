@@ -158,6 +158,8 @@ export interface PerGameSettings {
   gameSpeedPercent: number;
 }
 
+export type StorageLocationStatus = 'public' | 'pending' | 'private';
+
 export interface GlobalSettings {
   language: AppLanguage;
   themeMode: ThemeMode;
@@ -178,6 +180,14 @@ export interface GlobalSettings {
   aiTargetLanguage: string;
   aiPrefetch: boolean;
   downloadConcurrency: number;
+  /** Prefer public Download/<bundleName>/ storage over private app sandbox. */
+  prefersPublicStorage: boolean;
+  /** Last URI returned by DocumentPickerMode.DOWNLOAD (Download/<bundleName>/). */
+  publicStorageDirUri: string;
+  /** Resolved local path corresponding to publicStorageDirUri. */
+  publicStorageDirPath: string;
+  /** Public root path whose legacy sandbox saves have already been checked/migrated. */
+  savesMigratedToPublicRoot: string;
 }
 
 export interface GameDetailParams {
@@ -492,7 +502,11 @@ export function createDefaultGlobalSettings(): GlobalSettings {
     aiPrompt: '',
     aiTargetLanguage: '',
     aiPrefetch: true,
-    downloadConcurrency: 8
+    downloadConcurrency: 8,
+    prefersPublicStorage: true,
+    publicStorageDirUri: '',
+    publicStorageDirPath: '',
+    savesMigratedToPublicRoot: ''
   };
 }
 
@@ -515,7 +529,11 @@ export function cloneGlobalSettings(src: GlobalSettings): GlobalSettings {
     aiPrompt: src.aiPrompt,
     aiTargetLanguage: src.aiTargetLanguage !== undefined ? src.aiTargetLanguage : '',
     aiPrefetch: src.aiPrefetch,
-    downloadConcurrency: src.downloadConcurrency
+    downloadConcurrency: src.downloadConcurrency,
+    prefersPublicStorage: src.prefersPublicStorage !== undefined ? src.prefersPublicStorage : true,
+    publicStorageDirUri: src.publicStorageDirUri !== undefined ? src.publicStorageDirUri : '',
+    publicStorageDirPath: src.publicStorageDirPath !== undefined ? src.publicStorageDirPath : '',
+    savesMigratedToPublicRoot: src.savesMigratedToPublicRoot !== undefined ? src.savesMigratedToPublicRoot : ''
   };
 }
 
