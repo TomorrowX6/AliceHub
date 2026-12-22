@@ -398,7 +398,7 @@ static struct font *load_font(enum font_face type)
 }
 
 static bool font_initialized = false;
-#if defined(__ANDROID__) || defined(ALICEHUB_OHOS)
+#if ALICEHUB_HAS_TEXT_TRANSLATE
 static bool s_ai_inject_fonts_env = false;
 #endif
 #if defined(ALICEHUB_IOS) || defined(ALICEHUB_OHOS)
@@ -422,11 +422,7 @@ static bool fnl_uses_ttf_substitute(void)
 	// Only bypass a usable .fnl bitmap library when a user-picked Gothic TTF
 	// actually loaded (get_font() routes .fnl face >= 256 to font_ttf[FONT_GOTHIC]).
 #if ALICEHUB_HAS_TEXT_TRANSLATE
-	if (text_inject_is_enabled())
-		return true;
-#endif
-#if defined(__ANDROID__) || defined(ALICEHUB_OHOS) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(__SWITCH__) || defined(ALICEHUB_VITA) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)
-	if (s_ai_inject_fonts_env)
+	if (text_inject_is_enabled() || s_ai_inject_fonts_env)
 		return true;
 #endif
 	return sys4_text_is_gbk || sys4_has_mai_word_table() || !config.fnl_path
@@ -594,7 +590,7 @@ void gfx_font_init(void)
 	if (__atomic_load_n(&font_initialized, __ATOMIC_ACQUIRE))
 		return;
 	__atomic_store_n(&user_font_failed, false, __ATOMIC_RELEASE);
-#if defined(__ANDROID__) || defined(ALICEHUB_OHOS) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(__SWITCH__) || defined(ALICEHUB_VITA) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)
+#if ALICEHUB_HAS_TEXT_TRANSLATE
 	const char *ai_inject_env = getenv("XSYSTEM4_AI_INJECT_FONTS");
 	s_ai_inject_fonts_env = (ai_inject_env && strcmp(ai_inject_env, "1") == 0);
 #endif

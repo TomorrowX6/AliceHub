@@ -950,6 +950,7 @@ RENDER_ONLY_LINK_HARNESS = r"""
 
 struct config config = { .view_width = 1024, .view_height = 768 };
 struct sdl_private sdl = {0};
+bool sys4_text_is_gbk = false;
 bool game_okusama = false;
 bool scene_is_dirty = false;
 bool parts_message_window_show = true;

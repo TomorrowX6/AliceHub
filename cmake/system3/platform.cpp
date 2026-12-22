@@ -3,13 +3,14 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string>
 #ifndef __EMSCRIPTEN__
 #include "../android/frame_pacer.h"
 #else
 #include <climits>
-#include <cstdlib>
 #include <emscripten.h>
 #endif
 #if defined(__ANDROID__) || (defined(__linux__) && !defined(__SWITCH__))
@@ -20,20 +21,15 @@
 #if defined(ALICEHUB_WINDOWS) || defined(ALICEHUB_DESKTOP_POSIX)
 #include "../windows/game_translation.h"
 #endif
-#if defined(__ANDROID__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
-#include <cstdlib>
-#endif
 #ifdef ALICEHUB_OHOS
 #include <climits>
 #include <cstdio>
-#include <cstring>
 #include <hilog/log.h>
 #include <unistd.h>
 #include "system3_modifier.h"
 #endif
 #if defined(__ANDROID__)
 #include <cstdio>
-#include <cstring>
 #include <deque>
 #include <fcntl.h>
 #include <jni.h>
@@ -450,10 +446,7 @@ void alicehub_sys3_frame_presented()
 #endif
 
 #if defined(__SWITCH__)
-#include <cstdint>
-#include <cstring>
 #include <switch.h>
-#include <vector>
 #endif
 
 #if defined(ALICEHUB_OHOS) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(__SWITCH__) || defined(ALICEHUB_VITA) || defined(ALICEHUB_RUNTIME_MENU) || defined(__EMSCRIPTEN__)
@@ -463,8 +456,8 @@ void alicehub_sys3_frame_presented()
 #endif
 
 #if ALICEHUB_SYS3_CALLBACK_AI
-#include <condition_variable>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 using sys3_ai_cb_t = void (*)(const char *source_utf8);

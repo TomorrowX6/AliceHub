@@ -541,8 +541,8 @@ void RuntimeSession::setCharGroupIndex(int index)
 void RuntimeSession::rebuildCharactersFromState(const QJsonObject &st)
 {
     const QVariantMap group = activeCharGroup();
-    const QString listKey = group.value(QStringLiteral("listKey")).toString(QStringLiteral("exCharacters"));
-    const QString editKey = group.value(QStringLiteral("editKey")).toString(QStringLiteral("exCharEdit"));
+    const QString listKey = group.value(QStringLiteral("listKey"), QStringLiteral("exCharacters")).toString();
+    const QString editKey = group.value(QStringLiteral("editKey"), QStringLiteral("exCharEdit")).toString();
     const QString scopeKey = group.value(QStringLiteral("scopeKey")).toString();
     const bool supportsBatch = (editKey != QLatin1String("ddWorkerEdit"));
 
@@ -608,7 +608,7 @@ void RuntimeSession::applySnapshot(const QJsonObject &o)
             const QVariantMap a = prevChars.at(i).toMap();
             const QVariantMap b = m_chars.at(i).toMap();
             if (a.value(QStringLiteral("index")).toInt() != b.value(QStringLiteral("index")).toInt() ||
-                a.value(QStringLiteral("scope")).toInt(-1) != b.value(QStringLiteral("scope")).toInt(-1) ||
+                a.value(QStringLiteral("scope"), -1).toInt() != b.value(QStringLiteral("scope"), -1).toInt() ||
                 a.value(QStringLiteral("values")).toMap().value(QStringLiteral("name")).toString()
                     != b.value(QStringLiteral("values")).toMap().value(QStringLiteral("name")).toString()) {
                 charsChanged = true;
@@ -770,8 +770,8 @@ void RuntimeSession::applyResources(const QVariantMap &values)
 void RuntimeSession::applyCharacter(int target, const QVariantMap &values, int scope)
 {
     const QVariantMap group = activeCharGroup();
-    const QString editKey = group.value(QStringLiteral("editKey")).toString(QStringLiteral("exCharEdit"));
-    const QString indexKey = group.value(QStringLiteral("indexKey")).toString(QStringLiteral("target"));
+    const QString editKey = group.value(QStringLiteral("editKey"), QStringLiteral("exCharEdit")).toString();
+    const QString indexKey = group.value(QStringLiteral("indexKey"), QStringLiteral("target")).toString();
     const QString scopeKey = group.value(QStringLiteral("scopeKey")).toString();
 
     QJsonObject edit{{indexKey, target}};

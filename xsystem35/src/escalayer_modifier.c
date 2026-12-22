@@ -19,7 +19,6 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #define S35_MOD_EXPORT EMSCRIPTEN_KEEPALIVE
-static inline void gfx_android_wake_idle(void) {}
 #else
 #define S35_MOD_EXPORT
 #if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__))

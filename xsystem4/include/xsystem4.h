@@ -19,6 +19,7 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 enum resume_save_format {
 	SAVE_FORMAT_JSON,
