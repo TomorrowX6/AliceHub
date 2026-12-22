@@ -3012,7 +3012,6 @@ static void process_gamepad_frame(void)
 				joybutton_state[b] = false;
 		}
 	}
-	prev_raw_joybtns_suppressed = suppress_raw_joybtns;
 
 	// Update joybutton_state on rising AND falling edges of mapped JOYPAD_BTN actions
 	// so releasing a button cleanly resets its joybutton_state bit.
@@ -3024,6 +3023,20 @@ static void process_gamepad_frame(void)
 			joybutton_state[b] = false;
 		}
 		prev_mapped_joybtn[b] = cur;
+	}
+
+	if (suppress_raw_joybtns) {
+		prev_raw_joybtns_suppressed = true;
+	} else if (prev_raw_joybtns_suppressed && !in_movie) {
+		if (has_sdl_pad) {
+			// Restore held raw SDL button/hat/trigger state when returning to native
+			// pass-through, while preserving any mapped virtual joypad inputs.
+			for (int b = 0; b < NR_PAD_SLOTS; b++) {
+				if ((bmask & (1u << b)) && !mapped_joybtn[b])
+					joybutton_state[b] = true;
+			}
+		}
+		prev_raw_joybtns_suppressed = false;
 	}
 
 	// Update joyaxis_state for STICK_MODE_JOYPAD sticks/D-Pads and reset cleanly to 0 on release.

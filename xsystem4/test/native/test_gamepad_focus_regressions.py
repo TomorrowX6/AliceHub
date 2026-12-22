@@ -306,10 +306,28 @@ static void emit_emu_cmd_to_ui(int cmd) { (void)cmd; }
     process_gamepad_frame();
     assert(key_is_down(VK_LBUTTON));
     assert(!joy_key_is_down(5) && !joy_is_button_down(0, 5));
+
+    // Disabling phys_enabled again while A is still held (and a virtual pad button holds
+    // JOYPAD_BTN Y) must restore held raw joybutton_state[PAD_SLOT_A] for SACT2.Joypad_IsKeyDown
+    // while preserving the mapped virtual joypad button.
+    vpad_ui_slots[0].phys_down = true;
+    vpad_ui_slots[0].active_action = (struct input_action_spec){ INPUT_ACTION_JOYPAD_BTN, PAD_SLOT_Y, 0, false };
+    process_gamepad_frame();
+    assert(joy_key_is_down(8) && !joy_key_is_down(5));
+    gp_cfg.phys_enabled = false;
+    process_gamepad_frame();
+    assert(!key_is_down(VK_LBUTTON));
+    assert(joy_key_is_down(5) && joy_is_button_down(0, 5));
+    assert(joy_key_is_down(8) && joy_is_button_down(0, 8));
+
     raw_a.state = SDL_RELEASED;
     controller_button_event(&raw_a);
     process_gamepad_frame();
-    assert(!key_is_down(VK_LBUTTON) && !joy_is_button_down(0, 5));
+    assert(!key_is_down(VK_LBUTTON) && !joy_key_is_down(5) && !joy_is_button_down(0, 5));
+    assert(joy_key_is_down(8));
+    vpad_ui_slots[0].phys_down = false;
+    process_gamepad_frame();
+    assert(!joy_key_is_down(8));
     reset_input_on_focus_loss();
 """, "raw_left_stick_drives_joyaxis_locked", "raw_right_stick_drives_joyaxis_locked",
      "sact_joy_code_to_pad_slot", "joy_check_axis", "joy_key_is_down",
