@@ -1933,6 +1933,14 @@ static void close_controller_instance(SDL_JoystickID id)
 	notify_android_controller_count();
 }
 
+// Native and virtual controls can hold the same SACT button. Only the
+// last release clears it. Avoid reasserting a held button after Joypad_ClearFlag.
+static inline void update_raw_joybutton(int slot, bool pressed)
+{
+	if (pressed || slot >= NR_PAD_SLOTS || !prev_mapped_joybtn[slot])
+		joybutton_state[slot] = pressed;
+}
+
 static void controller_axis_event(SDL_ControllerAxisEvent *e)
 {
 	bool update_raw_joyaxis = false;
@@ -2001,7 +2009,7 @@ static void controller_axis_event(SDL_ControllerAxisEvent *e)
 			joyaxis_update(JOYAXIS_Y, e->value);
 	}
 	if (update_raw_joybtns && trig_edge && trig_slot >= 0 && trig_slot < NR_JOYBUTTON_STATES)
-		joybutton_state[trig_slot] = trig_state;
+		update_raw_joybutton(trig_slot, trig_state);
 }
 
 static void controller_button_event(SDL_ControllerButtonEvent *e)
@@ -2030,7 +2038,7 @@ static void controller_button_event(SDL_ControllerButtonEvent *e)
 		}
 		pthread_mutex_unlock(&gp_mutex);
 		if (update_raw_joybtns)
-			joybutton_state[button] = pressed;
+			update_raw_joybutton(button, pressed);
 		gp_mark_dirty();
 	}
 }
@@ -2077,7 +2085,7 @@ static void generic_joy_axis_event(SDL_JoyAxisEvent *e)
 		else if (e->axis == 1) joyaxis_update(JOYAXIS_Y, e->value);
 	}
 	if (update_raw_joybtns && trig_edge && trig_slot >= 0 && trig_slot < NR_JOYBUTTON_STATES)
-		joybutton_state[trig_slot] = trig_state;
+		update_raw_joybutton(trig_slot, trig_state);
 }
 
 static void generic_joy_hat_event(SDL_JoyHatEvent *e)
@@ -2109,7 +2117,7 @@ static void generic_joy_hat_event(SDL_JoyHatEvent *e)
 	if (valid_generic && sync_raw_btns) {
 		for (int d = 0; d < 4; d++) {
 			if (next_hat[d] != prev_hat[d])
-				joybutton_state[PAD_SLOT_DPAD_UP + d] = next_hat[d];
+				update_raw_joybutton(PAD_SLOT_DPAD_UP + d, next_hat[d]);
 		}
 	}
 }
@@ -2142,7 +2150,7 @@ static void generic_joy_button_event(SDL_JoyButtonEvent *e)
 	if (valid_generic)
 		gp_mark_dirty();
 	if (valid_generic && update_raw_joybtns && slot >= 0 && slot < NR_JOYBUTTON_STATES)
-		joybutton_state[slot] = pressed;
+		update_raw_joybutton(slot, pressed);
 }
 
 static void ensure_gamepad_config_defaults_locked(void)
@@ -2774,7 +2782,7 @@ static void process_gamepad_frame(void)
 			int slot = switch_slots[b];
 			raw_phys[slot] = (mapped & (1u << b)) != 0;
 			if (!suppress_raw_joybtns)
-				joybutton_state[slot] = raw_phys[slot];
+				update_raw_joybutton(slot, raw_phys[slot]);
 		}
 	}
 #endif
@@ -3020,7 +3028,9 @@ static void process_gamepad_frame(void)
 		if (cur && !prev_mapped_joybtn[b]) {
 			joybutton_state[b] = true;
 		} else if (!cur && prev_mapped_joybtn[b]) {
-			joybutton_state[b] = false;
+			// bmask excludes short taps already released during the event drain.
+			if (suppress_raw_joybtns || !has_sdl_pad || !(bmask & (1u << b)))
+				joybutton_state[b] = false;
 		}
 		prev_mapped_joybtn[b] = cur;
 	}

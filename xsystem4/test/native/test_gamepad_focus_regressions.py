@@ -37,7 +37,7 @@ static void emit_emu_cmd_to_ui(int cmd) { (void)cmd; }
         helpers += "static inline unsigned long joy_time(void) { return 0; }\n"
         helpers += "\n".join(extract_function("src/input.c", name) for name in [
             "get_active_pad_slot_locked", "raw_joy_btn_slot_locked", "raw_android_pad_btn_locked",
-            "phys_remapping_active_locked", "raw_buttons_drive_joypad_locked",
+            "phys_remapping_active_locked", "raw_buttons_drive_joypad_locked", "update_raw_joybutton",
             "ensure_gamepad_config_defaults_locked", "remap_abxy_slot", "is_movie_skip_action",
             "apply_action_output", "apply_directional_stick", "rebuild_effective_keys",
             "reset_physical_latches_locked", "reset_gamepad_transient_state",
@@ -328,6 +328,27 @@ static void emit_emu_cmd_to_ui(int cmd) { (void)cmd; }
     vpad_ui_slots[0].phys_down = false;
     process_gamepad_frame();
     assert(!joy_key_is_down(8));
+
+    // Virtual and native inputs can share a slot. Releasing either one
+    // must not hide the other from SACT while it is still held.
+    vpad_ui_slots[0].active_action.code = PAD_SLOT_A;
+    vpad_ui_slots[0].phys_down = true;
+    raw_a.state = SDL_PRESSED;
+    controller_button_event(&raw_a);
+    process_gamepad_frame();
+    assert(joy_key_is_down(5));
+    vpad_ui_slots[0].phys_down = false;
+    process_gamepad_frame();
+    assert(joy_key_is_down(5));
+    vpad_ui_slots[0].phys_down = true;
+    process_gamepad_frame();
+    raw_a.state = SDL_RELEASED;
+    controller_button_event(&raw_a);
+    process_gamepad_frame();
+    assert(joy_key_is_down(5));
+    vpad_ui_slots[0].phys_down = false;
+    process_gamepad_frame();
+    assert(!joy_key_is_down(5));
     reset_input_on_focus_loss();
 """, "raw_left_stick_drives_joyaxis_locked", "raw_right_stick_drives_joyaxis_locked",
      "sact_joy_code_to_pad_slot", "joy_check_axis", "joy_key_is_down",

@@ -1857,6 +1857,7 @@ static void parts_msg_push(struct parts *p, int msg, const char *fmt, ...) {
             extract_function("src/input.c", "phys_remapping_active_locked"),
             extract_function("src/input.c", "raw_left_stick_drives_joyaxis_locked"),
             extract_function("src/input.c", "raw_buttons_drive_joypad_locked"),
+            extract_function("src/input.c", "update_raw_joybutton"),
             extract_function("src/input.c", "ensure_gamepad_config_defaults_locked"),
             extract_function("src/input.c", "remap_abxy_slot"),
             extract_function("src/input.c", "is_movie_skip_action"),
