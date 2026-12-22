@@ -21,14 +21,15 @@
 #define S35_MOD_EXPORT EMSCRIPTEN_KEEPALIVE
 #else
 #define S35_MOD_EXPORT
-#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__))
+// iOS links every engine object with -all_load. Weak stubs hide the exported implementations.
+#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(ALICEHUB_IOS)
 __attribute__((weak)) void gfx_android_wake_idle(void) {}
 __attribute__((weak)) void xsystem35_set_letter_spacing(int pct) { (void)pct; }
 __attribute__((weak)) void xsystem35_set_line_spacing(int pct) { (void)pct; }
 __attribute__((weak)) void xsystem35_set_overflow_guard(bool enabled) { (void)enabled; }
 __attribute__((weak)) void xsystem35_set_ai_enabled(bool enabled, bool prefetch) { (void)enabled; (void)prefetch; }
 __attribute__((weak)) void xsystem35_set_text_capture_enabled(bool enabled) { (void)enabled; }
-#elif defined(ALICEHUB_WINDOWS)
+#elif defined(ALICEHUB_WINDOWS) || defined(ALICEHUB_IOS)
 extern void xsystem35_set_letter_spacing(int pct);
 extern void xsystem35_set_line_spacing(int pct);
 extern void xsystem35_set_overflow_guard(bool enabled);

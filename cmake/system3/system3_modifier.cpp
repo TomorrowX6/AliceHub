@@ -25,13 +25,14 @@
 #endif
 
 extern "C" {
-#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(__EMSCRIPTEN__)
+// iOS links every engine object with -all_load. Weak stubs hide the exported implementations.
+#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(ALICEHUB_IOS) && !defined(__EMSCRIPTEN__)
 __attribute__((weak)) void alicehub_sys3_wake_idle(void) {}
 __attribute__((weak)) void alicehub_s3_set_ai_enabled(bool enabled, bool prefetch) { (void)enabled; (void)prefetch; }
 __attribute__((weak)) void alicehub_s3_set_text_capture_enabled(bool enabled) { (void)enabled; }
 #else
 void alicehub_sys3_wake_idle(void);
-#if defined(ALICEHUB_WINDOWS) || defined(__EMSCRIPTEN__)
+#if defined(ALICEHUB_WINDOWS) || defined(__EMSCRIPTEN__) || defined(ALICEHUB_IOS)
 void alicehub_s3_set_ai_enabled(bool enabled, bool prefetch);
 void alicehub_s3_set_text_capture_enabled(bool enabled);
 #endif

@@ -12122,7 +12122,8 @@ void modifier_api_set_config_path(const char *path)
 	modifier_bump_state_ver();
 }
 
-#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(__EMSCRIPTEN__)
+// iOS links every engine object with -all_load. Weak stubs hide the exported implementations.
+#if (defined(__ELF__) || defined(__APPLE__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(ALICEHUB_IOS) && !defined(__EMSCRIPTEN__)
 __attribute__((weak)) void alicehub_xsystem4_set_ai_enabled(bool enabled, bool prefetch) { (void)enabled; (void)prefetch; }
 __attribute__((weak)) void alicehub_xsystem4_set_text_capture_enabled(bool enabled) { (void)enabled; }
 #elif !defined(_WIN32) || defined(ALICEHUB_WINDOWS)
