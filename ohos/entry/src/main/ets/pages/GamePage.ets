@@ -142,6 +142,7 @@ struct GamePage {
   private exitInProgress: boolean = false;
   private hasNavigatedBack: boolean = false;
   private pageDisappeared: boolean = false;
+  private storageSessionHeld: boolean = false;
   private windowStateRestored: boolean = false;
   private launchRetryTimerId: number = -1;
   private exitWaitTimerId: number = -1;
@@ -214,6 +215,7 @@ struct GamePage {
 
   aboutToDisappear(): void {
     this.pageDisappeared = true;
+    this.releaseStorageSession();
     this.clearLifecycleTimers();
     this.unbindAvoidAreaListener();
     const alreadyRequestedExit: boolean = this.exitInProgress || this.userRequestedExit;
@@ -837,11 +839,53 @@ struct GamePage {
     return bundle.launchConfig;
   }
 
+  private acquireStorageSession(): void {
+    if (!this.storageSessionHeld) {
+      this.storageSessionHeld = true;
+      GameStorageService.getInstance().beginGameSession();
+    }
+  }
+
+  private releaseStorageSession(): void {
+    if (this.storageSessionHeld) {
+      this.storageSessionHeld = false;
+      GameStorageService.getInstance().endGameSession();
+    }
+  }
+
   private startNativeGame(): void {
     if (this.workDir.length === 0) {
       this.handleLaunchFailure('缺少游戏目录参数，无法启动引擎。');
       return;
     }
+
+    const storage: GameStorageService = GameStorageService.getInstance();
+    if (!storage.isStoragePreparationInFlight()) {
+      this.startNativeGameNow();
+      return;
+    }
+
+    storage.waitForPendingStorageReady()
+      .then(() => {
+        if (this.pageDisappeared || this.userRequestedExit) {
+          return;
+        }
+        this.startNativeGameNow();
+      })
+      .catch(() => {
+        if (this.pageDisappeared || this.userRequestedExit) {
+          return;
+        }
+        this.startNativeGameNow();
+      });
+  }
+
+  private startNativeGameNow(): void {
+    if (this.pageDisappeared || this.userRequestedExit) {
+      return;
+    }
+
+    this.acquireStorageSession();
 
     let config: LaunchConfig;
     try {
@@ -872,6 +916,7 @@ struct GamePage {
 
   private handleLaunchFailure(message: string): void {
     this.gameRunning = false;
+    this.releaseStorageSession();
     try {
       promptAction.showToast({ message: message, duration: 2800 });
     } catch (_err) {
@@ -883,6 +928,7 @@ struct GamePage {
 
   private handleGameExited(exitCode: number, errorMessage: string): void {
     this.gameRunning = false;
+    this.releaseStorageSession();
     if (this.pageDisappeared) {
       return;
     }

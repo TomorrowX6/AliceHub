@@ -60,6 +60,7 @@ export class GameStorageService {
   private lastPublicStorageError: string = '';
   private publicStorageInitPromise: Promise<boolean> | null = null;
   private savesMigrationPromise: Promise<boolean> | null = null;
+  private activeGameSessions: number = 0;
 
   public static getInstance(): GameStorageService {
     if (GameStorageService.instance === null) {
@@ -241,6 +242,52 @@ export class GameStorageService {
 
   public getLastPublicStorageError(): string {
     return this.lastPublicStorageError;
+  }
+
+  public beginGameSession(): void {
+    this.activeGameSessions += 1;
+  }
+
+  public endGameSession(): void {
+    if (this.activeGameSessions > 0) {
+      this.activeGameSessions -= 1;
+    }
+  }
+
+  public isGameSessionActive(): boolean {
+    if (this.activeGameSessions > 0) {
+      return true;
+    }
+    try {
+      return alicehub.isGameRunning();
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  public isStoragePreparationInFlight(): boolean {
+    return this.publicStorageInitPromise !== null || this.savesMigrationPromise !== null;
+  }
+
+  public async waitForPendingStorageReady(): Promise<void> {
+    while (this.publicStorageInitPromise !== null || this.savesMigrationPromise !== null) {
+      const initTask: Promise<boolean> | null = this.publicStorageInitPromise;
+      if (initTask !== null) {
+        try {
+          await initTask;
+        } catch (_err) {
+          // Ignore; caller falls back to currently active root
+        }
+      }
+      const migTask: Promise<boolean> | null = this.savesMigrationPromise;
+      if (migTask !== null) {
+        try {
+          await migTask;
+        } catch (_err) {
+          // Ignore; retained legacy saves remain readable
+        }
+      }
+    }
   }
 
   public async ensurePublicStorageReady(forceReauthorize: boolean = false): Promise<boolean> {
@@ -438,6 +485,9 @@ export class GameStorageService {
   }
 
   private async runLegacySavesMigrationAsync(publicRoot: string): Promise<boolean> {
+    if (this.isGameSessionActive()) {
+      return false;
+    }
     const cleanPublic: string = this.normalizeDirPath(publicRoot);
     if (cleanPublic.length === 0 || !isDirectoryPath(cleanPublic)) {
       return false;
@@ -464,6 +514,10 @@ export class GameStorageService {
 
     let hadErrors: boolean = false;
     for (let i = 0; i < entries.length; i++) {
+      if (this.isGameSessionActive()) {
+        hadErrors = true;
+        break;
+      }
       const name: string = entries[i];
       if (name.startsWith('.') || shouldSkipImportedEntry(name)) {
         continue;
@@ -475,7 +529,9 @@ export class GameStorageService {
         const st: fs.Stat = await fs.stat(srcEntry);
         if (st.isDirectory()) {
           if (!this.hasNonEmptyDirectorySync(srcEntry)) {
-            await removeRecursiveAsync(srcEntry);
+            if (!this.isGameSessionActive()) {
+              await removeRecursiveAsync(srcEntry);
+            }
             continue;
           }
           // Preserve non-empty destination conflicts without overwriting (same as Android AppStorage)
@@ -497,6 +553,11 @@ export class GameStorageService {
             const dstStats: FileTreeStats = await this.collectFileTreeStatsAsync(stagingDir);
             if (srcStats.fileCount !== dstStats.fileCount || srcStats.totalBytes !== dstStats.totalBytes) {
               throw new Error('save verification mismatch');
+            }
+            if (this.isGameSessionActive()) {
+              await removeRecursiveAsync(stagingDir);
+              hadErrors = true;
+              break;
             }
             fs.renameSync(stagingDir, dstEntry);
             if (!isDirectoryPath(dstEntry)) {
@@ -521,6 +582,11 @@ export class GameStorageService {
             const copied: number = await copyFileStreamAsync(srcEntry, stagingFile);
             if (copied !== st.size) {
               throw new Error('save file size mismatch');
+            }
+            if (this.isGameSessionActive()) {
+              await removeRecursiveAsync(stagingFile);
+              hadErrors = true;
+              break;
             }
             fs.renameSync(stagingFile, dstEntry);
             fs.unlinkSync(srcEntry);

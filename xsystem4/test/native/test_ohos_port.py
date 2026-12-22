@@ -1893,6 +1893,16 @@ int main(void) {{
         for token in ("储存位置", "公共储存", "待授权", "应用专属", "不迁移已安装的游戏文件", "setUsePublicStorage"):
             self.assertIn(token, settings_src)
 
+        # 6. Game launches wait for startup save migration & migration yields if a game session is active
+        self.assertIn("public async waitForPendingStorageReady(): Promise<void>", storage_src)
+        self.assertIn("this.isGameSessionActive()", m_mig.group(1))
+        detail_src = (ETS_DIR / "pages/GameDetailPage.ets").read_text(encoding="utf-8")
+        self.assertIn("storage.waitForPendingStorageReady()", detail_src)
+        game_page_src = GAME_PAGE_ETS.read_text(encoding="utf-8")
+        self.assertIn("storage.waitForPendingStorageReady()", game_page_src)
+        self.assertIn("this.acquireStorageSession()", game_page_src)
+        self.assertIn("this.releaseStorageSession()", game_page_src)
+
 
 if __name__ == "__main__":
     unittest.main()
