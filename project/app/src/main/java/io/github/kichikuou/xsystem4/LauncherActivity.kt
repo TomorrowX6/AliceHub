@@ -71,6 +71,7 @@ internal class GameSelectAdapter(
         const val VIEW_TYPE_HEADER = 1
         private const val HEADER_ID_FAVORITES = -1L
         private const val HEADER_ID_ALL_GAMES = -2L
+        private const val TOUCH_ICON_DELAY_MS = 100L
         private const val SEARCH_FIELD_SEP = '\u0000'
 
         private val EXTRA_SEARCH_KEYWORDS: Map<String, String> = mapOf(
@@ -356,12 +357,41 @@ internal class GameSelectAdapter(
     private var categoryFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
     private var cachedFavoriteIds: Set<String> = AppSettings.getFavoriteGameIds(context)
     private var displayItems: List<AdapterItem> = buildDisplayItems(allRows, cachedFavoriteIds)
-    internal var deferAsyncIconDecode: Boolean = false
+    private var deferAsyncIconDecode = false
+    private var touchScrolling = false
+    private val fillPausedIcons = Runnable {
+        attachedListViewRef?.get()?.let { bindVisibleDeferredIcons(it) }
+    }
     internal var notifyDataSetChangedCountForTest: Int = 0
     internal var inPlaceRowRebindCountForTest: Int = 0
 
     fun attachListView(listView: ListView?) {
+        cancelPausedIcons()
         attachedListViewRef = if (listView != null) WeakReference(listView) else null
+    }
+
+    fun cancelPausedIcons() {
+        attachedListViewRef?.get()?.removeCallbacks(fillPausedIcons)
+    }
+
+    // A finger can stop on the list without lifting. Fill the visible rows once new
+    // cache misses stop arriving, without starting a timer on every scroll frame.
+    private fun schedulePausedIcons() {
+        val list = attachedListViewRef?.get() ?: return
+        list.removeCallbacks(fillPausedIcons)
+        list.postDelayed(fillPausedIcons, TOUCH_ICON_DELAY_MS)
+    }
+
+    fun onScrollStateChanged(state: Int) {
+        cancelPausedIcons()
+        touchScrolling = state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL
+        val wasDeferred = deferAsyncIconDecode
+        deferAsyncIconDecode = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+        // Catching a fling starts another drag. Don't decode a screenful of passing rows.
+        if (touchScrolling && wasDeferred) schedulePausedIcons()
+        if (!deferAsyncIconDecode && wasDeferred) {
+            attachedListViewRef?.get()?.let { bindVisibleDeferredIcons(it) }
+        }
     }
 
     private fun stableIdFor(gameId: String): Long =
@@ -533,7 +563,6 @@ internal class GameSelectAdapter(
             val normalizedQuery = filterQuery.lowercase(Locale.ROOT)
             byCategory.filter { matchesRow(it, filterQuery, normalizedQuery) }
         }
-        deferAsyncIconDecode = false
         val previousItems = displayItems
         val nextItems = buildDisplayItems(filtered, favoriteIds)
         val diff = diffDisplayItems(previousItems, nextItems)
@@ -586,7 +615,7 @@ internal class GameSelectAdapter(
         }
     }
 
-    fun bindVisibleDeferredIcons(listView: ListView) {
+    private fun bindVisibleDeferredIcons(listView: ListView) {
         val firstVisible = listView.firstVisiblePosition
         val headerCount = listView.headerViewsCount
         for (i in 0 until listView.childCount) {
@@ -595,7 +624,7 @@ internal class GameSelectAdapter(
             val adapterPos = firstVisible + i - headerCount
             val item = displayItems.getOrNull(adapterPos) as? AdapterItem.GameRow ?: continue
             val row = item.row
-            if (holder.boundIconKey == row.iconKey) continue
+            if (holder.boundIconKey == row.iconKey || holder.boundGameId != row.entry.descriptor.id) continue
             val entry = row.entry
             val bound = UiKit.bindGameIcon(
                 frame = holder.iconFrame,
@@ -714,6 +743,7 @@ internal class GameSelectAdapter(
                 deferAsyncDecode = deferAsyncIconDecode
             )
             holder.boundIconKey = if (bound) row.iconKey else null
+            if (!bound && touchScrolling) schedulePausedIcons()
         }
 
         if (holder.boundTitle != desc.title) {
@@ -1123,18 +1153,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         adapter.attachListView(listView)
         listView.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
-                when (scrollState) {
-                    AbsListView.OnScrollListener.SCROLL_STATE_FLING -> {
-                        adapter.deferAsyncIconDecode = true
-                    }
-                    AbsListView.OnScrollListener.SCROLL_STATE_IDLE,
-                    AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL -> {
-                        if (adapter.deferAsyncIconDecode) {
-                            adapter.deferAsyncIconDecode = false
-                            adapter.bindVisibleDeferredIcons(listView)
-                        }
-                    }
-                }
+                adapter.onScrollStateChanged(scrollState)
             }
 
             override fun onScroll(
@@ -1594,12 +1613,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
                 reloadEntries()
             }
         }
-        if (::adapter.isInitialized && adapter.deferAsyncIconDecode) {
-            adapter.deferAsyncIconDecode = false
-            if (::listView.isInitialized) {
-                adapter.bindVisibleDeferredIcons(listView)
-            }
-        }
+        adapter.onScrollStateChanged(AbsListView.OnScrollListener.SCROLL_STATE_IDLE)
         val postAction = pendingPostResumeAction
         pendingPostResumeAction = null
         postAction?.invoke()
@@ -1609,6 +1623,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
 
     override fun onPause() {
         resumed = false
+        if (::adapter.isInitialized) adapter.cancelPausedIcons()
         storageCheckJob?.cancel()
         if (::gameList.isInitialized && gameList.observer === this) {
             gameList.observer = null

@@ -1056,18 +1056,13 @@ internal object UiKit {
         frameColor: Int,
         needsBackdrop: Boolean,
     ) {
-        if (needsBackdrop) {
-            if (state.placeholder.color?.defaultColor != frameColor) {
-                state.placeholder.setColor(frameColor)
-            }
-            if (frame.background !== state.placeholder) {
-                frame.background = state.placeholder
-            }
-        } else if (frame.background != null) {
-            // Full-bleed opaque artwork covers the entire rounded frame; drop backdrop to avoid
-            // per-frame overdraw and GradientDrawable color-mutation invalidations.
-            frame.background = null
-        }
+        // Removing the background when an opaque decode completes requests layout all
+        // the way up to the ListView. Keep the same drawable and only change its paint.
+        val placeholder = state.placeholder
+        if (!needsBackdrop && frame.background == null) return
+        if (placeholder.color?.defaultColor != frameColor) placeholder.setColor(frameColor)
+        placeholder.alpha = if (needsBackdrop) 255 else 0
+        if (frame.background !== placeholder) frame.background = placeholder
     }
 
     internal fun iconNeedsFrameBackdrop(pad: Int, bitmap: Bitmap): Boolean =
@@ -1077,7 +1072,7 @@ internal object UiKit {
      * Shows a game's icon inside its rounded frame (game list and game hub).
      *
      * Returns true when the icon is already bound (or synchronously scheduled without deferral),
-     * and false when [deferAsyncDecode] deferred an uncached decode during a fast fling.
+     * and false when [deferAsyncDecode] deferred an uncached decode during scrolling.
      */
     fun bindGameIcon(
         frame: View,
