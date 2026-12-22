@@ -114,6 +114,8 @@ enum EbookServer {
         var isWeb: Bool { kind == "web" }
         /// サーバーの PC にあるセーブデータ (無ければ nil、古いサーバーでも nil)
         let saves: Saves?
+        /// PC とセーブを双方向に同期できるか (古いサーバーでは nil)
+        let saveSync: Bool?
         struct Saves: Decodable, Hashable {
             let folder: String
             let files: Int
@@ -123,12 +125,7 @@ enum EbookServer {
 
         var key: String { shelf + "/" + id }
 
-        func baseURL(server: URL) -> URL {
-            server.appendingPathComponent("api", isDirectory: true)
-                .appendingPathComponent("games", isDirectory: true)
-                .appendingPathComponent(shelf, isDirectory: true)
-                .appendingPathComponent(id, isDirectory: true)
-        }
+        func baseURL(server: URL) -> URL { EbookServer.gameURL(server: server, shelf: shelf, id: id) }
 
         /// 同じゲームが AliceHub のカタログにあれば、その項目 (アートワーク・既存のインストールとまとめるため)。
         var catalogMatch: OnlineGame? {
@@ -149,6 +146,13 @@ enum EbookServer {
             }.joined()
             return OnlineGame(id: "ebook-" + safe.prefix(80), title: title, directory: id)
         }
+    }
+
+    static func gameURL(server: URL, shelf: String, id: String) -> URL {
+        server.appendingPathComponent("api", isDirectory: true)
+            .appendingPathComponent("games", isDirectory: true)
+            .appendingPathComponent(shelf, isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
     }
 
     private struct Listing: Decodable { let games: [Game] }
@@ -263,7 +267,9 @@ enum EbookServer {
         if prepare { components.queryItems = [URLQueryItem(name: "prepare", value: "1")] }
         let (data, response) = try await AliceHubCDN.fetchData(from: components.url!, timeoutInterval: 30, maxAttempts: 2, acceptJSON: true)
         try check(response, data: data)
-        return try JSONDecoder().decode(Listing.self, from: data).games
+        let games = try JSONDecoder().decode(Listing.self, from: data).games
+        EbookSaves.remember(games)
+        return games
     }
 
     /// マニフェストを取る。サーバーが SHA-256 を計算中 (202) の間は進み具合を知らせながら待つ。
@@ -312,6 +318,9 @@ struct EbookServerGamesView: View {
     @State private var saveMessage: String?
     @State private var importingSaves: String?
     @State private var updating: String?
+    @State private var syncing: String?
+    @State private var conflictGame: EbookServer.Game?
+    @AppStorage(EbookSaves.enabledKey) private var saveSync = true
     @AppStorage("hub.ebookServerStream") private var streamMode = true
     @State private var task: Task<Void, Never>?
     @State private var password = ""
@@ -345,6 +354,13 @@ struct EbookServerGamesView: View {
 
                 authCard
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("セーブを PC と自動で同期", isOn: $saveSync)
+                    Text("ゲームを始めるときに PC の新しいセーブを受け取り、閉じたときや裏に回したときに PC へ送ります。上書きする前に、PC とこの端末の両方でバックアップを残します。音量や画面の設定は同期しません。")
+                        .font(.footnote).foregroundColor(HubTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.modifier(HubCard())
+
                 if download.running {
                     EbookServerDownloadCard(progress: download.progress) { download.cancel() }
                 } else if let error = download.failure, download.activeID != nil {
@@ -361,6 +377,11 @@ struct EbookServerGamesView: View {
                 } else if let saveMessage {
                     Text(saveMessage).font(.footnote).foregroundColor(HubTheme.text)
                         .fixedSize(horizontal: false, vertical: true).modifier(HubCard())
+                }
+
+                if let syncing {
+                    HStack { ProgressView(); Text("\(syncing) のセーブを同期中…") }
+                        .frame(maxWidth: .infinity).modifier(HubCard())
                 }
 
                 if let updating {
@@ -411,12 +432,38 @@ struct EbookServerGamesView: View {
         } message: { game in
             Text("\(game.title)\n" + (game.saves.map { "サーバーの PC のセーブ (\($0.files) ファイル) もいっしょに取り込みます。\n" } ?? "") + (game.isWeb ? "ストリーミングではゲームのプログラムだけを先に入れ、画像・音声などは" : "ストリーミングでは小さいファイルだけを先に入れ、CG・音声・ムービーなどは") + "プレイ中に必要な部分だけ ebook server から取得します (取得した分は端末に残ります)。")
         }
+        .alert("どちらのセーブを使いますか？", isPresented: Binding(get: { conflictGame != nil }, set: { if !$0 { conflictGame = nil } }),
+               presenting: conflictGame) { game in
+            Button("この端末のセーブを使う") { syncSaves(game, prefer: .local) }
+            Button("PC のセーブを使う") { syncSaves(game, prefer: .remote) }
+            Button("あとで決める", role: .cancel) {}
+        } message: { game in
+            Text(EbookSaves.conflictMessage(EbookSaves.conflicts(game.id)))
+        }
         .confirmationDialog("PC のセーブを取り込みますか？", isPresented: Binding(get: { confirmSaves != nil }, set: { if !$0 { confirmSaves = nil } }),
                             titleVisibility: .visible, presenting: confirmSaves) { game in
             Button("取り込む (同じ名前のセーブは上書き)") { importSaves(game); confirmSaves = nil }
             Button("キャンセル", role: .cancel) { confirmSaves = nil }
         } message: { game in
             Text("\(game.title)\n" + (game.saves.map { savesText($0) } ?? "") + "\n今のセーブは取り込む前に自動でバックアップします (セーブ管理の「恢复备份」で戻せます)。")
+        }
+    }
+
+    private func syncSaves(_ game: EbookServer.Game, prefer: EbookSaveSync.Side? = nil) {
+        guard syncing == nil else { return }
+        syncing = game.title; saveMessage = nil
+        SaveSyncFolder.enqueue {
+            let result = Result { try EbookSaves.sync(game.id, mode: .twoWay, prefer: prefer) }
+            DispatchQueue.main.async {
+                syncing = nil
+                switch result {
+                case .success(let outcome?):
+                    saveMessage = "\(game.title): " + EbookSaves.summary(outcome)
+                    if !outcome.conflicts.isEmpty { conflictGame = game }
+                case .success(nil): saveMessage = "このゲームのセーブは同期の対象ではありません。"
+                case .failure(let error): saveMessage = "同期できませんでした: " + error.localizedDescription
+                }
+            }
         }
     }
 
@@ -532,6 +579,10 @@ struct EbookServerGamesView: View {
                 if let saves = game.saves {
                     Text(savesText(saves)).font(.footnote).foregroundColor(HubTheme.secondary)
                 }
+                if isInstalled, saveSync, game.saveSync == true, let result = EbookSaves.lastResult(game.id) {
+                    Text(result).font(.footnote).foregroundColor(HubTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             if isInstalled {
@@ -542,11 +593,18 @@ struct EbookServerGamesView: View {
                     .disabled(updating != nil || importingSaves != nil || download.running || library.launching)
                     .accessibilityLabel("ゲームを更新")
                 }
+                if saveSync && game.saveSync == true {
+                    Button { syncSaves(game) } label: {
+                        Image(systemName: "arrow.left.arrow.right.circle").font(.title3)
+                    }
+                    .disabled(syncing != nil || importingSaves != nil || download.running || library.launching)
+                    .accessibilityLabel("セーブを今すぐ同期")
+                }
                 if game.saves != nil {
                     Button { confirmSaves = game } label: {
                         Image(systemName: "square.and.arrow.down.on.square").font(.title3)
                     }
-                    .disabled(importingSaves != nil || download.running)
+                    .disabled(syncing != nil || importingSaves != nil || download.running)
                     .accessibilityLabel("PC のセーブを取り込む")
                 }
                 HubBadge(title: "已安装", success: true)

@@ -67,13 +67,56 @@ enum SaveSyncSession {
 
     static func begin(game: String, ready: @escaping () -> Void) {
         SaveSyncFolder.enqueue {
+            // サーバーが落ちていても、長く待たせずに始める
+            let deadline = Date().addingTimeInterval(25)
+            EbookSaves.prepare(timeout: 5)
+            let conflicts = ebook(game, "launch", mode: .twoWay, timeout: 5, isCancelled: { Date() > deadline })?.conflicts ?? []
             run(game, "launch", mode: .twoWay)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    observe(game)
+                    resolve(conflicts, of: game) {
+                        MainActor.assumeIsolated { observe(game) }
+                        ready()
+                    }
                 }
-                ready()
             }
+        }
+    }
+
+    /// PC とこの端末の両方でセーブが変わっていたら、始める前にどちらを使うか選んでもらう。
+    @MainActor
+    private static func resolve(_ conflicts: [EbookSaveSync.Conflict], of game: String, then: @escaping () -> Void) {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+        guard !conflicts.isEmpty, var top = window?.rootViewController else { then(); return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let alert = UIAlertController(title: "どちらのセーブを使いますか？", message: EbookSaves.conflictMessage(conflicts), preferredStyle: .alert)
+        func choice(_ title: String, _ side: EbookSaveSync.Side) {
+            alert.addAction(UIAlertAction(title: title, style: .default) { _ in
+                SaveSyncFolder.enqueue {
+                    ebook(game, "choice", mode: .twoWay, prefer: side, timeout: 10, isCancelled: { false })
+                    DispatchQueue.main.async(execute: then)
+                }
+            })
+        }
+        choice("この端末のセーブを使う", .local)
+        choice("PC のセーブを使う", .remote)
+        alert.addAction(UIAlertAction(title: "あとで決める (このまま始める)", style: .cancel) { _ in then() })
+        top.present(alert, animated: true)
+    }
+
+    @discardableResult
+    private static func ebook(_ game: String, _ reason: String, mode: EbookSaveSync.Mode, prefer: EbookSaveSync.Side? = nil,
+                              timeout: TimeInterval, isCancelled: () -> Bool) -> EbookSaveSync.Outcome? {
+        do {
+            let outcome = try EbookSaves.sync(game, mode: mode, prefer: prefer, timeout: timeout, isCancelled: isCancelled)
+            if let outcome {
+                print("Ebook save sync (\(reason)): pulled \(outcome.pulled), pushed \(outcome.pushed), conflicts \(outcome.conflicts.count), skipped \(outcome.skipped)" + (outcome.blocked == nil ? "" : ", blocked"))
+            }
+            return outcome
+        } catch {
+            print("Ebook save sync (\(reason)) failed: \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -87,7 +130,7 @@ enum SaveSyncSession {
     private static func observe(_ game: String) {
         removeObservers()
         let webdav = WebDavSaveSync.loadConfig()
-        guard SaveSyncFolder.isConfigured || (webdav.isAutoSyncActive && webdav.shouldSync(game: game)) else { return }
+        guard SaveSyncFolder.isConfigured || EbookSaves.isActive(game) || (webdav.isAutoSyncActive && webdav.shouldSync(game: game)) else { return }
         Self.game = game
         let notifications = NotificationCenter.default
         observers.append(notifications.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
@@ -97,6 +140,9 @@ enum SaveSyncSession {
                 backgroundTask = task
                 let cancellation = task.cancellation
                 SaveSyncFolder.enqueue {
+                    // 裏に回るときにゲームが始めた書き込みが終わるのを待つ
+                    if EbookSaves.isActive(game) { Thread.sleep(forTimeInterval: 1) }
+                    ebook(game, "background", mode: .uploadOnly, timeout: 15, isCancelled: { cancellation.isCancelled })
                     run(game, "background", mode: .uploadOnly, isCancelled: { cancellation.isCancelled })
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
@@ -128,6 +174,7 @@ enum SaveSyncSession {
         backgroundTask = task
         let cancellation = task.cancellation
         SaveSyncFolder.enqueue {
+            ebook(game, "exit", mode: .uploadOnly, timeout: 15, isCancelled: { cancellation.isCancelled })
             run(game, "exit", mode: .uploadOnly, isCancelled: { cancellation.isCancelled })
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
