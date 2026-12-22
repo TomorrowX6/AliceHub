@@ -2182,7 +2182,7 @@ static size_t build_rows(const SwitchMenu *menu, void *context, SwitchMenuPage k
             .label = switch_menu_tr_lang(lang, "恢复默认菜单顺序", "メニュー順を初期化", "Reset default order"),
             .action = MENU_ORDER_RESET,
         };
-        SDL_strlcpy(rows[n].value, switch_menu_tr_lang(lang, "重置", "初期化", "Reset"), sizeof(rows[n].value));
+        snprintf(rows[n].value, sizeof(rows[n].value), "%s", switch_menu_tr_lang(lang, "重置", "初期化", "Reset"));
         ++n;
         return n;
     }
@@ -2923,13 +2923,13 @@ bool switch_menu_present_sdl(SDL_Renderer *renderer, SDL_Surface *panel)
     return ok;
 }
 
-#ifdef ALICEHUB_DESKTOP_POSIX
+#if defined(ALICEHUB_DESKTOP_POSIX) && !defined(ALICEHUB_MACOS)
 void alicehub_desktop_visibility_poll(void); /* cmake/linux/game_modifier_posix.c */
 #endif
 
 bool switch_menu_poll(const SwitchMenu *menu, void *context)
 {
-#ifdef ALICEHUB_DESKTOP_POSIX
+#if defined(ALICEHUB_DESKTOP_POSIX) && !defined(ALICEHUB_MACOS)
     alicehub_desktop_visibility_poll();
 #endif
     static bool open_held;

@@ -54,11 +54,12 @@
 #if defined(ALICEHUB_RUNTIME_MENU) || defined(__SWITCH__)
 #include "hub/runtime_menu.h"
 #include "hub/runtime_menu_engines.h"
-#include "escalayer_modifier.h"
 #include "gfx_private.h"
 #endif
 #ifdef ALICEHUB_OHOS
 #include <dlfcn.h>
+#endif
+#if defined(ALICEHUB_RUNTIME_MENU) || defined(__SWITCH__) || defined(ALICEHUB_OHOS) || defined(__EMSCRIPTEN__)
 #include "escalayer_modifier.h"
 #endif
 

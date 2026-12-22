@@ -23,10 +23,7 @@
 
 #include "config.h"
 #include "xsystem35_main.h"
-#if defined(ALICEHUB_IOS) || defined(ALICEHUB_LINUX)
-#include "escalayer_modifier.h"
-#endif
-#ifdef ALICEHUB_OHOS
+#if defined(ALICEHUB_IOS) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS) || defined(__EMSCRIPTEN__)
 #include "escalayer_modifier.h"
 #endif
 #if defined(ALICEHUB_IOS) || defined(ALICEHUB_OHOS)
