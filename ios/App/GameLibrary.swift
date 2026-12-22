@@ -7,6 +7,8 @@ enum GameEngine: String {
     case legacySystem3 = "System 3"
     case system3 = "System 3.x"
     case system4 = "System 4"
+    /// WebView で動かすゲーム (WebGame.swift)
+    case web = "Web"
 }
 
 typealias GameLaunchInfo = (engine: GameEngine, target: URL, system39: Bool)
@@ -477,6 +479,9 @@ final class GameLibrary: ObservableObject {
     }
 
     private static func launchInfoFromRegularFiles(_ url: URL, regularFiles: [URL]) throws -> GameLaunchInfo {
+        if regularFiles.contains(where: { $0.lastPathComponent == WebGameMarker.fileName }), let marker = WebGameMarker.read(in: url) {
+            return (.web, url.appendingPathComponent(marker.entry), false)
+        }
         if regularFiles.contains(where: { system4BootIniNames.contains($0.lastPathComponent.lowercased()) }) {
             return (.system4, url, false)
         }
@@ -770,6 +775,7 @@ final class GameLibrary: ObservableObject {
         else if mugenHouyou { displayName = "梦幻泡影" }
         else if otomeSenki { displayName = "乙女战记" }
         else if hiyoko2 { displayName = "高速小鸡2" }
+        else if engine == .web, let title = WebGameMarker.read(in: url)?.title, !title.isEmpty { displayName = title }
         else { displayName = url.lastPathComponent }
 
         let erumeiWakare: Bool
@@ -885,6 +891,8 @@ final class GameLibrary: ObservableObject {
         let artworkKey: String?
         if let detectedArtworkID {
             artworkKey = detectedArtworkID
+        } else if engine == .web {
+            artworkKey = nil
         } else {
             let names = contents.map { $0.lastPathComponent } + [url.lastPathComponent] + (sys4GameName.map { [$0] } ?? [])
             let normalized = names.joined(separator: " ").lowercased()
@@ -1385,6 +1393,8 @@ final class GameLibrary: ObservableObject {
             }
             args.append(info.target.path)
             return args
+        case .web:
+            return []  // エンジンのプログラムは使わない
         }
     }
 
@@ -2067,6 +2077,10 @@ final class GameLibrary: ObservableObject {
                 try files.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             let log = logs.appendingPathComponent("engine.log")
+            if info.engine == .web {
+                launchWeb(game, saveName: saveName, saves: saves, log: log)
+                return
+            }
             let descriptor = open(log.path, O_WRONLY | O_CREAT | O_TRUNC, mode_t(0o644))
             guard descriptor >= 0 else { throw LibraryError.logFile }
             let workingDirectory = info.engine == .system4 ? resources.path : game.url.path
@@ -2202,12 +2216,33 @@ final class GameLibrary: ObservableObject {
                                 unsetenv("ALICEHUB_GAME_SPEED")
                             }
                             _ = xsystem4_main(Int32(arguments.count), buffer.baseAddress)
+                        case .web:
+                            break  // launchWeb が先に処理している
                         }
                     }
                     for argument in argv { free(argument) }
                 }
             }
         } catch { self.error = error.localizedDescription }
+    }
+
+    // WebView はメインスレッドを止めずに動くので、閉じたと知らされるまで launching のままにする
+    private func launchWeb(_ game: Game, saveName: String, saves: URL, log: URL) {
+        launching = true
+        SaveSyncSession.begin(game: saveName) { [weak self] in
+            MainActor.assumeIsolated {
+                let finish = { [weak self] in
+                    SaveSyncSession.end()
+                    self?.launching = false
+                }
+#if os(iOS)
+                if let marker = WebGameMarker.read(in: game.url),
+                   WebGamePlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
+#endif
+                self?.error = LibraryError.resourcePath.localizedDescription
+                finish()
+            }
+        }
     }
 #endif
 }

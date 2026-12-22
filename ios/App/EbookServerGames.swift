@@ -109,6 +109,9 @@ enum EbookServer {
         let ain: [String]
         let hashed: Bool
         let hashing: Hashing?
+        /// WebView で動かすゲームなら `web` (古いサーバーでは nil)
+        let kind: String?
+        var isWeb: Bool { kind == "web" }
         /// サーバーの PC にあるセーブデータ (無ければ nil、古いサーバーでも nil)
         let saves: Saves?
         struct Saves: Decodable, Hashable {
@@ -308,6 +311,7 @@ struct EbookServerGamesView: View {
     @State private var confirmSaves: EbookServer.Game?
     @State private var saveMessage: String?
     @State private var importingSaves: String?
+    @State private var updating: String?
     @AppStorage("hub.ebookServerStream") private var streamMode = true
     @State private var task: Task<Void, Never>?
     @State private var password = ""
@@ -359,6 +363,11 @@ struct EbookServerGamesView: View {
                         .fixedSize(horizontal: false, vertical: true).modifier(HubCard())
                 }
 
+                if let updating {
+                    HStack { ProgressView(); Text("\(updating) を更新中…") }
+                        .frame(maxWidth: .infinity).modifier(HubCard())
+                }
+
                 if loading {
                     HStack { ProgressView(); Text("読み込み中…") }.frame(maxWidth: .infinity).modifier(HubCard())
                 }
@@ -400,7 +409,7 @@ struct EbookServerGamesView: View {
             Button("全部ダウンロード (\(ModCatalog.formatSize(game.size)))") { streamMode = false; install(game, stream: false); confirmGame = nil }
             Button("キャンセル", role: .cancel) { confirmGame = nil }
         } message: { game in
-            Text("\(game.title)\n" + (game.saves.map { "サーバーの PC のセーブ (\($0.files) ファイル) もいっしょに取り込みます。\n" } ?? "") + "ストリーミングでは小さいファイルだけを先に入れ、CG・音声・ムービーなどはプレイ中に必要な部分だけ ebook server から取得します (取得した分は端末に残ります)。")
+            Text("\(game.title)\n" + (game.saves.map { "サーバーの PC のセーブ (\($0.files) ファイル) もいっしょに取り込みます。\n" } ?? "") + (game.isWeb ? "ストリーミングではゲームのプログラムだけを先に入れ、画像・音声などは" : "ストリーミングでは小さいファイルだけを先に入れ、CG・音声・ムービーなどは") + "プレイ中に必要な部分だけ ebook server から取得します (取得した分は端末に残ります)。")
         }
         .confirmationDialog("PC のセーブを取り込みますか？", isPresented: Binding(get: { confirmSaves != nil }, set: { if !$0 { confirmSaves = nil } }),
                             titleVisibility: .visible, presenting: confirmSaves) { game in
@@ -526,6 +535,13 @@ struct EbookServerGamesView: View {
             }
             Spacer(minLength: 8)
             if isInstalled {
+                if game.isWeb {
+                    Button { updateWeb(game) } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath").font(.title3)
+                    }
+                    .disabled(updating != nil || importingSaves != nil || download.running || library.launching)
+                    .accessibilityLabel("ゲームを更新")
+                }
                 if game.saves != nil {
                     Button { confirmSaves = game } label: {
                         Image(systemName: "square.and.arrow.down.on.square").font(.title3)
@@ -553,6 +569,26 @@ struct EbookServerGamesView: View {
             defer { loading = false }
             do { games = try await EbookServer.fetchGames(server: server) }
             catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        }
+    }
+
+    /// サーバーのゲームが新しくなっていれば、変わったファイルだけを入れ替える。
+    private func updateWeb(_ game: EbookServer.Game) {
+        guard let server, updating == nil else { return }
+        let base = game.baseURL(server: server)
+        let root = library.gamesDirectory.appendingPathComponent(game.id, isDirectory: true)
+        updating = game.title; saveMessage = nil; failure = nil
+        Task { @MainActor in
+            defer { updating = nil }
+            do {
+                let manifest = try await EbookServer.fetchManifest(base: base) { _ in }
+                let store = WebGameStore(root: root, server: server, authorize: { EbookServer.applyCredentials(to: &$0) })
+                let count = try await store.update(to: WebGameIndex(manifest: manifest, baseURL: base))
+                saveMessage = count == 0 ? "\(game.title) は最新です。" : "\(game.title) を更新しました (\(count) ファイル)。"
+                library.refreshAsync()
+            } catch {
+                failure = "更新できませんでした: " + error.localizedDescription
+            }
         }
     }
 

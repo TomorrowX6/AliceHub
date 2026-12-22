@@ -20,6 +20,10 @@ enum ModifierBridge {
     static func setCtrlSkip(_ enabled: Bool, system35: Bool) {}
 }
 func xsystem35_set_font_scale(_ font_pct: Int32) {}
+enum EbookServer {
+    static func applyCredentials(to request: inout URLRequest) {}
+    static func createStreamPlaceholder(_ entry: OnlineGameManifest.Entry, url: URL, in root: URL) throws { fatalError() }
+}
 enum SaveSyncSession {
     static func begin(game: String, ready: @escaping () -> Void) {}
     static func end() {}
@@ -568,6 +572,29 @@ struct OnlineGameChecks {
         try check(try Data(contentsOf: serialDest.appendingPathComponent("game.ain")) == payload)
         try check(try String(contentsOf: serialDest.appendingPathComponent("overlap.txt"), encoding: .utf8) == "overlaid")
         print("PASS: DownloadConcurrency defaults/clamping and serial vs concurrent multi-file install parity")
+
+        // A browser game installs its program and leaves media to be fetched during play; "download everything" takes both.
+        let webGames = root.appendingPathComponent("web-games")
+        let webFiles = ["alicehub-web.json": #"{"title":"Web fixture","entry":"runtime/index.html"}"#, "runtime/index.html": "<html>", "a.png": "png"]
+        let webManifest = try OnlineGameManifest.parse(try JSONSerialization.data(withJSONObject: [
+            "gameName": "Web", "baseName": "WebFixture", "files": webFiles.map { path, text in
+                ["path": path, "key": "Fixture/" + path, "size": text.utf8.count,
+                 "sha256": SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()] as [String: Any]
+            }]))
+        for (folder, minimum) in [("streamed", Int64(1)), ("complete", nil)] {
+            let installed = try OnlineGameInstaller().install(game, manifest: webManifest, in: webGames.appendingPathComponent(folder), baseURL: base,
+                                                              streamMinBytes: minimum) { _, _, _ in }
+            precondition(files.fileExists(atPath: installed.appendingPathComponent("a.png").path) == (minimum == nil))
+            precondition(WebGameIndex.read(in: installed)?.files.count == 3)
+            let info = try GameLibrary.launchInfo(installed)
+            precondition(info.engine == .web && info.target.lastPathComponent == "index.html")
+            let library = GameLibrary(documents: webGames.appendingPathComponent(folder + "-documents"))
+            try files.moveItem(at: installed, to: library.gamesDirectory.appendingPathComponent("WebFixture"))
+            library.refresh()
+            precondition(library.games.map(\.resolvedDisplayName) == ["Web fixture"] && library.games[0].artworkKey == nil)
+            precondition(library.saveDirectoryName(for: library.games[0]) == "WebFixture")
+        }
+        print("PASS: browser games are detected, and streamed installs leave media out")
 
         var noGameJSON = original
         noGameJSON["baseName"] = "NotAGame"

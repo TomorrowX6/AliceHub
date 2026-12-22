@@ -30,7 +30,11 @@ final class OnlineGameInstaller {
                  progress: @escaping (String, Int64, Int64) -> Void) throws -> URL {
         try checkCancelled()
         // ストリーミング: 大きいファイルは置かず、起動中に必要な部分だけ取る (libsys4 stream.c)
-        let streamed = streamMinBytes.map { min in fullManifest.files.filter { $0.size >= min && $0.extract != true } } ?? []
+        // WebView のゲームは画像・音声などを入れずに一覧だけを残し、使うときに取る (WebGame.swift)
+        let web = fullManifest.files.contains { $0.path == WebGameMarker.fileName }
+        let streamed = streamMinBytes.map { min in
+            fullManifest.files.filter { $0.extract != true && (web ? WebGamePath.isMedia($0.path) : $0.size >= min) }
+        } ?? []
         let streamedPaths = Set(streamed.map(\.path))
         let manifest = OnlineGameManifest(gameName: fullManifest.gameName, baseName: fullManifest.baseName,
                                           files: fullManifest.files.filter { !streamedPaths.contains($0.path) })
@@ -259,7 +263,10 @@ final class OnlineGameInstaller {
             progress(hubText("已校验 %lld / %lld", index + 1, totalFiles), total, total)
         }
         try checkCancelled()
-        for entry in streamed {
+        if web {
+            try WebGameIndex(manifest: fullManifest, baseURL: baseURL ?? game.baseURL).write(in: staging)
+        }
+        for entry in streamed where !web {
             var url = (baseURL ?? game.baseURL).appendingPathComponent("files")
             for component in entry.key.split(separator: "/") { url.appendPathComponent(String(component)) }
             try EbookServer.createStreamPlaceholder(entry, url: url, in: staging)
@@ -270,6 +277,13 @@ final class OnlineGameInstaller {
         try files.moveItem(at: staging, to: destination)
         try? files.removeItem(at: work)
         return destination
+    }
+}
+
+extension WebGameIndex {
+    init(manifest: OnlineGameManifest, baseURL: URL) {
+        self.init(filesURL: baseURL.appendingPathComponent("files"),
+                  files: Dictionary(manifest.files.map { ($0.path, File(size: $0.size, sha256: $0.sha256)) }) { $1 })
     }
 }
 

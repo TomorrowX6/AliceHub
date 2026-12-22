@@ -355,7 +355,11 @@ struct LauncherView: View {
                         installed: entry.primary != nil,
                         download: onlineDownload
                     )
-                    HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
+                    if entry.engine == .web {
+                        HubBadge(title: "Web")
+                    } else {
+                        HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
+                    }
                 }
             }
             Spacer(minLength: 0)

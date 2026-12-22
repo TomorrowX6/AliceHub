@@ -523,7 +523,7 @@ private final class TouchPadControl: UIView {
 extension ModifierBridge {
     static func modifierEngine(for engine: GameEngine) -> ModifierEngine {
         switch engine {
-        case .system4: return .system4
+        case .system4, .web: return .system4  // web では使わない
         case .system3: return .system35
         case .legacySystem3: return .system3
         }

@@ -17,7 +17,7 @@ for name in sys.argv[1:] or ['test_online_games.py','test_mods.py']:
   (root/'build-macos-native/checks/ModChecks.swift').write_text(check)
  source=p.read_text().replace('pathlib.Path(subprocess.check_output(["brew", "--prefix", "libarchive"], text=True).strip())','ROOT / "build-macos-deps/stage"')
  if name == 'test_mods.py':
-  source=source.replace('sources = [', 'subprocess.run(["xcrun", "clang", "-I" + str(ARCHIVE / "include"), "-c", str(ROOT / "ios/App/ArchiveExtract.c"), "-o", str(work / "extract.o")], check=True)\n    sources = ["ios/App/ArchiveExtractor.swift", "ios/App/Iso9660Extractor.swift", "ios/App/GameLibrary.swift", "ios/App/LocalGameImport.swift", "ios/App/LocalImportCleanup.swift", "ios/App/GameDisplayScale.swift", "ios/App/GamepadProfile.swift", "ios/App/HubToolFiles.swift", ')
+  source=source.replace('sources = [', 'subprocess.run(["xcrun", "clang", "-I" + str(ARCHIVE / "include"), "-c", str(ROOT / "ios/App/ArchiveExtract.c"), "-o", str(work / "extract.o")], check=True)\n    sources = ["ios/App/ArchiveExtractor.swift", "ios/App/Iso9660Extractor.swift", "ios/App/GameLibrary.swift", "ios/App/WebGame.swift", "ios/App/LocalGameImport.swift", "ios/App/LocalImportCleanup.swift", "ios/App/GameDisplayScale.swift", "ios/App/GamepadProfile.swift", "ios/App/HubToolFiles.swift", ')
   source=source.replace('str(ROOT / "ios/App/ArchiveBridge.h")','str(ROOT / "macos/App/MacBridge.h")').replace('str(work / "bridge.o"), "-L"','str(work / "bridge.o"), str(work / "extract.o"), "-L"')
  source=source.replace('ios/Tests/ModChecks.swift' ,'build-macos-native/checks/ModChecks.swift')
  source=source.replace('"-larchive",','"-larchive", "-llzma", "-lz",')
