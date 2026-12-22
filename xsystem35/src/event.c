@@ -1510,6 +1510,8 @@ static void get_event(void) {
 		}
 	}
 	escalayer_modifier_tick();
+#elif defined(__EMSCRIPTEN__)
+	escalayer_modifier_tick();
 #endif
 	advance_touch_events();
 	alicehub_pump_events();
