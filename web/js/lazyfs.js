@@ -372,14 +372,14 @@ export function createLazyFs(FS, options = {}) {
         copied += take;
       }
       if (!hasPosition) stream.position = readPos + copied;
-      maybePrefetchNext(node, firstChunk, lastChunk, { isMiss: isRewinding });
 
       if (isRewinding) {
-        // iov[1] must be able to read the tail and lookahead without another unwind.
+        // Restore the tail and lookahead for iov[1] before prefetch checks the cache.
         for (let i = lastChunk - firstChunk; i < chunks.length; i++) {
           cache.set(makeChunkKey(node._lazyId, firstChunk + i), chunks[i]);
         }
       }
+      maybePrefetchNext(node, firstChunk, lastChunk, { isMiss: isRewinding });
       return copied;
     },
   };

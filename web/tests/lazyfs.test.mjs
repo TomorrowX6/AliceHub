@@ -181,7 +181,7 @@ describe('lazyfs.js — Emscripten 7.0.5 Asyncify streaming protocol', () => {
   it('keeps the next iovec synchronous when a cached lookahead chunk comes under pressure', async () => {
     const FS = createMockEmscriptenFS();
     const Asyncify = createMockAsyncify();
-    const lazy = createLazyFs(FS, { Asyncify, chunkSize: 8, cacheBytes: 16, remotePrefetchWindow: 0 });
+    const lazy = createLazyFs(FS, { Asyncify, chunkSize: 8, cacheBytes: 16, remotePrefetchWindow: 1 });
     const bytes = Uint8Array.from({ length: 32 }, (_, i) => i);
     const file = makeSliceableFile(bytes);
     file.isRemoteRangeFile = true;
@@ -193,10 +193,10 @@ describe('lazyfs.js — Emscripten 7.0.5 Asyncify streaming protocol', () => {
     lazy.promoteChunk(file, 2, bytes.subarray(16, 24));
     await Asyncify.pendingWake;
     assert.equal(node.stream_ops.read(stream, dst, 0, 2), 2);
+    assert.equal(file.sliceCalls, 1, 'prefetch must reuse the retained lookahead chunk');
     assert.equal(node.stream_ops.read(stream, dst, 2, 4), 4);
     assert.deepEqual(dst, Uint8Array.of(5, 6, 7, 8, 9, 10));
     assert.equal(Asyncify.sleepCalls, 1);
-    assert.equal(file.sliceCalls, 1);
   });
 
   it('counts each cached chunk once and does not count a cold rewind as a hit', async () => {
