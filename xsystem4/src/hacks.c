@@ -36,6 +36,12 @@
 
 #include "hll/hll.h"
 
+/* SDL_main.h (pulled in via SDL.h on Android/Windows/iOS) redefines `main` to
+ * `SDL_main`, which would break `ain->main` member access. */
+#ifdef main
+#undef main
+#endif
+
 bool game_daibanchou = false;
 bool game_daibanchou_en = false;
 bool game_daiteikoku = false;
