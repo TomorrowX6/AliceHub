@@ -242,7 +242,12 @@ final class WebGamePlayer: UIViewController, WKNavigationDelegate {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             var finished = false
             let finish = { if !finished { finished = true; done.resume() } }
-            web.callAsyncJavaScript("if (!globalThis.alps?.ES2?.flush) return 'no save system'; await alps.ES2.flush(); return 'done';",
+            web.callAsyncJavaScript("""
+                if (globalThis.alicehubFlush) return await alicehubFlush();
+                if (!globalThis.alps?.ES2?.flush) return 'no save system';
+                await alps.ES2.flush();
+                return 'done';
+                """,
                                     arguments: [:], in: nil, in: .page) { [weak self] result in
                 switch result {
                 case .success(let value): self?.write("flush: \(value)")
@@ -301,6 +306,7 @@ final class WebGamePlayer: UIViewController, WKNavigationDelegate {
         statsTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.webView?.callAsyncJavaScript("""
+                    if (globalThis.alicehubStats) return JSON.stringify(alicehubStats());
                     if (!globalThis.alps?.stats) return 'booting: ' + document.readyState;
                     const s = alps.stats();
                     return JSON.stringify({ ...s, wall: +(performance.now() / 1000).toFixed(1), audioState: alps.Assets.audioContext?.state,
@@ -336,13 +342,18 @@ private final class WebGameSchemeHandler: NSObject, WKURLSchemeHandler {
         guard let url = urlSchemeTask.request.url else { return }
         let id = ObjectIdentifier(urlSchemeTask)
         let path = String(url.path.dropFirst())
-        let range = urlSchemeTask.request.value(forHTTPHeaderField: "Range")
+        // `音楽.ogg?wav` は WAV にして返す。Ogg を読めない iOS のため
+        let asWAV = url.query == "wav" && path.lowercased().hasSuffix(".ogg")
+        let range = asWAV ? nil : urlSchemeTask.request.value(forHTTPHeaderField: "Range")
         let store = store
         running[id] = Task { [weak self] in
             var reply: WebGameStore.Reply
             var failure: Error?
             do {
-                reply = try await Task.detached { try await store.reply(path: path, range: range) }.value
+                reply = try await Task.detached {
+                    let reply = try await store.reply(path: path, range: range)
+                    return asWAV ? try Self.wav(reply, path: path) : reply
+                }.value
             } catch {
                 var status = 502
                 if case WebGameError.notFound = error { status = 404 } else { failure = error }
@@ -355,6 +366,15 @@ private final class WebGameSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didReceive(reply.body)
             urlSchemeTask.didFinish()
         }
+    }
+
+    nonisolated private static func wav(_ ogg: WebGameStore.Reply, path: String) throws -> WebGameStore.Reply {
+        var bytes: UnsafeMutablePointer<UInt8>?
+        var size = 0
+        guard ogg.body.withUnsafeBytes({ exh_ogg_to_wav($0.bindMemory(to: UInt8.self).baseAddress, ogg.body.count, &bytes, &size) }) == 0,
+              let bytes else { throw WebGameError.badData(path) }
+        let body = Data(bytesNoCopy: bytes, count: size, deallocator: .free)
+        return .init(status: 200, headers: ["Content-Type": "audio/wav", "Content-Length": String(size), "Cache-Control": "no-cache"], body: body)
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {

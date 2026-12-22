@@ -25,3 +25,4 @@ bool alicehub_s3_save_screenshot(const char *path);
 #include "../../exhibit/exh_image.h"
 #include "../../exhibit/exh_ogg.h"
 #include "../../exhibit/exh_vm.h"
+#include "../../flash/flash.h"

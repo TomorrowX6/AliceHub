@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// WebView で動かすゲーム。ルートの `alicehub-web.json` が目印。
+/// WebView (Flash なら FlashPlayer) で動かすゲーム。ルートの `alicehub-web.json` が目印。
 ///
 /// ゲーム本体 (JavaScript のランタイム) もデータと一緒に配られるので、ランタイムを直しても AliceHub は作り直さなくてよい。
 struct WebGameMarker: Decodable {
@@ -14,8 +14,28 @@ struct WebGameMarker: Decodable {
     let saveFiles: [String]
     /// 起動するページに付けるパラメーター
     let query: [String: String]
+    /// Flash のゲームなら、WebView ではなく FlashPlayer で開く。entry は、この項目を知らない古い AliceHub のための案内のページ
+    let flash: Flash?
 
-    private enum CodingKeys: String, CodingKey { case title, entry, saveFiles, query }
+    struct Flash: Decodable {
+        /// 最初に開く SWF
+        let swf: String
+        /// 最初の SWF のルートがこのコマにいる間は、押しても何も起きないようにする
+        let hold: [Int]
+
+        private enum CodingKeys: String, CodingKey { case swf, hold }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            swf = try values.decode(String.self, forKey: .swf)
+            hold = try values.decodeIfPresent([Int].self, forKey: .hold) ?? []
+            guard WebGamePath.isSafe(swf), swf.lowercased().hasSuffix(".swf"), hold.count <= 8, hold.allSatisfy({ (1...65535).contains($0) }) else {
+                throw DecodingError.dataCorruptedError(forKey: .swf, in: values, debugDescription: "bad flash settings")
+            }
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, entry, saveFiles, query, flash }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,6 +45,7 @@ struct WebGameMarker: Decodable {
             WebGamePath.isSafe($0) && !$0.contains("/")
         }
         query = try values.decodeIfPresent([String: String].self, forKey: .query) ?? [:]
+        flash = try values.decodeIfPresent(Flash.self, forKey: .flash)
     }
 
     /// 目印が正しく、最初のページもあるときだけ返す。
@@ -86,7 +107,7 @@ enum WebGamePath {
     /// 遊ぶときに取ればよいファイル (画像・音・フォント・モデル)。
     static func isMedia(_ path: String) -> Bool {
         ["png", "jpg", "jpeg", "webp", "wav", "m4a", "mp3", "ogg", "mp4", "ttf", "otf", "woff", "woff2", "moc3",
-         "gyu", "dlt", "grp", "wmv"]
+         "gyu", "dlt", "grp", "wmv", "webm", "rpgmvp", "rpgmvm", "rpgmvo", "swf"]
             .contains((path as NSString).pathExtension.lowercased())
     }
 
@@ -105,6 +126,8 @@ enum WebGamePath {
         case "mp3": return "audio/mpeg"
         case "ogg": return "audio/ogg"
         case "mp4": return "video/mp4"
+        case "webm": return "video/webm"
+        case "swf": return "application/x-shockwave-flash"
         case "ttf": return "font/ttf"
         case "otf": return "font/otf"
         case "woff": return "font/woff"

@@ -2248,7 +2248,8 @@ final class GameLibrary: ObservableObject {
                 if engine == .exhibit, let marker = ExhibitGameMarker.read(in: game.url),
                    ExhibitPlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
                 if engine == .web, let marker = WebGameMarker.read(in: game.url),
-                   WebGamePlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
+                   marker.flash != nil ? FlashPlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish)
+                       : WebGamePlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
 #endif
                 self?.error = LibraryError.resourcePath.localizedDescription
                 finish()

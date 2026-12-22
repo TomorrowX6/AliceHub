@@ -65,6 +65,21 @@ struct WebGameChecks {
         expect(try exhibit(entry: "../start", key: key) == nil)
         try FileManager.default.removeItem(at: root.appendingPathComponent(ExhibitGameMarker.fileName))
         expect(["res/a.gyu", "res/a.dlt", "res/a.grp", "res/a.wmv", "res/a.ogg"].allSatisfy(WebGamePath.isMedia) && !WebGamePath.isMedia("rld/start.rld"))
+        // ツクールMV と Flash。絵と動画は遊ぶときに取り、データとスクリプトは先に入れる
+        expect(["img/a.rpgmvp", "movies/a.webm", "data/a.swf"].allSatisfy(WebGamePath.isMedia))
+        expect(!["data/Map001.json", "js/main.js", "a.wasm"].contains(where: WebGamePath.isMedia))
+        expect(WebGamePath.contentType("movies/A.WEBM") == "video/webm")
+
+        // Flash の設定。項目が無ければ WebView、壊れた設定は目印ごと無効
+        func flash(_ json: String) -> WebGameMarker? {
+            try? JSONDecoder().decode(WebGameMarker.self, from: Data(#"{"title":"T","entry":"index.html"\#(json)}"#.utf8))
+        }
+        expect(flash("") != nil && flash("")?.flash == nil)
+        expect(flash(#","flash":{"swf":"boot.swf"}"#)?.flash?.hold == [])
+        expect(flash(#","flash":{"swf":"boot.swf","hold":[5]}"#)?.flash?.hold == [5])
+        for bad in [#"{}"#, #"{"swf":"../boot.swf"}"#, #"{"swf":"boot.exe"}"#, #"{"swf":"boot.swf","hold":[0]}"#, #"{"swf":"boot.swf","hold":[70000]}"#] {
+            expect(flash(#","flash":\#(bad)"#) == nil)
+        }
 
         // 取得
         let small = Data((0..<5000).map { UInt8($0 % 251) }), wav = Data((0..<3_000_000).map { UInt8($0 % 253) })
