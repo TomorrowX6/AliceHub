@@ -152,9 +152,9 @@ void alicehub_xsystem4_wasm_set_text_capture(int enabled)
 }
 
 EMSCRIPTEN_KEEPALIVE
-char *alicehub_xsystem4_wasm_poll_captured_text(int after_seq)
+char *alicehub_xsystem4_wasm_poll_captured_text(int64_t after_seq)
 {
-	return alicehub_xsystem4_poll_captured_text((int64_t)after_seq);
+	return alicehub_xsystem4_poll_captured_text(after_seq);
 }
 
 EMSCRIPTEN_KEEPALIVE

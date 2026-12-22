@@ -1246,7 +1246,7 @@ export async function launchGameRuntime({
     return { fontPct: f, scrollbarPct: s };
   }
 
-  function setFontAdjustments(letterSpacingPct = 100, lineSpacingPct = 100, overflowGuard = true) {
+  function setFontAdjustments({ letterSpacingPct = 100, lineSpacingPct = 100, overflowGuard = true } = {}) {
     const ls = Math.max(50, Math.min(200, Math.round(letterSpacingPct ?? 100)));
     const lh = Math.max(50, Math.min(200, Math.round(lineSpacingPct ?? 100)));
     const og = overflowGuard ? 1 : 0;
@@ -1511,7 +1511,12 @@ export async function launchGameRuntime({
     }
   }
 
+  // The three WASM poll functions take an int64_t cursor local to this engine instance.
+  let captureSeq = 0n;
+  const capturedLines = [];
+
   function setAiTranslateEnabled(enabled, captureEnabled = enabled) {
+    if (!captureEnabled) capturedLines.length = 0;
     if (!wasmModule || stopped) return false;
     const en = enabled ? 1 : 0;
     const cap = captureEnabled ? 1 : 0;
@@ -1521,12 +1526,12 @@ export async function launchGameRuntime({
       return true;
     }
     if (game.engine === ENGINES.XSYSTEM35) {
-      if (typeof wasmModule._xsystem35_set_ai_enabled === 'function') wasmModule._xsystem35_set_ai_enabled(en);
+      if (typeof wasmModule._xsystem35_set_ai_enabled === 'function') wasmModule._xsystem35_set_ai_enabled(en, 0);
       if (typeof wasmModule._xsystem35_set_text_capture_enabled === 'function') wasmModule._xsystem35_set_text_capture_enabled(cap);
       return true;
     }
     if (game.engine === ENGINES.SYSTEM3) {
-      if (typeof wasmModule._alicehub_s3_set_ai_enabled === 'function') wasmModule._alicehub_s3_set_ai_enabled(en);
+      if (typeof wasmModule._alicehub_s3_set_ai_enabled === 'function') wasmModule._alicehub_s3_set_ai_enabled(en, 0);
       if (typeof wasmModule._alicehub_s3_set_text_capture_enabled === 'function') wasmModule._alicehub_s3_set_text_capture_enabled(cap);
       return true;
     }
@@ -1535,12 +1540,27 @@ export async function launchGameRuntime({
 
   function pollCapturedText() {
     if (!wasmModule || stopped) return null;
+    if (capturedLines.length) return capturedLines.shift();
     let fn = null;
     if (game.engine === ENGINES.XSYSTEM4) fn = wasmModule._alicehub_xsystem4_wasm_poll_captured_text;
     else if (game.engine === ENGINES.XSYSTEM35) fn = wasmModule._xsystem35_poll_captured_text;
     else if (game.engine === ENGINES.SYSTEM3) fn = wasmModule._alicehub_s3_poll_captured_text;
     if (typeof fn !== 'function') return null;
-    return readOwnedWasmString(wasmModule, fn());
+    const batch = readOwnedWasmString(wasmModule, fn(captureSeq));
+    if (!batch) return null;
+    const header = /^(\d+)\n/.exec(batch);
+    if (!header) return null;
+    const latest = BigInt(header[1]);
+    if (latest <= captureSeq) return null;
+    captureSeq = latest;
+
+    // Preserve whitespace and embedded newlines in the engine's exact cache key.
+    for (const record of batch.slice(header[0].length).split('\x1e')) {
+      if (!/^[LFP]\t/.test(record)) continue;
+      const text = record.slice(2);
+      if (text.trim()) capturedLines.push({ kind: record[0], text });
+    }
+    return capturedLines.shift() ?? null;
   }
 
   function submitAiTranslation(sourceText, translatedText) {

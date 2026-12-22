@@ -2943,12 +2943,12 @@ function renderModifierSaveTools(rt, detectedId) {
   els.modSaveFileSelect.innerHTML = '';
   for (const f of files) {
     const opt = document.createElement('option');
-    opt.value = f.path;
+    opt.value = f.fullPath;
     opt.textContent = `${f.relPath} (${formatBytes(f.size)})`;
     els.modSaveFileSelect.appendChild(opt);
   }
-  if (!files.some((f) => f.path === state.modSaveSelectedFile)) {
-    state.modSaveSelectedFile = files[0]?.path || '';
+  if (!files.some((f) => f.fullPath === state.modSaveSelectedFile)) {
+    state.modSaveSelectedFile = files[0]?.fullPath || '';
   }
   els.modSaveFileSelect.value = state.modSaveSelectedFile;
 
@@ -3003,28 +3003,32 @@ function stopAiTranslationPoller() {
 function syncAiTranslationRuntime() {
   const rt = state.activeRuntime;
   const enabled = Boolean(state.aiSettings?.enabled && rt);
-  rt?.setAiTranslateEnabled?.(enabled);
+  rt?.setAiTranslateEnabled?.(enabled && state.aiSettings.mode !== 'subtitle', enabled);
   stopAiTranslationPoller();
   if (!enabled) return;
 
-  state.aiPollTimer = setInterval(() => {
+  let latestSubtitle = 0;
+  const timer = setInterval(() => {
     const activeRt = state.activeRuntime;
     if (!activeRt || !state.aiSettings?.enabled) {
       stopAiTranslationPoller();
       return;
     }
     for (let i = 0; i < 4; i++) {
-      const src = activeRt.pollCapturedText?.();
-      if (!src) break;
+      const record = activeRt.pollCapturedText?.();
+      if (!record) break;
+      const src = record.text;
+      const subtitle = record.kind === 'P' ? 0 : ++latestSubtitle;
       const snapshotSettings = { ...state.aiSettings };
       state.aiTranslator
         .translate(src, snapshotSettings)
         .then((translated) => {
-          if (!translated || state.activeRuntime !== activeRt || !state.aiSettings?.enabled) return;
+          if (!translated || state.aiPollTimer !== timer || state.activeRuntime !== activeRt || !state.aiSettings?.enabled) return;
           if (snapshotSettings.mode === 'inject' || snapshotSettings.mode === 'both') {
             activeRt.submitAiTranslation?.(src, translated);
           }
-          if ((snapshotSettings.mode === 'subtitle' || snapshotSettings.mode === 'both') && els.aiSubtitleBar) {
+          if (subtitle && subtitle === latestSubtitle && els.aiSubtitleBar &&
+              (snapshotSettings.mode === 'subtitle' || snapshotSettings.mode === 'both')) {
             els.aiSubtitleBar.textContent = translated;
             els.aiSubtitleBar.hidden = false;
           }
@@ -3032,6 +3036,7 @@ function syncAiTranslationRuntime() {
         .catch(() => {});
     }
   }, 220);
+  state.aiPollTimer = timer;
 }
 
 function renderAiTab() {
