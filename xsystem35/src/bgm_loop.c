@@ -769,7 +769,7 @@ static bool patch_wav_smpl(
 	size_t valid_end = 12;
 	while (parse_limit - off >= 8) {
 		uint32_t chunk_len = read_le32(data + off + 4);
-		if (chunk_len == 0)
+		if (chunk_len == 0 && memcmp(data + off, "\0\0\0\0", 4) == 0)
 			break;
 		if (chunk_len > parse_limit - off - 8)
 			return false;
@@ -810,7 +810,7 @@ static bool patch_wav_smpl(
 		}
 
 		size_t step = 8u + (size_t)chunk_len;
-		if ((chunk_len & 1u) != 0 && size - off > step)
+		if ((chunk_len & 1u) != 0 && parse_limit - off > step)
 			step += 1;
 		off += step;
 		valid_end = off;
@@ -821,7 +821,9 @@ static bool patch_wav_smpl(
 		size_t scan = 12;
 		while (valid_end - scan >= 8) {
 			uint32_t chunk_len = read_le32(data + scan + 4);
-			if (chunk_len == 0 || chunk_len > valid_end - scan - 8)
+			if (chunk_len == 0 && memcmp(data + scan, "\0\0\0\0", 4) == 0)
+				break;
+			if (chunk_len > valid_end - scan - 8)
 				break;
 			if (memcmp(data + scan, "data", 4) == 0) {
 				total_frames = (int64_t)(chunk_len / bytes_per_frame);
@@ -889,13 +891,17 @@ static bool patch_wav_smpl(
 	size_t scan = 12;
 	while (valid_end - scan >= 8) {
 		uint32_t chunk_len = read_le32(data + scan + 4);
-		if (chunk_len == 0 || chunk_len > valid_end - scan - 8)
+		if (chunk_len == 0 && memcmp(data + scan, "\0\0\0\0", 4) == 0)
+			break;
+		if (chunk_len > valid_end - scan - 8)
 			break;
 		size_t copy_len = 8u + (size_t)chunk_len;
 		bool has_pad = (chunk_len & 1u) != 0;
 		size_t step = copy_len + (has_pad && valid_end - scan > copy_len ? 1u : 0u);
 
-		if (memcmp(data + scan, "smpl", 4) != 0) {
+		// Skip existing "smpl" chunks (replaced below) and zero-length ancillary chunks
+		// (SDL_mixer treats chunk_length == 0 as end-of-chunks).
+		if (chunk_len > 0 && memcmp(data + scan, "smpl", 4) != 0) {
 			if (!buf_append(&result, data + scan, copy_len) ||
 			    (has_pad && !buf_append_u8(&result, 0))) {
 				buf_free(&result);

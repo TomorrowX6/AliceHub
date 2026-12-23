@@ -2561,6 +2561,26 @@ int main(void) {
     assert(rd32(patched.data + smpl_off + 64) == 3u);
     free(patched.data);
 
+    // 4. WAV with an empty zero-length JUNK chunk before data still gets BGI smpl injected
+    uint8_t junk_wav[44 + 8 + 400 * 4];
+    memset(junk_wav, 0, sizeof(junk_wav));
+    memcpy(junk_wav, "RIFF", 4);
+    wr32(junk_wav + 4, (uint32_t)(sizeof(junk_wav) - 8));
+    memcpy(junk_wav + 8, "WAVEfmt ", 8);
+    wr32(junk_wav + 16, 16);
+    junk_wav[20] = 1; junk_wav[22] = 2; wr32(junk_wav + 24, 44100); wr32(junk_wav + 28, 176400);
+    junk_wav[32] = 4; junk_wav[34] = 16;
+    memcpy(junk_wav + 36, "JUNK", 4);
+    wr32(junk_wav + 40, 0); // zero-length ancillary chunk!
+    memcpy(junk_wav + 44, "data", 4);
+    wr32(junk_wav + 48, 400 * 4);
+    assert(bgm_apply_loop_points(junk_wav, sizeof(junk_wav), true, 120, 360, 0, &patched));
+    assert(patched.size == 44 + 400 * 4 + 68); // empty JUNK stripped, smpl appended
+    assert(memcmp(patched.data + 44 + 400 * 4, "smpl", 4) == 0);
+    assert(rd32(patched.data + 44 + 400 * 4 + 52) == 120u);
+    assert(rd32(patched.data + 44 + 400 * 4 + 56) == 359u);
+    free(patched.data);
+
     return 0;
 }
 """
