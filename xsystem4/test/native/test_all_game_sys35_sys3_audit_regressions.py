@@ -2547,8 +2547,18 @@ int main(void) {
     wr32(wav + smpl_off + 52, 100);
     wr32(wav + smpl_off + 56, 400); // off-by-one == total_frames!
     assert(bgm_apply_loop_points(wav, sizeof(wav), false, 0, 0, 0, &patched));
+    assert(!patched.loop_embedded);
     assert(rd32(patched.data + smpl_off + 52) == 100u);
     assert(rd32(patched.data + smpl_off + 56) == 399u);
+    assert(rd32(patched.data + smpl_off + 64) == 0u);
+    free(patched.data);
+
+    // Finite caller loop_count=3 must be preserved when repairing out-of-bounds smpl end
+    assert(bgm_apply_loop_points(wav, sizeof(wav), false, 0, 0, 3, &patched));
+    assert(patched.loop_embedded);
+    assert(rd32(patched.data + smpl_off + 52) == 100u);
+    assert(rd32(patched.data + smpl_off + 56) == 399u);
+    assert(rd32(patched.data + smpl_off + 64) == 3u);
     free(patched.data);
 
     return 0;

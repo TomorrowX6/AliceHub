@@ -99,9 +99,9 @@ static mixer_music *bgm_load(int no, int loop_count, bool *loop_embedded) {
 		patched_data = patched.data;
 		load_data = patched.data;
 		load_size = patched.size;
-		if (loop_embedded)
-			*loop_embedded = patched.loop_embedded;
 	}
+	if (loop_embedded)
+		*loop_embedded = patched.loop_embedded;
 
 	music = mixer_music_load(load_data, load_size);
 	if (music == NULL && patched_data != NULL) {

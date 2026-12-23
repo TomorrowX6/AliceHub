@@ -861,6 +861,7 @@ static bool patch_wav_smpl(
 			} else if (has_smpl && smpl_has_forward && smpl_loop_count_field == 1 &&
 			           smpl_start == target_start && smpl_end == target_end_inclusive &&
 			           smpl_play_count == target_play_count) {
+				out->loop_embedded = (target_play_count > 0);
 				should_patch = false;
 			} else {
 				should_patch = true;
@@ -869,10 +870,10 @@ static bool patch_wav_smpl(
 	} else if (has_smpl && smpl_has_forward &&
 	           (int64_t)smpl_end >= total_frames &&
 	           (int64_t)smpl_start < total_frames - 1) {
-		// Repair out-of-bounds smpl end that makes SDL2_mixer miss the loop point.
+		// Repair out-of-bounds smpl end that makes SDL2_mixer miss the loop point,
+		// while preserving the caller-requested repeat count.
 		target_start = smpl_start;
 		target_end_inclusive = (uint32_t)(total_frames - 1);
-		target_play_count = smpl_play_count;
 		should_patch = true;
 	}
 
