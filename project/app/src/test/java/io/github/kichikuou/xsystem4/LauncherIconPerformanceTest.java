@@ -32,7 +32,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+
+import kotlin.Unit;
+import kotlinx.coroutines.Job;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -203,6 +207,80 @@ public class LauncherIconPerformanceTest {
 
             scrollListener.onScrollStateChanged(list, AbsListView.OnScrollListener.SCROLL_STATE_IDLE);
             assertFalse(deferField.getBoolean(adapter));
+        }
+    }
+
+    private static void awaitPrefetch(GameSelectAdapter adapter) throws Exception {
+        Field field = GameSelectAdapter.class.getDeclaredField("prefetchJob");
+        field.setAccessible(true);
+        Job job = (Job) field.get(adapter);
+        assertNotNull(job);
+        CountDownLatch done = new CountDownLatch(1);
+        job.invokeOnCompletion(error -> {
+            done.countDown();
+            return Unit.INSTANCE;
+        });
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertFalse(job.isCancelled());
+    }
+
+    @Test
+    public void flingWarmsOnlyNearbyBuiltInRowsAndReversesDirection() throws Exception {
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            ListView list = controller.get().findViewById(R.id.list);
+            GameSelectAdapter adapter = (GameSelectAdapter) list.getAdapter();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            UiKit.INSTANCE.clearIconCaches();
+            adapter.onScrollStateChanged(AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+            list.setSelectionFromTop(40, 0);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            awaitPrefetch(adapter);
+
+            int next = list.getLastVisiblePosition() + 1;
+            assertNotNull(((ImageView) adapter.getView(next, null, list).findViewById(R.id.icon)).getDrawable());
+            assertNull(((ImageView) adapter.getView(next + 6, null, list).findViewById(R.id.icon)).getDrawable());
+            assertNull(((ImageView) list.getChildAt(0).findViewById(R.id.icon)).getDrawable());
+
+            list.setSelectionFromTop(30, 0);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            awaitPrefetch(adapter);
+            assertNotNull(((ImageView) adapter.getView(29, null, list).findViewById(R.id.icon)).getDrawable());
+            assertNull(((ImageView) adapter.getView(23, null, list).findViewById(R.id.icon)).getDrawable());
+        } finally {
+            UiKit.INSTANCE.clearIconCaches();
+        }
+    }
+
+    @Test
+    public void slowDragWithinOneRowDoesNotTriggerHeldFingerFill() {
+        try (ActivityController<LauncherActivity> controller =
+                     Robolectric.buildActivity(LauncherActivity.class).setup()) {
+            ListView list = controller.get().findViewById(R.id.list);
+            GameSelectAdapter adapter = (GameSelectAdapter) list.getAdapter();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            UiKit.INSTANCE.clearIconCaches();
+            adapter.onScrollStateChanged(AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
+            list.setSelectionFromTop(40, 0);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            View row = list.getChildAt(0);
+            ImageView icon = row.findViewById(R.id.icon);
+            GameDescriptor desc = ((GameSelectEntry) adapter.getItem(40)).getDescriptor();
+            assertNull(icon.getDrawable());
+            Bitmap bitmap = Bitmap.createBitmap(icon.getWidth(), icon.getWidth(), Bitmap.Config.RGB_565);
+            UiKit.INSTANCE.putBuiltInIconForTest$app_debug(desc.getIconRes(), icon.getWidth(), bitmap);
+
+            // No new rows enter, but the content is still moving when the original timeout fires.
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(70, TimeUnit.MILLISECONDS);
+            int before = row.getTop();
+            list.scrollListBy(3);
+            assertEquals(before - 3, row.getTop());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.MILLISECONDS);
+            assertNull("Motion inside a row must postpone icon delivery", icon.getDrawable());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.MILLISECONDS);
+            assertSame(bitmap, ((BitmapDrawable) icon.getDrawable()).getBitmap());
+        } finally {
+            UiKit.INSTANCE.clearIconCaches();
         }
     }
 
