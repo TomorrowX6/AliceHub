@@ -138,7 +138,10 @@ internal object SharedStorageMigration {
                                 .setTitle(R.string.manual_storage_title)
                                 .setMessage(message)
                                 .setPositiveButton(R.string.ok, null)
-                                .show().also { HighRefreshRate.apply(it) }
+                                .show().also {
+                                    (host as? ThemedActivity)?.trackHostedDialog(it)
+                                    HighRefreshRate.apply(it)
+                                }
                         } else if (complete) Toast.makeText(host, R.string.public_storage_migration_done, Toast.LENGTH_LONG).show()
                         else showFailureNotice(host)
                     }

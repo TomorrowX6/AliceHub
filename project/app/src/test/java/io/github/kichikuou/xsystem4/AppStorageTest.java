@@ -147,6 +147,28 @@ public class AppStorageTest {
     }
 
     @Test
+    public void manualMigrationKeepsAnOriginalEditedAfterPublication() throws IOException {
+        Context context = manualContext();
+        AppStorage storage = AppStorage.INSTANCE;
+        File original = new File(context.getFilesDir(), "saves/Example/slot.asd");
+        File copy = new File(storage.sharedStorageDirectory(context), "saves/Example/slot.asd");
+        write(original, "old");
+        AppStorage.ManualResult result = storage.migrateManually(context, true, progress -> {
+            if (progress.getPercent() == 90 && copy.exists()) {
+                try {
+                    write(original, "new");
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            }
+            return Unit.INSTANCE;
+        });
+        assertEquals(R.string.manual_storage_retained, result.getMessage());
+        assertEquals("new", read(original));
+        assertEquals("old", read(copy));
+    }
+
+    @Test
     public void manualMoveRejectsLinksAndDeniedStorageBeforeDeletingSources() throws IOException {
         Context context = manualContext();
         AppStorage storage = AppStorage.INSTANCE;
@@ -320,6 +342,8 @@ public class AppStorageTest {
         assertTrue(legacySave.mkdirs());
         File sharedSave = new File(volume, "AliceHub/saves/Game");
         write(new File(sharedSave, "slot.asd"), "shared");
+        File manualPartial = new File(context.getFilesDir(), "saves/.alicehub-migration-abandoned/data/slot.asd");
+        write(manualPartial, "unfinished");
         File staging = new File(volume, "AliceHub/games/.alicehub-migration-abandoned");
         write(new File(staging, "data/partial.ain"), "partial");
         context.getSharedPreferences("public_storage_paths", Context.MODE_PRIVATE).edit()
@@ -330,6 +354,9 @@ public class AppStorageTest {
         assertEquals(sharedSave, storage.saveDir(context, "Game"));
         assertTrue(storage.preparePublicStorage(context));
         assertFalse(staging.exists());
+        assertEquals("unfinished", read(manualPartial));
+        assertFalse(new File(volume, "AliceHub/saves/.alicehub-migration-abandoned").exists());
+        assertFalse(storage.needsPublicStoragePreparation(context, false));
         assertEquals("keep", read(unrelated));
         assertFalse(legacySave.exists());
         assertEquals("shared", read(new File(storage.saveDir(context, "Game"), "slot.asd")));

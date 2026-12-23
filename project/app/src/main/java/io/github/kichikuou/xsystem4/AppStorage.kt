@@ -891,7 +891,10 @@ object AppStorage {
     }
 
     private fun migrationEntries(root: File): List<File>? =
-        if (!exists(root)) emptyList() else root.listFiles()?.filterNot { it.name.startsWith(".migrated-") }
+        if (!exists(root)) emptyList() else root.listFiles()?.filterNot {
+            // An interrupted public-to-private transfer can leave a partial copy here.
+            it.name.startsWith(".migrated-") || it.name.startsWith(MIGRATION_STAGING_PREFIX)
+        }
 
     private fun isEmptyDirectory(file: File): Boolean =
         Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS) && file.list()?.isEmpty() == true
