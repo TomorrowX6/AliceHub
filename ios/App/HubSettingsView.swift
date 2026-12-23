@@ -1031,6 +1031,8 @@ private struct SaveArchiveExporter: UIViewControllerRepresentable {
 }
 
 struct ImportGameView: View {
+    var library: GameLibrary? = nil
+    var download: OnlineGameDownloadModel? = nil
     let folder: () -> Void
     let archive: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -1046,6 +1048,14 @@ struct ImportGameView: View {
                         Divider()
                         Button(action: archive) {
                             HubActionLabel(title: "压缩包 / 光盘", symbol: "archivebox")
+                        }
+                        if let library, let download {
+                            Divider()
+                            NavigationLink {
+                                EbookServerGamesView(library: library, download: download)
+                            } label: {
+                                HubActionLabel(title: "ebook server", symbol: "server.rack")
+                            }
                         }
                     }.buttonStyle(.plain).modifier(HubCard())
                 }.padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)

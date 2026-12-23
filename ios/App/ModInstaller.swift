@@ -1354,6 +1354,7 @@ private final class ModDownloadTransfer: NSObject, URLSessionDataDelegate {
         guard let url = URL(string: release.downloadUrl), ["http", "https"].contains(url.scheme) else { throw ModError.message(hubText("无效下载地址")) }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue("AliceHub", forHTTPHeaderField: "User-Agent")
+        EbookServer.applyCredentials(to: &request)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         received = ModFiles.fileSize(part)
         if received > 0 {
@@ -1632,6 +1633,7 @@ private final class ModSegmentTransfer: NSObject, URLSessionDataDelegate {
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue("AliceHub", forHTTPHeaderField: "User-Agent")
+        EbookServer.applyCredentials(to: &request)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(rangeHeader, forHTTPHeaderField: "Range")
         if let ifRange { request.setValue(ifRange, forHTTPHeaderField: "If-Range") }
@@ -1841,6 +1843,7 @@ private final class ModProbeSegmentTransfer: NSObject, URLSessionDataDelegate {
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue("AliceHub", forHTTPHeaderField: "User-Agent")
+        EbookServer.applyCredentials(to: &request)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(rangeHeader, forHTTPHeaderField: "Range")
         if let ifRange { request.setValue(ifRange, forHTTPHeaderField: "If-Range") }

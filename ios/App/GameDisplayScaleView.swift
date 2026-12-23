@@ -198,7 +198,7 @@ struct GameUpscalingSettingsView: View {
     private var applyNoticeKey: String {
         switch game.engine {
         case .system4: return "System 4 游戏运行中修改超分配置将实时生效，无需重启。"
-        case .system3, .legacySystem3: return "修改后的超分配置将在下次启动游戏时生效。"
+        case .system3, .legacySystem3, .web, .exhibit: return "修改后的超分配置将在下次启动游戏时生效。"
         }
     }
 
@@ -206,7 +206,7 @@ struct GameUpscalingSettingsView: View {
         switch game.engine {
         case .system4: return "System 4 · OpenGL ES / Metal 实时着色器管线"
         case .system3: return "System 3.5–3.9 · SDL2 2× 高清重采样滤镜"
-        case .legacySystem3: return "System 1–3 · SDL2 2× 高清重采样滤镜"
+        case .legacySystem3, .web, .exhibit: return "System 1–3 · SDL2 2× 高清重采样滤镜"
         }
     }
 

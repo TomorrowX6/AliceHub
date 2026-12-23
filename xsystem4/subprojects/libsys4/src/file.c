@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include "system4.h"
 #include "system4/file.h"
+#include "system4/stream.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
 
@@ -316,6 +317,10 @@ int rmdir_utf8(const char *path)
 
 FILE *file_open_utf8(const char *path, const char *mode)
 {
+	bool is_stream = false;
+	FILE *streamed = sys4_stream_open(path, mode, &is_stream);
+	if (is_stream)
+		return streamed;
 	FILE *f = fopen(path, mode);
 	if (f && mode_mutates_fs(mode))
 		file_note_fs_mutation();

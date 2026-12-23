@@ -10,7 +10,7 @@ enum TouchGuideEngine: String, CaseIterable, Identifiable {
     static func from(_ engine: GameEngine) -> TouchGuideEngine {
         switch engine {
         case .system3: return .system35
-        case .system4: return .system4
+        case .system4, .web, .exhibit: return .system4  // web と exhibit ではこの画面を出さない
         case .legacySystem3: return .legacySystem3
         }
     }

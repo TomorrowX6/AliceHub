@@ -131,7 +131,7 @@ struct LauncherView: View {
         }
         .modifier(HubAppearanceModifier())
         .sheet(isPresented: $importPresented) {
-            ImportGameView {
+            ImportGameView(library: library, download: onlineDownload) {
                 importPresented = false
                 DispatchQueue.main.async { folderPresented = true }
             } archive: {
@@ -171,7 +171,7 @@ struct LauncherView: View {
             guard phase == .active else { return }
             let isInitialActivation = !didActivateOnce
             didActivateOnce = true
-            if OnlineInstall.enabled { onlineDownload.resumePaused(library: library) }
+            onlineDownload.resumePaused(library: library)
             library.refreshAsync(coalesceIfRunning: isInitialActivation) {
 #if DEBUG
                 let arguments = ProcessInfo.processInfo.arguments
@@ -355,7 +355,11 @@ struct LauncherView: View {
                         installed: entry.primary != nil,
                         download: onlineDownload
                     )
-                    HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
+                    if entry.engine.opensInHub {
+                        HubBadge(title: entry.engine.rawValue)
+                    } else {
+                        HubBadge(title: OnlineGame.chineseBadgeKey(hasChinese: hasChinese), tone: hasChinese ? .primary : .warning)
+                    }
                 }
             }
             Spacer(minLength: 0)

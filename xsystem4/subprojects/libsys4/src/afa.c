@@ -33,6 +33,7 @@
 #include "system4/afa.h"
 #include "system4/utfsjis.h"
 #include "system4/archive.h"
+#include "system4/stream.h"
 #include "system4/buffer.h"
 #include "system4/file.h"
 #include "system4/hashtable.h"
@@ -46,6 +47,7 @@ typedef struct string *(*string_conv_fun)(const char*,size_t);
 struct afa_descriptor {
 	struct archive_data data;
 	uint32_t off;
+	uint32_t index;
 };
 
 static bool afa_exists(struct archive *ar, int no);
@@ -218,6 +220,9 @@ static bool afa_load_file(struct archive_data *data)
 		return true;
 	}
 
+	/* Streamed archives: queue what the script needs next. */
+	sys4_stream_plan_entry_loaded(ar, ((struct afa_descriptor *)data)->index);
+
 	if (sz == 0) {
 		data->data = xcalloc(1, 1);
 		return true;
@@ -242,8 +247,21 @@ static bool afa_load_file(struct archive_data *data)
 	}
 	int fd = fileno(ar->f);
 	if (fd < 0) {
-		WARNING("Failed to read '%s': %s", ar->filename ? ar->filename : "<afa>", strerror(errno));
-		return false;
+		/* Streamed archive (system4/stream.h): no descriptor, read through
+		 * the FILE under its lock so concurrent loaders don't race on the
+		 * file position. */
+		data->data = xmalloc(sz);
+		flockfile(ar->f);
+		bool ok = fseeko(ar->f, (off_t)(start + off), SEEK_SET) == 0
+			&& fread(data->data, sz, 1, ar->f) == 1;
+		funlockfile(ar->f);
+		if (!ok) {
+			WARNING("Failed to read '%s': %s", ar->filename ? ar->filename : "<afa>", strerror(errno));
+			free(data->data);
+			data->data = NULL;
+			return false;
+		}
+		return true;
 	}
 	data->data = xmalloc(sz);
 	size_t done = 0;
@@ -295,6 +313,7 @@ struct archive_data *afa_entry_to_descriptor(struct afa_archive *ar, struct afa_
 	desc->data.no = e->no;
 	desc->data.archive = &ar->ar;
 	desc->off = e->off;
+	desc->index = (uint32_t)(e - ar->files);
 	return &desc->data;
 }
 
@@ -303,6 +322,7 @@ static struct archive_data *afa_copy_descriptor(struct archive_data *data)
 	struct afa_descriptor *copy = xmalloc(sizeof(*copy));
 	_archive_copy_descriptor_ip(&copy->data, data);
 	copy->off = ((struct afa_descriptor *)data)->off;
+	copy->index = ((struct afa_descriptor *)data)->index;
 	return &copy->data;
 }
 
@@ -674,7 +694,7 @@ struct afa_archive *afa_open_conv(const char *file, int flags, int *error,
 		fp = NULL;
 	}
 #endif
-	if (flags & ARCHIVE_MMAP) {
+	if ((flags & ARCHIVE_MMAP) && !sys4_stream_is_remote(file)) {
 		if (fclose(fp)) {
 			WARNING("fclose failed: %s", strerror(errno));
 			*error = ARCHIVE_FILE_ERROR;

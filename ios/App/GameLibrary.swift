@@ -7,6 +7,13 @@ enum GameEngine: String {
     case legacySystem3 = "System 3"
     case system3 = "System 3.x"
     case system4 = "System 4"
+    /// WebView で動かすゲーム (WebGame.swift)
+    case web = "Web"
+    /// ExHIBIT のゲーム。進行は C (exhibit/)、画面と音は Swift (ExhibitPlayer.swift)
+    case exhibit = "ExHIBIT"
+
+    /// SDL のエンジンを起動せず、AliceHub の画面の上に開くゲーム。
+    var opensInHub: Bool { self == .web || self == .exhibit }
 }
 
 typealias GameLaunchInfo = (engine: GameEngine, target: URL, system39: Bool)
@@ -477,6 +484,12 @@ final class GameLibrary: ObservableObject {
     }
 
     private static func launchInfoFromRegularFiles(_ url: URL, regularFiles: [URL]) throws -> GameLaunchInfo {
+        if regularFiles.contains(where: { $0.lastPathComponent == WebGameMarker.fileName }), let marker = WebGameMarker.read(in: url) {
+            return (.web, url.appendingPathComponent(marker.entry), false)
+        }
+        if regularFiles.contains(where: { $0.lastPathComponent == ExhibitGameMarker.fileName }), ExhibitGameMarker.read(in: url) != nil {
+            return (.exhibit, url.appendingPathComponent(ExhibitGameMarker.fileName), false)
+        }
         if regularFiles.contains(where: { system4BootIniNames.contains($0.lastPathComponent.lowercased()) }) {
             return (.system4, url, false)
         }
@@ -770,6 +783,8 @@ final class GameLibrary: ObservableObject {
         else if mugenHouyou { displayName = "梦幻泡影" }
         else if otomeSenki { displayName = "乙女战记" }
         else if hiyoko2 { displayName = "高速小鸡2" }
+        else if engine == .web, let title = WebGameMarker.read(in: url)?.title, !title.isEmpty { displayName = title }
+        else if engine == .exhibit, let title = ExhibitGameMarker.read(in: url)?.title, !title.isEmpty { displayName = title }
         else { displayName = url.lastPathComponent }
 
         let erumeiWakare: Bool
@@ -885,6 +900,8 @@ final class GameLibrary: ObservableObject {
         let artworkKey: String?
         if let detectedArtworkID {
             artworkKey = detectedArtworkID
+        } else if engine.opensInHub {
+            artworkKey = nil
         } else {
             let names = contents.map { $0.lastPathComponent } + [url.lastPathComponent] + (sys4GameName.map { [$0] } ?? [])
             let normalized = names.joined(separator: " ").lowercased()
@@ -1385,6 +1402,8 @@ final class GameLibrary: ObservableObject {
             }
             args.append(info.target.path)
             return args
+        case .web, .exhibit:
+            return []  // エンジンのプログラムは使わない
         }
     }
 
@@ -1925,6 +1944,12 @@ final class GameLibrary: ObservableObject {
         return saveDirectoryName(for: game.url, target: target)
     }
 
+    /// ライブラリにまだ載っていないゲーム (インストール直後など) のセーブのフォルダ名。
+    func saveDirectoryName(forGameAt url: URL) -> String {
+        let target = (try? Self.launchInfo(url, bootEntry: ""))?.target ?? url
+        return saveDirectoryName(for: url, target: target)
+    }
+
     func saveDirectoryName(for game: Game) -> String {
         saveDirectoryName(for: game, bootEntry: bootEntry(for: game))
     }
@@ -2061,6 +2086,10 @@ final class GameLibrary: ObservableObject {
                 try files.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             let log = logs.appendingPathComponent("engine.log")
+            if info.engine.opensInHub {
+                launchInHub(game, engine: info.engine, saveName: saveName, saves: saves, log: log)
+                return
+            }
             let descriptor = open(log.path, O_WRONLY | O_CREAT | O_TRUNC, mode_t(0o644))
             guard descriptor >= 0 else { throw LibraryError.logFile }
             let workingDirectory = info.engine == .system4 ? resources.path : game.url.path
@@ -2212,12 +2241,36 @@ final class GameLibrary: ObservableObject {
                                 unsetenv("ALICEHUB_GAME_SPEED")
                             }
                             _ = xsystem4_main(Int32(arguments.count), buffer.baseAddress)
+                        case .web, .exhibit:
+                            break  // launchInHub が先に処理している
                         }
                     }
                     for argument in argv { free(argument) }
                 }
             }
         } catch { self.error = error.localizedDescription }
+    }
+
+    // 画面の上に開くゲームはメインスレッドを止めずに動くので、閉じたと知らされるまで launching のままにする
+    private func launchInHub(_ game: Game, engine: GameEngine, saveName: String, saves: URL, log: URL) {
+        launching = true
+        SaveSyncSession.begin(game: saveName) { [weak self] in
+            MainActor.assumeIsolated {
+                let finish = { [weak self] in
+                    SaveSyncSession.end()
+                    self?.launching = false
+                }
+#if os(iOS)
+                if engine == .exhibit, let marker = ExhibitGameMarker.read(in: game.url),
+                   ExhibitPlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
+                if engine == .web, let marker = WebGameMarker.read(in: game.url),
+                   marker.flash != nil ? FlashPlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish)
+                       : WebGamePlayer.present(root: game.url, marker: marker, saves: saves, log: log, onClose: finish) { return }
+#endif
+                self?.error = LibraryError.resourcePath.localizedDescription
+                finish()
+            }
+        }
     }
 #endif
 }

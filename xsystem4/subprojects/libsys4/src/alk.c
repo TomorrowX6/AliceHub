@@ -28,6 +28,7 @@
 #include "little_endian.h"
 #include "system4.h"
 #include "system4/archive.h"
+#include "system4/stream.h"
 #include "system4/alk.h"
 #include "system4/file.h"
 
@@ -248,7 +249,7 @@ struct alk_archive *alk_open(const char *file, int flags, int *error)
 		fclose(fp);
 		goto exit_err;
 	}
-	if (flags & ARCHIVE_MMAP) {
+	if ((flags & ARCHIVE_MMAP) && !sys4_stream_is_remote(file)) {
 		if (ar->file_size > (uint64_t)SIZE_MAX) {
 			fclose(fp);
 			*error = ARCHIVE_FILE_ERROR;

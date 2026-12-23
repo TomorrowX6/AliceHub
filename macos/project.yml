@@ -83,6 +83,9 @@
           "path": "../ios/App/GameLibrary.swift"
         },
         {
+          "path": "../ios/App/WebGame.swift"
+        },
+        {
           "path": "../ios/App/LocalGameImport.swift"
         },
         {

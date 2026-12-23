@@ -32,3 +32,8 @@ void alicehub_s3_set_ai_enabled(bool enabled, bool prefetch);
 void alicehub_s3_set_text_capture_enabled(bool enabled);
 char *alicehub_s3_poll_captured_text(int64_t after_seq);
 #include "modifier_api.h"
+#include "../../xsystem4/subprojects/libsys4/include/system4/stream.h"
+#include "../../exhibit/exh_image.h"
+#include "../../exhibit/exh_ogg.h"
+#include "../../exhibit/exh_vm.h"
+#include "../../flash/flash.h"

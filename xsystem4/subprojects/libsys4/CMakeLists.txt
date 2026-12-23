@@ -124,6 +124,8 @@ target_sources(sys4 PRIVATE
   src/qnt.c
   src/rou.c
   src/savefile.c
+  src/stream.c
+  src/stream_plan.c
   src/string.c
   src/system.c
   src/tga.c
