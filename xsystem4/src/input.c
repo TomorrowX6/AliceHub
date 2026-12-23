@@ -693,6 +693,7 @@ static bool has_synthetic_mouse_pos = false;
 static bool touch_hover_cleared = false;
 static bool pending_touch_hover_clear = false;
 static bool touch_hover_cleared_before_gesture = false;
+static bool touch_scroll_wheel_unobserved = false;
 static int synthetic_mouse_x = 0;
 static int synthetic_mouse_y = 0;
 static bool synthetic_mouse_warped = false;
@@ -738,6 +739,7 @@ void input_notify_parts_poll(bool allow_press, bool clicking)
 {
 	in_parts_poll = false;
 	if (allow_press && clicking) {
+		touch_scroll_wheel_unobserved = false;
 		if (!synthetic_mouse_down_observed) {
 			synthetic_mouse_down_observed = true;
 			synthetic_mouse_down_observed_tick = SDL_GetTicks();
@@ -750,6 +752,7 @@ void input_notify_parts_poll(bool allow_press, bool clicking)
 		if (key_state[VK_MBUTTON])
 			mouse_down_unobserved[VK_MBUTTON] = false;
 	} else if (!clicking) {
+		touch_scroll_wheel_unobserved = false;
 		synthetic_mouse_up_observed = true;
 		if (allow_press && nr_deferred_synthetic_mouse_events > 0 &&
 		    deferred_synthetic_mouse_events[0].state == SDL_PRESSED) {
@@ -903,6 +906,7 @@ static bool is_touch_pointer_idle(void)
 	return !single_touch_down &&
 		nr_active_touch_fingers == 0 &&
 		!multi_touch_active &&
+		!touch_scroll_wheel_unobserved &&
 		nr_deferred_synthetic_mouse_events == 0 &&
 		synthetic_mouse_up_observed &&
 		!sdl_mouse_down[VK_LBUTTON] &&
@@ -1121,6 +1125,7 @@ void mouse_set_pos(int x, int y)
 	touch_hover_cleared = false;
 	pending_touch_hover_clear = false;
 	touch_hover_cleared_before_gesture = false;
+	touch_scroll_wheel_unobserved = false;
 	sync_gamepad_cursor_norm_from_window(wx, wy);
 	if (has_synthetic_mouse_pos) {
 		synthetic_mouse_x = wx;
@@ -1147,6 +1152,10 @@ void mouse_get_wheel(int *forward, int *back)
 void mouse_clear_wheel(void)
 {
 	wheel_dir = 0;
+	if (touch_scroll_wheel_unobserved) {
+		touch_scroll_wheel_unobserved = false;
+		maybe_apply_pending_touch_hover_clear();
+	}
 }
 
 bool mouse_show_cursor(bool show)
@@ -2392,6 +2401,7 @@ static void emit_emu_cmd_to_ui(int cmd)
 			touch_hover_cleared = false;
 			pending_touch_hover_clear = false;
 			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = false;
 			gamepad_cursor_active = true;
 			last_cursor_move_tick = SDL_GetTicks();
 			if (sdl.viewport.w > 0 && sdl.viewport.h > 0) {
@@ -2426,6 +2436,7 @@ static void apply_action_output(const struct input_action_spec *act, bool active
 			touch_hover_cleared = false;
 			pending_touch_hover_clear = false;
 			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = false;
 			if (sdl.viewport.w > 0 && sdl.viewport.h > 0) {
 				synthetic_mouse_x = sdl.viewport.x + (int)(gamepad_cursor_norm_x * max(1, sdl.viewport.w - 1));
 				synthetic_mouse_y = sdl.viewport.y + (int)(gamepad_cursor_norm_y * max(1, sdl.viewport.h - 1));
@@ -2875,6 +2886,7 @@ static void process_gamepad_frame(void)
 			touch_hover_cleared = false;
 			pending_touch_hover_clear = false;
 			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = false;
 			last_cursor_move_tick = now;
 			if (sdl.viewport.w > 0 && sdl.viewport.h > 0) {
 				synthetic_mouse_x = sdl.viewport.x + (int)(gamepad_cursor_norm_x * max(1, sdl.viewport.w - 1));
@@ -3064,6 +3076,7 @@ static void process_gamepad_frame(void)
 			touch_hover_cleared = false;
 			pending_touch_hover_clear = false;
 			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = false;
 #ifdef __vita__
 			gamepad_cursor_active = true;
 			gamepad_cursor_visible = true;
@@ -3204,6 +3217,7 @@ static void process_gamepad_frame(void)
 			touch_hover_cleared = false;
 			pending_touch_hover_clear = false;
 			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = false;
 			gamepad_cursor_active = true;
 			gamepad_cursor_visible = true;
 			last_cursor_move_tick = now;
@@ -3369,6 +3383,7 @@ void input_end_session(void)
 	touch_hover_cleared = false;
 	pending_touch_hover_clear = false;
 	touch_hover_cleared_before_gesture = false;
+	touch_scroll_wheel_unobserved = false;
 	synthetic_mouse_warped = false;
 	has_last_touch_down_pos = false;
 #ifdef __ANDROID__
@@ -3665,6 +3680,7 @@ static void reset_pointer_input(void)
 	has_last_touch_down_pos = false;
 	pending_touch_hover_clear = false;
 	touch_hover_cleared_before_gesture = false;
+	touch_scroll_wheel_unobserved = false;
 #ifdef __ANDROID__
 	black_edge_touch_active = false;
 	black_edge_tap_pending = false;
@@ -4130,6 +4146,7 @@ static void handle_touch_mouse_button(SDL_MouseButtonEvent *btn)
 		last_touch_down_pos.y = btn->y;
 		has_last_touch_down_pos = true;
 		pending_touch_hover_clear = false;
+		touch_scroll_wheel_unobserved = false;
 		sync_gamepad_cursor_from_window(btn->x, btn->y);
 	} else {
 #ifdef __ANDROID__
@@ -4242,6 +4259,7 @@ static void handle_touch_finger_event(const SDL_TouchFingerEvent *tfinger, bool 
 			if (nr_deferred_synthetic_mouse_events == 0)
 				touch_hover_cleared_before_gesture = touch_hover_cleared;
 			pending_touch_hover_clear = false;
+			touch_scroll_wheel_unobserved = false;
 			if (movie_has_active_playback()) {
 				movie_touch_hold_eligible = true;
 				movie_hold_token++;
@@ -4328,6 +4346,48 @@ static void handle_touch_finger_event(const SDL_TouchFingerEvent *tfinger, bool 
 		two_finger_tap_candidate = false;
 		two_finger_scrolled = false;
 		maybe_apply_pending_touch_hover_clear();
+	}
+}
+
+static void handle_touch_multigesture(const SDL_MultiGestureEvent *mgesture)
+{
+	if (mgesture->numFingers != 2)
+		return;
+	if (scroll_gesture_y < 0.0f)
+		scroll_gesture_y = mgesture->y;
+	float dy = scroll_gesture_y - mgesture->y;
+	float threshold = two_finger_scrolled ? SCROLL_GESTURE_SENSITIVITY : SCROLL_GESTURE_START_THRESHOLD;
+	if (dy * dy > threshold * threshold) {
+		wheel_dir = dy < 0 ? 1 : -1;  // Swipe up to scroll down.
+		scroll_gesture_y = mgesture->y;
+		two_finger_scrolled = true;
+		two_finger_tap_candidate = false;
+		if (!movie_has_active_playback() && !suppress_touch_until_release) {
+			int dw = 0, dh = 0;
+			if (sdl.window)
+				SDL_GL_GetDrawableSize(sdl.window, &dw, &dh);
+			if (dw <= 0) dw = sdl.viewport.x * 2 + sdl.viewport.w;
+			if (dh <= 0) dh = sdl.viewport.y * 2 + sdl.viewport.h;
+			if (dw > 0 && dh > 0) {
+				int gx = (int)(mgesture->x * (float)dw);
+				int gy = (int)(mgesture->y * (float)dh);
+				if (gx < 0) gx = 0;
+				if (gy < 0) gy = 0;
+				if (gx >= dw) gx = dw - 1;
+				if (gy >= dh) gy = dh - 1;
+				synthetic_mouse_x = gx;
+				synthetic_mouse_y = gy;
+				has_synthetic_mouse_pos = true;
+				synthetic_mouse_warped = false;
+				sync_gamepad_cursor_norm_from_window(gx, gy);
+			}
+			gamepad_cursor_active = false;
+			if (touch_hover_cleared)
+				pending_touch_hover_clear = true;
+			touch_hover_cleared = false;
+			touch_hover_cleared_before_gesture = false;
+			touch_scroll_wheel_unobserved = true;
+		}
 	}
 }
 
@@ -4432,6 +4492,7 @@ void input_drain_stale_taps_after_wait(void)
 	has_last_touch_down_pos = false;
 	pending_touch_hover_clear = false;
 	touch_hover_cleared_before_gesture = false;
+	touch_scroll_wheel_unobserved = false;
 	if (has_synthetic_mouse_pos && !gamepad_cursor_active)
 		touch_hover_cleared = true;
 #ifdef __ANDROID__
@@ -4685,6 +4746,7 @@ void handle_events(void)
 				touch_hover_cleared = false;
 				pending_touch_hover_clear = false;
 				touch_hover_cleared_before_gesture = false;
+				touch_scroll_wheel_unobserved = false;
 				synthetic_mouse_warped = false;
 				int dx = e.motion.x, dy = e.motion.y;
 #ifdef ALICEHUB_MACOS
@@ -4712,6 +4774,7 @@ void handle_events(void)
 				touch_hover_cleared = false;
 				pending_touch_hover_clear = false;
 				touch_hover_cleared_before_gesture = false;
+				touch_scroll_wheel_unobserved = false;
 				synthetic_mouse_warped = false;
 				int dx = e.button.x, dy = e.button.y;
 #ifdef ALICEHUB_MACOS
@@ -4782,18 +4845,7 @@ void handle_events(void)
 			handle_touch_finger_event(&e.tfinger, false);
 			break;
 		case SDL_MULTIGESTURE:
-			if (e.mgesture.numFingers == 2) {
-				if (scroll_gesture_y < 0.0f)
-					scroll_gesture_y = e.mgesture.y;
-				float dy = scroll_gesture_y - e.mgesture.y;
-				float threshold = two_finger_scrolled ? SCROLL_GESTURE_SENSITIVITY : SCROLL_GESTURE_START_THRESHOLD;
-				if (dy * dy > threshold * threshold) {
-					wheel_dir = dy < 0 ? 1 : -1;  // Swipe up to scroll down.
-					scroll_gesture_y = e.mgesture.y;
-					two_finger_scrolled = true;
-					two_finger_tap_candidate = false;
-				}
-			}
+			handle_touch_multigesture(&e.mgesture);
 			break;
 		case SDL_CONTROLLERDEVICEADDED:
 			open_game_controller_index(e.cdevice.which);

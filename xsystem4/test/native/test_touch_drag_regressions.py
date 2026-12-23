@@ -257,6 +257,7 @@ static bool has_synthetic_mouse_pos = false;
 static bool touch_hover_cleared = false;
 static bool pending_touch_hover_clear = false;
 static bool touch_hover_cleared_before_gesture = false;
+static bool touch_scroll_wheel_unobserved = false;
 static int synthetic_mouse_x = 0;
 static int synthetic_mouse_y = 0;
 static bool synthetic_mouse_warped = false;
@@ -403,6 +404,7 @@ static void reset_test_state(void) {{
     touch_hover_cleared = false;
     pending_touch_hover_clear = false;
     touch_hover_cleared_before_gesture = false;
+    touch_scroll_wheel_unobserved = false;
     synthetic_mouse_x = 0;
     synthetic_mouse_y = 0;
     synthetic_mouse_warped = false;
@@ -2184,6 +2186,7 @@ static bool has_synthetic_mouse_pos = false;
 static bool touch_hover_cleared = false;
 static bool pending_touch_hover_clear = false;
 static bool touch_hover_cleared_before_gesture = false;
+static bool touch_scroll_wheel_unobserved = false;
 static int synthetic_mouse_x = 0, synthetic_mouse_y = 0;
 static bool synthetic_mouse_warped = false;
 static int synthetic_mouse_warp_raw_x = 0, synthetic_mouse_warp_raw_y = 0;
@@ -2658,8 +2661,26 @@ enum { PARTS_MSG_MOUSE_ENTER, PARTS_MSG_MOUSE_ON, PARTS_MSG_MOUSE_LEAVE,
        PARTS_MSG_DRAG_BEGIN, PARTS_MSG_DRAGGING, PARTS_MSG_DRAG_END,
        PARTS_MSG_DROPPED, PARTS_MSG_DROP_LEAVE, PARTS_MSG_DROP_ENTER, PARTS_MSG_DROP_ON, MSG_COUNT };
 static int part_clicks[64];
+static int part_wheels[64];
 static int whole_clicks[VK_NR_KEYCODES];
+static int wheel_dir = 0;
+#define SCROLL_GESTURE_SENSITIVITY 0.02f
+#define SCROLL_GESTURE_START_THRESHOLD 0.045f
+typedef struct {
+    uint32_t type, timestamp;
+    SDL_TouchID touchId;
+    float dTheta, dDist, x, y;
+    uint16_t numFingers, padding;
+} SDL_MultiGestureEvent;
+static void SDL_GL_GetDrawableSize(void *w, int *pw, int *ph) {
+    (void)w;
+    *pw = sdl.viewport.x + sdl.viewport.w;
+    *ph = sdl.viewport.y + sdl.viewport.h;
+}
 static void parts_msg_push(struct parts *p, int msg, const char *fmt, ...) {
+    if (msg == PARTS_MSG_MOUSE_WHEEL && p && p->no >= 0 && p->no < 64) {
+        part_wheels[p->no]++;
+    }
     if (msg == PARTS_MSG_MOUSE_CLICK) {
         if (p) {
             if (p->no >= 0 && p->no < 64)
@@ -2694,9 +2715,9 @@ static bool parts_is_visible(struct parts *p) { return p && p->visible; }
 #define parts_set_posf(p, point) ((p)->local.pos = (point))
 #define PE_SetFocus(id) ((void)0)
 #define kiwi_play_system_sound(sound) ((void)0)
-#define mouse_get_wheel(f, b) (*(f) = *(b) = 0)
 """
         helpers += "\n".join(extract_function("src/input.c", name) for name in [
+            "mouse_get_wheel", "mouse_clear_wheel", "handle_touch_multigesture",
             "input_get_touch_press_id", "input_take_long_touch_click_cancel",
             "input_take_pointer_focus_loss", "reset_pointer_input", "reset_input_on_focus_loss",
         ])
@@ -2925,6 +2946,51 @@ static void sim_full_touch_tap(int x, int y, SDL_FingerID fid) {
     assert(whole_clicks[VK_RBUTTON] == rclicks_before + 1);
     mouse_get_pos(&mx, &my);
     assert(mx == -1 && my == -1);
+
+    // Scenario F2: Deliberate two-finger scrolling right after screen transition
+    // restores pointer hit testing at the gesture centroid so wheelable parts
+    // receive PARTS_MSG_MOUSE_WHEEL, then re-clears stale hover once lifted.
+    struct parts wheel_list = { .no=30, .controller_no=0, .x=400, .y=200, .w=400, .h=320,
+        .enable_input=true, .visible=true, .clickable=false, .wheelable=true, .linked_from=-1 };
+    scene_parts[nr_scene_parts++] = &wheel_list;
+    assert(touch_hover_cleared);
+    fake_num_touch_fingers = 1;
+    sim_finger_event(1, 40, 600.0f / 1280.0f, 360.0f / 720.0f, true);
+    sim_touch_down(600, 360);
+    fake_num_touch_fingers = 2;
+    sim_finger_event(1, 41, 620.0f / 1280.0f, 360.0f / 720.0f, true);
+    assert(touch_hover_cleared);
+    SDL_MultiGestureEvent mg0 = { .numFingers=2, .x=610.0f / 1280.0f, .y=0.50f };
+    SDL_MultiGestureEvent mg1 = { .numFingers=2, .x=610.0f / 1280.0f, .y=0.40f };
+    handle_touch_multigesture(&mg0);
+    handle_touch_multigesture(&mg1);
+    assert(!touch_hover_cleared && pending_touch_hover_clear && touch_scroll_wheel_unobserved);
+    fake_ticks += 16; PE_UpdateInputState(16);
+    assert(part_wheels[30] == 1);
+    mouse_clear_wheel();
+    // Continuous scroll while fingers stay down keeps targeting the wheelable list.
+    SDL_MultiGestureEvent mg2 = { .numFingers=2, .x=610.0f / 1280.0f, .y=0.36f };
+    handle_touch_multigesture(&mg2);
+    fake_ticks += 16; PE_UpdateInputState(16);
+    assert(part_wheels[30] == 2);
+    mouse_clear_wheel();
+    // Same-frame flick + both fingers lifting still delivers wheel before clearing hover.
+    SDL_MultiGestureEvent mg3 = { .numFingers=2, .x=610.0f / 1280.0f, .y=0.32f };
+    handle_touch_multigesture(&mg3);
+    fake_num_touch_fingers = 1;
+    sim_finger_event(1, 41, 620.0f / 1280.0f, 0.32f, false);
+    fake_num_touch_fingers = 0;
+    sim_finger_event(1, 40, 600.0f / 1280.0f, 0.32f, false);
+    // Hover must stay active until PE_UpdateInputState consumes the wheel gesture.
+    assert(!touch_hover_cleared && pending_touch_hover_clear && touch_scroll_wheel_unobserved);
+    fake_ticks += 16; PE_UpdateInputState(16);
+    assert(part_wheels[30] == 3);
+    mouse_clear_wheel();
+    assert(touch_hover_cleared && !pending_touch_hover_clear && !touch_scroll_wheel_unobserved);
+    fake_ticks += 16; PE_UpdateInputState(16);
+    mouse_get_pos(&mx, &my);
+    assert(mx == -1 && my == -1);
+    assert(!wheel_list.is_hovered && wheel_list.state == PARTS_STATE_DEFAULT);
 
     // Scenario G: Physical mouse & gamepad cursor are unaffected by screen transitions.
     has_synthetic_mouse_pos = false;
