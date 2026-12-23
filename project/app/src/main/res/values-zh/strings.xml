@@ -182,7 +182,6 @@
     <string name="dev_render_test_scene">System 4 · 五阶段基准测试</string>
     <string name="dev_render_test_duration">约 60 秒 · 各阶段预热 2 秒，采样 10 秒</string>
     <string name="dev_render_test_count">基线 %1$d 个精灵</string>
-    <string name="dev_render_test_hint">基线 → 8 倍精灵 → 全屏混合 → 纹理上传 → 基线复测\n沿用游戏渲染配置。测试期间请保持前台，避免切换刷新率。</string>
     <string name="dev_render_test_settings">目标 %1$d FPS  ·  垂直同步%2$s</string>
     <string name="dev_render_test_resolution">渲染分辨率</string>
     <string name="dev_render_test_load">场景负载</string>

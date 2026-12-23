@@ -182,7 +182,6 @@
     <string name="dev_render_test_scene">System 4 · 5 段階の計測</string>
     <string name="dev_render_test_duration">約 60 秒 · 各段階で準備 2 秒、計測 10 秒</string>
     <string name="dev_render_test_count">基準 %1$d 個</string>
-    <string name="dev_render_test_hint">基準 → 8 倍のスプライト → 全画面合成 → 転送 → 再測定\nゲームの描画設定を使用します。アプリを前面に保ち、リフレッシュレートを固定してください。</string>
     <string name="dev_render_test_settings">目標 %1$d FPS  ·  垂直同期 %2$s</string>
     <string name="dev_render_test_resolution">描画解像度</string>
     <string name="dev_render_test_load">描画負荷</string>

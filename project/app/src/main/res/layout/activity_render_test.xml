@@ -378,14 +378,5 @@
             android:minHeight="56dp"
             android:text="@string/dev_render_test_start"
             android:textSize="16sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:text="@string/dev_render_test_hint"
-            android:textAppearance="@style/TextAppearance.Launcher.Caption" />
     </LinearLayout>
 </ScrollView>

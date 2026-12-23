@@ -184,7 +184,6 @@
     <string name="dev_render_test_scene">System 4 · Five workloads</string>
     <string name="dev_render_test_duration">About 60 s · 2 s warm-up and 10 s per phase</string>
     <string name="dev_render_test_count">%1$d base sprites</string>
-    <string name="dev_render_test_hint">Baseline → 8× sprites → blending → uploads → repeat\nUses game render settings. Stay in the app and keep the refresh rate fixed.</string>
     <string name="dev_render_test_settings">Target %1$d FPS  ·  VSync %2$s</string>
     <string name="dev_render_test_resolution">Render resolution</string>
     <string name="dev_render_test_load">Scene load</string>
