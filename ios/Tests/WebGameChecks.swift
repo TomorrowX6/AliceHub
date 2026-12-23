@@ -77,7 +77,8 @@ struct WebGameChecks {
         expect(flash("") != nil && flash("")?.flash == nil)
         expect(flash(#","flash":{"swf":"boot.swf"}"#)?.flash?.hold == [])
         expect(flash(#","flash":{"swf":"boot.swf","hold":[5]}"#)?.flash?.hold == [5])
-        for bad in [#"{}"#, #"{"swf":"../boot.swf"}"#, #"{"swf":"boot.exe"}"#, #"{"swf":"boot.swf","hold":[0]}"#, #"{"swf":"boot.swf","hold":[70000]}"#] {
+        expect(flash(#","flash":{"swf":"boot.swf","gallery":"gallery/events.json"}"#)?.flash?.gallery == "gallery/events.json")
+        for bad in [#"{}"#, #"{"swf":"../boot.swf"}"#, #"{"swf":"boot.exe"}"#, #"{"swf":"boot.swf","hold":[0]}"#, #"{"swf":"boot.swf","hold":[70000]}"#, #"{"swf":"boot.swf","gallery":"../events.json"}"#] {
             expect(flash(#","flash":\#(bad)"#) == nil)
         }
 

@@ -22,15 +22,21 @@ struct WebGameMarker: Decodable {
         let swf: String
         /// 最初の SWF のルートがこのコマにいる間は、押しても何も起きないようにする
         let hold: [Int]
+        /// 初期状態で見られるイベントギャラリーの一覧
+        let gallery: String?
 
-        private enum CodingKeys: String, CodingKey { case swf, hold }
+        private enum CodingKeys: String, CodingKey { case swf, hold, gallery }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             swf = try values.decode(String.self, forKey: .swf)
             hold = try values.decodeIfPresent([Int].self, forKey: .hold) ?? []
+            gallery = try values.decodeIfPresent(String.self, forKey: .gallery)
             guard WebGamePath.isSafe(swf), swf.lowercased().hasSuffix(".swf"), hold.count <= 8, hold.allSatisfy({ (1...65535).contains($0) }) else {
                 throw DecodingError.dataCorruptedError(forKey: .swf, in: values, debugDescription: "bad flash settings")
+            }
+            if let gallery, !WebGamePath.isSafe(gallery) || !gallery.lowercased().hasSuffix(".json") {
+                throw DecodingError.dataCorruptedError(forKey: .gallery, in: values, debugDescription: "bad gallery path")
             }
         }
     }
