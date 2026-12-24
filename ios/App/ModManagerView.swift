@@ -16,10 +16,6 @@ struct ModManagerView: View {
     @State private var importing: ModImport?
     @State private var cleanLocal = false
     @State private var localMode = false
-    @State private var editingUid = false
-    @State private var uidInput = ""
-    @State private var confirmGenerateUid = false
-    @State private var confirmClearUid = false
     @Environment(\.dismiss) private var dismiss
     @HubLocalizedText private var localized
 
@@ -107,25 +103,6 @@ struct ModManagerView: View {
                 onlineReleasesSection
             }
         }
-        .alert("随机生成新 UID", isPresented: $confirmGenerateUid) {
-            Button("取消", role: .cancel) {}
-            Button("确定", role: .destructive) { model.generateUid() }
-        } message: {
-            Text(localized("确定用新的随机 12 位 UID 覆盖当前 UID（%@）吗？本地绑定缓存也会一并清除。", model.uidState.uid ?? ""))
-        }
-        .alert("清除 UID", isPresented: $confirmClearUid) {
-            Button("取消", role: .cancel) {}
-            Button("确定", role: .destructive) { model.clearUid() }
-        } message: {
-            Text("确定删除当前目录下的 AsraTest.ini 与 AsraBound.ini 吗？下次启动 MOD 将自动生成新 UID。")
-        }
-        .sheet(isPresented: $editingUid) {
-            Rance10UidEditSheet(uidInput: $uidInput) { raw in
-                if model.saveUid(raw) {
-                    editingUid = false
-                }
-            }
-        }
     }
 
     @ViewBuilder
@@ -189,17 +166,113 @@ struct ModManagerView: View {
 
     @ViewBuilder
     private var rance10UidSection: some View {
-        Section("MOD UID 管理") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(uidValueText)
-                    .font(.system(.subheadline, design: .monospaced))
-                    .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .primary)
-                    .textSelection(.enabled)
-                Text(uidBindStatusText)
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
+        Section {
+            NavigationLink {
+                Rance10UidManagerView(model: model)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HubActionLabel(title: "MOD UID 管理", symbol: "key")
+                    Text(uidSummaryText)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .secondary)
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 2)
+        }.listRowBackground(HubTheme.surface)
+    }
+
+    private var uidSummaryText: String {
+        if model.uidState.isLaunchConfigConflict {
+            return localized("UID：AsraTest.ini 为启动配置（CodeName=），已保护禁止写入")
+        }
+        if let uid = model.uidState.uid {
+            return localized("UID：%@", uid)
+        }
+        if model.uidState.isMalformedUidFile {
+            return localized("UID：AsraTest.ini 内容格式异常")
+        }
+        return localized("UID：未生成（首次启动日不落 MOD 时自动创建）")
+    }
+
+    private func directorySwitchLabel(for game: Game) -> String {
+        let label = game.name.isEmpty ? game.displayName : game.name
+        guard let info = InstalledModInfo.readOrInfer(game.url) else {
+            return label + " · " + localized("原版")
+        }
+        if !model.descriptor.isCnPatch, !info.group.isEmpty, info.group.caseInsensitiveCompare(info.version) != .orderedSame {
+            return label + " · " + info.group + " · " + info.version
+        }
+        return label + " · " + info.version
+    }
+
+    private func isBase(_ entry: ModReleaseEntry, _ index: Int) -> Bool {
+        guard model.hasMod, model.installedIndex != index, !entry.isPatch, let info = model.installed,
+              !ModCatalog.groupsConflict(entry.group, info.group) else { return false }
+        return (info.baseFileId > 0 && info.baseFileId == entry.fileId) || info.baseVersion.map { !$0.isEmpty && ModCatalog.normalizeModVersionKey($0) == ModCatalog.normalizeModVersionKey(entry.version) } == true
+    }
+}
+
+private struct Rance10UidManagerView: View {
+    @ObservedObject var model: ModManagerModel
+    @State private var editingUid = false
+    @State private var uidInput = ""
+    @State private var confirmGenerateUid = false
+    @State private var confirmClearUid = false
+    @HubLocalizedText private var localized
+
+    var body: some View {
+        uidList
+            .listStyle(.insetGrouped).modifier(HubListStyle())
+            .disabled(model.busy)
+            .navigationTitle("MOD UID 管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("随机生成新 UID", isPresented: $confirmGenerateUid) {
+                Button("取消", role: .cancel) {}
+                Button("确定", role: .destructive) { model.generateUid() }
+            } message: {
+                Text(localized("确定用新的随机 12 位 UID 覆盖当前 UID（%@）吗？本地绑定缓存也会一并清除。", model.uidState.uid ?? ""))
+            }
+            .alert("清除 UID", isPresented: $confirmClearUid) {
+                Button("取消", role: .cancel) {}
+                Button("确定", role: .destructive) { model.clearUid() }
+            } message: {
+                Text("确定删除当前目录下的 AsraTest.ini 与 AsraBound.ini 吗？下次启动 MOD 将自动生成新 UID。")
+            }
+            .sheet(isPresented: $editingUid) {
+                Rance10UidEditSheet(uidInput: $uidInput) { raw in
+                    if model.saveUid(raw) {
+                        editingUid = false
+                    }
+                }
+            }
+    }
+
+    private var uidList: some View {
+        List {
+            if let notice = model.notice {
+                Section { Label(notice, systemImage: "checkmark.circle").foregroundColor(HubTheme.success) }
+            }
+            statusSection
+            actionsSection
+        }
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        Section {
+            HubSectionHeader(title: model.directory.lastPathComponent, subtitle: uidBindStatusText, symbol: "key")
+            Text(uidValueText)
+                .font(.system(.subheadline, design: .monospaced))
+                .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .primary)
+                .textSelection(.enabled)
+                .padding(.vertical, 2)
+        }.listRowBackground(HubTheme.surface)
+    }
+
+    @ViewBuilder
+    private var actionsSection: some View {
+        Section {
             Button {
                 if let uid = model.uidState.uid {
                     copyToClipboard(uid)
@@ -265,23 +338,6 @@ struct ModManagerView: View {
         #elseif canImport(UIKit)
         UIPasteboard.general.string = text
         #endif
-    }
-
-    private func directorySwitchLabel(for game: Game) -> String {
-        let label = game.name.isEmpty ? game.displayName : game.name
-        guard let info = InstalledModInfo.readOrInfer(game.url) else {
-            return label + " · " + localized("原版")
-        }
-        if !model.descriptor.isCnPatch, !info.group.isEmpty, info.group.caseInsensitiveCompare(info.version) != .orderedSame {
-            return label + " · " + info.group + " · " + info.version
-        }
-        return label + " · " + info.version
-    }
-
-    private func isBase(_ entry: ModReleaseEntry, _ index: Int) -> Bool {
-        guard model.hasMod, model.installedIndex != index, !entry.isPatch, let info = model.installed,
-              !ModCatalog.groupsConflict(entry.group, info.group) else { return false }
-        return (info.baseFileId > 0 && info.baseFileId == entry.fileId) || info.baseVersion.map { !$0.isEmpty && ModCatalog.normalizeModVersionKey($0) == ModCatalog.normalizeModVersionKey(entry.version) } == true
     }
 }
 

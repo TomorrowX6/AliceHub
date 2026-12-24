@@ -232,28 +232,36 @@ QVariantMap ModsController::saveRance10Uid(int engine, const QString &name, cons
 {
     if (m_busy) return QVariantMap{{"ok", false}, {"code", QStringLiteral("busy")}};
     const CoreGame g = Core::describe(Paths::dataRoot(), engine, name);
-    return runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidWrite(g.path, rawInput); });
+    const QVariantMap res = runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidWrite(g.path, rawInput); });
+    if (res.value(QStringLiteral("ok")).toBool()) emit uidChanged();
+    return res;
 }
 
 QVariantMap ModsController::generateRance10Uid(int engine, const QString &name)
 {
     if (m_busy) return QVariantMap{{"ok", false}, {"code", QStringLiteral("busy")}};
     const CoreGame g = Core::describe(Paths::dataRoot(), engine, name);
-    return runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidGenerate(g.path); });
+    const QVariantMap res = runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidGenerate(g.path); });
+    if (res.value(QStringLiteral("ok")).toBool()) emit uidChanged();
+    return res;
 }
 
 QVariantMap ModsController::resetRance10UidBind(int engine, const QString &name)
 {
     if (m_busy) return QVariantMap{{"ok", false}, {"code", QStringLiteral("busy")}};
     const CoreGame g = Core::describe(Paths::dataRoot(), engine, name);
-    return runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidClearBound(g.path); });
+    const QVariantMap res = runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidClearBound(g.path); });
+    if (res.value(QStringLiteral("ok")).toBool()) emit uidChanged();
+    return res;
 }
 
 QVariantMap ModsController::clearRance10Uid(int engine, const QString &name)
 {
     if (m_busy) return QVariantMap{{"ok", false}, {"code", QStringLiteral("busy")}};
     const CoreGame g = Core::describe(Paths::dataRoot(), engine, name);
-    return runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidClear(g.path); });
+    const QVariantMap res = runLockedUidMutation(m_launcher, g.path, [&] { return Core::rance10UidClear(g.path); });
+    if (res.value(QStringLiteral("ok")).toBool()) emit uidChanged();
+    return res;
 }
 
 bool ModsController::copyTextToClipboard(const QString &text) const

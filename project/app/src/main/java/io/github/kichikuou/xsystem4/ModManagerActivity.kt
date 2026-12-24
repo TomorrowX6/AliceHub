@@ -3,12 +3,8 @@ package io.github.kichikuou.xsystem4
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -16,7 +12,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -184,20 +179,11 @@ class ModManagerActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         findViewById<View>(R.id.btn_mod_mgr_restore).setOnClickListener {
             confirmRestoreVanilla()
         }
-        findViewById<View>(R.id.btn_mod_mgr_uid_copy).setOnClickListener {
-            copyCurrentUid()
+        findViewById<View>(R.id.mod_mgr_uid_card).setOnClickListener {
+            openRance10UidManager()
         }
-        findViewById<View>(R.id.btn_mod_mgr_uid_edit).setOnClickListener {
-            showEditUidDialog()
-        }
-        findViewById<View>(R.id.btn_mod_mgr_uid_generate).setOnClickListener {
-            onGenerateUidClicked()
-        }
-        findViewById<View>(R.id.btn_mod_mgr_uid_reset_bind).setOnClickListener {
-            onResetUidBindClicked()
-        }
-        findViewById<View>(R.id.btn_mod_mgr_uid_clear).setOnClickListener {
-            confirmClearUid()
+        findViewById<View>(R.id.btn_mod_mgr_uid_open).setOnClickListener {
+            openRance10UidManager()
         }
 
         listView.setOnItemClickListener { _, _, pos, _ ->
@@ -543,17 +529,14 @@ class ModManagerActivity : ThemedActivity(), GameListObserver, GameAccentHost {
         findViewById<View>(R.id.mod_mgr_header_card)?.background =
             UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = false)
         findViewById<View>(R.id.mod_mgr_uid_card)?.background =
-            UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = false)
+            UiKit.accentCard(this, accent, R.dimen.ui_radius_card, clickable = true)
         findViewById<Button>(R.id.btn_mod_mgr_update)?.let {
             UiKit.styleFilledAccentButton(it, accent)
         }
         for (id in intArrayOf(
             R.id.btn_mod_mgr_local,
             R.id.btn_mod_mgr_switch_game,
-            R.id.btn_mod_mgr_uid_copy,
-            R.id.btn_mod_mgr_uid_edit,
-            R.id.btn_mod_mgr_uid_generate,
-            R.id.btn_mod_mgr_uid_reset_bind
+            R.id.btn_mod_mgr_uid_open
         )) {
             findViewById<Button>(id)?.let { UiKit.styleTonalAccentButton(it, accent) }
         }
@@ -812,166 +795,19 @@ class ModManagerActivity : ThemedActivity(), GameListObserver, GameAccentHost {
             state.boundUid != null -> getString(R.string.mod_mgr_uid_bind_mismatch, state.boundUid)
             else -> getString(R.string.mod_mgr_uid_bind_none)
         }
-
-        findViewById<Button>(R.id.btn_mod_mgr_uid_copy).isEnabled = state.uid != null
-        findViewById<Button>(R.id.btn_mod_mgr_uid_edit).isEnabled = !isBusy && !state.isLaunchConfigConflict
-        findViewById<Button>(R.id.btn_mod_mgr_uid_generate).isEnabled = !isBusy && !state.isLaunchConfigConflict
-        findViewById<Button>(R.id.btn_mod_mgr_uid_reset_bind).isEnabled = !isBusy && state.hasBoundFile
-        findViewById<Button>(R.id.btn_mod_mgr_uid_clear).isEnabled =
-            !isBusy && !state.isLaunchConfigConflict && (state.hasUidFile || state.hasBoundFile)
+        card.isEnabled = !isBusy
+        findViewById<Button>(R.id.btn_mod_mgr_uid_open).isEnabled = !isBusy
     }
 
-    private fun copyCurrentUid() {
+    private fun openRance10UidManager() {
         if (!isRance10UidSupported()) return
-        val target = currentTarget ?: return
-        val uid = Rance10UidManager.readState(target.path).uid ?: return
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("Rance 10 MOD UID", uid))
-        Toast.makeText(this, getString(R.string.mod_mgr_uid_copied_toast, uid), Toast.LENGTH_SHORT).show()
-    }
-
-    private fun handleUidWriteResult(result: Rance10UidWriteResult, successMessage: (Rance10UidState) -> String) {
-        when (result) {
-            is Rance10UidWriteResult.Success -> {
-                updateUi()
-                Toast.makeText(this, successMessage(result.state), Toast.LENGTH_SHORT).show()
-            }
-            Rance10UidWriteResult.InvalidUid -> {
-                Toast.makeText(this, R.string.mod_mgr_uid_invalid_toast, Toast.LENGTH_SHORT).show()
-            }
-            Rance10UidWriteResult.LaunchConfigConflict -> {
-                updateUi()
-                Toast.makeText(this, R.string.mod_mgr_uid_conflict_toast, Toast.LENGTH_LONG).show()
-            }
-            is Rance10UidWriteResult.IoFailure -> {
-                updateUi()
-                Toast.makeText(this, R.string.error, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun showEditUidDialog() {
-        if (!isRance10UidSupported()) return
-        val target = currentTarget ?: return
         if (gameList.installState is InstallState.Installing || gameList.isRestoringMod) return
-        val state = Rance10UidManager.readState(target.path)
-        if (state.isLaunchConfigConflict) {
-            Toast.makeText(this, R.string.mod_mgr_uid_conflict_toast, Toast.LENGTH_LONG).show()
-            return
-        }
-        val padH = UiKit.dpInt(this, 20)
-        val padV = UiKit.dpInt(this, 8)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padV, padH, padV)
-        }
-        val input = EditText(this).apply {
-            hint = getString(R.string.mod_mgr_uid_edit_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            isSingleLine = true
-            setText(state.uid.orEmpty())
-            setSelection(text?.length ?: 0)
-        }
-        container.addView(input)
-
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(R.string.mod_mgr_uid_edit_title)
-            .setMessage(R.string.mod_mgr_uid_edit_message)
-            .setView(container)
-            .setPositiveButton(R.string.ok, null)
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-        trackDialog(dlg)
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-            val raw = input.text?.toString().orEmpty()
-            val normalized = Rance10UidManager.normalizeUidInput(raw)
-            if (normalized == null) {
-                input.error = getString(R.string.mod_mgr_uid_invalid_toast)
-                return@setOnClickListener
-            }
-            dlg.dismiss()
-            ensureGameNotRunning(this) {
-                if (!rebindCurrentTarget()) return@ensureGameNotRunning
-                val bound = currentTarget ?: return@ensureGameNotRunning
-                val res = Rance10UidManager.writeUid(bound.path, normalized)
-                handleUidWriteResult(res) { st ->
-                    getString(R.string.mod_mgr_uid_saved_toast, st.uid ?: normalized)
-                }
-            }
-        }
-    }
-
-    private fun onGenerateUidClicked() {
-        if (!isRance10UidSupported()) return
         val target = currentTarget ?: return
-        if (gameList.installState is InstallState.Installing || gameList.isRestoringMod) return
-        val state = Rance10UidManager.readState(target.path)
-        if (state.isLaunchConfigConflict) {
-            Toast.makeText(this, R.string.mod_mgr_uid_conflict_toast, Toast.LENGTH_LONG).show()
-            return
-        }
-        val doGenerate = {
-            ensureGameNotRunning(this) {
-                if (!rebindCurrentTarget()) return@ensureGameNotRunning
-                val bound = currentTarget ?: return@ensureGameNotRunning
-                val res = Rance10UidManager.generateAndWriteUid(bound.path)
-                handleUidWriteResult(res) { st ->
-                    getString(R.string.mod_mgr_uid_generated_toast, st.uid.orEmpty())
-                }
+        startActivity(
+            Intent(this, Rance10UidManagerActivity::class.java).apply {
+                putExtra(Rance10UidManagerActivity.EXTRA_GAME_PATH, target.path.path)
+                putExtra(Rance10UidManagerActivity.EXTRA_GAME_ID, targetGameId)
             }
-        }
-        if (state.uid != null) {
-            trackDialog(
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.mod_mgr_uid_btn_generate)
-                    .setMessage(getString(R.string.mod_mgr_uid_generate_confirm, state.uid))
-                    .setPositiveButton(R.string.ok) { _, _ -> doGenerate() }
-                    .setNegativeButton(R.string.cancel, null)
-                    .show()
-            )
-        } else {
-            doGenerate()
-        }
-    }
-
-    private fun onResetUidBindClicked() {
-        if (!isRance10UidSupported()) return
-        val target = currentTarget ?: return
-        if (gameList.installState is InstallState.Installing || gameList.isRestoringMod) return
-        val state = Rance10UidManager.readState(target.path)
-        if (!state.hasBoundFile) return
-        ensureGameNotRunning(this) {
-            if (!rebindCurrentTarget()) return@ensureGameNotRunning
-            val bound = currentTarget ?: return@ensureGameNotRunning
-            val res = Rance10UidManager.clearBoundCache(bound.path)
-            handleUidWriteResult(res) { getString(R.string.mod_mgr_uid_bind_reset_toast) }
-        }
-    }
-
-    private fun confirmClearUid() {
-        if (!isRance10UidSupported()) return
-        val target = currentTarget ?: return
-        if (gameList.installState is InstallState.Installing || gameList.isRestoringMod) return
-        val state = Rance10UidManager.readState(target.path)
-        if (state.isLaunchConfigConflict) {
-            Toast.makeText(this, R.string.mod_mgr_uid_conflict_toast, Toast.LENGTH_LONG).show()
-            return
-        }
-        if (!state.hasUidFile && !state.hasBoundFile) return
-        trackDialog(
-            AlertDialog.Builder(this)
-                .setTitle(R.string.mod_mgr_uid_btn_clear)
-                .setMessage(R.string.mod_mgr_uid_clear_confirm)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    ensureGameNotRunning(this) {
-                        if (!rebindCurrentTarget()) return@ensureGameNotRunning
-                        val bound = currentTarget ?: return@ensureGameNotRunning
-                        val res = Rance10UidManager.clearUid(bound.path)
-                        handleUidWriteResult(res) { getString(R.string.mod_mgr_uid_cleared_toast) }
-                    }
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
         )
     }
 

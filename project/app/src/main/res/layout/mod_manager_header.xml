@@ -113,130 +113,63 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:background="@drawable/bg_card"
-        android:orientation="vertical"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:padding="16dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/mod_mgr_uid_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/mod_mgr_uid_title"
-            android:textAppearance="@style/TextAppearance.Launcher.CardTitle" />
-
-        <TextView
-            android:id="@+id/mod_mgr_uid_value"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textAppearance="@style/TextAppearance.Launcher.Caption"
-            android:textSize="14sp"
-            android:typeface="monospace" />
-
-        <TextView
-            android:id="@+id/mod_mgr_uid_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textAppearance="@style/TextAppearance.Launcher.Caption"
-            android:textSize="12sp" />
-
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btn_mod_mgr_uid_copy"
-                style="@style/Widget.Launcher.Button"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="14sp"
-                android:autoSizeMinTextSize="10sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:maxLines="1"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/mod_mgr_uid_btn_copy" />
+            <TextView
+                android:id="@+id/mod_mgr_uid_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/mod_mgr_uid_title"
+                android:textAppearance="@style/TextAppearance.Launcher.CardTitle" />
 
-            <Button
-                android:id="@+id/btn_mod_mgr_uid_edit"
-                style="@style/Widget.Launcher.Button"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="14sp"
-                android:autoSizeMinTextSize="10sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
+            <TextView
+                android:id="@+id/mod_mgr_uid_value"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
                 android:maxLines="1"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/mod_mgr_uid_btn_edit" />
+                android:textAppearance="@style/TextAppearance.Launcher.Caption"
+                android:textSize="13sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:id="@+id/mod_mgr_uid_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Launcher.Caption"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/btn_mod_mgr_uid_open"
+            style="@style/Widget.Launcher.Button"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btn_mod_mgr_uid_generate"
-                style="@style/Widget.Launcher.Button"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeMinTextSize="9sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:maxLines="1"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="@string/mod_mgr_uid_btn_generate" />
-
-            <Button
-                android:id="@+id/btn_mod_mgr_uid_reset_bind"
-                style="@style/Widget.Launcher.Button"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeMinTextSize="9sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:maxLines="1"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="@string/mod_mgr_uid_btn_reset_bind" />
-
-            <Button
-                android:id="@+id/btn_mod_mgr_uid_clear"
-                style="@style/Widget.Launcher.Button.Danger"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeMinTextSize="9sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:maxLines="1"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="@string/mod_mgr_uid_btn_clear" />
-        </LinearLayout>
+            android:layout_marginStart="12dp"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeStepGranularity="1sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
+            android:minWidth="72dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/mod_mgr_uid_btn_manage" />
     </LinearLayout>
 
     <LinearLayout

@@ -4064,36 +4064,56 @@ function armRance10UidConfirm(kind) {
   }, 4000);
 }
 
+function setGameSettingsSubpage(subpage = 'main') {
+  clearRance10UidConfirm();
+  const isUid = subpage === 'r10-uid';
+  if (els.gsPageMain) els.gsPageMain.hidden = isUid;
+  if (els.gsPageR10Uid) els.gsPageR10Uid.hidden = !isUid;
+  if (els.gameSettingsTitle) {
+    els.gameSettingsTitle.textContent = t(isUid ? 'gameSettings.r10UidTitle' : 'gameSettings.title');
+  }
+  const dialog = els.gameSettingsModal?.querySelector('.modal-dialog');
+  if (dialog) dialog.scrollTop = 0;
+}
+
 function applyRance10UidView(uidState, { syncInput = true } = {}) {
   state.editingUidState = uidState;
   if (!els.gsR10UidGroup) return;
   if (!uidState) {
     els.gsR10UidGroup.hidden = true;
+    setGameSettingsSubpage('main');
     return;
   }
   els.gsR10UidGroup.hidden = false;
+  let label = t('gameSettings.r10UidUnset');
+  let warn = false;
+  if (uidState.isLaunchConfigConflict) {
+    label = t('gameSettings.r10UidConflict');
+    warn = true;
+  } else if (uidState.hasUid) {
+    label = t('gameSettings.r10UidValue', { uid: uidState.uid });
+  } else if (uidState.isMalformed) {
+    label = t('gameSettings.r10UidMalformed');
+    warn = true;
+  }
+  if (els.gsR10UidSummary) {
+    els.gsR10UidSummary.textContent = label;
+    els.gsR10UidSummary.classList.toggle('is-warning', warn);
+  }
   if (els.gsR10UidValue) {
-    let label = t('gameSettings.r10UidUnset');
-    let warn = false;
-    if (uidState.isLaunchConfigConflict) {
-      label = t('gameSettings.r10UidConflict');
-      warn = true;
-    } else if (uidState.hasUid) {
-      label = t('gameSettings.r10UidValue', { uid: uidState.uid });
-    } else if (uidState.isMalformed) {
-      label = t('gameSettings.r10UidMalformed');
-      warn = true;
-    }
     els.gsR10UidValue.textContent = label;
     els.gsR10UidValue.classList.toggle('is-warning', warn);
   }
+  let bindLabel = t('gameSettings.r10UidBindNone');
+  if (uidState.isBoundLocally) {
+    bindLabel = t('gameSettings.r10UidBindCached');
+  } else if (uidState.hasBound) {
+    bindLabel = t('gameSettings.r10UidBindMismatch', { uid: uidState.boundUid });
+  }
+  if (els.gsR10UidSummaryBind) {
+    els.gsR10UidSummaryBind.textContent = bindLabel;
+  }
   if (els.gsR10UidBind) {
-    let bindLabel = t('gameSettings.r10UidBindNone');
-    if (uidState.isBoundLocally) {
-      bindLabel = t('gameSettings.r10UidBindCached');
-    } else if (uidState.hasBound) {
-      bindLabel = t('gameSettings.r10UidBindMismatch', { uid: uidState.boundUid });
-    }
     els.gsR10UidBind.textContent = bindLabel;
   }
   if (syncInput && els.gsR10UidInput) {
@@ -4129,7 +4149,7 @@ async function renderGameSettingsRance10Uid(game, catalogId, modalGen = state.ed
 }
 
 function resetGameSettingsOnlineRows() {
-  clearRance10UidConfirm();
+  setGameSettingsSubpage('main');
   state.editingUidState = null;
   if (els.gsR10UidGroup) els.gsR10UidGroup.hidden = true;
   if (els.gsR10UidInput) els.gsR10UidInput.value = '';
@@ -4493,7 +4513,14 @@ function initDomRefs() {
   els.btnGsSave = $('btn-gs-save');
   els.gsOfficialGroup = $('gs-official-group');
   els.gsStoreLinks = $('gs-store-links');
+  els.gameSettingsTitle = $('game-settings-title');
+  els.gsPageMain = $('gs-page-main');
+  els.gsPageR10Uid = $('gs-page-r10-uid');
   els.gsR10UidGroup = $('gs-r10-uid-group');
+  els.gsR10UidSummary = $('gs-r10-uid-summary');
+  els.gsR10UidSummaryBind = $('gs-r10-uid-summary-bind');
+  els.btnGsR10UidOpen = $('btn-gs-r10-uid-open');
+  els.btnGsR10UidBack = $('btn-gs-r10-uid-back');
   els.gsR10UidValue = $('gs-r10-uid-value');
   els.gsR10UidBind = $('gs-r10-uid-bind');
   els.gsR10UidInput = $('gs-r10-uid-input');
@@ -5187,7 +5214,17 @@ function bindEvents() {
     await refreshLibrary();
   });
 
-  // Per-Game Settings: Rance 10 MOD UID Management
+  // Per-Game Settings: Rance 10 MOD UID Management (secondary page)
+  els.btnGsR10UidOpen?.addEventListener('click', () => {
+    if (!state.editingUidState) return;
+    if (els.gsR10UidInput) {
+      els.gsR10UidInput.value = state.editingUidState.uid || '';
+    }
+    setGameSettingsSubpage('r10-uid');
+  });
+  els.btnGsR10UidBack?.addEventListener('click', () => {
+    setGameSettingsSubpage('main');
+  });
   const handleR10UidSave = async () => {
     clearRance10UidConfirm();
     const modalGen = state.editingModalGen;

@@ -553,6 +553,7 @@
     <string name="mod_mgr_btn_downloading">查看进度</string>
 
     <string name="mod_mgr_uid_title">MOD UID 管理</string>
+    <string name="mod_mgr_uid_btn_manage">管理</string>
     <string name="mod_mgr_uid_value_format">UID：%1$s</string>
     <string name="mod_mgr_uid_unset">UID：未生成（首次启动日不落 MOD 时自动创建）</string>
     <string name="mod_mgr_uid_malformed">UID：AsraTest.ini 内容格式异常</string>

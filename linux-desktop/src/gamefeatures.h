@@ -51,6 +51,7 @@ public:
 signals:
     void changed();
     void finished(bool ok, const QString &message);
+    void uidChanged();
 private:
     void apply(int engine, const QString &name, int kind, int index, const QString &local);
     void releaseGameLock();

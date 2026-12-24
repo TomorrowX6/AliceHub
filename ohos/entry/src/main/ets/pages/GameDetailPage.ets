@@ -1,5 +1,4 @@
 import { promptAction, router } from '@kit.ArkUI';
-import { pasteboard } from '@kit.BasicServicesKit';
 import {
   AllCgSaveManifest,
   AllCgSavePack,
@@ -48,7 +47,6 @@ import { OnlineInstallerService } from '../services/OnlineInstallerService';
 import {
   createEmptyRance10UidState,
   ModAndPatchService,
-  Rance10UidOpResult,
   Rance10UidState
 } from '../services/ModAndPatchService';
 import { AllCgSaveService } from '../services/AllCgSaveService';
@@ -976,103 +974,20 @@ struct GameDetailPage {
     });
   }
 
-  private copyRance10Uid(uid: string): void {
-    if (uid.length === 0) {
-      return;
-    }
-    try {
-      const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, uid);
-      const sysBoard: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      sysBoard.setDataSync(data);
-      promptAction.showToast({ message: '已复制 UID：' + uid });
-    } catch (_err) {
-      promptAction.showToast({ message: '写入剪贴板失败' });
-    }
-  }
-
-  private handleRance10UidResult(res: Rance10UidOpResult, successMsg: string): void {
-    this.rance10Uid = res.state;
-    if (res.ok) {
-      promptAction.showToast({ message: successMsg });
-      return;
-    }
-    if (res.code === 'invalid') {
-      promptAction.showToast({ message: 'UID 格式无效：请输入 1–32 位纯数字（或 DKuid:数字）' });
-    } else if (res.code === 'conflict') {
-      promptAction.showToast({ message: 'AsraTest.ini 包含 System 4 启动配置，为防损坏未执行写入' });
-    } else {
-      promptAction.showToast({ message: 'UID 操作失败' });
-    }
-  }
-
-  private saveRance10Uid(raw: string): void {
+  private openRance10UidPage(): void {
     if (this.installed === null || this.busy) {
       return;
     }
-    const res: Rance10UidOpResult = ModAndPatchService.getInstance().writeRance10Uid(this.installed.dirPath, raw);
-    this.handleRance10UidResult(res, '已保存 UID：' + res.state.uid);
-  }
-
-  private requestGenerateRance10Uid(): void {
-    if (this.installed === null || this.busy) {
-      return;
-    }
-    const dirPath: string = this.installed.dirPath;
-    if (!this.rance10Uid.hasUid) {
-      const res: Rance10UidOpResult = ModAndPatchService.getInstance().generateRance10Uid(dirPath);
-      this.handleRance10UidResult(res, '已生成新 UID：' + res.state.uid);
-      return;
-    }
-    promptAction.showDialog({
-      title: '随机生成新 UID',
-      message: '确定用新的随机 12 位 UID 覆盖当前 UID（' + this.rance10Uid.uid + '）吗？本地绑定缓存也会一并清除。',
-      buttons: [
-        { text: '取消', color: '#727B8E' },
-        { text: '确认生成', color: this.tunedGameAccent() }
-      ]
-    }).then((dlgRes: promptAction.ShowDialogSuccessResponse) => {
-      if (this.pageDisappeared || this.busy) {
-        return;
-      }
-      if (dlgRes.index === 1) {
-        const res: Rance10UidOpResult = ModAndPatchService.getInstance().generateRance10Uid(dirPath);
-        this.handleRance10UidResult(res, '已生成新 UID：' + res.state.uid);
+    router.pushUrl({
+      url: 'pages/Rance10UidPage',
+      params: {
+        dirPath: this.installed.dirPath,
+        dirName: this.installed.dirName,
+        gameTitle: this.displayTitle(),
+        accentHex: this.rawGameAccent()
       }
     }).catch((_err: Error) => {
-      // Cancelled
-    });
-  }
-
-  private resetRance10UidBind(): void {
-    if (this.installed === null || this.busy) {
-      return;
-    }
-    const res: Rance10UidOpResult = ModAndPatchService.getInstance().clearRance10UidBoundCache(this.installed.dirPath);
-    this.handleRance10UidResult(res, '已清除本地绑定缓存');
-  }
-
-  private confirmClearRance10Uid(): void {
-    if (this.installed === null || this.busy) {
-      return;
-    }
-    const dirPath: string = this.installed.dirPath;
-    promptAction.showDialog({
-      title: '清除 UID',
-      message: '确定删除当前目录下的 AsraTest.ini 与 AsraBound.ini 吗？下次启动 MOD 将自动生成新 UID。',
-      buttons: [
-        { text: '取消', color: '#727B8E' },
-        { text: '确认清除', color: '#C62828' }
-      ]
-    }).then((dlgRes: promptAction.ShowDialogSuccessResponse) => {
-      if (this.pageDisappeared || this.busy) {
-        return;
-      }
-      if (dlgRes.index === 1) {
-        const res: Rance10UidOpResult = ModAndPatchService.getInstance().clearRance10Uid(dirPath);
-        this.handleRance10UidResult(res, '已清除 UID 文件');
-      }
-    }).catch((_err: Error) => {
-      // Cancelled
+      promptAction.showToast({ message: '无法打开 MOD UID 管理页面' });
     });
   }
 
@@ -2057,20 +1972,8 @@ struct GameDetailPage {
           onCancelTransfer: () => {
             this.cancelCurrentTransfer();
           },
-          onCopyRance10Uid: (uid: string) => {
-            this.copyRance10Uid(uid);
-          },
-          onSaveRance10Uid: (raw: string) => {
-            this.saveRance10Uid(raw);
-          },
-          onGenerateRance10Uid: () => {
-            this.requestGenerateRance10Uid();
-          },
-          onResetRance10UidBind: () => {
-            this.resetRance10UidBind();
-          },
-          onClearRance10Uid: () => {
-            this.confirmClearRance10Uid();
+          onOpenRance10Uid: () => {
+            this.openRance10UidPage();
           }
         })
       }

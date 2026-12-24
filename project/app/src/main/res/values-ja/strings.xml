@@ -553,6 +553,7 @@
     <string name="mod_mgr_btn_downloading">進捗表示</string>
 
     <string name="mod_mgr_uid_title">MOD UID 管理</string>
+    <string name="mod_mgr_uid_btn_manage">管理</string>
     <string name="mod_mgr_uid_value_format">UID：%1$s</string>
     <string name="mod_mgr_uid_unset">UID：未生成（MOD初回起動時に自動作成されます）</string>
     <string name="mod_mgr_uid_malformed">UID：AsraTest.ini の形式が不正です</string>

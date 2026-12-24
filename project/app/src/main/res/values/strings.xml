@@ -560,6 +560,7 @@
     <string name="mod_mgr_btn_downloading">Progress</string>
 
     <string name="mod_mgr_uid_title">MOD UID Manager</string>
+    <string name="mod_mgr_uid_btn_manage">Manage</string>
     <string name="mod_mgr_uid_value_format">UID: %1$s</string>
     <string name="mod_mgr_uid_unset">UID: Not generated (created on first MOD launch)</string>
     <string name="mod_mgr_uid_malformed">UID: AsraTest.ini has an invalid format</string>

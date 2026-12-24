@@ -109,6 +109,11 @@ internal static class OverlayDialog
         OverlayVersion? renderedInstalled = null;
         bool renderingReleases = false;
         bool showRance10Uid = !patch && string.Equals(titleId, "rance10", StringComparison.OrdinalIgnoreCase);
+        bool showingUidPage = false;
+        StackPanel? uidPageStack = null;
+        TextBlock? uidEntrySummaryText = null;
+        Button? uidOpenBtn = null;
+        Button? uidBackBtn = null;
         TextBlock? uidValueText = null;
         TextBlock? uidBindText = null;
         TextBox? uidInputBox = null;
@@ -119,6 +124,8 @@ internal static class OverlayDialog
         Button? uidClearBtn = null;
         string? uidPendingConfirm = null;
         string? lastLoadedUid = null;
+        string installFolderLabel = T("安装文件夹…", "Install folder…", "フォルダを選択…");
+        string installArchiveLabel = T("安装压缩包…", "Install archive…", "アーカイブを選択…");
 
         void SetStatus(string message, InfoBarSeverity severity = InfoBarSeverity.Informational, string? details = null)
         {
@@ -274,7 +281,7 @@ internal static class OverlayDialog
             if (showRance10Uid && uidValueText is not null && uidBindText is not null)
             {
                 Rance10UidState uidState = Rance10UidManager.ReadState(game.FolderPath);
-                uidValueText.Text = uidState.IsLaunchConfigConflict
+                string uidDisplayLine = uidState.IsLaunchConfigConflict
                     ? T("UID：AsraTest.ini 为启动配置（CodeName=），已保护禁止写入",
                         "UID: AsraTest.ini is a launch config (CodeName=); edits disabled",
                         "UID：AsraTest.ini は起動設定（CodeName=）のため編集できません")
@@ -287,6 +294,9 @@ internal static class OverlayDialog
                             : T("UID：未生成（首次启动日不落 MOD 时自动创建）",
                                 "UID: Not generated (created on first MOD launch)",
                                 "UID：未生成（MOD初回起動時に自動作成されます）");
+                uidValueText.Text = uidDisplayLine;
+                if (uidEntrySummaryText is not null)
+                    uidEntrySummaryText.Text = uidDisplayLine;
                 uidBindText.Text = uidState.IsBoundLocally && uidState.BoundUid is not null
                     ? T($"本地绑定缓存：已绑定（{uidState.BoundUid}）",
                         $"Local bind cache: Bound ({uidState.BoundUid})",
@@ -299,6 +309,10 @@ internal static class OverlayDialog
                             "Local bind cache: Not cached · stored in AsraTest.ini",
                             "ローカル連携キャッシュ：なし · AsraTest.ini に保存");
 
+                if (uidOpenBtn is not null)
+                    uidOpenBtn.IsEnabled = idle;
+                if (uidBackBtn is not null)
+                    uidBackBtn.IsEnabled = idle;
                 if (uidInputBox is not null && uidInputBox.FocusState == FocusState.Unfocused && lastLoadedUid != (uidState.Uid ?? ""))
                 {
                     uidInputBox.Text = uidState.Uid ?? "";
@@ -327,7 +341,7 @@ internal static class OverlayDialog
                         : T("清除 UID", "Clear UID", "UIDを削除");
                 }
             }
-            dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = idle && !pickingLocal;
+            dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = !showingUidPage && idle && !pickingLocal;
             dialog.CloseButtonText = idle ? T("关闭", "Close", "閉じる") : T("取消", "Cancel", "キャンセル");
         }
 
@@ -489,17 +503,19 @@ internal static class OverlayDialog
                     dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = operation is null;
                 }
             }
-            dialog.PrimaryButtonText = T("安装文件夹…", "Install folder…", "フォルダを選択…");
-            dialog.SecondaryButtonText = T("安装压缩包…", "Install archive…", "アーカイブを選択…");
+            dialog.PrimaryButtonText = installFolderLabel;
+            dialog.SecondaryButtonText = installArchiveLabel;
             dialog.PrimaryButtonClick += async (_, args) =>
             {
                 args.Cancel = true;
-                await PickLocalAsync(true);
+                if (!showingUidPage)
+                    await PickLocalAsync(true);
             };
             dialog.SecondaryButtonClick += async (_, args) =>
             {
                 args.Cancel = true;
-                await PickLocalAsync(false);
+                if (!showingUidPage)
+                    await PickLocalAsync(false);
             };
             restore = ActionButton(T("恢复原版", "Restore vanilla", "オリジナルに戻す"), () =>
                 RunAsync(manager.RestoreVanillaAsync, restoring));
@@ -512,7 +528,55 @@ internal static class OverlayDialog
 
             if (showRance10Uid)
             {
-                var uidCard = Section(T("MOD UID 管理", "MOD UID Manager", "MOD UID 管理"));
+                void SetUidPageVisible(bool show)
+                {
+                    if (uidPageStack is null)
+                        return;
+                    showingUidPage = show;
+                    uidPendingConfirm = null;
+                    notice.IsOpen = false;
+                    scroller.Content = show ? uidPageStack : stack;
+                    scroller.ChangeView(null, 0, null, true);
+                    dialog.Title = show ? T("MOD UID 管理", "MOD UID Manager", "MOD UID 管理") : title;
+                    dialog.PrimaryButtonText = show ? "" : installFolderLabel;
+                    dialog.SecondaryButtonText = show ? "" : installArchiveLabel;
+                    Refresh();
+                }
+
+                // Compact entry card on the primary MOD management page.
+                uidEntrySummaryText = new TextBlock
+                {
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 12,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Style = OverlayStyle("OverlayMuted"),
+                };
+                var uidEntryLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+                uidEntryLabels.Children.Add(Heading(T("MOD UID 管理", "MOD UID Manager", "MOD UID 管理")));
+                uidEntryLabels.Children.Add(uidEntrySummaryText);
+                uidOpenBtn = ActionButton(T("管理 UID", "Manage UID", "UID 管理"), () =>
+                {
+                    SetUidPageVisible(true);
+                    return Task.CompletedTask;
+                });
+                stack.Children.Add(Group(Split(uidEntryLabels, uidOpenBtn, 260)));
+
+                // Dedicated secondary MOD UID management page inside the dialog.
+                uidPageStack = new StackPanel { Spacing = 8, Padding = new Thickness(0, 0, 10, 0) };
+                uidBackBtn = ActionButton(T("← 返回 MOD 管理", "← Back to MODs", "← MOD 管理へ戻る"), () =>
+                {
+                    SetUidPageVisible(false);
+                    return Task.CompletedTask;
+                });
+                uidBackBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                var uidPageTop = new StackPanel { Spacing = 4 };
+                uidPageTop.Children.Add(Split(
+                    uidBackBtn,
+                    Muted(game.GetDisplayTitle(Strings.ResolveLanguage(App.Settings.Language))),
+                    260));
+                uidPageStack.Children.Add(uidPageTop);
+
+                var uidStatusCard = Section(T("当前状态", "Current Status", "現在の状態"));
                 uidValueText = new TextBlock
                 {
                     FontFamily = new FontFamily("Consolas"),
@@ -521,6 +585,14 @@ internal static class OverlayDialog
                     TextWrapping = TextWrapping.Wrap,
                 };
                 uidBindText = Muted("");
+                uidStatusCard.Children.Add(uidValueText);
+                uidStatusCard.Children.Add(uidBindText);
+                uidPageStack.Children.Add(Group(uidStatusCard));
+
+                var uidActionsCard = Section(T("常用操作", "Actions", "よく使う操作"),
+                    T("修改 UID 后会自动清除本地绑定缓存（AsraBound.ini），下次进入游戏将重新校验绑定状态。",
+                      "Changing the UID clears the local bind cache (AsraBound.ini) so the MOD re-verifies binding on next launch.",
+                      "UIDを変更するとローカル連携キャッシュ（AsraBound.ini）が削除され、次回起動時に再確認されます。"));
                 uidInputBox = new TextBox
                 {
                     PlaceholderText = T("输入 1–32 位纯数字（或粘贴 DKuid:…）",
@@ -636,12 +708,10 @@ internal static class OverlayDialog
                     return Task.CompletedTask;
                 });
 
-                uidCard.Children.Add(uidValueText);
-                uidCard.Children.Add(uidBindText);
-                uidCard.Children.Add(Split(uidInputBox, uidSaveBtn, 260));
-                uidCard.Children.Add(Split(uidCopyBtn, uidGenerateBtn, 260));
-                uidCard.Children.Add(Split(uidResetBindBtn, uidClearBtn, 260));
-                stack.Children.Add(Group(uidCard));
+                uidActionsCard.Children.Add(Split(uidInputBox, uidSaveBtn, 260));
+                uidActionsCard.Children.Add(Split(uidCopyBtn, uidGenerateBtn, 260));
+                uidActionsCard.Children.Add(Split(uidResetBindBtn, uidClearBtn, 260));
+                uidPageStack.Children.Add(Group(uidActionsCard));
             }
         }
 
