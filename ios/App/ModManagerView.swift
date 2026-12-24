@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private struct ModSelection: Identifiable { let id: Int }
@@ -15,6 +16,10 @@ struct ModManagerView: View {
     @State private var importing: ModImport?
     @State private var cleanLocal = false
     @State private var localMode = false
+    @State private var editingUid = false
+    @State private var uidInput = ""
+    @State private var confirmGenerateUid = false
+    @State private var confirmClearUid = false
     @Environment(\.dismiss) private var dismiss
     @HubLocalizedText private var localized
 
@@ -65,6 +70,52 @@ struct ModManagerView: View {
                 }.listRowBackground(HubTheme.surface)
                 if let notice = model.notice {
                     Section { Label(notice, systemImage: "checkmark.circle").foregroundColor(HubTheme.success) }
+                }
+                if model.isRance10UidSupported {
+                    Section("MOD UID 管理") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(uidValueText)
+                                .font(.system(.subheadline, design: .monospaced))
+                                .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .primary)
+                                .textSelection(.enabled)
+                            Text(uidBindStatusText)
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                        Button {
+                            if let uid = model.uidState.uid {
+                                copyToClipboard(uid)
+                                model.markUidCopied(uid)
+                            }
+                        } label: {
+                            HubActionLabel(title: "复制 UID", symbol: "doc.on.doc")
+                        }.buttonStyle(.plain).disabled(model.uidState.uid == nil)
+                        Button {
+                            uidInput = model.uidState.uid ?? ""
+                            editingUid = true
+                        } label: {
+                            HubActionLabel(title: "编辑 / 导入 UID", symbol: "pencil")
+                        }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
+                        Button {
+                            if model.uidState.uid != nil {
+                                confirmGenerateUid = true
+                            } else {
+                                model.generateUid()
+                            }
+                        } label: {
+                            HubActionLabel(title: "随机生成新 UID", symbol: "die.face.5")
+                        }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
+                        Button {
+                            model.resetUidBindCache()
+                        } label: {
+                            HubActionLabel(title: "重置本地绑定缓存", symbol: "arrow.counterclockwise")
+                        }.buttonStyle(.plain).disabled(!model.uidState.hasBoundFile)
+                        Button(localized("清除 UID"), role: .destructive) {
+                            confirmClearUid = true
+                        }
+                        .disabled(model.uidState.isLaunchConfigConflict || (!model.uidState.hasUidFile && !model.uidState.hasBoundFile))
+                    }.listRowBackground(HubTheme.surface)
                 }
                 if showOnlineSection {
                     Section("在线版本") {
@@ -137,6 +188,25 @@ struct ModManagerView: View {
         .alert("操作失败", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("好", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .alert("随机生成新 UID", isPresented: $confirmGenerateUid) {
+            Button("取消", role: .cancel) {}
+            Button("确定", role: .destructive) { model.generateUid() }
+        } message: {
+            Text(localized("确定用新的随机 12 位 UID 覆盖当前 UID（%@）吗？本地绑定缓存也会一并清除。", arguments: [model.uidState.uid ?? ""]))
+        }
+        .alert("清除 UID", isPresented: $confirmClearUid) {
+            Button("取消", role: .cancel) {}
+            Button("确定", role: .destructive) { model.clearUid() }
+        } message: {
+            Text("确定删除当前目录下的 AsraTest.ini 与 AsraBound.ini 吗？下次启动 MOD 将自动生成新 UID。")
+        }
+        .sheet(isPresented: $editingUid) {
+            Rance10UidEditSheet(uidInput: $uidInput) { raw in
+                if model.saveUid(raw) {
+                    editingUid = false
+                }
+            }
+        }
         .sheet(item: $selected) { selection in ModReleaseDetail(model: model, index: selection.id) }
         .sheet(item: $importing) { selection in
             ModDocumentPicker(folder: selection.folder) { source in
@@ -144,6 +214,38 @@ struct ModManagerView: View {
                 if let source { model.installLocal(source, folder: selection.folder, cleanReplace: cleanLocal) }
             }
         }
+    }
+
+    private var uidValueText: String {
+        if model.uidState.isLaunchConfigConflict {
+            return localized("UID：AsraTest.ini 为启动配置（CodeName=），已保护禁止写入")
+        }
+        if let uid = model.uidState.uid {
+            return localized("UID：%@", arguments: [uid])
+        }
+        if model.uidState.isMalformedUidFile {
+            return localized("UID：AsraTest.ini 内容格式异常")
+        }
+        return localized("UID：未生成（首次启动日不落 MOD 时自动创建）")
+    }
+
+    private var uidBindStatusText: String {
+        if model.uidState.isBoundLocally, let bound = model.uidState.boundUid {
+            return localized("本地绑定缓存：已绑定（%@）", arguments: [bound])
+        }
+        if let bound = model.uidState.boundUid {
+            return localized("本地绑定缓存：UID 不一致（%@）", arguments: [bound])
+        }
+        return localized("本地绑定缓存：未缓存 · 保存在 AsraTest.ini")
+    }
+
+    private func copyToClipboard(_ text: String) {
+        #if canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #elseif canImport(UIKit)
+        UIPasteboard.general.string = text
+        #endif
     }
 
     private func directorySwitchLabel(for game: Game) -> String {
@@ -161,6 +263,55 @@ struct ModManagerView: View {
         guard model.hasMod, model.installedIndex != index, !entry.isPatch, let info = model.installed,
               !ModCatalog.groupsConflict(entry.group, info.group) else { return false }
         return (info.baseFileId > 0 && info.baseFileId == entry.fileId) || info.baseVersion.map { !$0.isEmpty && ModCatalog.normalizeModVersionKey($0) == ModCatalog.normalizeModVersionKey(entry.version) } == true
+    }
+}
+
+private struct Rance10UidEditSheet: View {
+    @Binding var uidInput: String
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var validationError: String?
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    TextField("输入 1–32 位纯数字（或粘贴 DKuid:…）", text: $uidInput)
+                        .font(.system(.body, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let validationError {
+                            Text(validationError)
+                                .foregroundColor(HubTheme.danger)
+                        }
+                        Text("修改 UID 后会自动清除本地绑定缓存（AsraBound.ini），下次进入游戏将重新校验绑定状态。")
+                    }
+                }
+            }
+            .navigationTitle("编辑 / 导入 MOD UID")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        guard let normalized = Rance10UidManager.normalizeUidInput(uidInput) else {
+                            validationError = hubText("UID 格式无效：请输入 1–32 位纯数字（或 DKuid:数字）")
+                            return
+                        }
+                        validationError = nil
+                        onSave(normalized)
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 220)
+        #endif
     }
 }
 

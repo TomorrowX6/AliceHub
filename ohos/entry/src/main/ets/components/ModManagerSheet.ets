@@ -14,6 +14,10 @@ import {
   ModReleaseEntry
 } from '../model/Types';
 import {
+  createEmptyRance10UidState,
+  Rance10UidState
+} from '../services/ModAndPatchService';
+import {
   AndroidTopBar,
   CardDivider,
   SectionHeader,
@@ -27,6 +31,8 @@ export struct ModManagerSheet {
   @Prop gameTitle: string = '';
   @Prop accentHex: string = '#3F51B5';
   @Prop isCnPatch: boolean = false;
+  @Prop isRance10: boolean = false;
+  @Prop @Watch('onRance10UidChanged') rance10Uid: Rance10UidState = createEmptyRance10UidState();
   @Prop supportsOnlineMod: boolean = false;
   @Prop supportsLocalMod: boolean = true;
   @Prop installedMod: InstalledModInfo | null = null;
@@ -40,6 +46,7 @@ export struct ModManagerSheet {
   @Prop busyBytesInfo: string = '';
   @Prop hasCancelToken: boolean = false;
   @Prop palette: ThemePalette = createDefaultLightPalette();
+  @State private uidDraft: string = '';
 
   onClose: () => void = () => {};
   onFetchOnlineMods: () => void = () => {};
@@ -47,6 +54,42 @@ export struct ModManagerSheet {
   onInstallLocalMod: () => void = () => {};
   onRestoreVanilla: () => void = () => {};
   onCancelTransfer: () => void = () => {};
+  onCopyRance10Uid: (uid: string) => void = (_uid: string) => {};
+  onSaveRance10Uid: (raw: string) => void = (_raw: string) => {};
+  onGenerateRance10Uid: () => void = () => {};
+  onResetRance10UidBind: () => void = () => {};
+  onClearRance10Uid: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.uidDraft = this.rance10Uid.uid;
+  }
+
+  private onRance10UidChanged(): void {
+    this.uidDraft = this.rance10Uid.uid;
+  }
+
+  private rance10UidDisplayLine(): string {
+    if (this.rance10Uid.isLaunchConfigConflict) {
+      return 'UID：AsraTest.ini 为启动配置（CodeName=），已保护禁止写入';
+    }
+    if (this.rance10Uid.hasUid) {
+      return 'UID：' + this.rance10Uid.uid;
+    }
+    if (this.rance10Uid.isMalformed) {
+      return 'UID：AsraTest.ini 内容格式异常';
+    }
+    return 'UID：未生成（首次启动日不落 MOD 时自动创建）';
+  }
+
+  private rance10BindStatusLine(): string {
+    if (this.rance10Uid.isBoundLocally) {
+      return '本地绑定缓存：已绑定（' + this.rance10Uid.boundUid + '）';
+    }
+    if (this.rance10Uid.hasBound) {
+      return '本地绑定缓存：UID 不一致（' + this.rance10Uid.boundUid + '）';
+    }
+    return '本地绑定缓存：未缓存 · 保存在 AsraTest.ini';
+  }
 
   private resolvedAccent(): string {
     return this.accentHex.length > 0 ? this.accentHex : this.palette.accent;
@@ -283,6 +326,155 @@ export struct ModManagerSheet {
             ]
           })
           .border({ width: 1, color: this.palette.cardBorder })
+
+          // Rance 10 MOD UID Management Card
+          if (this.isRance10 && !this.isCnPatch) {
+            Column({ space: 12 }) {
+              Row({ space: 8 }) {
+                Text('MOD UID 管理')
+                  .fontSize(16)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette.textPrimary)
+                  .layoutWeight(1)
+                if (this.rance10Uid.isBoundLocally) {
+                  StatusChip({
+                    label: '已缓存绑定',
+                    tone: 'success',
+                    showDot: true,
+                    palette: this.palette,
+                    chipFontSize: 11
+                  })
+                } else if (this.rance10Uid.isLaunchConfigConflict) {
+                  StatusChip({
+                    label: '配置冲突已保护',
+                    tone: 'warning',
+                    palette: this.palette,
+                    chipFontSize: 11
+                  })
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Text(this.rance10UidDisplayLine())
+                .fontSize(13.5)
+                .fontFamily('monospace')
+                .fontColor(this.rance10Uid.isLaunchConfigConflict ? this.palette.warning : this.palette.textPrimary)
+                .width('100%')
+
+              Text(this.rance10BindStatusLine())
+                .fontSize(12)
+                .lineHeight(17)
+                .fontColor(this.palette.textSecondary)
+                .width('100%')
+
+              Row({ space: 8 }) {
+                TextInput({
+                  text: this.uidDraft,
+                  placeholder: '输入 1–32 位纯数字（或粘贴 DKuid:…）'
+                })
+                  .layoutWeight(1)
+                  .height(40)
+                  .fontSize(13.5)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette.textPrimary)
+                  .placeholderColor(this.palette.textMuted)
+                  .backgroundColor(this.palette.background)
+                  .borderRadius(12)
+                  .enabled(!this.busy && !this.rance10Uid.isLaunchConfigConflict)
+                  .onChange((val: string) => {
+                    this.uidDraft = val;
+                  })
+
+                Button('保存')
+                  .height(40)
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(contrastOnColor(this.tunedAccent()))
+                  .backgroundColor(this.tunedAccent())
+                  .borderRadius(12)
+                  .padding({ left: 16, right: 16 })
+                  .enabled(!this.busy && !this.rance10Uid.isLaunchConfigConflict)
+                  .opacity(this.busy || this.rance10Uid.isLaunchConfigConflict ? 0.5 : 1.0)
+                  .onClick(() => {
+                    this.onSaveRance10Uid(this.uidDraft);
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Row({ space: 8 }) {
+                Button('复制 UID')
+                  .layoutWeight(1)
+                  .height(38)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.tunedAccent())
+                  .backgroundColor(tonalButtonBg(this.resolvedAccent(), this.palette))
+                  .borderRadius(12)
+                  .enabled(this.rance10Uid.hasUid)
+                  .opacity(this.rance10Uid.hasUid ? 1.0 : 0.45)
+                  .onClick(() => {
+                    if (this.rance10Uid.hasUid) {
+                      this.onCopyRance10Uid(this.rance10Uid.uid);
+                    }
+                  })
+
+                Button('随机生成')
+                  .layoutWeight(1)
+                  .height(38)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.tunedAccent())
+                  .backgroundColor(tonalButtonBg(this.resolvedAccent(), this.palette))
+                  .borderRadius(12)
+                  .enabled(!this.busy && !this.rance10Uid.isLaunchConfigConflict)
+                  .opacity(this.busy || this.rance10Uid.isLaunchConfigConflict ? 0.45 : 1.0)
+                  .onClick(() => {
+                    this.onGenerateRance10Uid();
+                  })
+              }
+              .width('100%')
+
+              Row({ space: 8 }) {
+                Button('重置绑定缓存')
+                  .layoutWeight(1)
+                  .height(38)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.textPrimary)
+                  .backgroundColor(this.palette.background)
+                  .borderRadius(12)
+                  .enabled(!this.busy && this.rance10Uid.hasBoundFile)
+                  .opacity(!this.busy && this.rance10Uid.hasBoundFile ? 1.0 : 0.45)
+                  .onClick(() => {
+                    this.onResetRance10UidBind();
+                  })
+
+                Button('清除 UID')
+                  .layoutWeight(1)
+                  .height(38)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.danger)
+                  .backgroundColor(this.palette.dangerBg)
+                  .borderRadius(12)
+                  .enabled(!this.busy && !this.rance10Uid.isLaunchConfigConflict &&
+                    (this.rance10Uid.hasUidFile || this.rance10Uid.hasBoundFile))
+                  .opacity(!this.busy && !this.rance10Uid.isLaunchConfigConflict &&
+                    (this.rance10Uid.hasUidFile || this.rance10Uid.hasBoundFile) ? 1.0 : 0.45)
+                  .onClick(() => {
+                    this.onClearRance10Uid();
+                  })
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding(16)
+            .borderRadius(20)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 1, color: this.palette.cardBorder })
+          }
 
           // Active Transfer Progress Card
           if (this.busy) {

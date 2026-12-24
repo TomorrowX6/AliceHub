@@ -728,6 +728,24 @@
         <div id="gs-store-links" class="gs-store-links"></div>
       </div>
 
+      <div id="gs-r10-uid-group" class="setting-group" hidden>
+        <h3 class="setting-heading" data-i18n="gameSettings.r10UidTitle">MOD UID 管理</h3>
+        <div class="gs-uid-box">
+          <div id="gs-r10-uid-value" class="gs-uid-value"></div>
+          <p id="gs-r10-uid-bind" class="panel-hint"></p>
+          <div class="gs-uid-input-row">
+            <input type="text" id="gs-r10-uid-input" class="panel-input gs-uid-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="gameSettings.r10UidPlaceholder" placeholder="输入 1–32 位纯数字（或粘贴 DKuid:…）" />
+            <button type="button" id="btn-gs-r10-uid-save" class="btn btn-primary btn-sm" data-i18n="gameSettings.r10UidSave">保存 UID</button>
+          </div>
+          <div class="gs-online-actions">
+            <button type="button" id="btn-gs-r10-uid-copy" class="btn btn-secondary btn-sm" data-i18n="gameSettings.r10UidCopy">复制 UID</button>
+            <button type="button" id="btn-gs-r10-uid-generate" class="btn btn-secondary btn-sm" data-i18n="gameSettings.r10UidGenerate">随机生成</button>
+            <button type="button" id="btn-gs-r10-uid-reset-bind" class="btn btn-ghost btn-sm" data-i18n="gameSettings.r10UidResetBind">重置绑定缓存</button>
+            <button type="button" id="btn-gs-r10-uid-clear" class="btn btn-danger btn-sm" data-i18n="gameSettings.r10UidClear">清除 UID</button>
+          </div>
+        </div>
+      </div>
+
       <div id="gs-online-group" class="setting-group" hidden>
         <h3 class="setting-heading" data-i18n="gameSettings.onlineTitle">在线资源与扩展</h3>
         <div class="gs-online-box">

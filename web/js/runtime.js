@@ -11,6 +11,7 @@ import {
 } from './audio_bridge.js';
 import { acquireSaveWriter, exportLiveSaveZip, mountGameSaves, openIdbfsDb } from './storage.js';
 import { fetchAssetWithCache } from './asset_cache.js';
+import { isLaunchConfigContent } from './rance10_uid.js';
 
 const ENGINE_SCRIPTS = Object.freeze({
   [ENGINES.XSYSTEM4]: './engines/xsystem4.js',
@@ -1133,17 +1134,40 @@ export async function launchGameRuntime({
     await lazyFs.mountGameFiles(fileMap, '/game');
     checkAborted();
     if (game.engine === ENGINES.XSYSTEM4) {
-      // Restore runtime-written MOD UID files mirrored into IDBFS (/save/<saveKey>/)
-      for (const uidName of ['AsraTest.ini', 'AsraBound.ini']) {
-        const srcPath = `/save/${game.saveKey}/${uidName}`;
-        const dstPath = `/game/${uidName}`;
-        try {
-          if (!FS.analyzePath(dstPath).exists && FS.analyzePath(srcPath).exists) {
-            FS.writeFile(dstPath, FS.readFile(srcPath));
+      // Restore runtime-written or UI-edited MOD UID files mirrored into IDBFS (/save/<saveKey>/)
+      const uidSrcPath = `/save/${game.saveKey}/AsraTest.ini`;
+      const uidDstPath = `/game/AsraTest.ini`;
+      const boundSrcPath = `/save/${game.saveKey}/AsraBound.ini`;
+      const boundDstPath = `/game/AsraBound.ini`;
+      const hasPersistedUid = Boolean(FS.analyzePath(uidSrcPath).exists);
+      try {
+        if (hasPersistedUid) {
+          let isLaunchCfg = false;
+          if (FS.analyzePath(uidDstPath).exists) {
+            try {
+              const existingBytes = FS.readFile(uidDstPath);
+              if (existingBytes && existingBytes.byteLength <= 65536) {
+                isLaunchCfg = isLaunchConfigContent(new TextDecoder('utf-8').decode(existingBytes));
+              }
+            } catch {
+              isLaunchCfg = false;
+            }
           }
-        } catch {
-          // Best-effort restore
+          if (!isLaunchCfg) {
+            FS.writeFile(uidDstPath, FS.readFile(uidSrcPath));
+          }
         }
+      } catch {
+        // Best-effort restore
+      }
+      try {
+        if (FS.analyzePath(boundSrcPath).exists) {
+          FS.writeFile(boundDstPath, FS.readFile(boundSrcPath));
+        } else if (hasPersistedUid && FS.analyzePath(boundDstPath).exists) {
+          FS.unlink(boundDstPath);
+        }
+      } catch {
+        // Best-effort restore
       }
     }
     launchOptions.onLazyFsReady?.(lazyFs);

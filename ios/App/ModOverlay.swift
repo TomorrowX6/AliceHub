@@ -716,3 +716,227 @@ enum ModOverlay {
         return clean || full
     }
 }
+
+struct Rance10UidState: Equatable {
+    var uid: String? = nil
+    var boundUid: String? = nil
+    var hasUidFile: Bool = false
+    var hasBoundFile: Bool = false
+    var isLaunchConfigConflict: Bool = false
+    var isMalformedUidFile: Bool = false
+
+    var isBoundLocally: Bool {
+        guard let uid, let boundUid else { return false }
+        return uid == boundUid
+    }
+}
+
+enum Rance10UidError: LocalizedError {
+    case invalidUid
+    case launchConfigConflict
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidUid:
+            return hubText("UID 格式无效：请输入 1–32 位纯数字（或 DKuid:数字）")
+        case .launchConfigConflict:
+            return hubText("AsraTest.ini 包含 System 4 启动配置，为防损坏未执行写入")
+        }
+    }
+}
+
+enum Rance10UidManager {
+    static let uidFileName = "AsraTest.ini"
+    static let boundFileName = "AsraBound.ini"
+    private static let uidPrefix = "DKuid:"
+    private static let boundPrefix = "bound:"
+    private static let maxUidLength = 32
+    private static let maxReadBytes = 64 * 1024
+
+    static func normalizeUidInput(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix(uidPrefix.lowercased()) {
+            trimmed = String(trimmed.dropFirst(uidPrefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard isValidDigits(trimmed) else { return nil }
+        return trimmed
+    }
+
+    static func isLaunchConfigContent(_ content: String) -> Bool {
+        let cleaned = stripBom(content)
+        if cleaned.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(uidPrefix) {
+            return false
+        }
+        return matchesLaunchConfig(cleaned)
+    }
+
+    static func generateRandomUid(
+        date: Date = Date(),
+        calendar: Calendar = .current,
+        randomDigits: [Int]? = nil
+    ) -> String {
+        let d0 = max(0, min(9, randomDigits?.first ?? Int.random(in: 0...9)))
+        let d2 = max(0, min(9, (randomDigits?.count ?? 0) > 1 ? randomDigits![1] : Int.random(in: 0...9)))
+        let d11 = max(0, min(9, (randomDigits?.count ?? 0) > 2 ? randomDigits![2] : Int.random(in: 0...9)))
+        let comps = calendar.dateComponents([.month, .day, .hour], from: date)
+        let month = (comps.month ?? 1) + 10
+        let day = (comps.day ?? 1) + 10
+        let hour = (comps.hour ?? 0) + 10
+        return String(format: "%d0%d49%02d%02d%02d%d", d0, d2, month, day, hour, d11)
+    }
+
+    static func readState(in directory: URL) -> Rance10UidState {
+        guard ModFiles.isDirectory(directory) else { return Rance10UidState() }
+        let uidFile = resolveFile(in: directory, canonicalName: uidFileName)
+        let boundFile = resolveFile(in: directory, canonicalName: boundFileName)
+        let hasUidFile = ModFiles.isFile(uidFile)
+        let hasBoundFile = ModFiles.isFile(boundFile)
+
+        var uid: String? = nil
+        var isLaunchConfigConflict = false
+        var isMalformedUidFile = false
+
+        if hasUidFile {
+            if let content = readSmallText(uidFile) {
+                let cleaned = stripBom(content)
+                let firstLine = firstLineTrimmed(cleaned)
+                if firstLine.hasPrefix(uidPrefix) {
+                    let candidate = String(firstLine.dropFirst(uidPrefix.count)).trimmingCharacters(in: .whitespaces)
+                    if isValidDigits(candidate) {
+                        uid = candidate
+                    } else {
+                        isMalformedUidFile = true
+                    }
+                } else if matchesLaunchConfig(cleaned) {
+                    isLaunchConfigConflict = true
+                } else {
+                    isMalformedUidFile = true
+                }
+            } else {
+                isMalformedUidFile = true
+            }
+        }
+
+        var boundUid: String? = nil
+        if hasBoundFile, let content = readSmallText(boundFile) {
+            let firstLine = firstLineTrimmed(stripBom(content))
+            if firstLine.hasPrefix(boundPrefix) {
+                let candidate = String(firstLine.dropFirst(boundPrefix.count)).trimmingCharacters(in: .whitespaces)
+                if isValidDigits(candidate) {
+                    boundUid = candidate
+                }
+            }
+        }
+
+        return Rance10UidState(
+            uid: uid,
+            boundUid: boundUid,
+            hasUidFile: hasUidFile,
+            hasBoundFile: hasBoundFile,
+            isLaunchConfigConflict: isLaunchConfigConflict,
+            isMalformedUidFile: isMalformedUidFile
+        )
+    }
+
+    @discardableResult
+    static func writeUid(_ rawInput: String, in directory: URL) throws -> Rance10UidState {
+        guard let uid = normalizeUidInput(rawInput) else {
+            throw Rance10UidError.invalidUid
+        }
+        let current = readState(in: directory)
+        if current.isLaunchConfigConflict {
+            throw Rance10UidError.launchConfigConflict
+        }
+        let uidFile = resolveFile(in: directory, canonicalName: uidFileName)
+        let data = Data((uidPrefix + uid).utf8)
+        try data.write(to: uidFile, options: .atomic)
+        let boundFile = resolveFile(in: directory, canonicalName: boundFileName)
+        if ModFiles.isFile(boundFile) && current.boundUid != uid {
+            try? ModFiles.files.removeItem(at: boundFile)
+        }
+        return readState(in: directory)
+    }
+
+    @discardableResult
+    static func generateAndWriteUid(
+        in directory: URL,
+        date: Date = Date(),
+        calendar: Calendar = .current,
+        randomDigits: [Int]? = nil
+    ) throws -> Rance10UidState {
+        let uid = generateRandomUid(date: date, calendar: calendar, randomDigits: randomDigits)
+        return try writeUid(uid, in: directory)
+    }
+
+    @discardableResult
+    static func clearBoundCache(in directory: URL) throws -> Rance10UidState {
+        let boundFile = resolveFile(in: directory, canonicalName: boundFileName)
+        if ModFiles.isFile(boundFile) {
+            try ModFiles.files.removeItem(at: boundFile)
+        }
+        return readState(in: directory)
+    }
+
+    @discardableResult
+    static func clearUid(in directory: URL) throws -> Rance10UidState {
+        let current = readState(in: directory)
+        if current.isLaunchConfigConflict {
+            throw Rance10UidError.launchConfigConflict
+        }
+        let uidFile = resolveFile(in: directory, canonicalName: uidFileName)
+        if ModFiles.isFile(uidFile) {
+            try ModFiles.files.removeItem(at: uidFile)
+        }
+        let boundFile = resolveFile(in: directory, canonicalName: boundFileName)
+        if ModFiles.isFile(boundFile) {
+            try ModFiles.files.removeItem(at: boundFile)
+        }
+        return readState(in: directory)
+    }
+
+    private static func resolveFile(in directory: URL, canonicalName: String) -> URL {
+        let exact = directory.appendingPathComponent(canonicalName)
+        if ModFiles.exists(exact) { return exact }
+        if let match = ModFiles.children(directory).first(where: {
+            ModFiles.isFile($0) && $0.lastPathComponent.caseInsensitiveCompare(canonicalName) == .orderedSame
+        }) {
+            return match
+        }
+        return exact
+    }
+
+    private static func stripBom(_ text: String) -> String {
+        text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+    }
+
+    private static func firstLineTrimmed(_ text: String) -> String {
+        let trimmedStart = text.drop(while: { $0.isWhitespace || $0.isNewline })
+        let line = trimmedStart.prefix(while: { $0 != "\r" && $0 != "\n" })
+        return String(line).trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func isValidDigits(_ value: String) -> Bool {
+        guard !value.isEmpty && value.count <= maxUidLength else { return false }
+        return value.unicodeScalars.allSatisfy { $0.value >= 48 && $0.value <= 57 }
+    }
+
+    private static func matchesLaunchConfig(_ text: String) -> Bool {
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.count >= 9 && line.prefix(8).caseInsensitiveCompare("CodeName") == .orderedSame {
+                let rest = line.dropFirst(8).trimmingCharacters(in: .whitespaces)
+                if rest.hasPrefix("=") { return true }
+            }
+        }
+        return false
+    }
+
+    private static func readSmallText(_ url: URL) -> String? {
+        guard let attrs = try? ModFiles.files.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber,
+              size.intValue >= 0 && size.intValue <= maxReadBytes,
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+    }
+}
