@@ -205,12 +205,17 @@ bool import_decode_archive_name(const char *raw, size_t len, bool utf8_flag, cha
     out[len] = '\0';
     return true;
 }
+static int g_update_calls = 0;
+static int g_cancel_after = 0;
 bool import_update(const ImportCallbacks *cb, const char *rel, uint64_t done, uint64_t total) {
     (void)cb; (void)rel; (void)done; (void)total;
+    g_update_calls++;
+    if (g_cancel_after > 0 && g_update_calls >= g_cancel_after)
+        return false;
     return true;
 }
 
-static void write_sparse_tar(const char *tar_path) {
+static void write_sparse_tar(const char *tar_path, la_int64_t hole_end, la_int64_t total_sz) {
     struct archive *a = archive_write_new();
     assert(a);
     assert(archive_write_set_format_pax(a) == ARCHIVE_OK);
@@ -221,20 +226,16 @@ static void write_sparse_tar(const char *tar_path) {
     archive_entry_set_pathname(e, "sparse.bin");
     archive_entry_set_filetype(e, AE_IFREG);
     archive_entry_set_perm(e, 0644);
-    /* Total logical size = 12288:
-     * [0..4):     "HEAD"
-     * [4..8192):  sparse zero hole
-     * [8192..8196): "TAIL"
-     * [8196..12288): trailing sparse zero hole */
-    archive_entry_set_size(e, 12288);
+    archive_entry_set_size(e, total_sz);
     archive_entry_sparse_add_entry(e, 0, 4);
-    archive_entry_sparse_add_entry(e, 8192, 4);
+    archive_entry_sparse_add_entry(e, hole_end, 4);
     assert(archive_write_header(a, e) == ARCHIVE_OK);
-    unsigned char logical[12288];
-    memset(logical, 0, sizeof(logical));
+    unsigned char *logical = calloc(1, (size_t)total_sz);
+    assert(logical);
     memcpy(logical + 0, "HEAD", 4);
-    memcpy(logical + 8192, "TAIL", 4);
-    assert(archive_write_data(a, logical, sizeof(logical)) == (la_ssize_t)sizeof(logical));
+    memcpy(logical + hole_end, "TAIL", 4);
+    assert(archive_write_data(a, logical, (size_t)total_sz) == (la_ssize_t)total_sz);
+    free(logical);
     archive_entry_free(e);
 
     assert(archive_write_close(a) == ARCHIVE_OK);
@@ -245,7 +246,7 @@ int main(int argc, char **argv) {
     assert(argc == 3);
     const char *tar_path = argv[1];
     const char *dest_dir = argv[2];
-    write_sparse_tar(tar_path);
+    write_sparse_tar(tar_path, 8192, 12288);
 
     assert(import_archive(tar_path, dest_dir, NULL));
 
@@ -263,6 +264,13 @@ int main(int argc, char **argv) {
     for (int i = 4; i < 8192; i++) assert(buf[i] == 0);
     assert(memcmp(buf + 8192, "TAIL", 4) == 0);
     for (int i = 8196; i < 12288; i++) assert(buf[i] == 0);
+
+    // Large sparse hole (> 256 KiB) must invoke import_update() periodically and abort on cancel.
+    write_sparse_tar(tar_path, 512 * 1024, 512 * 1024 + 4096);
+    g_update_calls = 0;
+    g_cancel_after = 3;
+    assert(!import_archive(tar_path, dest_dir, NULL));
+    assert(g_update_calls == 3);
 
     puts("IMPORT_ARCHIVE_SPARSE_OK");
     return 0;

@@ -25,6 +25,29 @@ static int import_fseek64(FILE *fp, uint64_t off)
 #endif
 }
 
+static bool import_zero_fill(FILE *out, uint64_t *written, uint64_t target,
+                             struct archive *a, const ImportCallbacks *cb,
+                             const char *rel, uint64_t total_size)
+{
+    unsigned char zero_buf[4096];
+    memset(zero_buf, 0, sizeof(zero_buf));
+    uint64_t since_check = 0;
+    while (*written < target) {
+        uint64_t gap = target - *written;
+        size_t step = gap > sizeof(zero_buf) ? sizeof(zero_buf) : (size_t)gap;
+        if (fwrite(zero_buf, 1, step, out) != step)
+            return false;
+        *written += step;
+        since_check += step;
+        if (since_check >= IMPORT_ARC_BUF) {
+            since_check = 0;
+            if (!import_update(cb, rel, (uint64_t)archive_filter_bytes(a, -1), total_size))
+                return false;
+        }
+    }
+    return true;
+}
+
 #ifdef ALICEHUB_VITA
 typedef struct {
     SceUID fd;
@@ -286,8 +309,6 @@ bool import_archive(const char *source, const char *dest, const ImportCallbacks 
         const void *chunk = NULL;
         size_t chunk_len = 0;
         la_int64_t chunk_off = 0;
-        unsigned char zero_buf[4096];
-        memset(zero_buf, 0, sizeof(zero_buf));
         for (;;) {
             int dr = archive_read_data_block(a, &chunk, &chunk_len, &chunk_off);
             if (dr == ARCHIVE_EOF)
@@ -313,18 +334,11 @@ bool import_archive(const char *source, const char *dest, const ImportCallbacks 
                     }
                     written = file_size;
                 }
-                while (written < target_off) {
-                    uint64_t gap = target_off - written;
-                    size_t step = gap > sizeof(zero_buf) ? sizeof(zero_buf) : (size_t)gap;
-                    if (fwrite(zero_buf, 1, step, out) != step) {
-                        ok = false;
-                        break;
-                    }
-                    written += step;
-                    file_size = written;
-                }
-                if (!ok)
+                if (!import_zero_fill(out, &written, target_off, a, cb, rel, total_size)) {
+                    ok = false;
                     break;
+                }
+                file_size = written;
             } else if (target_off != written) {
                 if (import_fseek64(out, target_off) != 0) {
                     ok = false;
@@ -353,15 +367,8 @@ bool import_archive(const char *source, const char *dest, const ImportCallbacks 
                     ok = false;
                 } else {
                     written = file_size;
-                    while (written < (uint64_t)esz) {
-                        uint64_t gap = (uint64_t)esz - written;
-                        size_t step = gap > sizeof(zero_buf) ? sizeof(zero_buf) : (size_t)gap;
-                        if (fwrite(zero_buf, 1, step, out) != step) {
-                            ok = false;
-                            break;
-                        }
-                        written += step;
-                    }
+                    if (!import_zero_fill(out, &written, (uint64_t)esz, a, cb, rel, total_size))
+                        ok = false;
                 }
             }
         }
