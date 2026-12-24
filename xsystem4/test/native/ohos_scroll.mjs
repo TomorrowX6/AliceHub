@@ -100,3 +100,22 @@ cache.releaseAll();
 assert.equal(pm.releases, 1);
 assert.equal(peak, 2);
 assert.equal(active, 0);
+
+// A whole ArrayBuffer can be used directly. A subview must exclude adjacent bytes.
+const full = new Uint8Array([1, 2, 3, 4]);
+let bytes = full;
+globalThis.AppStorage = { get: () => ({resourceManager: {getRawFileContent: async () => bytes}}) };
+let received;
+globalThis.image = {
+  PixelMapFormat: { RGBA_8888: 0 },
+  createImageSource(buffer) {
+    received = buffer;
+    return {async createPixelMap() { return null; }, async release() {}};
+  }
+};
+const buffers = new IconCacheService();
+await buffers.loadThumbnail('full');
+assert.equal(received, full.buffer);
+bytes = full.subarray(1, 3);
+await buffers.loadThumbnail('offset');
+assert.deepEqual([...new Uint8Array(received)], [2, 3]);

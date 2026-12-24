@@ -377,10 +377,13 @@ export class IconCacheService {
     let src: image.ImageSource | null = null;
     try {
       const rawBytes: Uint8Array = await context.resourceManager.getRawFileContent('icons/' + iconFile);
-      const buf: ArrayBuffer = rawBytes.byteOffset === 0 && rawBytes.byteLength === rawBytes.buffer.byteLength
-        ? rawBytes.buffer
-        : rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
-      src = image.createImageSource(buf);
+      const buffer = rawBytes.buffer;
+      if (buffer instanceof ArrayBuffer && rawBytes.byteOffset === 0 && rawBytes.byteLength === buffer.byteLength) {
+        src = image.createImageSource(buffer);
+      } else {
+        const buf: ArrayBuffer = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+        src = image.createImageSource(buf);
+      }
       const desiredSize: image.Size = {
         width: targetPx,
         height: targetPx
