@@ -560,7 +560,7 @@ internal static class OverlayChecks
         check(Rance10UidManager.GenerateRandomUid(new DateTime(2026, 12, 24, 15, 0, 0), [6, 7, 8]) == "607492234258",
             "Rance10UidManager generates 12-digit Ribuluo MOD UIDs matching SceneTitle formula");
 
-        string uidDir = Directory.CreateDirectory(Path.Combine(root, "r10-uid")).FullName;
+        string uidDir = Directory.CreateDirectory(Path.Combine(parent, "r10-uid")).FullName;
         Rance10UidState emptyUid = Rance10UidManager.ReadState(uidDir);
         check(emptyUid.Uid is null && !emptyUid.HasUidFile && !emptyUid.IsBoundLocally,
             "Rance10UidManager reports unset state on empty game directory");
@@ -582,7 +582,7 @@ internal static class OverlayChecks
         check(clearedUid.Uid is null && !clearedUid.HasUidFile && !clearedUid.HasBoundFile,
             "Rance10UidManager clears AsraTest.ini and AsraBound.ini");
 
-        string conflictDir = Directory.CreateDirectory(Path.Combine(root, "r10-uid-conflict")).FullName;
+        string conflictDir = Directory.CreateDirectory(Path.Combine(parent, "r10-uid-conflict")).FullName;
         string iniContent = "CodeName = \"Rance10.ain\"\r\nGameName = \"Rance 10\"\r\n";
         File.WriteAllText(Path.Combine(conflictDir, "AsraTest.ini"), iniContent);
         check(Rance10UidManager.ReadState(conflictDir).IsLaunchConfigConflict,

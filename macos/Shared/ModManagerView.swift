@@ -41,110 +41,7 @@ struct ModManagerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HubSectionHeader(title: model.directory.lastPathComponent, subtitle: model.status(in: localized.language), symbol: "shippingbox")
-                    if switchableGames.count > 1 || model.descriptor.supportsOnlineMod {
-                        Button { switching = true } label: {
-                            HubActionLabel(title: "切换目录", symbol: "folder")
-                        }.buttonStyle(.plain)
-                    }
-                    if showOnlineSection {
-                        Button {
-                            if let plan = model.plan { model.install(plan.steps) }
-                            else { Task { await model.loadCatalog() } }
-                        } label: {
-                            Label(queue.contains(DownloadQueue.modKey(model.directory)) ? macText("MOD 已加入隊列", "MOD queued") : model.updateTitle(in: localized.language), systemImage: "arrow.down.circle")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity)
-                        }.buttonStyle(HubPrimaryButton()).disabled(model.updateDisabled || queue.contains(DownloadQueue.modKey(model.directory)))
-                    }
-                    Button { localMode = true } label: {
-                        HubActionLabel(title: model.descriptor.isCnPatch ? "本地安装汉化补丁" : "本地安装 MOD", symbol: "archivebox")
-                    }.buttonStyle(.plain).disabled(queued || library.macRunningGamePaths.contains(MacPaths.identity(model.directory)))
-                    Button(localized(model.descriptor.isCnPatch ? "卸载汉化补丁" : "卸载 MOD"), role: .destructive) { confirmRestore = true }
-                        .disabled(!model.canRestore || queued || library.macRunningGamePaths.contains(MacPaths.identity(model.directory)))
-                    if model.switchBlockedByNoBackup {
-                        Text("当前整合包无原版备份，无法原地切换其他 MOD 系列，请先安装原版游戏后再安装。")
-                            .font(.footnote)
-                            .foregroundColor(HubTheme.warning)
-                    }
-                }.listRowBackground(HubTheme.surface)
-                if let notice = model.notice {
-                    Section { Label(notice, systemImage: "checkmark.circle").foregroundColor(HubTheme.success) }
-                }
-                if model.isRance10UidSupported {
-                    Section("MOD UID 管理") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(uidValueText)
-                                .font(.system(.subheadline, design: .monospaced))
-                                .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .primary)
-                                .textSelection(.enabled)
-                            Text(uidBindStatusText)
-                                .font(.footnote)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.vertical, 2)
-                        Button {
-                            if let uid = model.uidState.uid {
-                                copyToClipboard(uid)
-                                model.markUidCopied(uid)
-                            }
-                        } label: {
-                            HubActionLabel(title: "复制 UID", symbol: "doc.on.doc")
-                        }.buttonStyle(.plain).disabled(model.uidState.uid == nil)
-                        Button {
-                            uidInput = model.uidState.uid ?? ""
-                            editingUid = true
-                        } label: {
-                            HubActionLabel(title: "编辑 / 导入 UID", symbol: "pencil")
-                        }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
-                        Button {
-                            if model.uidState.uid != nil {
-                                confirmGenerateUid = true
-                            } else {
-                                model.generateUid()
-                            }
-                        } label: {
-                            HubActionLabel(title: "随机生成新 UID", symbol: "die.face.5")
-                        }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
-                        Button {
-                            model.resetUidBindCache()
-                        } label: {
-                            HubActionLabel(title: "重置本地绑定缓存", symbol: "arrow.counterclockwise")
-                        }.buttonStyle(.plain).disabled(!model.uidState.hasBoundFile)
-                        Button(localized("清除 UID"), role: .destructive) {
-                            confirmClearUid = true
-                        }
-                        .disabled(model.uidState.isLaunchConfigConflict || (!model.uidState.hasUidFile && !model.uidState.hasBoundFile))
-                    }.listRowBackground(HubTheme.surface)
-                }
-                if showOnlineSection {
-                    Section("在线版本") {
-                        if model.availableGroups.count > 1 {
-                            Picker("MOD 系列", selection: Binding(
-                                get: { model.selectedGroup },
-                                set: { model.selectGroup($0) }
-                            )) {
-                                ForEach(model.availableGroups, id: \.self) { group in
-                                    Text(group).tag(group)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if model.visibleReleases.isEmpty {
-                            if model.loading { ProgressView("正在加载…") }
-                            else { Text(localized(model.loadFailed ? "获取失败，请检查网络" : (model.descriptor.isCnPatch ? "暂无可用汉化补丁" : "暂无可用版本"))).foregroundColor(.secondary) }
-                        }
-                        ForEach(Array(model.visibleReleases.enumerated()), id: \.offset) { index, entry in
-                            Button { selected = ModSelection(id: index) } label: {
-                                ModReleaseRow(entry: entry, latest: index == 0, installed: model.installedIndex == index, base: isBase(entry, index))
-                            }.buttonStyle(.plain)
-                        }
-                    }.listRowBackground(HubTheme.surface)
-                }
-            }
+            modList
             .listStyle(.inset).modifier(HubListStyle())
             .disabled(model.busy)
             .navigationTitle(localized(model.descriptor.isCnPatch ? "安装汉化补丁" : "MOD 管理"))
@@ -192,11 +89,33 @@ struct ModManagerView: View {
         .alert("操作失败", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("好", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .sheet(item: $selected) { selection in ModReleaseDetail(model: model, index: selection.id) }
+        .sheet(item: $importing) { selection in
+            ModDocumentPicker(folder: selection.folder) { source in
+                importing = nil
+                if let source { model.installLocal(source, folder: selection.folder, cleanReplace: cleanLocal) }
+            }
+        }
+    }
+
+    private var modList: some View {
+        List {
+            headerSection
+            if let notice = model.notice {
+                Section { Label(notice, systemImage: "checkmark.circle").foregroundColor(HubTheme.success) }
+            }
+            if model.isRance10UidSupported {
+                rance10UidSection
+            }
+            if showOnlineSection {
+                onlineReleasesSection
+            }
+        }
         .alert("随机生成新 UID", isPresented: $confirmGenerateUid) {
             Button("取消", role: .cancel) {}
             Button("确定", role: .destructive) { model.generateUid() }
         } message: {
-            Text(localized("确定用新的随机 12 位 UID 覆盖当前 UID（%@）吗？本地绑定缓存也会一并清除。", arguments: [model.uidState.uid ?? ""]))
+            Text(localized("确定用新的随机 12 位 UID 覆盖当前 UID（%@）吗？本地绑定缓存也会一并清除。", model.uidState.uid ?? ""))
         }
         .alert("清除 UID", isPresented: $confirmClearUid) {
             Button("取消", role: .cancel) {}
@@ -211,13 +130,113 @@ struct ModManagerView: View {
                 }
             }
         }
-        .sheet(item: $selected) { selection in ModReleaseDetail(model: model, index: selection.id) }
-        .sheet(item: $importing) { selection in
-            ModDocumentPicker(folder: selection.folder) { source in
-                importing = nil
-                if let source { model.installLocal(source, folder: selection.folder, cleanReplace: cleanLocal) }
+    }
+
+    @ViewBuilder
+    private var headerSection: some View {
+        Section {
+            HubSectionHeader(title: model.directory.lastPathComponent, subtitle: model.status(in: localized.language), symbol: "shippingbox")
+            if switchableGames.count > 1 || model.descriptor.supportsOnlineMod {
+                Button { switching = true } label: {
+                    HubActionLabel(title: "切换目录", symbol: "folder")
+                }.buttonStyle(.plain)
             }
-        }
+            if showOnlineSection {
+                Button {
+                    if let plan = model.plan { model.install(plan.steps) }
+                    else { Task { await model.loadCatalog() } }
+                } label: {
+                    Label(queue.contains(DownloadQueue.modKey(model.directory)) ? macText("MOD 已加入隊列", "MOD queued") : model.updateTitle(in: localized.language), systemImage: "arrow.down.circle")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(HubPrimaryButton()).disabled(model.updateDisabled || queue.contains(DownloadQueue.modKey(model.directory)))
+            }
+            Button { localMode = true } label: {
+                HubActionLabel(title: model.descriptor.isCnPatch ? "本地安装汉化补丁" : "本地安装 MOD", symbol: "archivebox")
+            }.buttonStyle(.plain)
+            Button(localized(model.descriptor.isCnPatch ? "卸载汉化补丁" : "卸载 MOD"), role: .destructive) { confirmRestore = true }
+                .disabled(!model.canRestore || queued || library.macRunningGamePaths.contains(MacPaths.identity(model.directory)))
+            if model.switchBlockedByNoBackup {
+                Text("当前整合包无原版备份，无法原地切换其他 MOD 系列，请先安装原版游戏后再安装。")
+                    .font(.footnote)
+                    .foregroundColor(HubTheme.warning)
+            }
+        }.listRowBackground(HubTheme.surface)
+    }
+
+    @ViewBuilder
+    private var onlineReleasesSection: some View {
+        Section("在线版本") {
+            if model.availableGroups.count > 1 {
+                Picker("MOD 系列", selection: Binding(
+                    get: { model.selectedGroup },
+                    set: { model.selectGroup($0) }
+                )) {
+                    ForEach(model.availableGroups, id: \.self) { group in
+                        Text(group).tag(group)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            if model.visibleReleases.isEmpty {
+                if model.loading { ProgressView("正在加载…") }
+                else { Text(localized(model.loadFailed ? "获取失败，请检查网络" : (model.descriptor.isCnPatch ? "暂无可用汉化补丁" : "暂无可用版本"))).foregroundColor(.secondary) }
+            }
+            ForEach(Array(model.visibleReleases.enumerated()), id: \.offset) { index, entry in
+                Button { selected = ModSelection(id: index) } label: {
+                    ModReleaseRow(entry: entry, latest: index == 0, installed: model.installedIndex == index, base: isBase(entry, index))
+                }.buttonStyle(.plain)
+            }
+        }.listRowBackground(HubTheme.surface)
+    }
+
+    @ViewBuilder
+    private var rance10UidSection: some View {
+        Section("MOD UID 管理") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(uidValueText)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .foregroundColor(model.uidState.isLaunchConfigConflict ? HubTheme.warning : .primary)
+                    .textSelection(.enabled)
+                Text(uidBindStatusText)
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 2)
+            Button {
+                if let uid = model.uidState.uid {
+                    copyToClipboard(uid)
+                    model.markUidCopied(uid)
+                }
+            } label: {
+                HubActionLabel(title: "复制 UID", symbol: "doc.on.doc")
+            }.buttonStyle(.plain).disabled(model.uidState.uid == nil)
+            Button {
+                uidInput = model.uidState.uid ?? ""
+                editingUid = true
+            } label: {
+                HubActionLabel(title: "编辑 / 导入 UID", symbol: "pencil")
+            }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
+            Button {
+                if model.uidState.uid != nil {
+                    confirmGenerateUid = true
+                } else {
+                    model.generateUid()
+                }
+            } label: {
+                HubActionLabel(title: "随机生成新 UID", symbol: "die.face.5")
+            }.buttonStyle(.plain).disabled(model.uidState.isLaunchConfigConflict)
+            Button {
+                model.resetUidBindCache()
+            } label: {
+                HubActionLabel(title: "重置本地绑定缓存", symbol: "arrow.counterclockwise")
+            }.buttonStyle(.plain).disabled(!model.uidState.hasBoundFile)
+            Button(localized("清除 UID"), role: .destructive) {
+                confirmClearUid = true
+            }
+            .disabled(model.uidState.isLaunchConfigConflict || (!model.uidState.hasUidFile && !model.uidState.hasBoundFile))
+        }.listRowBackground(HubTheme.surface)
     }
 
     private var uidValueText: String {
@@ -225,7 +244,7 @@ struct ModManagerView: View {
             return localized("UID：AsraTest.ini 为启动配置（CodeName=），已保护禁止写入")
         }
         if let uid = model.uidState.uid {
-            return localized("UID：%@", arguments: [uid])
+            return localized("UID：%@", uid)
         }
         if model.uidState.isMalformedUidFile {
             return localized("UID：AsraTest.ini 内容格式异常")
@@ -235,10 +254,10 @@ struct ModManagerView: View {
 
     private var uidBindStatusText: String {
         if model.uidState.isBoundLocally, let bound = model.uidState.boundUid {
-            return localized("本地绑定缓存：已绑定（%@）", arguments: [bound])
+            return localized("本地绑定缓存：已绑定（%@）", bound)
         }
         if let bound = model.uidState.boundUid {
-            return localized("本地绑定缓存：UID 不一致（%@）", arguments: [bound])
+            return localized("本地绑定缓存：UID 不一致（%@）", bound)
         }
         return localized("本地绑定缓存：未缓存 · 保存在 AsraTest.ini")
     }
@@ -288,7 +307,7 @@ private struct Rance10UidEditSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let validationError {
                             Text(validationError)
-                                .foregroundColor(HubTheme.danger)
+                                .foregroundColor(.red)
                         }
                         Text("修改 UID 后会自动清除本地绑定缓存（AsraBound.ini），下次进入游戏将重新校验绑定状态。")
                     }
