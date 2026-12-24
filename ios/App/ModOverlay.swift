@@ -479,7 +479,7 @@ enum ModOverlay {
         if isCnPatch && ModGameDescriptor.classifyDirectory(target)?.id == "evenicle2" { try normalizeEvenicle2CnPatchStaging(staging) }
         let root = try findModRootDir(staging, isCnPatch: isCnPatch)
         let isDaiSengokuMod = isDaiSengokuModDir(root)
-        var affected: Set<URL> = [target.appendingPathComponent(journalName), target.appendingPathComponent(journalName + ".tmp"), target.appendingPathComponent(nonVanillaBaselineName), target.appendingPathComponent(nonVanillaBaselineName + ".tmp"), target.appendingPathComponent(InstalledModInfo.metaFileName), target.appendingPathComponent("AsraTest.ini")]
+        var affected: Set<URL> = [target.appendingPathComponent(journalName), target.appendingPathComponent(journalName + ".tmp"), target.appendingPathComponent(nonVanillaBaselineName), target.appendingPathComponent(nonVanillaBaselineName + ".tmp"), target.appendingPathComponent(InstalledModInfo.metaFileName), target.appendingPathComponent("AsraTest.ini"), target.appendingPathComponent("AsraBound.ini")]
         var reserved: Set<URL> = [target.appendingPathComponent(journalName), target.appendingPathComponent(journalName + ".tmp"), target.appendingPathComponent(nonVanillaBaselineName), target.appendingPathComponent(nonVanillaBaselineName + ".tmp"), target.appendingPathComponent(InstalledModInfo.metaFileName)]
         let before = try ModFiles.walk(target)
         let directories = before.filter(ModFiles.isDirectory).map { $0.canonicalFileURL }
@@ -561,6 +561,17 @@ enum ModOverlay {
         }
     }
 
+    private static func isRibuluoUidFile(_ url: URL, prefix: String) -> Bool {
+        guard ModFiles.isFile(url),
+              let attrs = try? ModFiles.files.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber,
+              size.intValue >= prefix.utf8.count,
+              size.intValue <= 4096,
+              let data = try? Data(contentsOf: url)
+        else { return false }
+        return data.starts(with: Data(prefix.utf8))
+    }
+
     private static func applyStaging(_ staging: URL, to target: URL, cleanReplace: Bool, isCnPatch: Bool, allowEvenicle2IncrementalDetect: Bool, checkCancelled: () throws -> Void, onProgress: (Int, Int, String) -> Void) throws -> Bool {
         try checkCancelled()
         let evenicle2 = isCnPatch && ModGameDescriptor.classifyDirectory(target)?.id == "evenicle2"
@@ -581,6 +592,15 @@ enum ModOverlay {
             let baselineMarker = target.appendingPathComponent(nonVanillaBaselineName)
             if !ModFiles.isFile(baselineMarker) {
                 try ModFiles.journal(["preinstalled-mod"], to: baselineMarker)
+            }
+        }
+        var preservedUidFiles: [(String, Data)] = []
+        if !isCnPatch && clean {
+            for (name, prefix) in [("AsraTest.ini", "DKuid:"), ("AsraBound.ini", "bound:")] {
+                let uidURL = target.appendingPathComponent(name)
+                if isRibuluoUidFile(uidURL, prefix: prefix), let data = try? Data(contentsOf: uidURL) {
+                    preservedUidFiles.append((name, data))
+                }
             }
         }
         if clean && (detectInstalledMod(target) || canRestoreVanilla(target)) { try restoreVanilla(target) }
@@ -673,6 +693,18 @@ enum ModOverlay {
                 if idx == totalCount - 1 || (now - lastProgressTime) >= 0.15 {
                     lastProgressTime = now
                     onProgress(idx + 1, totalCount, resolved)
+                }
+            }
+            for (uidName, uidData) in preservedUidFiles {
+                let incomingHasFile = resolvedAccepted.contains { $0.resolved.caseInsensitiveCompare(uidName) == .orderedSame }
+                if !incomingHasFile {
+                    let dst = target.appendingPathComponent(uidName)
+                    if !ModFiles.exists(dst) {
+                        let tmp = target.appendingPathComponent(".mod_apply_" + uidName + ".tmp")
+                        try ModFiles.removeIfPresent(tmp)
+                        try uidData.write(to: tmp, options: .atomic)
+                        try ModFiles.replace(tmp, dst)
+                    }
                 }
             }
             if ModFiles.isFile(target.appendingPathComponent("Rance10.ain")) && !ModFiles.isFile(target.appendingPathComponent("AsraTest.ini.vanilla.bak")) && !added.contains("AsraTest.ini") { added.append("AsraTest.ini") }
