@@ -58,6 +58,7 @@ private const val STATE_SEARCH_VISIBLE = "STATE_SEARCH_VISIBLE"
 private const val STATE_SEARCH_QUERY = "STATE_SEARCH_QUERY"
 private const val STATE_AVAILABLE_RELEASE = "STATE_AVAILABLE_RELEASE"
 private const val STATE_ACTIVE_FILTER = "STATE_ACTIVE_FILTER"
+private const val STATE_ENGINE_FILTER = "STATE_ENGINE_FILTER"
 private const val STATE_DEFAULT_HOME_FILTER = "STATE_DEFAULT_HOME_FILTER"
 private const val STATE_ENGINES_EXPANDED = "STATE_ENGINES_EXPANDED"
 private const val STATE_PENDING_LINK_PERMISSION = "STATE_PENDING_LINK_PERMISSION"
@@ -358,6 +359,7 @@ internal class GameSelectAdapter(
     private var allRows: List<BoundRow> = buildRows(GameCatalog.buildSelectEntries(activity, gameList))
     private var filterQuery: String = ""
     private var categoryFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
+    private var engineFilter: LauncherHomeFilter? = null
     private var cachedFavoriteIds: Set<String> = AppSettings.getFavoriteGameIds(context)
     private var displayItems: List<AdapterItem> = buildDisplayItems(allRows, cachedFavoriteIds)
     private var deferAsyncIconDecode = false
@@ -546,8 +548,13 @@ internal class GameSelectAdapter(
     }
 
     fun setCategoryFilter(filter: LauncherHomeFilter) {
-        if (filter == categoryFilter) return
-        categoryFilter = filter
+        setFilters(filter, engineFilter)
+    }
+
+    fun setFilters(primaryFilter: LauncherHomeFilter, engineFilter: LauncherHomeFilter?) {
+        if (primaryFilter == categoryFilter && engineFilter == this.engineFilter) return
+        categoryFilter = primaryFilter
+        this.engineFilter = engineFilter
         applyFilter(refreshFavorites = true)
     }
 
@@ -618,11 +625,17 @@ internal class GameSelectAdapter(
             LauncherHomeFilter.SYSTEM35 -> allRows.filter { it.engine == GameEngine.SYSTEM35 }
             LauncherHomeFilter.SYSTEM13 -> allRows.filter { it.engine == GameEngine.SYSTEM13 }
         }
+        val byEngine = when (engineFilter) {
+            LauncherHomeFilter.SYSTEM4 -> byCategory.filter { it.engine == GameEngine.SYSTEM4 }
+            LauncherHomeFilter.SYSTEM35 -> byCategory.filter { it.engine == GameEngine.SYSTEM35 }
+            LauncherHomeFilter.SYSTEM13 -> byCategory.filter { it.engine == GameEngine.SYSTEM13 }
+            else -> byCategory
+        }
         val filtered = if (filterQuery.isEmpty()) {
-            byCategory
+            byEngine
         } else {
             val normalizedQuery = filterQuery.lowercase(Locale.ROOT)
-            byCategory.filter { matchesRow(it, filterQuery, normalizedQuery) }
+            byEngine.filter { matchesRow(it, filterQuery, normalizedQuery) }
         }
         val previousItems = displayItems
         val nextItems = buildDisplayItems(filtered, favoriteIds)
@@ -992,7 +1005,8 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
     private val engineFilters = setOf(LauncherHomeFilter.SYSTEM4, LauncherHomeFilter.SYSTEM35, LauncherHomeFilter.SYSTEM13)
     private var enginesExpanded = false
     private var filterChips: Map<LauncherHomeFilter, TextView> = emptyMap()
-    private var activeFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
+    private var primaryFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
+    private var selectedEngineFilter: LauncherHomeFilter? = null
     private var lastAppliedDefaultHomeFilter: LauncherHomeFilter = LauncherHomeFilter.ALL
     private var progressDialog: Dialog? = null
     private var pendingPostResumeAction: (() -> Unit)? = null
@@ -1064,10 +1078,24 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         initialState = savedInstanceState
         availableRelease = savedInstanceState?.getString(STATE_AVAILABLE_RELEASE)
         val defaultHome = AppSettings.getDefaultHomeFilter(this)
-        activeFilter = if (savedInstanceState != null && savedInstanceState.containsKey(STATE_ACTIVE_FILTER)) {
-            LauncherHomeFilter.fromKey(savedInstanceState.getString(STATE_ACTIVE_FILTER))
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_ACTIVE_FILTER)) {
+            val restored = LauncherHomeFilter.fromKey(savedInstanceState.getString(STATE_ACTIVE_FILTER))
+            if (restored in engineFilters) {
+                // Saved by the old single-filter UI where an engine was a top-level category.
+                primaryFilter = LauncherHomeFilter.ALL
+                selectedEngineFilter = restored
+            } else {
+                primaryFilter = restored
+                selectedEngineFilter = engineFilterFromKey(savedInstanceState.getString(STATE_ENGINE_FILTER))
+            }
         } else {
-            defaultHome
+            if (defaultHome in engineFilters) {
+                primaryFilter = LauncherHomeFilter.ALL
+                selectedEngineFilter = defaultHome
+            } else {
+                primaryFilter = defaultHome
+                selectedEngineFilter = null
+            }
         }
         lastAppliedDefaultHomeFilter = if (savedInstanceState != null && savedInstanceState.containsKey(STATE_DEFAULT_HOME_FILTER)) {
             LauncherHomeFilter.fromKey(savedInstanceState.getString(STATE_DEFAULT_HOME_FILTER))
@@ -1075,6 +1103,11 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             defaultHome
         }
         enginesExpanded = savedInstanceState?.getBoolean(STATE_ENGINES_EXPANDED) == true
+        if (savedInstanceState == null && defaultHome in engineFilters) {
+            // A legacy engine default is shown as All + that engine refinement. Open the
+            // sub-row so the selected refinement is visible and highlighted on first launch.
+            enginesExpanded = true
+        }
         bindFilterChipViews()
         renderFilterChips()
         renderUpdateBanner()
@@ -1105,40 +1138,78 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             engineSubFilterScroll.visibility = if (enginesExpanded) View.VISIBLE else View.GONE
         }
         for ((filter, chip) in filterChips) {
-            if (filter in engineFilters) chip.visibility = if (enginesExpanded) View.VISIBLE else View.GONE
-            UiKit.styleFilterChip(chip, filter == activeFilter)
+            if (filter in engineFilters) {
+                chip.visibility = if (enginesExpanded) View.VISIBLE else View.GONE
+                UiKit.styleFilterChip(chip, filter == selectedEngineFilter)
+            } else {
+                UiKit.styleFilterChip(chip, filter == primaryFilter)
+            }
         }
-        val selected = activeFilter in engineFilters && !enginesExpanded
-        val label = if (selected) filterChips.getValue(activeFilter).text else getString(R.string.launcher_filter_engine)
+        // The engine chip is only a disclosure control. The selected engine is
+        // represented by its highlighted sub-chip; the engine button itself
+        // stays neutral whether the refinement is expanded or collapsed.
+        val label = getString(R.string.launcher_filter_engine)
         engineChip.text = if (enginesExpanded) "$label  ▴" else "$label  ▾"
-        UiKit.styleFilterChip(engineChip, selected)
+        UiKit.styleFilterChip(engineChip, false)
     }
+
+    private fun engineFilterFromKey(key: String?): LauncherHomeFilter? =
+        key?.let { LauncherHomeFilter.fromKey(it) }?.takeIf { it in engineFilters }
 
     private fun scrollSelectedFilterChipIntoView() {
         if (!::filterScrollView.isInitialized) return
-        val inSecondRow = enginesExpanded && activeFilter in engineFilters
-        val chip = if (!enginesExpanded && activeFilter in engineFilters) engineChip else filterChips.getValue(activeFilter)
-        val scroll = if (inSecondRow && ::engineSubFilterScroll.isInitialized) engineSubFilterScroll else filterScrollView
-        scroll.post {
-            val targetX = (chip.left - (scroll.width - chip.width) / 2).coerceAtLeast(0)
-            scroll.smoothScrollTo(targetX, 0)
+        val primaryChip = filterChips.getValue(primaryFilter)
+        filterScrollView.post {
+            val targetX = (primaryChip.left - (filterScrollView.width - primaryChip.width) / 2).coerceAtLeast(0)
+            filterScrollView.smoothScrollTo(targetX, 0)
+        }
+        val selectedEngineChip = selectedEngineFilter?.takeIf { enginesExpanded }?.let(filterChips::getValue) ?: return
+        if (::engineSubFilterScroll.isInitialized) {
+            engineSubFilterScroll.post {
+                val targetX = (selectedEngineChip.left - (engineSubFilterScroll.width - selectedEngineChip.width) / 2).coerceAtLeast(0)
+                engineSubFilterScroll.smoothScrollTo(targetX, 0)
+            }
         }
     }
 
-    private fun selectCategoryFilter(filter: LauncherHomeFilter, scrollChip: Boolean = false) {
-        activeFilter = filter
-        if (filter !in engineFilters) {
-            enginesExpanded = false
-        }
+    private fun applyFilters(scrollChip: Boolean = false) {
         renderFilterChips()
         if (::adapter.isInitialized) {
-            adapter.setCategoryFilter(filter)
+            adapter.setFilters(primaryFilter, selectedEngineFilter)
             scrollListToTopIfNotEmpty()
             updateSearchEmptyState()
         }
         if (scrollChip) {
             scrollSelectedFilterChipIntoView()
         }
+    }
+
+    private fun selectCategoryFilter(filter: LauncherHomeFilter, scrollChip: Boolean = false) {
+        if (filter in engineFilters) return
+        primaryFilter = filter
+        // The engine refinement and its expanded state are independent of the
+        // primary category; switch only the primary filter.
+        applyFilters(scrollChip)
+    }
+
+    private fun selectEngineFilter(filter: LauncherHomeFilter) {
+        if (filter !in engineFilters) return
+        // Tapping the active engine again removes the optional refinement.
+        selectedEngineFilter = if (selectedEngineFilter == filter) null else filter
+        applyFilters()
+    }
+
+    private fun applyDefaultHomeFilter(filter: LauncherHomeFilter, scrollChip: Boolean = false) {
+        if (filter in engineFilters) {
+            primaryFilter = LauncherHomeFilter.ALL
+            selectedEngineFilter = filter
+            enginesExpanded = true
+        } else {
+            primaryFilter = filter
+            selectedEngineFilter = null
+            enginesExpanded = false
+        }
+        applyFilters(scrollChip)
     }
 
     /** ListView.setSelection(0) is not safe when the current filtered adapter has no rows. */
@@ -1239,12 +1310,14 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             }
         })
         for ((filter, chip) in filterChips) {
-            chip.setOnClickListener { selectCategoryFilter(filter) }
+            chip.setOnClickListener {
+                if (filter in engineFilters) selectEngineFilter(filter) else selectCategoryFilter(filter)
+            }
         }
-        adapter.setCategoryFilter(activeFilter)
+        adapter.setFilters(primaryFilter, selectedEngineFilter)
         renderFilterChips()
         updateSearchEmptyState()
-        if (activeFilter != LauncherHomeFilter.ALL) {
+        if (primaryFilter != LauncherHomeFilter.ALL || (enginesExpanded && selectedEngineFilter != null)) {
             scrollSelectedFilterChipIntoView()
         }
         listView.setOnItemClickListener { _, _, pos, _ ->
@@ -1304,7 +1377,8 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
         initialState?.let { outState.putAll(it) }
         outState.putBoolean(STATE_ONBOARDING_LAUNCHED, onboardingLaunched)
         outState.putString(STATE_AVAILABLE_RELEASE, availableRelease)
-        outState.putString(STATE_ACTIVE_FILTER, activeFilter.key)
+        outState.putString(STATE_ACTIVE_FILTER, primaryFilter.key)
+        outState.putString(STATE_ENGINE_FILTER, selectedEngineFilter?.key)
         outState.putString(STATE_DEFAULT_HOME_FILTER, lastAppliedDefaultHomeFilter.key)
         outState.putBoolean(STATE_ENGINES_EXPANDED, enginesExpanded)
         outState.putBoolean(STATE_PENDING_LINK_PERMISSION, pendingLinkAfterStoragePermission)
@@ -1362,14 +1436,17 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
     }
 
     private fun updateSearchEmptyState() {
-        val showEmpty = adapter.count == 0 && (adapter.hasQuery() || activeFilter != LauncherHomeFilter.ALL)
+        val showEmpty = adapter.count == 0 &&
+            (adapter.hasQuery() || primaryFilter != LauncherHomeFilter.ALL || selectedEngineFilter != null)
         if (showEmpty) {
             when {
                 adapter.hasQuery() ->
                     UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_search, getString(R.string.search_empty))
-                activeFilter == LauncherHomeFilter.FAVORITES ->
+                selectedEngineFilter != null ->
+                    UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_extension, getString(R.string.launcher_empty_engine))
+                primaryFilter == LauncherHomeFilter.FAVORITES ->
                     UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_star_outline, getString(R.string.launcher_empty_favorites))
-                activeFilter == LauncherHomeFilter.INSTALLED ->
+                primaryFilter == LauncherHomeFilter.INSTALLED ->
                     UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_folder_open, getString(R.string.launcher_empty_installed))
                 else ->
                     UiKit.bindEmptyState(searchEmptyView, R.drawable.ic_extension, getString(R.string.launcher_empty_engine))
@@ -1680,7 +1757,7 @@ class LauncherActivity : ThemedActivity(), GameListObserver {
             }
             if (curDefaultHome != lastAppliedDefaultHomeFilter) {
                 lastAppliedDefaultHomeFilter = curDefaultHome
-                selectCategoryFilter(curDefaultHome, scrollChip = true)
+                applyDefaultHomeFilter(curDefaultHome, scrollChip = true)
             } else {
                 renderFilterChips()
             }
