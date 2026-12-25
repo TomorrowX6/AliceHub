@@ -3393,6 +3393,18 @@ int main(void)
     assert(access("cache/nested", F_OK) && !access(".downloads/data", F_OK));
     storage = hub_support_storage(".");
     assert(storage.sizes_ok && storage.cache == 0 && storage.games == 4 && storage.saves == 5);
+    /* Verify .online-v1 download cache reporting & targeted clear without touching games/saves */
+    assert(!mkdir(".online-v1", 0700) && !mkdir(".online-v1/rance10", 0700));
+    write_file(".online-v1/rance10/abcd.part", "0123456789");
+    write_file(".online-v1/rance10/abcd.chk", "V1");
+    storage = hub_support_storage(".");
+    assert(storage.sizes_ok && storage.online_cache == 12);
+    assert(hub_support_clear_cache("."));
+    assert(!access(".online-v1/rance10/abcd.part", F_OK));
+    assert(hub_support_clear_online_cache("."));
+    storage = hub_support_storage(".");
+    assert(storage.sizes_ok && storage.online_cache == 0 && storage.games == 4 && storage.saves == 5);
+    assert(access(".online-v1/rance10/abcd.part", F_OK) != 0);
     /* Verify clearing >64 cache files without touching an active .local-import-v1 workspace */
     assert(!mkdir(".local-import-v1", 0700) && !mkdir(".local-import-v1/source", 0700));
     write_file(".local-import-v1/source/companion.afa", "active");

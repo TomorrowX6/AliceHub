@@ -1,4 +1,5 @@
 #include "hub.h"
+#include "online_download.h"
 #include "platform.h"
 #include "support_files.h"
 #include "support_ui.h"
@@ -16,17 +17,20 @@ enum {
     STORAGE_JOB_SCAN = 0,
     STORAGE_JOB_CLEAR_CACHE = 1,
     STORAGE_JOB_CLEAR_SHADER_CACHE = 2,
+    STORAGE_JOB_CLEAR_ONLINE_CACHE = 3,
 };
 
 enum {
     STORAGE_ROW_CLEAR_CACHE = 0,
-    STORAGE_ROW_SHADER_CACHE_TOGGLE = 1,
-    STORAGE_ROW_CLEAR_SHADER_CACHE = 2,
-    STORAGE_ROW_FREE = 3,
-    STORAGE_ROW_CAPACITY = 4,
-    STORAGE_ROW_GAMES = 5,
-    STORAGE_ROW_SAVES = 6,
-    STORAGE_ROW_COUNT = 7,
+    STORAGE_ROW_CLEAR_ONLINE_CACHE = 1,
+    STORAGE_ROW_SHADER_CACHE_TOGGLE = 2,
+    STORAGE_ROW_CLEAR_SHADER_CACHE = 3,
+    STORAGE_ROW_FREE = 4,
+    STORAGE_ROW_CAPACITY = 5,
+    STORAGE_ROW_GAMES = 6,
+    STORAGE_ROW_SAVES = 7,
+    STORAGE_ROW_DATA_DIR = 8,
+    STORAGE_ROW_COUNT = 9,
 };
 
 static void *storage_job(void *arg)
@@ -35,6 +39,8 @@ static void *storage_job(void *arg)
     bool ok = true;
     if (mode == STORAGE_JOB_CLEAR_CACHE)
         ok = hub_support_clear_cache(hub_root());
+    else if (mode == STORAGE_JOB_CLEAR_ONLINE_CACHE)
+        ok = hub_support_clear_online_cache(hub_root());
     else if (mode == STORAGE_JOB_CLEAR_SHADER_CACHE)
         ok = hub_support_clear_shader_cache(hub_root());
     HubStorage storage = hub_support_storage(hub_root());
@@ -66,12 +72,13 @@ static void on_storage_lifecycle(bool exiting, void *userdata)
 
 static bool start_storage(HubApp *app, int mode)
 {
-    static const int job_modes[3] = {
+    static const int job_modes[4] = {
         STORAGE_JOB_SCAN,
         STORAGE_JOB_CLEAR_CACHE,
         STORAGE_JOB_CLEAR_SHADER_CACHE,
+        STORAGE_JOB_CLEAR_ONLINE_CACHE,
     };
-    if (mode < 0 || mode > 2)
+    if (mode < 0 || mode > 3)
         mode = STORAGE_JOB_SCAN;
     pthread_mutex_lock(&mutex);
     if (running) {
@@ -148,12 +155,13 @@ static void storage_draw(HubApp *app, size_t *focus, const HubGame *game)
         hub_hints(app, NULL, support_back(), NULL);
         return;
     }
-    char used[6][32];
+    char used[7][32];
     const uint64_t values[] = {
         display.cache, display.free, display.capacity,
-        display.games, display.saves, display.shader_cache
+        display.games, display.saves, display.shader_cache,
+        display.online_cache
     };
-    for (size_t i = 0; i < 6; i++)
+    for (size_t i = 0; i < 7; i++)
         size_label(used[i], values[i]);
 
     bool shader_enabled = !hub_settings(app)->shader_cache_disabled;
@@ -170,6 +178,8 @@ static void storage_draw(HubApp *app, size_t *focus, const HubGame *game)
 
     const HubItem rows[STORAGE_ROW_COUNT] = {
         {support_tr("清理缓存", "キャッシュを削除", "Clear Cache"), used[0]},
+        {support_tr("清理下载缓存", "ダウンロードキャッシュを削除", "Clear Download Cache"),
+         display.online_cache > 0 ? used[6] : support_tr("空", "なし", "Empty")},
         {support_tr("OpenGL ES 着色器二进制缓存", "OpenGL ES シェーダーキャッシュ", "OpenGL ES Shader Binary Cache"),
          shader_enabled ? support_tr("开启", "オン", "On") : support_tr("关闭", "オフ", "Off")},
         {support_tr("清空着色器缓存", "シェーダーキャッシュを消去", "Clear Shader Cache"), shader_stats},
@@ -182,10 +192,13 @@ static void storage_draw(HubApp *app, size_t *focus, const HubGame *game)
 #endif
         {support_tr("游戏", "ゲーム", "Games"), used[3]},
         {support_tr("存档", "セーブ", "Saves"), used[4]},
+        {support_tr("数据目录", "データディレクトリ", "Data folder"), hub_root()},
     };
     hub_list(app, STORAGE_ROW_COUNT, *focus, support_item, rows);
     const char *confirm_hint = NULL;
-    if (*focus == STORAGE_ROW_CLEAR_CACHE || *focus == STORAGE_ROW_CLEAR_SHADER_CACHE)
+    if (*focus == STORAGE_ROW_CLEAR_CACHE ||
+        *focus == STORAGE_ROW_CLEAR_ONLINE_CACHE ||
+        *focus == STORAGE_ROW_CLEAR_SHADER_CACHE)
         confirm_hint = support_tr("清理", "削除", "Clear");
     else if (*focus == STORAGE_ROW_SHADER_CACHE_TOGGLE)
         confirm_hint = support_tr("切换", "切替", "Toggle");
@@ -213,6 +226,15 @@ static bool storage_input(HubApp *app, size_t *focus, const HubGame *game, HubIn
     }
     if (event == HUB_CONFIRM && *focus == STORAGE_ROW_CLEAR_CACHE)
         return hub_push(app, "support.clear-cache", NULL);
+    if (event == HUB_CONFIRM && *focus == STORAGE_ROW_CLEAR_ONLINE_CACHE) {
+        if (hub_online_worker_busy()) {
+            hub_toast(app, support_tr("当前有在线下载正在进行，请先暂停或取消",
+                                      "オンラインダウンロード実行中です。先に一時停止または中止してください",
+                                      "Pause or cancel the active download first"));
+            return true;
+        }
+        return hub_push(app, "support.clear-online-cache", NULL);
+    }
     if (event == HUB_CONFIRM && *focus == STORAGE_ROW_CLEAR_SHADER_CACHE)
         return hub_push(app, "support.clear-shader-cache", NULL);
     return hub_move_focus(focus, STORAGE_ROW_COUNT, 1, 5, event);
@@ -241,6 +263,46 @@ static bool clear_input(HubApp *app, size_t *focus, const HubGame *game, HubInpu
     if (event == HUB_CONFIRM) {
         if (*focus == 1)
             start_storage(app, STORAGE_JOB_CLEAR_CACHE);
+        hub_pop(app);
+        return true;
+    }
+    return hub_move_focus(focus, 2, 1, 5, event);
+}
+
+static void clear_online_draw(HubApp *app, size_t *focus, const HubGame *game)
+{
+    (void)game;
+    if (*focus >= 2)
+        *focus = 0;
+    char subtitle[HUB_PATH_SIZE + 128];
+    snprintf(subtitle, sizeof(subtitle), "%s (%s/%s)",
+             support_tr("删除未完成的在线下载断点缓存，不会删除已安装的游戏和存档。",
+                        "未完了のダウンロードキャッシュを削除します。インストール済みゲームとセーブは保持されます。",
+                        "Deletes incomplete download cache only. Installed games and saves are kept."),
+             hub_root(), HUB_SUPPORT_ONLINE_CACHE);
+    hub_heading(app, support_tr("清理下载缓存", "ダウンロードキャッシュを削除", "Clear Download Cache"),
+                subtitle);
+    const HubItem rows[] = {
+        {support_tr("取消", "キャンセル", "Cancel"), NULL},
+        {support_tr("删除下载缓存", "ダウンロードキャッシュを削除", "Delete download cache"), NULL},
+    };
+    hub_list(app, 2, *focus, support_item, rows);
+    hub_hints(app, support_tr("确定", "決定", "Select"), support_back(), NULL);
+}
+
+static bool clear_online_input(HubApp *app, size_t *focus, const HubGame *game, HubInput event)
+{
+    (void)game;
+    if (event == HUB_CONFIRM) {
+        if (*focus == 1) {
+            if (hub_online_worker_busy()) {
+                hub_toast(app, support_tr("当前有在线下载正在进行，请先暂停或取消",
+                                          "オンラインダウンロード実行中です。先に一時停止または中止してください",
+                                          "Pause or cancel the active download first"));
+            } else {
+                start_storage(app, STORAGE_JOB_CLEAR_ONLINE_CACHE);
+            }
+        }
         hub_pop(app);
         return true;
     }
@@ -280,6 +342,7 @@ void support_register_storage(HubApp *app)
 {
     static const HubScreen storage = {"support.storage", storage_draw, storage_input};
     static const HubScreen clear = {"support.clear-cache", clear_draw, clear_input};
+    static const HubScreen clear_online = {"support.clear-online-cache", clear_online_draw, clear_online_input};
     static const HubScreen clear_shader = {"support.clear-shader-cache", clear_shader_draw, clear_shader_input};
     static const HubActionEntry action = {.screen_id = "support.storage", .label_fn = storage_title};
     hub_lifecycle_register(&lifecycle, on_storage_lifecycle, NULL);
@@ -287,6 +350,7 @@ void support_register_storage(HubApp *app)
         return;
     hub_register_screen(app, &storage);
     hub_register_screen(app, &clear);
+    hub_register_screen(app, &clear_online);
     hub_register_screen(app, &clear_shader);
     hub_register_action(app, HUB_SETTING_ENTRY, &action);
 }
