@@ -85,6 +85,18 @@ public static class UnifiedGameCatalog
         _ => "all",
     };
 
+    public static bool IsEngineCategory(LibraryCategoryFilter category) =>
+        category is LibraryCategoryFilter.System4
+            or LibraryCategoryFilter.System35
+            or LibraryCategoryFilter.System3;
+
+    /// <summary>Engine chips are refinements; a legacy engine category means All + that engine.</summary>
+    public static LibraryCategoryFilter PrimaryCategory(LibraryCategoryFilter category) =>
+        IsEngineCategory(category) ? LibraryCategoryFilter.All : category;
+
+    public static LibraryCategoryFilter? EngineCategory(LibraryCategoryFilter category) =>
+        IsEngineCategory(category) ? category : null;
+
     public static GameSortMode ParseSortMode(string? value) =>
         value?.Trim().ToLowerInvariant() switch
         {
@@ -230,24 +242,35 @@ public static class UnifiedGameCatalog
         LibraryCategoryFilter category,
         GameSortMode sortMode,
         string? searchQuery = null,
-        bool pinInstalledFirstInCatalogMode = false)
+        bool pinInstalledFirstInCatalogMode = false,
+        LibraryCategoryFilter? engineFilter = null)
     {
         string query = searchQuery?.Trim() ?? string.Empty;
+        LibraryCategoryFilter primaryCategory = PrimaryCategory(category);
+        LibraryCategoryFilter? refinement = EngineCategory(category);
+        if (refinement is null && engineFilter is { } requested && IsEngineCategory(requested))
+            refinement = requested;
 
         var filtered = new List<UnifiedLibraryItem>(allItems.Count);
         foreach (UnifiedLibraryItem item in allItems)
         {
-            bool matchesCategory = category switch
+            bool matchesCategory = primaryCategory switch
             {
-                LibraryCategoryFilter.All => true,
                 LibraryCategoryFilter.Favorites => item.IsFavorite,
                 LibraryCategoryFilter.Installed => item.IsInstalled,
+                _ => true,
+            };
+            if (!matchesCategory)
+                continue;
+
+            bool matchesEngine = refinement switch
+            {
                 LibraryCategoryFilter.System4 => item.Engine == GameEngine.System4,
                 LibraryCategoryFilter.System35 => item.Engine == GameEngine.System35,
                 LibraryCategoryFilter.System3 => item.Engine == GameEngine.System3,
                 _ => true,
             };
-            if (!matchesCategory)
+            if (!matchesEngine)
                 continue;
 
             if (query.Length > 0 && !MatchesSearch(item, query))

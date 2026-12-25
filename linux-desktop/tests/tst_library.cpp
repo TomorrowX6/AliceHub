@@ -39,13 +39,46 @@ private slots:
         QCOMPARE(view.rowCount(), 1);
         QCOMPARE(view.get(0).value("name").toString(), QString("Gamma ThreeFive"));
         view.setFilterText({});
+        // Legacy single-category engine selection remains valid.
         view.setCategory("system4");
         QCOMPARE(view.rowCount(), 2);
+        // Primary category and engine refinement combine independently.
+        view.setCategory("all");
+        view.setEngine("system4");
+        QCOMPARE(view.rowCount(), 2);
+        view.setEngine("system35");
+        QCOMPARE(view.rowCount(), 1);
+        QCOMPARE(view.get(0).value("name").toString(), QString("Gamma ThreeFive"));
+        view.setEngine("system3");
+        QCOMPARE(view.rowCount(), 1);
+        QCOMPARE(view.get(0).value("name").toString(), QString("Delta Three"));
+        view.setEngine("all");
+        QCOMPARE(view.rowCount(), 4);
         view.setCategory("favorites");
         QCOMPARE(view.rowCount(), 0);
-        s.toggleFavorite(GameLibrary::titleKey(lib.entry(0)));
+        int gammaRow = -1;
+        for (int row = 0; row < lib.rowCount(); ++row) {
+            if (lib.entry(row).name == "Gamma ThreeFive") {
+                gammaRow = row;
+                break;
+            }
+        }
+        QVERIFY(gammaRow >= 0);
+        s.toggleFavorite(GameLibrary::titleKey(lib.entry(gammaRow)));
         QCOMPARE(view.rowCount(), 1);
+        view.setEngine("system35");
+        QCOMPARE(view.rowCount(), 1);
+        QCOMPARE(view.get(0).value("name").toString(), QString("Gamma ThreeFive"));
+        view.setEngine("system4");
+        QCOMPARE(view.rowCount(), 0);
+        view.setEngine("all");
+        QCOMPARE(view.rowCount(), 1);
+        // Primary changes neither clear nor replace the active engine refinement.
+        view.setEngine("system35");
         view.setCategory("all");
+        QCOMPARE(view.rowCount(), 1);
+        QCOMPARE(view.get(0).value("name").toString(), QString("Gamma ThreeFive"));
+        view.setEngine("all");
         view.setSortMode("engine");
         QCOMPARE(view.get(0).value("engine").toInt(), 2);
         QCOMPARE(view.get(3).value("engine").toInt(), 0);

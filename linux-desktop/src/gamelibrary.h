@@ -57,20 +57,23 @@ private:
     bool m_initialized = false;
 };
 
-// View model used by LibraryPage: search + category + sorting.
+// View model used by LibraryPage: search + primary category + optional engine refinement + sorting.
 class LibraryProxy : public QSortFilterProxyModel
 {
     Q_OBJECT
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterChanged)
-    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY filterChanged)   // all|favorites|system4|system35|system3
+    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY filterChanged)   // all|favorites
+    Q_PROPERTY(QString engine READ engine WRITE setEngine NOTIFY filterChanged)         // all|system4|system35|system3
     Q_PROPERTY(QString sortMode READ sortMode WRITE setSortMode NOTIFY filterChanged)   // name|engine
 public:
     explicit LibraryProxy(GameLibrary *src, QObject *parent = nullptr);
     QString filterText() const { return m_text; }
     QString category() const { return m_category; }
+    QString engine() const { return m_engine; }
     QString sortMode() const { return m_sort; }
     void setFilterText(const QString &t);
     void setCategory(const QString &c);
+    void setEngine(const QString &e);
     void setSortMode(const QString &s);
     Q_INVOKABLE QVariantMap get(int row) const;
 signals:
@@ -80,5 +83,5 @@ protected:
     bool lessThan(const QModelIndex &l, const QModelIndex &r) const override;
 private:
     void refilter();
-    QString m_text, m_category = "all", m_sort = "name";
+    QString m_text, m_category = "all", m_engine = "all", m_sort = "name";
 };

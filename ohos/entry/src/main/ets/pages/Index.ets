@@ -241,6 +241,7 @@ struct Index {
 
   @State private itemCount: number = 0;
   @State private activeFilter: CatalogFilter = 'all';
+  @State private selectedEngineFilter: CatalogFilter | null = null;
   @State private enginesExpanded: boolean = false;
   @State private activeSort: CatalogSort = 'default';
   @State private onlineInstallEnabled: boolean = false;
@@ -279,7 +280,7 @@ struct Index {
     this.pageDisappeared = false;
     SettingsService.getInstance().ensureInit();
     const gs: GlobalSettings = SettingsService.getInstance().getGlobalSettings();
-    this.activeFilter = gs.defaultHomeFilter;
+    this.applyDefaultHomeFilter(gs.defaultHomeFilter);
     this.activeSort = gs.defaultSort;
     this.onlineInstallEnabled = gs.onlineInstallEnabled;
     this.lastDefaultFilter = gs.defaultHomeFilter;
@@ -385,7 +386,7 @@ struct Index {
     const gs: GlobalSettings = SettingsService.getInstance().getGlobalSettings();
     this.onlineInstallEnabled = gs.onlineInstallEnabled;
     if (gs.defaultHomeFilter !== this.lastDefaultFilter) {
-      this.activeFilter = gs.defaultHomeFilter;
+      this.applyDefaultHomeFilter(gs.defaultHomeFilter);
       this.lastDefaultFilter = gs.defaultHomeFilter;
     }
     if (gs.defaultSort !== this.lastDefaultSort) {
@@ -408,7 +409,8 @@ struct Index {
       this.installedCache,
       this.activeFilter,
       this.activeSort,
-      this.searchQuery
+      this.searchQuery,
+      this.selectedEngineFilter
     );
     this.itemCount = sortedGames.length;
     const displayRows: GameListItem[] = CatalogService.getInstance().buildSectionedDisplayList(
@@ -434,15 +436,24 @@ struct Index {
     return filter === 'xsystem4' || filter === 'xsystem35' || filter === 'system3';
   }
 
-  private engineToggleChipSelected(): boolean {
-    return this.isEngineFilter(this.activeFilter) && !this.enginesExpanded;
+  private applyDefaultHomeFilter(filter: CatalogFilter): void {
+    if (this.isEngineFilter(filter)) {
+      // Legacy engine defaults are All + that engine refinement. Open the
+      // engine row so the selected refinement is visible.
+      this.activeFilter = 'all';
+      this.selectedEngineFilter = filter;
+      this.enginesExpanded = true;
+    } else {
+      this.activeFilter = filter;
+      this.selectedEngineFilter = null;
+      this.enginesExpanded = false;
+    }
   }
 
   private engineToggleChipLabel(): string {
-    const baseLabel: string = this.engineToggleChipSelected()
-      ? catalogFilterLabel(this.activeFilter)
-      : '引擎';
-    return this.enginesExpanded ? baseLabel + '  ▴' : baseLabel + '  ▾';
+    // The disclosure button never adopts the selected engine name or its
+    // highlight; the active refinement lives on the engine sub-chip.
+    return this.enginesExpanded ? '引擎  ▴' : '引擎  ▾';
   }
 
   private cancelSearchTimer(): void {
@@ -487,6 +498,9 @@ struct Index {
     if (this.searchQuery.trim().length > 0) {
       return $r('app.media.ic_search');
     }
+    if (this.selectedEngineFilter !== null) {
+      return $r('app.media.ic_extension');
+    }
     if (this.activeFilter === 'favorite') {
       return $r('app.media.ic_star_outline');
     }
@@ -500,14 +514,14 @@ struct Index {
     if (this.searchQuery.trim().length > 0) {
       return '未找到匹配的游戏';
     }
+    if (this.selectedEngineFilter !== null) {
+      return '该引擎分类下暂无游戏';
+    }
     if (this.activeFilter === 'favorite') {
       return '暂无收藏的游戏';
     }
     if (this.activeFilter === 'installed') {
       return '暂无已安装的游戏';
-    }
-    if (this.isEngineFilter(this.activeFilter)) {
-      return '该引擎分类下暂无游戏';
     }
     return '未找到匹配的游戏';
   }
@@ -682,7 +696,13 @@ struct Index {
   }
 
   private chipSelected(filter: CatalogFilter | 'engine'): boolean {
-    return filter === 'engine' ? this.engineToggleChipSelected() : this.activeFilter === filter;
+    if (filter === 'engine') {
+      return false;
+    }
+    if (this.isEngineFilter(filter)) {
+      return this.selectedEngineFilter === filter;
+    }
+    return this.activeFilter === filter;
   }
 
   @Builder
@@ -703,9 +723,13 @@ struct Index {
           this.enginesExpanded = !this.enginesExpanded;
           return;
         }
-        this.activeFilter = filter;
-        if (!this.isEngineFilter(filter)) {
-          this.enginesExpanded = false;
+        if (this.isEngineFilter(filter)) {
+          // Tapping the active engine again clears only the optional refinement.
+          this.selectedEngineFilter = this.selectedEngineFilter === filter ? null : filter;
+        } else {
+          // Primary filters are mutually exclusive with each other, but are
+          // independent of the engine refinement and its expanded state.
+          this.activeFilter = filter;
         }
         this.updateResults();
       })

@@ -2043,6 +2043,26 @@ try
     Check(!string.IsNullOrEmpty(byReleaseAsc[0].ReleaseDate) && !string.IsNullOrEmpty(byReleaseDesc[0].ReleaseDate) &&
           string.Compare(byReleaseAsc[0].ReleaseDate, byReleaseDesc[0].ReleaseDate, StringComparison.Ordinal) < 0,
         "F06: ReleaseAsc / ReleaseDesc order titles chronologically");
+    LibraryCategoryFilter legacyEngineDefault = UnifiedGameCatalog.ParseCategory("system35");
+    Check(UnifiedGameCatalog.IsEngineCategory(legacyEngineDefault) &&
+          UnifiedGameCatalog.PrimaryCategory(legacyEngineDefault) == LibraryCategoryFilter.All &&
+          UnifiedGameCatalog.EngineCategory(legacyEngineDefault) == LibraryCategoryFilter.System35,
+        "F06: legacy engine default is normalized to All + that engine refinement");
+    List<UnifiedLibraryItem> allSystem35 = UnifiedGameCatalog.FilterAndSort(
+        unifiedAll, LibraryCategoryFilter.All, GameSortMode.Catalog, engineFilter: LibraryCategoryFilter.System35);
+    List<UnifiedLibraryItem> legacySystem35 = UnifiedGameCatalog.FilterAndSort(
+        unifiedAll, LibraryCategoryFilter.System35, GameSortMode.Catalog);
+    Check(allSystem35.Count == counts.System35 && legacySystem35.Count == counts.System35 &&
+          allSystem35.All(i => i.Engine == GameEngine.System35),
+        "F06: engine refinement filters All to the selected engine");
+    List<UnifiedLibraryItem> favoriteSystem35 = UnifiedGameCatalog.FilterAndSort(
+        unifiedAll, LibraryCategoryFilter.Favorites, GameSortMode.Catalog, engineFilter: LibraryCategoryFilter.System35);
+    List<UnifiedLibraryItem> favoriteSystem4 = UnifiedGameCatalog.FilterAndSort(
+        unifiedAll, LibraryCategoryFilter.Favorites, GameSortMode.Catalog, engineFilter: LibraryCategoryFilter.System4);
+    Check(favoriteSystem35.Count == 1 && favoriteSystem35[0].TitleKey == "kichikuou" &&
+          favoriteSystem4.All(i => i.IsFavorite && i.Engine == GameEngine.System4) &&
+          favoriteSystem4.All(i => i.TitleKey != "kichikuou"),
+        "F06: primary category and engine refinement intersect instead of replacing each other");
 
     // 10c. F07: Shared RunningGameTracker mutation lock & uninstall protection
     var tracker = new RunningGameTracker();

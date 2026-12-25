@@ -266,8 +266,11 @@ export class CatalogService {
     installedList: InstalledGameInfo[],
     filter: CatalogFilter,
     sort: CatalogSort,
-    searchQuery: string
+    searchQuery: string,
+    requestedEngineFilter: CatalogFilter | null = null
   ): GameListItem[] {
+    const primaryFilter: CatalogFilter = this.isEngineFilter(filter) ? 'all' : filter;
+    const engineFilter: CatalogFilter | null = this.isEngineFilter(filter) ? filter : requestedEngineFilter;
     const settingsSvc: SettingsService = SettingsService.getInstance();
     const catalogGames: CatalogGame[] = this.getAllGames();
     const items: GameListItem[] = [];
@@ -371,19 +374,19 @@ export class CatalogService {
       if (!this.matchesQuery(item, searchQuery, includeOnlineBadges)) {
         continue;
       }
-      if (filter === 'favorite' && !item.isFavorite) {
+      if (primaryFilter === 'favorite' && !item.isFavorite) {
         continue;
       }
-      if (filter === 'installed' && !item.isInstalled) {
+      if (primaryFilter === 'installed' && !item.isInstalled) {
         continue;
       }
-      if (filter === 'xsystem4' && item.engine !== 'xsystem4') {
+      if (engineFilter === 'xsystem4' && item.engine !== 'xsystem4') {
         continue;
       }
-      if (filter === 'xsystem35' && item.engine !== 'xsystem35') {
+      if (engineFilter === 'xsystem35' && item.engine !== 'xsystem35') {
         continue;
       }
-      if (filter === 'system3' && item.engine !== 'system3') {
+      if (engineFilter === 'system3' && item.engine !== 'system3') {
         continue;
       }
       filtered.push(item);
@@ -430,6 +433,10 @@ export class CatalogService {
       return 0;
     });
     return filtered;
+  }
+
+  private isEngineFilter(filter: CatalogFilter): boolean {
+    return filter === 'xsystem4' || filter === 'xsystem35' || filter === 'system3';
   }
 
   public buildSectionedDisplayList(
