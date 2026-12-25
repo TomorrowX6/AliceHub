@@ -6,6 +6,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -132,6 +133,89 @@ public class ItemPickerScrollLayoutTest {
                     "With IME open, ScrollView bottom (" + listScroll.getBottom() + ") must still stay inside root (" + root.getMeasuredHeight() + ")",
                     listScroll.getBottom() <= root.getMeasuredHeight() && root.getMeasuredHeight() <= imeAvailableH
             );
+
+            dlg.dismiss();
+        }
+    }
+
+    private static void collectAllTexts(View v, java.util.List<String> out) {
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            if (t != null && t.length() > 0) out.add(t.toString());
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectAllTexts(vg.getChildAt(i), out);
+            }
+        }
+    }
+
+    @Test
+    public void rance10CardPickerDefaultsToUnownedWithUnlockButtonAndNoQuantityControls() throws Exception {
+        try (ActivityController<Activity> c = Robolectric.buildActivity(Activity.class).create().start().resume()) {
+            Activity activity = c.get();
+            activity.setTheme(R.style.AppTheme);
+
+            JSONArray arr = new JSONArray();
+            JSONObject owned = new JSONObject();
+            owned.put("id", "Lv42 兰斯");
+            owned.put("itemId", 1);
+            owned.put("name", "Lv42 兰斯");
+            owned.put("desc", "兰斯");
+            owned.put("category", "card_char");
+            owned.put("type", 1);
+            owned.put("count", 1);
+            owned.put("maxCount", 1);
+            owned.put("atk", 42);
+            owned.put("hp", 50);
+            owned.put("stackable", false);
+            arr.put(owned);
+
+            JSONObject unowned = new JSONObject();
+            unowned.put("id", "魔王 兰斯");
+            unowned.put("itemId", 2);
+            unowned.put("name", "魔王 兰斯");
+            unowned.put("desc", "兰斯");
+            unowned.put("category", "card_char");
+            unowned.put("type", 8);
+            unowned.put("count", 0);
+            unowned.put("maxCount", 1);
+            unowned.put("atk", 2000);
+            unowned.put("hp", 1500);
+            unowned.put("stackable", false);
+            arr.put(unowned);
+
+            JSONObject rootState = new JSONObject();
+            rootState.put("inGame", true);
+            rootState.put("modItemKind", "card");
+            rootState.put("modItems", arr);
+
+            FloatingModifierOverlay overlay = new FloatingModifierOverlay(activity);
+            Method showItems = FloatingModifierOverlay.class.getDeclaredMethod(
+                    "showSrItemsDialog", JSONObject.class);
+            showItems.setAccessible(true);
+            showItems.invoke(overlay, rootState);
+
+            AlertDialog dlg = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull("Expected card picker dialog", dlg);
+            ViewGroup custom = dlg.findViewById(android.R.id.custom);
+            assertNotNull(custom);
+            ScrollView listScroll = findFirstScrollView(custom);
+            assertNotNull(listScroll);
+            LinearLayout listContainer = (LinearLayout) listScroll.getChildAt(0);
+            // Defaults to Unowned filter -> only the 1 unowned card is shown
+            assertEquals("Default Unowned filter should show only unowned card", 1, listContainer.getChildCount());
+
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            collectAllTexts(listContainer, texts);
+            assertTrue("Should show unowned card name", texts.contains("魔王 兰斯"));
+            assertFalse("Should hide already-owned card under default Unowned tab", texts.contains("Lv42 兰斯"));
+            assertTrue("Should show Unlock button", texts.stream().anyMatch(s -> s.equals("解锁") || s.equals("Unlock") || s.equals("解放")));
+            assertFalse("Must NOT show +1 quantity button", texts.contains("+1"));
+            assertFalse("Must NOT show +10 quantity button", texts.contains("+10"));
+            assertFalse("Must NOT show quantity input button", texts.contains("数量") || texts.contains("Set"));
+            assertFalse("Must NOT show Sengoku Rance Consumable label", texts.stream().anyMatch(s -> s.contains("消耗品") || s.contains("Consumable")));
 
             dlg.dismiss();
         }

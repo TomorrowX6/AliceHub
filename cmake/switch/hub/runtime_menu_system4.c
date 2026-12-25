@@ -407,8 +407,9 @@ static const int scrollbar_steps[] = {75, 100, 125, 150, 200, 250, 300};
 static const int speed_steps[] = {50, 75, 100, 125, 150, 200, 300, 400, 500};
 static char display_path[1024];
 
-#define SR_MENU_MAX_ITEMS 512
+#define SR_MENU_MAX_ITEMS 4096
 #define SR_MENU_CAT_COUNT 6
+#define SR_MENU_CARD_CAT_COUNT 5
 
 typedef struct {
     int item_id;
@@ -418,17 +419,20 @@ typedef struct {
     bool stackable;
     bool is_mod_item;
     bool dirty;
+    char category[16];
     char mod_id[128];
     char name[80];
     char owner[48];
 } SrMenuItem;
 
-static SrMenuItem s_sr_items[SR_MENU_MAX_ITEMS];
+static SrMenuItem *s_sr_items = NULL;
 static size_t s_sr_item_count = 0;
+static size_t s_sr_item_cap = 0;
 static bool s_sr_items_loaded = false;
+static bool s_sr_item_is_card = false;
 static bool s_sr_pending_give_consumables = false;
 static bool s_sr_pending_give_equips = false;
-static int s_sr_item_cat = 0; /* 0=All, 1=Consumable, 2=Equip, 3=Fixed, 4=Event(9), 5=Owned */
+static int s_sr_item_cat = 0; /* items: 0=All, 1=Consumable, 2=Equip, 3=Fixed, 4=Event(9), 5=Owned; cards: 0=Unowned, 1=All, 2=Char, 3=Item, 4=Owned */
 static int s_sr_selected_id = -1;
 static char s_sr_item_select_label[160];
 
@@ -869,6 +873,16 @@ static bool sr_menu_item_matches_cat(const SrMenuItem *it, int cat)
 {
     if (!it)
         return false;
+    if (s_sr_item_is_card) {
+        switch (cat) {
+        case 0: return it->count <= 0;
+        case 1: return true;
+        case 2: return strcmp(it->category, "card_item") != 0;
+        case 3: return strcmp(it->category, "card_item") == 0;
+        case 4: return it->count > 0;
+        default: return true;
+        }
+    }
     if (it->is_mod_item)
         return cat == 5 ? (it->count > 0) : true;
     switch (cat) {
@@ -881,8 +895,35 @@ static bool sr_menu_item_matches_cat(const SrMenuItem *it, int cat)
     }
 }
 
+static const char *sr_menu_r10_org_label(SwitchMenuLang lang, int org_id)
+{
+    switch (org_id) {
+    case 1: return switch_menu_tr_lang(lang, "主人公", "主人公", "Protagonist");
+    case 2: return switch_menu_tr_lang(lang, "利萨斯", "リーザス", "Leazas");
+    case 3: return switch_menu_tr_lang(lang, "赫尔曼", "ヘルマン", "Helman");
+    case 4: return switch_menu_tr_lang(lang, "赛斯", "ゼス", "Zeth");
+    case 5: return switch_menu_tr_lang(lang, "自由都市", "自由都市", "Free Cities");
+    case 6: return "JAPAN";
+    case 7: return switch_menu_tr_lang(lang, "其他", "その他", "Other");
+    case 8: return switch_menu_tr_lang(lang, "亚人", "亜人", "Subhuman");
+    case 9: return switch_menu_tr_lang(lang, "怪物", "モンスター", "Monster");
+    case 10: return switch_menu_tr_lang(lang, "神魔", "神魔", "God/Demon");
+    default: return switch_menu_tr_lang(lang, "其他", "その他", "Other");
+    }
+}
+
 static const char *sr_menu_cat_label(SwitchMenuLang lang, int cat)
 {
+    if (s_sr_item_is_card) {
+        switch (cat) {
+        case 0: return switch_menu_tr_lang(lang, "未拥有", "未所持", "Unowned");
+        case 1: return switch_menu_tr_lang(lang, "全部", "すべて", "All");
+        case 2: return switch_menu_tr_lang(lang, "角色卡", "キャラ", "Character");
+        case 3: return switch_menu_tr_lang(lang, "物品卡", "アイテム", "Item");
+        case 4: return switch_menu_tr_lang(lang, "已拥有", "所持中", "Owned");
+        default: return switch_menu_tr_lang(lang, "全部", "すべて", "All");
+        }
+    }
     switch (cat) {
     case 1: return switch_menu_tr_lang(lang, "消耗品", "消費", "Consumables");
     case 2: return switch_menu_tr_lang(lang, "可装备", "装備", "Equippable");
@@ -897,6 +938,10 @@ static void sr_menu_reset_cache(void)
 {
     s_sr_items_loaded = false;
     s_sr_item_count = 0;
+    s_sr_item_is_card = false;
+    free(s_sr_items);
+    s_sr_items = NULL;
+    s_sr_item_cap = 0;
     s_sr_pending_give_consumables = false;
     s_sr_pending_give_equips = false;
 }
@@ -906,6 +951,8 @@ static bool sr_menu_ensure_items_loaded(void)
     if (s_sr_items_loaded)
         return s_sr_item_count > 0;
     s_sr_item_count = 0;
+    bool prev_is_card = s_sr_item_is_card;
+    s_sr_item_is_card = false;
     char *json = modifier_api_get_live_state_json();
     if (!json)
         return false;
@@ -920,6 +967,10 @@ static bool sr_menu_ensure_items_loaded(void)
     const cJSON *sr_arr = cJSON_GetObjectItemCaseSensitive(root, "srItems");
     const cJSON *mod_arr = cJSON_GetObjectItemCaseSensitive(root, "modItems");
     bool reading_mod = !cJSON_IsArray(sr_arr) && cJSON_IsArray(mod_arr);
+    const cJSON *jkind = cJSON_GetObjectItemCaseSensitive(root, "modItemKind");
+    bool is_card = reading_mod && cJSON_IsString(jkind) && jkind->valuestring &&
+                   strcmp(jkind->valuestring, "card") == 0;
+    s_sr_item_is_card = is_card;
     const cJSON *arr = reading_mod ? mod_arr : sr_arr;
     if (cJSON_IsArray(arr)) {
         int seq_id = 1;
@@ -938,22 +989,35 @@ static bool sr_menu_ensure_items_loaded(void)
                 continue;
             if (!reading_mod && (!cJSON_IsNumber(jid) || jid->valueint < 1))
                 continue;
+            if (s_sr_item_count >= s_sr_item_cap) {
+                size_t next_cap = s_sr_item_cap ? s_sr_item_cap * 2 : 128;
+                if (next_cap > SR_MENU_MAX_ITEMS)
+                    next_cap = SR_MENU_MAX_ITEMS;
+                SrMenuItem *nm = realloc(s_sr_items, next_cap * sizeof(*nm));
+                if (!nm)
+                    break;
+                s_sr_items = nm;
+                s_sr_item_cap = next_cap;
+            }
             const cJSON *jtype = cJSON_GetObjectItemCaseSensitive(el, "type");
             const cJSON *jcnt = cJSON_GetObjectItemCaseSensitive(el, "count");
             const cJSON *jmax = cJSON_GetObjectItemCaseSensitive(el, "maxCount");
             const cJSON *jstack = cJSON_GetObjectItemCaseSensitive(el, "stackable");
             const cJSON *jowner = cJSON_GetObjectItemCaseSensitive(el, "owner");
+            const cJSON *jcat = cJSON_GetObjectItemCaseSensitive(el, "category");
             SrMenuItem *dst = &s_sr_items[s_sr_item_count++];
             memset(dst, 0, sizeof(*dst));
             dst->is_mod_item = reading_mod;
             dst->item_id = reading_mod ? seq_id++ : jid->valueint;
             if (reading_mod)
                 SDL_strlcpy(dst->mod_id, jmod_id->valuestring, sizeof(dst->mod_id));
+            if (cJSON_IsString(jcat) && jcat->valuestring)
+                SDL_strlcpy(dst->category, jcat->valuestring, sizeof(dst->category));
             dst->type = cJSON_IsNumber(jtype) ? jtype->valueint : 0;
             dst->count = cJSON_IsNumber(jcnt) ? jcnt->valueint : 0;
             dst->stackable = cJSON_IsBool(jstack)
                 ? cJSON_IsTrue(jstack)
-                : (reading_mod || dst->type == 1 || (dst->item_id == 5 && dst->type == 9));
+                : ((reading_mod && !is_card) || dst->type == 1 || (dst->item_id == 5 && dst->type == 9));
             dst->max_count = (cJSON_IsNumber(jmax) && jmax->valueint > 0) ? jmax->valueint : (dst->stackable ? 99 : 1);
             SDL_strlcpy(dst->name, jname->valuestring, sizeof(dst->name));
             if (cJSON_IsString(jowner) && jowner->valuestring)
@@ -961,6 +1025,8 @@ static bool sr_menu_ensure_items_loaded(void)
         }
     }
     cJSON_Delete(root);
+    if (is_card != prev_is_card || (is_card && s_sr_item_cat >= SR_MENU_CARD_CAT_COUNT))
+        s_sr_item_cat = 0;
     s_sr_items_loaded = s_sr_item_count > 0;
     return s_sr_item_count > 0;
 }
@@ -1003,7 +1069,6 @@ static size_t sr_menu_find_selected(size_t *filtered_pos_out, size_t *filtered_t
 
 static void sr_menu_step_selection(int direction)
 {
-    uint16_t indices[SR_MENU_MAX_ITEMS];
     size_t n = 0;
     size_t cur_pos = 0;
     for (size_t i = 0; i < s_sr_item_count; ++i) {
@@ -1011,7 +1076,7 @@ static void sr_menu_step_selection(int direction)
             continue;
         if (s_sr_items[i].item_id == s_sr_selected_id)
             cur_pos = n;
-        indices[n++] = i;
+        ++n;
     }
     if (n == 0) {
         s_sr_selected_id = -1;
@@ -1019,7 +1084,16 @@ static void sr_menu_step_selection(int direction)
     }
     int delta = (direction < 0) ? -1 : 1;
     size_t next_pos = (size_t)(((int)cur_pos + delta + (int)n) % (int)n);
-    s_sr_selected_id = s_sr_items[indices[next_pos]].item_id;
+    size_t idx = 0;
+    for (size_t i = 0; i < s_sr_item_count; ++i) {
+        if (!sr_menu_item_matches_cat(&s_sr_items[i], s_sr_item_cat))
+            continue;
+        if (idx == next_pos) {
+            s_sr_selected_id = s_sr_items[i].item_id;
+            return;
+        }
+        ++idx;
+    }
 }
 
 static void sr_menu_dispatch_dirty_edits(const SrMenuItem *last_edited)
@@ -1094,7 +1168,9 @@ static size_t sr_menu_append_item_rows(SwitchMenuLang lang, SwitchMenuRow *rows,
         return count;
 
     rows[count] = (SwitchMenuRow){
-        .label = switch_menu_tr_lang(lang, "自选物品 · 分类", "アイテム選択 · 分類", "Item Picker: Category"),
+        .label = s_sr_item_is_card
+            ? switch_menu_tr_lang(lang, "自选卡牌 · 分类", "カード選択 · 分類", "Card Picker: Filter")
+            : switch_menu_tr_lang(lang, "自选物品 · 分类", "アイテム選択 · 分類", "Item Picker: Category"),
         .action = SR_ITEM_FILTER,
         .adjustable = true,
     };
@@ -1105,7 +1181,10 @@ static size_t sr_menu_append_item_rows(SwitchMenuLang lang, SwitchMenuRow *rows,
     size_t sel = sr_menu_find_selected(&pos, &total);
     if (sel < s_sr_item_count && total > 0) {
         const SrMenuItem *it = &s_sr_items[sel];
-        if (it->count > 0 && it->owner[0]) {
+        if (s_sr_item_is_card) {
+            snprintf(s_sr_item_select_label, sizeof(s_sr_item_select_label), "%s [%s]",
+                     it->name, sr_menu_r10_org_label(lang, it->type));
+        } else if (it->count > 0 && it->owner[0]) {
             snprintf(s_sr_item_select_label, sizeof(s_sr_item_select_label), "#%d %s (%s)",
                      it->item_id, it->name, it->owner);
         } else {
@@ -1123,20 +1202,32 @@ static size_t sr_menu_append_item_rows(SwitchMenuLang lang, SwitchMenuRow *rows,
         rows[count] = (SwitchMenuRow){
             .label = it->stackable
                 ? switch_menu_tr_lang(lang, "物品数量 (左右±1 / 确认99)", "アイテム個数 (左右±1 / 決定99)", "Item Count (-/+ or OK=99)")
-                : switch_menu_tr_lang(lang, "持有状态 (切换获得/移除)", "所持状態 (入手/削除切替)", "Item Status (Give/Remove)"),
+                : (s_sr_item_is_card
+                    ? switch_menu_tr_lang(lang, "卡牌状态 (解锁/移除)", "カード状態 (解放/削除)", "Card Status (Unlock/Remove)")
+                    : switch_menu_tr_lang(lang, "持有状态 (切换获得/移除)", "所持状態 (入手/削除切替)", "Item Status (Give/Remove)")),
             .action = SR_ITEM_EDIT,
             .adjustable = true,
         };
         if (it->count <= 0)
-            SDL_strlcpy(rows[count].value, switch_menu_tr_lang(lang, "未持有", "未所持", "None"), sizeof(rows[count].value));
+            SDL_strlcpy(rows[count].value,
+                        s_sr_item_is_card
+                            ? switch_menu_tr_lang(lang, "未拥有", "未所持", "Unowned")
+                            : switch_menu_tr_lang(lang, "未持有", "未所持", "None"),
+                        sizeof(rows[count].value));
         else if (it->stackable)
             snprintf(rows[count].value, sizeof(rows[count].value), "x%d", it->count);
         else
-            SDL_strlcpy(rows[count].value, switch_menu_tr_lang(lang, "已持有", "所持中", "Owned"), sizeof(rows[count].value));
+            SDL_strlcpy(rows[count].value,
+                        s_sr_item_is_card
+                            ? switch_menu_tr_lang(lang, "已拥有", "所持中", "Owned")
+                            : switch_menu_tr_lang(lang, "已持有", "所持中", "Owned"),
+                        sizeof(rows[count].value));
         ++count;
     } else {
         rows[count] = (SwitchMenuRow){
-            .label = switch_menu_tr_lang(lang, "当前分类无物品", "該当アイテムなし", "No items in category"),
+            .label = s_sr_item_is_card
+                ? switch_menu_tr_lang(lang, "当前分类无卡牌", "該当カードなし", "No cards in filter")
+                : switch_menu_tr_lang(lang, "当前分类无物品", "該当アイテムなし", "No items in category"),
             .action = SR_ITEM_FILTER,
             .adjustable = true,
         };
@@ -2024,7 +2115,8 @@ static void activate(void *context, int action, int direction, char *status)
 #endif
     } else if (action == SR_ITEM_FILTER) {
         int delta = direction < 0 ? -1 : 1;
-        s_sr_item_cat = (s_sr_item_cat + delta + SR_MENU_CAT_COUNT) % SR_MENU_CAT_COUNT;
+        int cat_cnt = s_sr_item_is_card ? SR_MENU_CARD_CAT_COUNT : SR_MENU_CAT_COUNT;
+        s_sr_item_cat = (s_sr_item_cat + delta + cat_cnt) % cat_cnt;
         sr_menu_find_selected(NULL, NULL);
     } else if (action == SR_ITEM_SELECT) {
         if (sr_menu_ensure_items_loaded())
@@ -2063,6 +2155,13 @@ static void activate(void *context, int action, int direction, char *status)
                             snprintf(status, SWITCH_MENU_STATUS, "Queued remove: %s", it->name);
                     } else if (it->stackable) {
                         snprintf(status, SWITCH_MENU_STATUS, "%s -> x%d", it->name, next);
+                    } else if (s_sr_item_is_card) {
+                        if (lang == SWITCH_MENU_LANG_ZH)
+                            snprintf(status, SWITCH_MENU_STATUS, "已队列解锁：%s", it->name);
+                        else if (lang == SWITCH_MENU_LANG_JA)
+                            snprintf(status, SWITCH_MENU_STATUS, "解放予約：%s", it->name);
+                        else
+                            snprintf(status, SWITCH_MENU_STATUS, "Queued unlock: %s", it->name);
                     } else {
                         if (lang == SWITCH_MENU_LANG_ZH)
                             snprintf(status, SWITCH_MENU_STATUS, "已队列获得：%s", it->name);

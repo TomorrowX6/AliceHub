@@ -83,6 +83,8 @@ interface RawSrItemEntry {
   found?: boolean;
   stackable?: boolean;
   owner?: string;
+  atk?: number;
+  hp?: number;
 }
 
 interface SrItemEditInner {
@@ -125,6 +127,8 @@ class SrItemEntry {
   found: boolean;
   stackable: boolean;
   owner: string;
+  atk: number;
+  hp: number;
 
   constructor(
     itemId: number,
@@ -137,7 +141,9 @@ class SrItemEntry {
     owner: string,
     modId: string = '',
     maxCount: number = 99,
-    category: string = ''
+    category: string = '',
+    atk: number = -1,
+    hp: number = -1
   ) {
     this.itemId = itemId;
     this.modId = modId;
@@ -150,6 +156,8 @@ class SrItemEntry {
     this.found = found;
     this.stackable = stackable;
     this.owner = owner;
+    this.atk = atk;
+    this.hp = hp;
   }
 }
 
@@ -161,6 +169,28 @@ const SR_ITEM_CATEGORIES: SrItemCategoryTab[] = [
   new SrItemCategoryTab(9, '事件物品'),
   new SrItemCategoryTab(-1, '已持有')
 ];
+
+const R10_CARD_CATEGORIES: SrItemCategoryTab[] = [
+  new SrItemCategoryTab(-2, '未拥有'),
+  new SrItemCategoryTab(0, '全部'),
+  new SrItemCategoryTab(1, '角色卡'),
+  new SrItemCategoryTab(2, '物品卡'),
+  new SrItemCategoryTab(-1, '已拥有')
+];
+
+function r10OrgLabel(orgId: number): string {
+  if (orgId === 1) { return '主人公'; }
+  if (orgId === 2) { return '利萨斯'; }
+  if (orgId === 3) { return '赫尔曼'; }
+  if (orgId === 4) { return '赛斯'; }
+  if (orgId === 5) { return '自由都市'; }
+  if (orgId === 6) { return 'JAPAN'; }
+  if (orgId === 7) { return '其他'; }
+  if (orgId === 8) { return '亚人'; }
+  if (orgId === 9) { return '怪物'; }
+  if (orgId === 10) { return '神魔'; }
+  return '其他';
+}
 
 function srItemTypeLabel(type: number): string {
   if (type === 1) {
@@ -833,8 +863,10 @@ export struct ModifierPanel {
   @State numericFields: NumericFieldSpec[] = [];
   @State numericFormRevision: number = 0;
   @State srItems: SrItemEntry[] = [];
+  @State modItemKind: string = '';
   @State srItemSearch: string = '';
   @State srItemCategory: number = 0;
+  @State srItemDisplayLimit: number = 120;
   @State editingSrItem: SrItemEntry | null = null;
   @State editingSrItemName: string = '';
   @State editingSrItemMax: number = 99;
@@ -1455,10 +1487,18 @@ export struct ModifierPanel {
 
   private syncSrItemsFromState(stateRec: Record<string, Object> | null): void {
     const parsed: SrItemEntry[] = [];
+    let nextKind: string = '';
     if (stateRec !== null) {
       const srRaw: Object | undefined = stateRec['srItems'];
       const modRaw: Object | undefined = stateRec['modItems'];
       const useMod: boolean = (srRaw === undefined || !Array.isArray(srRaw)) && modRaw !== undefined && Array.isArray(modRaw);
+      if (useMod) {
+        const kindRaw: Object | undefined = stateRec['modItemKind'];
+        if (typeof kindRaw === 'string') {
+          nextKind = kindRaw;
+        }
+      }
+      const isCard: boolean = nextKind === 'card';
       const rawItems: Object | undefined = useMod ? modRaw : srRaw;
       if (rawItems !== undefined && Array.isArray(rawItems)) {
         const list: RawSrItemEntry[] = rawItems as RawSrItemEntry[];
@@ -1479,9 +1519,11 @@ export struct ModifierPanel {
           if (!useMod && numericId < 1) {
             continue;
           }
-          const stackable: boolean = useMod ? (entry.stackable !== false) : (entry.stackable === true);
+          const stackable: boolean = useMod ? (isCard ? (entry.stackable === true) : (entry.stackable !== false)) : (entry.stackable === true);
           const maxCnt: number = entry.maxCount !== undefined ? Math.max(1, Math.floor(entry.maxCount)) : (stackable ? 99 : 1);
           const count: number = entry.count !== undefined ? Math.floor(entry.count) : 0;
+          const atkVal: number = entry.atk !== undefined ? Math.floor(entry.atk) : -1;
+          const hpVal: number = entry.hp !== undefined ? Math.floor(entry.hp) : -1;
           parsed.push(new SrItemEntry(
             numericId,
             name,
@@ -1493,21 +1535,81 @@ export struct ModifierPanel {
             entry.owner !== undefined ? entry.owner.trim() : '',
             modId,
             maxCnt,
-            entry.category !== undefined ? entry.category.trim() : ''
+            entry.category !== undefined ? entry.category.trim() : '',
+            atkVal,
+            hpVal
           ));
         }
       }
     }
+    const prevKind: string = this.modItemKind;
+    this.modItemKind = nextKind;
     this.srItems = parsed;
+    if (nextKind === 'card' && prevKind !== 'card') {
+      let hasUnowned: boolean = false;
+      for (let i = 0; i < parsed.length; i++) {
+        if (parsed[i].count <= 0) {
+          hasUnowned = true;
+          break;
+        }
+      }
+      this.srItemCategory = hasUnowned ? -2 : 0;
+      this.srItemDisplayLimit = 120;
+    } else if (nextKind !== 'card' && prevKind === 'card') {
+      this.srItemCategory = 0;
+      this.srItemDisplayLimit = 120;
+    }
+  }
+
+  private isCardPickerMode(): boolean {
+    return this.modItemKind === 'card';
+  }
+
+  private activeItemCategories(): SrItemCategoryTab[] {
+    return this.isCardPickerMode() ? R10_CARD_CATEGORIES : SR_ITEM_CATEGORIES;
+  }
+
+  private itemSubtitleText(item: SrItemEntry): string {
+    if (this.isCardPickerMode()) {
+      const parts: string[] = [
+        r10OrgLabel(item.type),
+        item.category === 'card_item' ? '物品卡' : '角色卡'
+      ];
+      if (item.atk >= 0 && item.hp >= 0) {
+        parts.push(`ATK ${item.atk} · HP ${item.hp}`);
+      }
+      if (item.desc.length > 0) {
+        parts.push(item.desc);
+      }
+      return parts.join(' · ');
+    }
+    return srItemTypeLabel(item.type) +
+      (item.owner.length > 0 ? ` · 装备中：${item.owner}` : '') +
+      (item.desc.length > 0 ? ` · ${item.desc}` : '');
   }
 
   private filteredSrItems(): SrItemEntry[] {
     const q: string = this.srItemSearch.trim().toLowerCase();
+    const isCard: boolean = this.isCardPickerMode();
     const out: SrItemEntry[] = [];
     for (let i = 0; i < this.srItems.length; i++) {
       const it: SrItemEntry = this.srItems[i];
       let catOk: boolean = false;
-      if (it.modId.length > 0) {
+      if (isCard) {
+        if (this.srItemCategory === -2) {
+          catOk = it.count <= 0;
+        } else if (this.srItemCategory === 0) {
+          catOk = true;
+        } else if (this.srItemCategory === 1) {
+          catOk = it.category !== 'card_item';
+        } else if (this.srItemCategory === 2) {
+          catOk = it.category === 'card_item';
+        } else if (this.srItemCategory === -1) {
+          catOk = it.count > 0;
+        } else {
+          catOk = true;
+        }
+      } else if (it.modId.length > 0) {
         if (this.srItemCategory === 0) {
           catOk = true;
         } else if (this.srItemCategory === -1) {
@@ -1531,8 +1633,10 @@ export struct ModifierPanel {
       }
       if (q.length > 0) {
         const idStr: string = it.itemId.toString();
+        const orgHit: boolean = isCard && r10OrgLabel(it.type).toLowerCase().includes(q);
         const hit: boolean = it.name.toLowerCase().includes(q) ||
           it.desc.toLowerCase().includes(q) ||
+          orgHit ||
           idStr === q ||
           ('#' + idStr) === q;
         if (!hit) {
@@ -1542,6 +1646,14 @@ export struct ModifierPanel {
       out.push(it);
     }
     return out;
+  }
+
+  private visibleSrItems(): SrItemEntry[] {
+    const all: SrItemEntry[] = this.filteredSrItems();
+    if (all.length <= this.srItemDisplayLimit) {
+      return all;
+    }
+    return all.slice(0, this.srItemDisplayLimit);
   }
 
   private srOwnedCount(): number {
@@ -1575,7 +1687,9 @@ export struct ModifierPanel {
           clamped === 0 ? '' : cur.owner,
           cur.modId,
           cur.maxCount,
-          cur.category
+          cur.category,
+          cur.atk,
+          cur.hp
         ));
       } else {
         updated.push(cur);
@@ -1584,7 +1698,7 @@ export struct ModifierPanel {
     this.srItems = updated;
     const actionLabel: string = clamped === 0
       ? `移除 ${item.name}`
-      : (item.stackable ? `${item.name} ×${clamped}` : `获得 ${item.name}`);
+      : (this.isCardPickerMode() ? `解锁 ${item.name}` : (item.stackable ? `${item.name} ×${clamped}` : `获得 ${item.name}`));
     this.runAction(payloadJson, actionLabel);
   }
 
@@ -2132,17 +2246,21 @@ export struct ModifierPanel {
             .border({ width: 1, color: withAlphaHex(this.readableAccent(), 0x38) })
           }
 
-          // Sengoku Rance Custom Item Picker Section
+          // Sengoku Rance / Unified Item & Rance 10 Card Picker Section
           if (this.inGame && this.srItems.length > 0) {
             Column({ space: 8 }) {
               Row({ space: 8 }) {
-                Text('自选物品')
+                Text(this.isCardPickerMode() ? '自选卡牌' : '自选物品')
                   .fontSize(13)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.readableAccent())
                   .layoutWeight(1)
 
-                Text(`已持有 ${this.srOwnedCount()} / ${this.srItems.length}`)
+                Text(
+                  this.isCardPickerMode()
+                    ? `已拥有 ${this.srOwnedCount()} / ${this.srItems.length}`
+                    : `已持有 ${this.srOwnedCount()} / ${this.srItems.length}`
+                )
                   .fontSize(11)
                   .fontColor(this.palette.textMuted)
               }
@@ -2150,7 +2268,9 @@ export struct ModifierPanel {
 
               TextInput({
                 text: this.srItemSearch,
-                placeholder: '搜索物品名称 / 说明 / 编号…'
+                placeholder: this.isCardPickerMode()
+                  ? '搜索卡牌 / 角色 / 势力…'
+                  : '搜索物品名称 / 说明 / 编号…'
               })
                 .width('100%')
                 .height(34)
@@ -2163,11 +2283,12 @@ export struct ModifierPanel {
                 .padding({ left: 10, right: 10 })
                 .onChange((val: string) => {
                   this.srItemSearch = val;
+                  this.srItemDisplayLimit = 120;
                 })
 
               Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
                 ForEach(
-                  SR_ITEM_CATEGORIES,
+                  this.activeItemCategories(),
                   (cat: SrItemCategoryTab) => {
                     Text(cat.label)
                       .fontSize(11)
@@ -2179,9 +2300,10 @@ export struct ModifierPanel {
                       .margin({ right: 6, bottom: 6 })
                       .onClick(() => {
                         this.srItemCategory = cat.id;
+                        this.srItemDisplayLimit = 120;
                       })
                   },
-                  (cat: SrItemCategoryTab) => cat.id.toString()
+                  (cat: SrItemCategoryTab) => `${this.modItemKind}_${cat.id.toString()}`
                 )
               }
               .width('100%')
@@ -2219,11 +2341,11 @@ export struct ModifierPanel {
 
               Column({ space: 6 }) {
                 ForEach(
-                  this.filteredSrItems(),
+                  this.visibleSrItems(),
                   (item: SrItemEntry) => {
                     Column({ space: 4 }) {
                       Row({ space: 6 }) {
-                        Text(`#${item.itemId} ${item.name}`)
+                        Text(this.isCardPickerMode() ? item.name : `#${item.itemId} ${item.name}`)
                           .fontSize(12.5)
                           .fontWeight(FontWeight.Bold)
                           .fontColor(this.palette.textPrimary)
@@ -2231,18 +2353,18 @@ export struct ModifierPanel {
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-                        Text(item.count <= 0 ? '未持有' : (item.stackable ? `×${item.count}` : '已持有'))
+                        Text(
+                          item.count <= 0
+                            ? (this.isCardPickerMode() ? '未拥有' : '未持有')
+                            : (item.stackable ? `×${item.count}` : (this.isCardPickerMode() ? '已拥有' : '已持有'))
+                        )
                           .fontSize(11)
                           .fontWeight(FontWeight.Bold)
                           .fontColor(item.count > 0 ? this.palette.success : this.palette.textMuted)
                       }
                       .width('100%')
 
-                      Text(
-                        srItemTypeLabel(item.type) +
-                        (item.owner.length > 0 ? ` · 装备中：${item.owner}` : '') +
-                        (item.desc.length > 0 ? ` · ${item.desc}` : '')
-                      )
+                      Text(this.itemSubtitleText(item))
                         .fontSize(10.5)
                         .fontColor(this.palette.textMuted)
                         .maxLines(2)
@@ -2319,7 +2441,7 @@ export struct ModifierPanel {
                               this.applySrItemCount(item, 0);
                             })
                         } else {
-                          Button('获得')
+                          Button(this.isCardPickerMode() ? '解锁' : '获得')
                             .type(ButtonType.Capsule)
                             .height(26)
                             .fontSize(11)
@@ -2340,6 +2462,19 @@ export struct ModifierPanel {
                   },
                   (item: SrItemEntry) => `${item.modId.length > 0 ? item.modId : item.itemId.toString()}_${item.count}_${item.owner}_${item.maxCount}`
                 )
+
+                if (this.filteredSrItems().length > this.srItemDisplayLimit) {
+                  Button(`显示更多（还有 ${this.filteredSrItems().length - this.srItemDisplayLimit} 项）`)
+                    .type(ButtonType.Capsule)
+                    .width('100%')
+                    .height(30)
+                    .fontSize(11.5)
+                    .fontColor(this.palette.textSecondary)
+                    .backgroundColor(this.palette.surfaceVariant)
+                    .onClick(() => {
+                      this.srItemDisplayLimit += 120;
+                    })
+                }
               }
               .width('100%')
             }

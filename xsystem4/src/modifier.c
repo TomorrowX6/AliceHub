@@ -4224,13 +4224,49 @@ struct r10_card_meta_entry {
 	int org_id;
 	int type;
 };
+struct r10_ex_card_entry {
+	char *raw_id;
+	char *raw_char_id;
+	char *id_u;
+	char *char_u;
+	int org_id;
+	int card_type;
+	int base_hp;
+	int base_atk;
+};
 static struct ain *s_r10_card_meta_ain = NULL;
 static struct r10_card_meta_entry *s_r10_card_meta = NULL;
 static int s_r10_card_meta_count = 0;
 static int s_r10_card_meta_cap = 0;
+static const struct ex *s_r10_ex_catalog_ex = NULL;
+static struct r10_ex_card_entry *s_r10_ex_cards = NULL;
+static int s_r10_ex_card_count = 0;
+static int s_r10_ex_card_cap = 0;
+static int s_r10_st_player_card = -1;
 static int s_r10_fno_card_view_name = -1;
 static int s_r10_fno_card_org_id = -1;
 static int s_r10_fno_card_type = -1;
+static int s_r10_fno_card_ctor = -1;
+static int s_r10_fno_pcc_add = -1;
+static int s_r10_fno_pcc_erase = -1;
+static int s_r10_fno_char_add = -1;
+static int s_r10_fno_party_unset = -1;
+static int s_r10_fno_party_recalc = -1;
+
+static void vm_r10_free_ex_catalog(void)
+{
+	for (int i = 0; i < s_r10_ex_card_count; i++) {
+		free(s_r10_ex_cards[i].raw_id);
+		free(s_r10_ex_cards[i].raw_char_id);
+		free(s_r10_ex_cards[i].id_u);
+		free(s_r10_ex_cards[i].char_u);
+	}
+	free(s_r10_ex_cards);
+	s_r10_ex_cards = NULL;
+	s_r10_ex_card_count = 0;
+	s_r10_ex_card_cap = 0;
+	s_r10_ex_catalog_ex = NULL;
+}
 
 static void vm_r10_free_card_meta(void)
 {
@@ -4244,9 +4280,17 @@ static void vm_r10_free_card_meta(void)
 	s_r10_card_meta_count = 0;
 	s_r10_card_meta_cap = 0;
 	s_r10_card_meta_ain = NULL;
+	vm_r10_free_ex_catalog();
+	s_r10_st_player_card = -1;
 	s_r10_fno_card_view_name = -1;
 	s_r10_fno_card_org_id = -1;
 	s_r10_fno_card_type = -1;
+	s_r10_fno_card_ctor = -1;
+	s_r10_fno_pcc_add = -1;
+	s_r10_fno_pcc_erase = -1;
+	s_r10_fno_char_add = -1;
+	s_r10_fno_party_unset = -1;
+	s_r10_fno_party_recalc = -1;
 }
 
 static void vm_r10_ensure_card_fns(void)
@@ -4255,21 +4299,147 @@ static void vm_r10_ensure_card_fns(void)
 		return;
 	vm_r10_free_card_meta();
 	s_r10_card_meta_ain = ain;
+	s_r10_st_player_card = ain_get_struct(ain, "PlayerCard");
 	for (int i = 0; i < ain->nr_functions; i++) {
-		const char *fn = ain->functions[i].name;
-		if (!fn || ain->functions[i].nr_args != 0) continue;
-		if (!strcmp(fn, "PlayerCard@ViewName::get") && s_r10_fno_card_view_name < 0)
-			s_r10_fno_card_view_name = i;
-		else if (!strcmp(fn, "PlayerCard@OrganizationId::get") && s_r10_fno_card_org_id < 0)
-			s_r10_fno_card_org_id = i;
-		else if (!strcmp(fn, "PlayerCard@Type::get") && s_r10_fno_card_type < 0)
-			s_r10_fno_card_type = i;
+		struct ain_function *f = &ain->functions[i];
+		const char *fn = f->name;
+		if (!fn) continue;
+		if (f->nr_args == 0) {
+			if (!strcmp(fn, "PlayerCard@ViewName::get") && s_r10_fno_card_view_name < 0)
+				s_r10_fno_card_view_name = i;
+			else if (!strcmp(fn, "PlayerCard@OrganizationId::get") && s_r10_fno_card_org_id < 0)
+				s_r10_fno_card_org_id = i;
+			else if (!strcmp(fn, "PlayerCard@Type::get") && s_r10_fno_card_type < 0)
+				s_r10_fno_card_type = i;
+			else if (!strcmp(fn, "Party@RecalcStatus") && s_r10_fno_party_recalc < 0)
+				s_r10_fno_party_recalc = i;
+		} else if (f->nr_args == 1 && f->vars) {
+			enum ain_data_type a0 = f->vars[0].type.data;
+			if (!strcmp(fn, "PlayerCard@0") && a0 == AIN_STRING && s_r10_fno_card_ctor < 0)
+				s_r10_fno_card_ctor = i;
+			else if (!strcmp(fn, "PlayerCardCollection@Add") &&
+			         (a0 == AIN_REF_STRUCT || a0 == AIN_STRUCT) && s_r10_fno_pcc_add < 0)
+				s_r10_fno_pcc_add = i;
+			else if (!strcmp(fn, "PlayerCardCollection@Erase") && a0 == AIN_STRING && s_r10_fno_pcc_erase < 0)
+				s_r10_fno_pcc_erase = i;
+			else if (!strcmp(fn, "CharacterCollection@Add") && a0 == AIN_STRING && s_r10_fno_char_add < 0)
+				s_r10_fno_char_add = i;
+			else if (!strcmp(fn, "Party@Unset") && a0 == AIN_STRING && s_r10_fno_party_unset < 0)
+				s_r10_fno_party_unset = i;
+		}
 	}
 }
 
 static inline int vm_dd_clamp(int val, int lo, int hi);
+static void vm_dd_call_void_0(int fno, int struct_slot);
+static void vm_dd_call_void_1i(int fno, int struct_slot, int32_t arg0);
+static void vm_dd_call_void_1s_gbk(int fno, int struct_slot, const char *gbk_str);
 static int32_t vm_dd_call_int_0(int fno, int struct_slot, int32_t def_val);
 static char *vm_dd_call_str_0_utf8(int fno, int struct_slot);
+
+static uint32_t vm_r10_str_hash(const char *s)
+{
+	uint32_t h = 2166136261u;
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+		h ^= *p;
+		h *= 16777619u;
+	}
+	return h;
+}
+
+static const struct ex_table *vm_r10_find_ex_card_table(const struct ex *ex)
+{
+	if (!ex || !ex->blocks)
+		return NULL;
+	const struct ex_table *fallback = NULL;
+	for (unsigned i = 0; i < ex->nr_blocks; i++) {
+		const struct ex_block *b = &ex->blocks[i];
+		if (b->val.type != EX_TABLE || !b->val.t || !b->val.t->fields || !b->val.t->rows)
+			continue;
+		const struct ex_table *t = b->val.t;
+		if (t->nr_columns < 11)
+			continue;
+		if (t->fields[0].type != EX_STRING || t->fields[1].type != EX_STRING ||
+		    t->fields[3].type != EX_INT || t->fields[8].type != EX_INT ||
+		    t->fields[9].type != EX_INT || t->fields[10].type != EX_INT)
+			continue;
+		if (b->name) {
+			const char *bn = b->name->text;
+			/* GBK "卡牌数据", SJIS "カードデータ", or UTF-8 variants */
+			if (!strcmp(bn, "\xbf\xa8\xc5\xc6\xca\xfd\xbe\xdd") ||
+			    !strcmp(bn, "\x83\x4a\x81\x5b\x83\x68\x83\x66\x81\x5b\x83\x5e") ||
+			    !strcmp(bn, "\xe5\x8d\xa1\xe7\x89\x8c\xe6\x95\xb0\xe6\x8d\xae") ||
+			    !strcmp(bn, "\xe3\x82\xab\xe3\x83\xbc\xe3\x83\x89\xe3\x83\x87\xe3\x83\xbc\xe3\x82\xbf")) {
+				return t;
+			}
+		}
+		if (!fallback && t->nr_rows >= 50 && t->fields[0].name &&
+		    !strcmp(t->fields[0].name->text, "Id")) {
+			fallback = t;
+		}
+	}
+	return fallback;
+}
+
+static void vm_r10_ensure_ex_catalog(void)
+{
+	vm_r10_ensure_card_fns();
+	const struct ex *ex = main_ex_get_file();
+	if (!ex || ex == s_r10_ex_catalog_ex)
+		return;
+	vm_r10_free_ex_catalog();
+	s_r10_ex_catalog_ex = ex;
+	const struct ex_table *t = vm_r10_find_ex_card_table(ex);
+	if (!t || t->nr_rows == 0)
+		return;
+	/* Open-addressed set to skip duplicate raw IDs in O(1) */
+	size_t hcap = 64;
+	while (hcap < (size_t)t->nr_rows * 2) hcap <<= 1;
+	const char **seen = calloc(hcap, sizeof(*seen));
+	size_t hmask = hcap - 1;
+	for (unsigned r = 0; r < t->nr_rows; r++) {
+		struct ex_value *row = t->rows[r];
+		if (!row) continue;
+		const char *raw_id = row[0].s ? row[0].s->text : "";
+		if (!raw_id[0]) continue;
+		int org_id = row[3].i;
+		int card_type = row[10].i;
+		/* Skip mimic/extra cards (org=0, type=88) and invalid org IDs */
+		if (org_id < 1 || org_id > 10 || card_type == 88)
+			continue;
+		if (seen) {
+			uint32_t slot = vm_r10_str_hash(raw_id) & (uint32_t)hmask;
+			bool dup = false;
+			while (seen[slot]) {
+				if (!strcmp(seen[slot], raw_id)) { dup = true; break; }
+				slot = (slot + 1u) & (uint32_t)hmask;
+			}
+			if (dup) continue;
+			seen[slot] = raw_id;
+		}
+		if (s_r10_ex_card_count >= s_r10_ex_card_cap) {
+			int next_cap = s_r10_ex_card_cap ? s_r10_ex_card_cap * 2 : 1280;
+			struct r10_ex_card_entry *nm = realloc(s_r10_ex_cards, (size_t)next_cap * sizeof(*nm));
+			if (!nm) break;
+			s_r10_ex_cards = nm;
+			s_r10_ex_card_cap = next_cap;
+		}
+		const char *raw_cid = row[1].s ? row[1].s->text : "";
+		char *id_u = mod_sjis2utf_safe(raw_id, strlen(raw_id));
+		if (!id_u || !id_u[0]) { free(id_u); continue; }
+		char *char_u = raw_cid[0] ? mod_sjis2utf_safe(raw_cid, strlen(raw_cid)) : strdup("");
+		struct r10_ex_card_entry *e = &s_r10_ex_cards[s_r10_ex_card_count++];
+		e->raw_id = strdup(raw_id);
+		e->raw_char_id = strdup(raw_cid);
+		e->id_u = id_u;
+		e->char_u = char_u ? char_u : strdup("");
+		e->org_id = org_id;
+		e->card_type = card_type;
+		e->base_hp = row[8].i;
+		e->base_atk = row[9].i;
+	}
+	free(seen);
+}
 
 static const struct r10_card_meta_entry *vm_r10_get_card_meta(int card_slot, const char *raw_id)
 {
@@ -4301,87 +4471,356 @@ static const struct r10_card_meta_entry *vm_r10_get_card_meta(int card_slot, con
 	return e;
 }
 
-static void vm_r10_collect_card_array(struct page *arr, cJSON *j_out, int *out_added)
+struct r10_owned_card_rec {
+	char *raw_id;
+	int slot;
+	int org_id;
+	int count;
+	int atk;
+	int hp;
+	bool emitted;
+};
+
+static void vm_r10_populate_card_items(cJSON *root)
 {
-	if (!arr || arr->type != ARRAY_PAGE || *out_added >= 1024)
+	struct page *pc = vm_get_global_page("g_playerCard", NULL);
+	if (!pc)
 		return;
-	for (int i = 0; i < arr->nr_vars && *out_added < 1024; i++) {
-		int cslot = arr->values[i].i;
-		struct page *cp = vm_safe_get_page(cslot);
-		if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13)
-			continue;
-		if (!string_index_valid(cp->values[9].i))
-			continue;
-		struct string *ids = heap_get_string(cp->values[9].i);
-		if (!ids || !ids->size || !ids->text[0])
-			continue;
-		char *raw_copy = strdup(ids->text);
-		if (!raw_copy) continue;
-		const struct r10_card_meta_entry *meta = vm_r10_get_card_meta(cslot, raw_copy);
-		free(raw_copy);
-		cp = vm_safe_get_page(cslot);
-		if (!meta || !cp || cp->nr_vars < 13)
-			continue;
-		char key_buf[256];
-		snprintf(key_buf, sizeof(key_buf), "%d:%s", cp->values[12].i, meta->id_u);
-		cJSON *jc = cJSON_CreateObject();
-		cJSON_AddStringToObject(jc, "id", key_buf);
-		cJSON_AddNumberToObject(jc, "itemId", cp->values[12].i);
-		cJSON_AddStringToObject(jc, "name", meta->name_u);
-		cJSON_AddStringToObject(jc, "desc", meta->id_u);
-		cJSON_AddStringToObject(jc, "category", "card");
-		cJSON_AddNumberToObject(jc, "type", meta->org_id);
-		cJSON_AddNumberToObject(jc, "count", cp->values[6].i);
-		cJSON_AddNumberToObject(jc, "maxCount", 999);
-		cJSON_AddNumberToObject(jc, "atk", cp->values[0].i);
-		cJSON_AddNumberToObject(jc, "hp", cp->values[1].i);
-		cJSON_AddBoolToObject(jc, "stackable", true);
-		cJSON_AddItemToArray(j_out, jc);
-		(*out_added)++;
+	vm_r10_ensure_ex_catalog();
+
+	/* Collect currently owned active deck cards from g_playerCard.m_org[].m_card */
+	struct r10_owned_card_rec *owned = NULL;
+	int nr_owned = 0, cap_owned = 0;
+	struct page *org_arr = vm_get_field_page(pc, "m_org", NULL);
+	if (org_arr && org_arr->type == ARRAY_PAGE) {
+		for (int oi = 0; oi < org_arr->nr_vars; oi++) {
+			struct page *org_page = vm_safe_get_page(org_arr->values[oi].i);
+			struct page *card_arr = vm_get_field_page(org_page, "m_card", NULL);
+			if (!card_arr || card_arr->type != ARRAY_PAGE)
+				continue;
+			for (int ci = 0; ci < card_arr->nr_vars; ci++) {
+				int cslot = card_arr->values[ci].i;
+				struct page *cp = vm_safe_get_page(cslot);
+				if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13)
+					continue;
+				if (!string_index_valid(cp->values[9].i))
+					continue;
+				struct string *ids = heap_get_string(cp->values[9].i);
+				if (!ids || !ids->size || !ids->text[0])
+					continue;
+				if (nr_owned >= cap_owned) {
+					int next_cap = cap_owned ? cap_owned * 2 : 128;
+					struct r10_owned_card_rec *nm = realloc(owned, (size_t)next_cap * sizeof(*nm));
+					if (!nm) break;
+					owned = nm;
+					cap_owned = next_cap;
+				}
+				struct r10_owned_card_rec *rec = &owned[nr_owned++];
+				rec->raw_id = strdup(ids->text);
+				rec->slot = cslot;
+				rec->org_id = oi + 1;
+				rec->count = cp->values[6].i;
+				rec->atk = cp->values[0].i;
+				rec->hp = cp->values[1].i;
+				rec->emitted = false;
+			}
+		}
 	}
+
+	/* Build open-addressed hash table over owned[].raw_id for O(1) lookup */
+	size_t hcap = 64;
+	while (hcap < (size_t)(nr_owned + 1) * 2) hcap <<= 1;
+	int *htab = malloc(hcap * sizeof(*htab));
+	size_t hmask = hcap - 1;
+	if (htab) {
+		for (size_t k = 0; k < hcap; k++) htab[k] = -1;
+		for (int i = 0; i < nr_owned; i++) {
+			if (!owned[i].raw_id) continue;
+			uint32_t slot = vm_r10_str_hash(owned[i].raw_id) & (uint32_t)hmask;
+			while (htab[slot] >= 0) {
+				if (owned[htab[slot]].raw_id && !strcmp(owned[htab[slot]].raw_id, owned[i].raw_id))
+					break;
+				slot = (slot + 1u) & (uint32_t)hmask;
+			}
+			if (htab[slot] < 0)
+				htab[slot] = i;
+		}
+	}
+
+	cJSON_AddStringToObject(root, "modItemKind", "card");
+	cJSON *j_cards = cJSON_CreateArray();
+	int seq_id = 1;
+
+	/* Emit full catalog from Rance10EX.ex (both unowned and owned cards) */
+	for (int i = 0; i < s_r10_ex_card_count; i++) {
+		const struct r10_ex_card_entry *e = &s_r10_ex_cards[i];
+		int oidx = -1;
+		if (htab && e->raw_id) {
+			uint32_t slot = vm_r10_str_hash(e->raw_id) & (uint32_t)hmask;
+			while (htab[slot] >= 0) {
+				int cand = htab[slot];
+				if (owned[cand].raw_id && !strcmp(owned[cand].raw_id, e->raw_id)) {
+					oidx = cand;
+					break;
+				}
+				slot = (slot + 1u) & (uint32_t)hmask;
+			}
+		}
+		bool is_owned = false;
+		int atk = e->base_atk;
+		int hp = e->base_hp;
+		if (oidx >= 0) {
+			owned[oidx].emitted = true;
+			is_owned = owned[oidx].count > 0;
+			if (is_owned) {
+				if (owned[oidx].atk > 0) atk = owned[oidx].atk;
+				if (owned[oidx].hp > 0) hp = owned[oidx].hp;
+			}
+		}
+		const char *desc = (e->char_u && e->char_u[0] && strcmp(e->char_u, e->id_u) != 0) ? e->char_u : "";
+		cJSON *jc = cJSON_CreateObject();
+		cJSON_AddStringToObject(jc, "id", e->id_u);
+		cJSON_AddNumberToObject(jc, "itemId", seq_id++);
+		cJSON_AddStringToObject(jc, "name", e->id_u);
+		cJSON_AddStringToObject(jc, "desc", desc);
+		cJSON_AddStringToObject(jc, "category", e->card_type == 10 ? "card_item" : "card_char");
+		cJSON_AddNumberToObject(jc, "type", e->org_id);
+		cJSON_AddNumberToObject(jc, "count", is_owned ? 1 : 0);
+		cJSON_AddNumberToObject(jc, "maxCount", 1);
+		cJSON_AddNumberToObject(jc, "atk", atk);
+		cJSON_AddNumberToObject(jc, "hp", hp);
+		cJSON_AddBoolToObject(jc, "stackable", false);
+		cJSON_AddItemToArray(j_cards, jc);
+	}
+
+	/* Append any owned cards not present in EX (cross-version MOD saves or EX-less fixtures) */
+	for (int i = 0; i < nr_owned; i++) {
+		if (owned[i].emitted || !owned[i].raw_id)
+			continue;
+		const struct r10_card_meta_entry *meta = vm_r10_get_card_meta(owned[i].slot, owned[i].raw_id);
+		if (!meta)
+			continue;
+		int org_id = (meta->org_id >= 1 && meta->org_id <= 10) ? meta->org_id : owned[i].org_id;
+		const char *desc = (meta->name_u && strcmp(meta->name_u, meta->id_u) != 0) ? meta->id_u : "";
+		cJSON *jc = cJSON_CreateObject();
+		cJSON_AddStringToObject(jc, "id", meta->id_u);
+		cJSON_AddNumberToObject(jc, "itemId", seq_id++);
+		cJSON_AddStringToObject(jc, "name", meta->name_u);
+		cJSON_AddStringToObject(jc, "desc", desc);
+		cJSON_AddStringToObject(jc, "category", meta->type == 10 ? "card_item" : "card_char");
+		cJSON_AddNumberToObject(jc, "type", org_id);
+		cJSON_AddNumberToObject(jc, "count", owned[i].count > 0 ? 1 : 0);
+		cJSON_AddNumberToObject(jc, "maxCount", 1);
+		cJSON_AddNumberToObject(jc, "atk", owned[i].atk);
+		cJSON_AddNumberToObject(jc, "hp", owned[i].hp);
+		cJSON_AddBoolToObject(jc, "stackable", false);
+		cJSON_AddItemToArray(j_cards, jc);
+	}
+
+	cJSON_AddItemToObject(root, "modItems", j_cards);
+	free(htab);
+	for (int i = 0; i < nr_owned; i++)
+		free(owned[i].raw_id);
+	free(owned);
 }
 
-static void vm_r10_edit_card_array(struct page *arr, const char *key, cJSON *ie)
+static struct page *vm_r10_find_owned_card(int pc_slot, const char *raw_id)
 {
-	if (!arr || arr->type != ARRAY_PAGE || !key || !ie)
-		return;
-	for (int i = 0; i < arr->nr_vars; i++) {
-		struct page *cp = vm_safe_get_page(arr->values[i].i);
-		if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13 || !string_index_valid(cp->values[9].i))
+	if (!raw_id || !raw_id[0])
+		return NULL;
+	struct page *pc = vm_safe_get_page(pc_slot);
+	if (!pc) return NULL;
+	struct page *org_arr = vm_get_field_page(pc, "m_org", NULL);
+	if (!org_arr || org_arr->type != ARRAY_PAGE)
+		return NULL;
+	for (int oi = 0; oi < org_arr->nr_vars; oi++) {
+		struct page *org_page = vm_safe_get_page(org_arr->values[oi].i);
+		struct page *card_arr = vm_get_field_page(org_page, "m_card", NULL);
+		if (!card_arr || card_arr->type != ARRAY_PAGE)
 			continue;
-		struct string *ids = heap_get_string(cp->values[9].i);
-		if (!ids || !ids->size || !ids->text[0]) continue;
-		char *id_u = mod_sjis2utf_safe(ids->text, (size_t)ids->size);
-		if (!id_u) continue;
-		char key_buf[256];
-		snprintf(key_buf, sizeof(key_buf), "%d:%s", cp->values[12].i, id_u);
-		bool match = !strcmp(key_buf, key) || !strcmp(id_u, key);
-		free(id_u);
-		if (!match) continue;
-		cJSON *jc = cJSON_GetObjectItem(ie, "count");
-		cJSON *ja = cJSON_GetObjectItem(ie, "add");
-		if (jc && cJSON_IsNumber(jc)) {
-			int32_t next = vm_dd_clamp(jc->valueint, 0, 999);
-			cp->values[6].i = next;
-			cp->values[3].i = next;
-		} else if (ja && cJSON_IsNumber(ja)) {
-			int32_t next = vm_dd_clamp(cp->values[6].i + ja->valueint, 0, 999);
-			cp->values[6].i = next;
-			cp->values[3].i = next;
+		for (int ci = 0; ci < card_arr->nr_vars; ci++) {
+			struct page *cp = vm_safe_get_page(card_arr->values[ci].i);
+			if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13 || !string_index_valid(cp->values[9].i))
+				continue;
+			struct string *ids = heap_get_string(cp->values[9].i);
+			if (ids && ids->size > 0 && !strcmp(ids->text, raw_id))
+				return cp;
 		}
-		cJSON *jatk = cJSON_GetObjectItem(ie, "atk");
-		if (jatk && cJSON_IsNumber(jatk))
-			cp->values[0].i = vm_dd_clamp(jatk->valueint, 0, 9999999);
-		cJSON *jhp = cJSON_GetObjectItem(ie, "hp");
-		if (jhp && cJSON_IsNumber(jhp))
-			cp->values[1].i = vm_dd_clamp(jhp->valueint, 0, 9999999);
 	}
+	return NULL;
+}
+
+static const char *vm_r10_strip_legacy_key_prefix(const char *key)
+{
+	const char *colon = strchr(key, ':');
+	if (!colon || colon == key || !colon[1])
+		return NULL;
+	for (const char *p = key; p < colon; p++) {
+		if (*p < '0' || *p > '9')
+			return NULL;
+	}
+	return colon + 1;
+}
+
+static const struct r10_ex_card_entry *vm_r10_find_ex_entry_by_utf8(const char *key)
+{
+	if (!key || !key[0])
+		return NULL;
+	for (int i = 0; i < s_r10_ex_card_count; i++) {
+		if (!strcmp(s_r10_ex_cards[i].id_u, key))
+			return &s_r10_ex_cards[i];
+	}
+	const char *stripped = vm_r10_strip_legacy_key_prefix(key);
+	if (stripped) {
+		for (int i = 0; i < s_r10_ex_card_count; i++) {
+			if (!strcmp(s_r10_ex_cards[i].id_u, stripped))
+				return &s_r10_ex_cards[i];
+		}
+	}
+	return NULL;
+}
+
+static char *vm_r10_find_owned_raw_id_by_utf8(int pc_slot, const char *key)
+{
+	struct page *pc = vm_safe_get_page(pc_slot);
+	if (!pc || !key || !key[0])
+		return NULL;
+	const char *stripped = vm_r10_strip_legacy_key_prefix(key);
+	struct page *org_arr = vm_get_field_page(pc, "m_org", NULL);
+	if (!org_arr || org_arr->type != ARRAY_PAGE)
+		return NULL;
+	for (int oi = 0; oi < org_arr->nr_vars; oi++) {
+		struct page *org_page = vm_safe_get_page(org_arr->values[oi].i);
+		struct page *card_arr = vm_get_field_page(org_page, "m_card", NULL);
+		if (!card_arr || card_arr->type != ARRAY_PAGE)
+			continue;
+		for (int ci = 0; ci < card_arr->nr_vars; ci++) {
+			struct page *cp = vm_safe_get_page(card_arr->values[ci].i);
+			if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13 || !string_index_valid(cp->values[9].i))
+				continue;
+			struct string *ids = heap_get_string(cp->values[9].i);
+			if (!ids || !ids->size || !ids->text[0])
+				continue;
+			char *id_u = mod_sjis2utf_safe(ids->text, (size_t)ids->size);
+			if (!id_u) continue;
+			bool match = !strcmp(id_u, key) || (stripped && !strcmp(id_u, stripped));
+			if (!match) {
+				char key_buf[256];
+				snprintf(key_buf, sizeof(key_buf), "%d:%s", cp->values[12].i, id_u);
+				match = !strcmp(key_buf, key);
+			}
+			free(id_u);
+			if (match)
+				return strdup(ids->text);
+		}
+	}
+	return NULL;
+}
+
+static void vm_r10_apply_optional_card_stats(struct page *cp, cJSON *ie)
+{
+	if (!cp || cp->type != STRUCT_PAGE || cp->nr_vars < 13 || !ie)
+		return;
+	cJSON *jatk = cJSON_GetObjectItem(ie, "atk");
+	if (jatk && cJSON_IsNumber(jatk))
+		cp->values[0].i = vm_dd_clamp(jatk->valueint, 0, 9999999);
+	cJSON *jhp = cJSON_GetObjectItem(ie, "hp");
+	if (jhp && cJSON_IsNumber(jhp))
+		cp->values[1].i = vm_dd_clamp(jhp->valueint, 0, 9999999);
+}
+
+static int vm_r10_get_global_slot(const char *name)
+{
+	if (!vm_globals_ready() || !name)
+		return -1;
+	int idx = vm_find_global_idx(name, NULL);
+	if (idx < 0 || idx >= heap[0].page->nr_vars)
+		return -1;
+	int slot = heap[0].page->values[idx].i;
+	return page_index_valid(slot) ? slot : -1;
+}
+
+static void vm_r10_unlock_card(int pc_slot, const char *raw_id, const char *raw_char_id, int fallback_org_id, cJSON *ie)
+{
+	if (!raw_id || !raw_id[0] || !page_index_valid(pc_slot))
+		return;
+	/* Already owned: ensure count >= 1 (do not uselessly stack count) */
+	struct page *existing = vm_r10_find_owned_card(pc_slot, raw_id);
+	if (existing) {
+		if (existing->values[6].i <= 0) {
+			existing->values[6].i = 1;
+			existing->values[3].i = 1;
+		}
+		vm_r10_apply_optional_card_stats(existing, ie);
+		return;
+	}
+	if (call_stack_ptr <= 0 || s_r10_st_player_card < 0 ||
+	    s_r10_fno_card_ctor < 0 || s_r10_fno_pcc_add < 0)
+		return;
+
+	/* Mirror Rance 10's Ｐ友方卡牌追加: register character first if absent */
+	if (raw_char_id && raw_char_id[0] && s_r10_fno_char_add >= 0) {
+		int char_slot = vm_r10_get_global_slot("g_character");
+		if (char_slot > 0)
+			vm_dd_call_void_1s_gbk(s_r10_fno_char_add, char_slot, raw_char_id);
+	}
+
+	int card_slot = alloc_struct(s_r10_st_player_card);
+	if (card_slot <= 0 || !page_index_valid(card_slot))
+		return;
+	vm_dd_call_void_1s_gbk(s_r10_fno_card_ctor, card_slot, raw_id);
+	int card_org = (s_r10_fno_card_org_id >= 0)
+		? vm_dd_call_int_0(s_r10_fno_card_org_id, card_slot, fallback_org_id)
+		: fallback_org_id;
+	struct page *pc_now = vm_safe_get_page(pc_slot);
+	struct page *org_arr = vm_get_field_page(pc_now, "m_org", NULL);
+	if (card_org >= 1 && org_arr && org_arr->type == ARRAY_PAGE && card_org <= org_arr->nr_vars) {
+		vm_dd_call_void_1i(s_r10_fno_pcc_add, pc_slot, card_slot);
+	}
+	heap_unref(card_slot);
+
+	int party_slot = vm_r10_get_global_slot("g_party");
+	if (party_slot > 0 && s_r10_fno_party_recalc >= 0)
+		vm_dd_call_void_0(s_r10_fno_party_recalc, party_slot);
+
+	struct page *added = vm_r10_find_owned_card(pc_slot, raw_id);
+	if (added)
+		vm_r10_apply_optional_card_stats(added, ie);
+}
+
+static void vm_r10_remove_card(int pc_slot, const char *raw_id)
+{
+	if (!raw_id || !raw_id[0] || !page_index_valid(pc_slot))
+		return;
+	struct page *existing = vm_r10_find_owned_card(pc_slot, raw_id);
+	if (!existing)
+		return;
+	if (call_stack_ptr <= 0 || s_r10_fno_pcc_erase < 0)
+		return;
+
+	int party_slot = vm_r10_get_global_slot("g_party");
+	if (party_slot > 0 && s_r10_fno_party_unset >= 0)
+		vm_dd_call_void_1s_gbk(s_r10_fno_party_unset, party_slot, raw_id);
+
+	/* Normalize count to 1 so a single PlayerCardCollection@Erase removes the card instance cleanly */
+	existing = vm_r10_find_owned_card(pc_slot, raw_id);
+	if (existing) {
+		existing->values[6].i = 1;
+		existing->values[3].i = 1;
+	}
+	vm_dd_call_void_1s_gbk(s_r10_fno_pcc_erase, pc_slot, raw_id);
+
+	party_slot = vm_r10_get_global_slot("g_party");
+	if (party_slot > 0 && s_r10_fno_party_recalc >= 0)
+		vm_dd_call_void_0(s_r10_fno_party_recalc, party_slot);
 }
 
 static void vm_r10_apply_mod_item_edits(cJSON *act)
 {
-	struct page *pc = vm_get_global_page("g_playerCard", NULL);
-	if (!pc) return;
+	int pc_slot = vm_r10_get_global_slot("g_playerCard");
+	if (pc_slot <= 0)
+		return;
+	vm_r10_ensure_ex_catalog();
 	for (int pass = 0; pass < 2; pass++) {
 		cJSON *node = cJSON_GetObjectItem(act, pass == 0 ? "modItemEdit" : "modItemEdits");
 		if (!node) continue;
@@ -4392,16 +4831,57 @@ static void vm_r10_apply_mod_item_edits(cJSON *act)
 			cJSON *jid = cJSON_GetObjectItem(ie, "id");
 			if (!jid || !cJSON_IsString(jid) || !jid->valuestring || !jid->valuestring[0]) continue;
 			const char *key = jid->valuestring;
-			struct page *org_arr = vm_get_field_page(pc, "m_org", NULL);
-			if (org_arr && org_arr->type == ARRAY_PAGE) {
-				for (int i = 0; i < org_arr->nr_vars; i++) {
-					struct page *org_page = vm_safe_get_page(org_arr->values[i].i);
-					vm_r10_edit_card_array(vm_get_field_page(org_page, "m_card", NULL), key, ie);
+
+			const struct r10_ex_card_entry *ex_e = vm_r10_find_ex_entry_by_utf8(key);
+			char *owned_raw = NULL;
+			char *fallback_raw = NULL;
+			const char *raw_id = NULL;
+			const char *raw_char_id = "";
+			int org_id = 0;
+			if (ex_e) {
+				raw_id = ex_e->raw_id;
+				raw_char_id = ex_e->raw_char_id ? ex_e->raw_char_id : "";
+				org_id = ex_e->org_id;
+			} else {
+				owned_raw = vm_r10_find_owned_raw_id_by_utf8(pc_slot, key);
+				if (owned_raw) {
+					raw_id = owned_raw;
+				} else {
+					const char *stripped = vm_r10_strip_legacy_key_prefix(key);
+					const char *src_u = stripped ? stripped : key;
+					fallback_raw = utf2sjis(src_u, strlen(src_u));
+					raw_id = (fallback_raw && fallback_raw[0]) ? fallback_raw : NULL;
 				}
 			}
-			vm_r10_edit_card_array(vm_get_field_page(pc, "m_stock", NULL), key, ie);
-			vm_r10_edit_card_array(vm_get_field_page(pc, "m_extraCard", NULL), key, ie);
-			vm_r10_edit_card_array(vm_get_field_page(pc, "m_oldCard", "m_card"), key, ie);
+			if (raw_id && raw_id[0]) {
+				cJSON *jc = cJSON_GetObjectItem(ie, "count");
+				cJSON *ja = cJSON_GetObjectItem(ie, "add");
+				cJSON *ju = cJSON_GetObjectItem(ie, "unlock");
+				bool has_action = false;
+				bool want_unlock = false;
+				if (ju && cJSON_IsBool(ju)) {
+					has_action = true;
+					want_unlock = cJSON_IsTrue(ju);
+				} else if (jc && cJSON_IsNumber(jc)) {
+					has_action = true;
+					want_unlock = jc->valueint > 0;
+				} else if (ja && cJSON_IsNumber(ja)) {
+					has_action = true;
+					want_unlock = ja->valueint > 0;
+				}
+				if (has_action) {
+					if (want_unlock)
+						vm_r10_unlock_card(pc_slot, raw_id, raw_char_id, org_id, ie);
+					else
+						vm_r10_remove_card(pc_slot, raw_id);
+				} else {
+					struct page *cp = vm_r10_find_owned_card(pc_slot, raw_id);
+					if (cp)
+						vm_r10_apply_optional_card_stats(cp, ie);
+				}
+			}
+			free(owned_raw);
+			free(fallback_raw);
 		}
 	}
 }
@@ -11398,25 +11878,7 @@ static char *vm_build_live_state_json(int lock_mask)
 	cJSON_AddItemToObject(root, "countryEnemyArmy", c_earmy);
 	cJSON_AddItemToObject(root, "subArmy", c_sub);
 
-	{
-		struct page *pc = vm_get_global_page("g_playerCard", NULL);
-		if (pc) {
-			cJSON_AddStringToObject(root, "modItemKind", "card");
-			cJSON *j_cards = cJSON_CreateArray();
-			int added = 0;
-			struct page *org_arr = vm_get_field_page(pc, "m_org", NULL);
-			if (org_arr && org_arr->type == ARRAY_PAGE) {
-				for (int i = 0; i < org_arr->nr_vars && added < 1024; i++) {
-					struct page *org_page = vm_safe_get_page(org_arr->values[i].i);
-					vm_r10_collect_card_array(vm_get_field_page(org_page, "m_card", NULL), j_cards, &added);
-				}
-			}
-			vm_r10_collect_card_array(vm_get_field_page(pc, "m_stock", NULL), j_cards, &added);
-			vm_r10_collect_card_array(vm_get_field_page(pc, "m_extraCard", NULL), j_cards, &added);
-			vm_r10_collect_card_array(vm_get_field_page(pc, "m_oldCard", "m_card"), j_cards, &added);
-			cJSON_AddItemToObject(root, "modItems", j_cards);
-		}
-	}
+	vm_r10_populate_card_items(root);
 
 	char *out = cJSON_PrintUnformatted(root);
 	cJSON_Delete(root);
