@@ -56,6 +56,10 @@ struct sact_sprite {
 		struct texture texture;
 		Point home;
 		Point pos;
+		// Exact horizontal pen position for incremental rendering. `pos` is the
+		// public, pixel-rounded cursor; accumulating its rounded steps would drift
+		// from the float advances used when a coalesced whole run is replayed.
+		float render_pos_x;
 		int char_space;
 		int line_space;
 		int current_line_height;

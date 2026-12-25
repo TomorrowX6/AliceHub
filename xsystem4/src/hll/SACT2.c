@@ -1539,6 +1539,7 @@ bool sact_quickload_read(const uint8_t *data, size_t len)
 		sp->text.home.y = buffer_read_int32(&r);
 		sp->text.pos.x = buffer_read_int32(&r);
 		sp->text.pos.y = buffer_read_int32(&r);
+		sp->text.render_pos_x = (float)sp->text.pos.x;
 		sp->text.char_space = buffer_read_int32(&r);
 		sp->text.line_space = buffer_read_int32(&r);
 		sp->text.current_line_height = buffer_read_int32(&r);
