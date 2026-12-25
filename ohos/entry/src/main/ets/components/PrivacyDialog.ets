@@ -162,7 +162,7 @@ export struct PrivacySettingsModal {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor(this.themePalette.scrim)
+        .backgroundColor('#73000000')
         .onClick(() => {
           if (this.patternStep !== 'none') {
             this.patternStep = 'none';
@@ -256,7 +256,7 @@ export struct PrivacySettingsModal {
                 Image($r('app.media.ic_chevron_right'))
                   .width(18)
                   .height(18)
-                  .fillColor(this.themePalette.textTertiary)
+                  .fillColor(this.themePalette.textMuted)
               }
               .width('100%')
               .padding({ left: 16, right: 14, top: 12, bottom: 12 })
@@ -303,7 +303,7 @@ export struct PrivacySettingsModal {
           PatternLock(this.patternController)
             .sideLength(244)
             .circleRadius(9)
-            .regularColor(this.themePalette.textTertiary)
+            .regularColor(this.themePalette.textMuted)
             .selectedColor(this.tunedAccent())
             .activeColor(this.tunedAccent())
             .pathColor(this.tunedAccent())
@@ -470,7 +470,7 @@ export struct AppLockOverlay {
       PatternLock(this.patternController)
         .sideLength(268)
         .circleRadius(10)
-        .regularColor(this.themePalette.textTertiary)
+        .regularColor(this.themePalette.textMuted)
         .selectedColor(this.tunedAccent())
         .activeColor(this.tunedAccent())
         .pathColor(this.tunedAccent())
