@@ -3,9 +3,7 @@ package io.github.kichikuou.xsystem4
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -37,21 +35,14 @@ object PrivacySettingsDialog {
     ): AlertDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val accent = UiKit.primaryColor(activity)
-        val pad = UiKit.dpInt(activity, 16)
-        val gap = UiKit.dpInt(activity, 12)
-        val cardRadius = UiKit.dpInt(activity, 18).toFloat()
-
-        fun cardBg(): GradientDrawable = GradientDrawable().apply {
-            setColor(activity.getColor(R.color.ui_surface_variant))
-            cornerRadius = cardRadius
-        }
+        val padH = UiKit.dpInt(activity, 24)
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, UiKit.dpInt(activity, 8), pad, UiKit.dpInt(activity, 4))
+            setPadding(0, UiKit.dpInt(activity, 6), 0, 0)
         }
 
-        // Card 1: Secure Screen
+        // Row 1: Secure Screen
         val secureSwitch = Switch(activity).apply {
             id = R.id.privacy_switch_secure_screen
             isChecked = PrivacyPreferences.isSecureScreenEnabled(activity)
@@ -60,20 +51,27 @@ object PrivacySettingsDialog {
         }
         UiKit.tintSwitch(secureSwitch, accent)
 
-        val secureCard = buildToggleCard(
+        val secureCard = buildToggleRow(
             activity = activity,
-            cardId = R.id.privacy_card_secure_screen,
+            rowId = R.id.privacy_card_secure_screen,
             titleRes = R.string.privacy_secure_screen_title,
             subtitleRes = R.string.privacy_secure_screen_desc,
-            switchView = secureSwitch,
-            bg = cardBg()
+            switchView = secureSwitch
         )
         root.addView(secureCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = gap })
+        ))
 
-        // Card 2: App Lock (+ Change Pattern row when enabled)
+        root.addView(View(activity).apply {
+            setBackgroundColor(activity.getColor(R.color.ui_divider))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                marginStart = padH
+                marginEnd = padH
+            }
+        })
+
+        // Row 2: App Lock (+ Change Pattern row when enabled)
         val appLockSwitch = Switch(activity).apply {
             id = R.id.privacy_switch_app_lock
             isChecked = PrivacyPreferences.isAppLockEnabled(activity)
@@ -82,33 +80,30 @@ object PrivacySettingsDialog {
         }
         UiKit.tintSwitch(appLockSwitch, accent)
 
-        val appLockCardWrapper = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBg()
-            clipToOutline = true
-        }
-        val appLockHeaderRow = buildToggleCard(
+        val appLockHeaderRow = buildToggleRow(
             activity = activity,
-            cardId = R.id.privacy_card_app_lock,
+            rowId = R.id.privacy_card_app_lock,
             titleRes = R.string.privacy_app_lock_title,
             subtitleRes = R.string.privacy_app_lock_desc,
-            switchView = appLockSwitch,
-            bg = null
+            switchView = appLockSwitch
         )
-        appLockCardWrapper.addView(appLockHeaderRow)
+        root.addView(appLockHeaderRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
         val changePatternDivider = View(activity).apply {
             setBackgroundColor(activity.getColor(R.color.ui_divider))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                marginStart = pad
-                marginEnd = pad
+                marginStart = padH
+                marginEnd = padH
             }
         }
         val changePatternRow = LinearLayout(activity).apply {
             id = R.id.privacy_row_change_pattern
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(pad, UiKit.dpInt(activity, 12), UiKit.dpInt(activity, 12), UiKit.dpInt(activity, 12))
+            setPadding(padH, UiKit.dpInt(activity, 13), UiKit.dpInt(activity, 20), UiKit.dpInt(activity, 13))
             isClickable = true
             isFocusable = true
             setBackgroundResource(R.drawable.bg_row_action)
@@ -128,9 +123,8 @@ object PrivacySettingsDialog {
                 UiKit.dpInt(activity, 18)
             )
         })
-        appLockCardWrapper.addView(changePatternDivider)
-        appLockCardWrapper.addView(changePatternRow)
-        root.addView(appLockCardWrapper, LinearLayout.LayoutParams(
+        root.addView(changePatternDivider)
+        root.addView(changePatternRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
@@ -207,27 +201,22 @@ object PrivacySettingsDialog {
         return dialog
     }
 
-    private fun buildToggleCard(
+    private fun buildToggleRow(
         activity: Activity,
-        cardId: Int,
+        rowId: Int,
         titleRes: Int,
         subtitleRes: Int,
-        switchView: Switch,
-        bg: GradientDrawable?
+        switchView: Switch
     ): LinearLayout {
-        val pad = UiKit.dpInt(activity, 16)
+        val padH = UiKit.dpInt(activity, 24)
         return LinearLayout(activity).apply {
-            id = cardId
+            id = rowId
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(pad, UiKit.dpInt(activity, 14), UiKit.dpInt(activity, 12), UiKit.dpInt(activity, 14))
+            setPadding(padH, UiKit.dpInt(activity, 14), UiKit.dpInt(activity, 20), UiKit.dpInt(activity, 14))
             isClickable = true
             isFocusable = true
-            if (bg != null) {
-                background = bg
-            } else {
-                setBackgroundResource(R.drawable.bg_row_action)
-            }
+            setBackgroundResource(R.drawable.bg_row_action)
 
             val textCol = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL

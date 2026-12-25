@@ -664,31 +664,31 @@ struct HubPrivacySettingsPopup: View {
                         Spacer()
                     }
 
-                    // Card 1: Secure Screen
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("安全屏幕")
-                                .font(.body.weight(.semibold))
-                                .foregroundColor(HubTheme.text)
-                            Text("最近任务显示空白卡片，应用内无法截屏")
-                                .font(.caption)
-                                .foregroundColor(HubTheme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 8)
-                        Toggle("", isOn: Binding(
-                            get: { store.secureScreenEnabled },
-                            set: { store.setSecureScreenEnabled($0) }
-                        ))
-                        .labelsHidden()
-                        .tint(HubTheme.primary)
-                    }
-                    .padding(14)
-                    .background(HubTheme.variant)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                    // Card 2: App Lock (+ Change Pattern row when enabled)
                     VStack(spacing: 0) {
+                        // Row 1: Secure Screen
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("安全屏幕")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundColor(HubTheme.text)
+                                Text("最近任务显示空白卡片，应用内无法截屏")
+                                    .font(.caption)
+                                    .foregroundColor(HubTheme.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Toggle("", isOn: Binding(
+                                get: { store.secureScreenEnabled },
+                                set: { store.setSecureScreenEnabled($0) }
+                            ))
+                            .labelsHidden()
+                            .tint(HubTheme.primary)
+                        }
+                        .padding(.vertical, 12)
+
+                        Divider()
+
+                        // Row 2: App Lock (+ Change Pattern row when enabled)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("应用锁")
@@ -713,10 +713,10 @@ struct HubPrivacySettingsPopup: View {
                             .labelsHidden()
                             .tint(HubTheme.primary)
                         }
-                        .padding(14)
+                        .padding(.vertical, 12)
 
                         if store.appLockEnabled {
-                            Divider().padding(.horizontal, 14)
+                            Divider()
                             Button {
                                 begin(.verifyChange)
                             } label: {
@@ -729,15 +729,12 @@ struct HubPrivacySettingsPopup: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundColor(HubTheme.secondary)
                                 }
-                                .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(HubTheme.variant)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
 
                     Button {
                         onDismiss()

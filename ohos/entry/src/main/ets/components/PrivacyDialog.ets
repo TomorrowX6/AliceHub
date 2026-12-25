@@ -187,37 +187,37 @@ export struct PrivacySettingsModal {
           .width('100%')
           .alignItems(VerticalAlign.Center)
 
-          // Card 1: 安全屏幕
-          Row({ space: 12 }) {
-            Column({ space: 3 }) {
-              Text('安全屏幕')
-                .fontSize(15.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.themePalette.textPrimary)
-              Text('最近任务显示空白卡片，应用内无法截屏')
-                .fontSize(12.5)
-                .fontColor(this.themePalette.textSecondary)
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-
-            Toggle({ type: ToggleType.Switch, isOn: this.secureScreenOn })
-              .selectedColor(this.tunedAccent())
-              .hitTestBehavior(HitTestMode.None)
-          }
-          .width('100%')
-          .padding({ left: 16, right: 14, top: 14, bottom: 14 })
-          .borderRadius(18)
-          .backgroundColor(this.themePalette.surfaceVariant)
-          .onClick(() => {
-            const next: boolean = !this.secureScreenOn;
-            PrivacyService.getInstance().setSecureScreenEnabled(next);
-            this.syncState();
-            this.onPrivacyChanged();
-          })
-
-          // Card 2: 应用锁
           Column() {
+            // Row 1: 安全屏幕
+            Row({ space: 12 }) {
+              Column({ space: 3 }) {
+                Text('安全屏幕')
+                  .fontSize(15.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.themePalette.textPrimary)
+                Text('最近任务显示空白卡片，应用内无法截屏')
+                  .fontSize(12.5)
+                  .fontColor(this.themePalette.textSecondary)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.secureScreenOn })
+                .selectedColor(this.tunedAccent())
+                .hitTestBehavior(HitTestMode.None)
+            }
+            .width('100%')
+            .padding({ left: 2, right: 2, top: 12, bottom: 12 })
+            .onClick(() => {
+              const next: boolean = !this.secureScreenOn;
+              PrivacyService.getInstance().setSecureScreenEnabled(next);
+              this.syncState();
+              this.onPrivacyChanged();
+            })
+
+            CardDivider({ palette: this.themePalette })
+
+            // Row 2: 应用锁
             Row({ space: 12 }) {
               Column({ space: 3 }) {
                 Text('应用锁')
@@ -236,7 +236,7 @@ export struct PrivacySettingsModal {
                 .hitTestBehavior(HitTestMode.None)
             }
             .width('100%')
-            .padding({ left: 16, right: 14, top: 14, bottom: 14 })
+            .padding({ left: 2, right: 2, top: 12, bottom: 12 })
             .onClick(() => {
               if (this.appLockOn) {
                 this.beginPatternFlow('verify_disable');
@@ -259,16 +259,13 @@ export struct PrivacySettingsModal {
                   .fillColor(this.themePalette.textMuted)
               }
               .width('100%')
-              .padding({ left: 16, right: 14, top: 12, bottom: 12 })
+              .padding({ left: 2, right: 2, top: 12, bottom: 12 })
               .onClick(() => {
                 this.beginPatternFlow('verify_change');
               })
             }
           }
           .width('100%')
-          .borderRadius(18)
-          .backgroundColor(this.themePalette.surfaceVariant)
-          .clip(true)
 
           Button('关闭')
             .width('100%')
