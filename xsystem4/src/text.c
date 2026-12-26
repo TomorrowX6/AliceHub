@@ -882,13 +882,13 @@ float gfx_size_char_unstyled(struct text_style *ts, const char *ch)
 float gfx_size_char(struct text_style *ts, const char *ch)
 {
 	float w = gfx_size_char_unstyled(ts, ch);
-	if (gfx_text_advance_edges)
+	if (text_style_advance_edges(ts))
 		w += text_style_side_pad(ts->edge_left, ts->bold_width)
 			+ text_style_side_pad(ts->edge_right, ts->bold_width);
 	return w * ts->scale_x * letter_spacing_scale();
 }
 
-static inline bool text_edge_outer_only(void)
+static inline bool text_edge_outer_only(const struct text_style *ts)
 {
 	// MangaGamer's English Rance 03 sizes outlined UI text canvases without adding
 	// extra outline padding (beyond bold_width) to every character advance, while
@@ -897,7 +897,7 @@ static inline bool text_edge_outer_only(void)
 	// padding per character and apply only the extra outline extent once around
 	// the string boundary so outlines stay intact without clipping (#377) or
 	// squishing text (#387).
-	return game_rance03_mg && gfx_text_advance_edges;
+	return game_rance03_mg && text_style_advance_edges(ts);
 }
 
 float gfx_size_text(struct text_style *ts, const char *text)
@@ -905,15 +905,18 @@ float gfx_size_text(struct text_style *ts, const char *text)
 	struct font_size *size = text_style_font_size(ts);
 	if (!size)
 		return 0.0f;
-	bool outer_only = text_edge_outer_only();
-	float edge_advance = gfx_text_advance_edges
+	bool outer_only = text_edge_outer_only(ts);
+	float edge_advance = text_style_advance_edges(ts)
 		? text_style_per_char_side_pad(ts->edge_left, ts->bold_width, outer_only)
 			+ text_style_per_char_side_pad(ts->edge_right, ts->bold_width, outer_only)
 		: 0.0f;
 	float x = 0.0f;
 	bool has_chars = *text != '\0';
 	while (*text) {
-		x += font_size_char(size, char_to_code(text, size->font->charmap)) * letter_spacing_scale();
+		float cw = font_size_char(size, char_to_code(text, size->font->charmap));
+		if (game_evenicle_mg)
+			cw = roundf(cw);
+		x += cw * letter_spacing_scale();
 		x += edge_advance;
 		text += (SJIS_2BYTE(*text) && text[1] != '\0') ? 2 : 1;
 	}
@@ -1013,7 +1016,10 @@ float _gfx_render_text(Texture *dst, char *msg, struct text_render_metrics *tm)
 		}
 
 		// advance
-		pos_x += glyph->advance * draw_scale_x * letter_spacing_scale() + tm->font_spacing;
+		float adv = glyph->advance * draw_scale_x * letter_spacing_scale() + tm->font_spacing;
+		if (game_evenicle_mg)
+			adv = roundf(adv);
+		pos_x += adv;
 		pos_x += edge_spacing;
 	}
 	if (batch_active)
@@ -1047,15 +1053,16 @@ float gfx_render_text_mode(Texture *dst, float x, int y, char *msg, struct text_
 	float edge_width = text_style_edge_width(ts);
 	int fnl_y_pad = gfx_get_fnl_substitute_y_pad(ts->face, ts->size);
 
-	bool outer_only = text_edge_outer_only();
-	float edge_advance = gfx_text_advance_edges
+	bool adv_edges = text_style_advance_edges(ts);
+	bool outer_only = text_edge_outer_only(ts);
+	float edge_advance = adv_edges
 		? text_style_per_char_side_pad(edge_width, ts->bold_width, outer_only)
 		: 0.f;
 	float edge_start_x = outer_only
 		? text_style_outer_extra_side_pad(ts->edge_left, ts->bold_width, true)
 			* ts->scale_x * config.text_x_scale
 		: 0.f;
-	int edge_y = (gfx_text_advance_edges
+	int edge_y = (adv_edges
 		? lroundf(text_style_side_pad(ts->edge_up, ts->bold_width))
 		: 0) + fnl_y_pad;
 
@@ -1107,11 +1114,12 @@ float gfx_render_text_edge_only(Texture *dst, float x, int y, char *msg, struct 
 	enum font_weight weight = gfx_int_to_font_weight(ts->weight);
 	struct font_size *font_size = text_style_font_size(ts);
 	int fnl_y_pad = gfx_get_fnl_substitute_y_pad(ts->face, ts->size);
-	bool outer_only = text_edge_outer_only();
-	float edge_advance = gfx_text_advance_edges
+	bool adv_edges = text_style_advance_edges(ts);
+	bool outer_only = text_edge_outer_only(ts);
+	float edge_advance = adv_edges
 		? text_style_per_char_side_pad(edge_width, ts->bold_width, outer_only)
 		: 0.f;
-	int edge_y = (gfx_text_advance_edges
+	int edge_y = (adv_edges
 		? lroundf(text_style_side_pad(ts->edge_up, ts->bold_width))
 		: 0) + fnl_y_pad;
 	struct text_render_metrics metrics = {
@@ -1135,11 +1143,12 @@ float gfx_render_text_core_only(Texture *dst, float x, int y, char *msg, struct 
 	enum font_weight weight = gfx_int_to_font_weight(ts->weight);
 	struct font_size *font_size = text_style_font_size(ts);
 	int fnl_y_pad = gfx_get_fnl_substitute_y_pad(ts->face, ts->size);
-	bool outer_only = text_edge_outer_only();
-	float edge_advance = gfx_text_advance_edges
+	bool adv_edges = text_style_advance_edges(ts);
+	bool outer_only = text_edge_outer_only(ts);
+	float edge_advance = adv_edges
 		? text_style_per_char_side_pad(text_style_edge_width(ts), ts->bold_width, outer_only)
 		: 0.f;
-	int edge_y = (gfx_text_advance_edges
+	int edge_y = (adv_edges
 		? lroundf(text_style_side_pad(ts->edge_up, ts->bold_width))
 		: 0) + fnl_y_pad;
 	struct text_render_metrics metrics = {

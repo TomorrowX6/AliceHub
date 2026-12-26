@@ -170,6 +170,7 @@ struct parts_glyph_key {
 	float font_spacing;
 	bool advance_edges;
 	bool outer_only_edges;
+	bool use_float_coordinates;
 	int letter_spacing_pct;
 };
 
@@ -691,8 +692,23 @@ static inline float canon_zero(float v)
 	return v == 0.0f ? 0.0f : v;
 }
 
+static int parts_text_char_advance(float raw_adv, struct text_style *ts,
+		const char *glyph_bytes, bool use_float_coordinates, bool outer_only)
+{
+	if (!use_float_coordinates)
+		return (int)ceilf(raw_adv);
+	float sx = glyph_bytes[0] == ' ' ? ts->space_scale_x : ts->scale_x;
+	float cfg_sx = config.text_x_scale > 0.0f ? config.text_x_scale : 1.0f;
+	float draw_sx = sx * cfg_sx;
+	float edge_pad = text_style_advance_edges(ts)
+		? text_style_per_char_side_pad(text_style_edge_width(ts), ts->bold_width, outer_only) * draw_sx * 2.0f
+		: 0.0f;
+	float adj = raw_adv - edge_pad;
+	return max(0, (int)ceilf(adj - 1e-4f));
+}
+
 static void parts_text_char_orig_metrics(struct text_style *ts, const char *glyph_bytes,
-		int eff_adv, int eff_h, float *out_adv, unsigned *out_h)
+		bool use_float_coordinates, int eff_adv, int eff_h, float *out_adv, unsigned *out_h)
 {
 	// The "orig" metrics describe the unscaled 100% layout used for run grouping and
 	// original-gap comparisons. They must NOT include the modifier letter spacing:
@@ -712,6 +728,10 @@ static void parts_text_char_orig_metrics(struct text_style *ts, const char *glyp
 	if (base_sx <= 0.0f)
 		base_sx = orig_ts.scale_x > 0.0f ? orig_ts.scale_x : 1.0f;
 	orig_ts.scale_x = base_sx * cfg_sx;
+	if (use_float_coordinates) {
+		orig_ts.no_advance_edges = true;
+		orig_ts.font_spacing = 0.0f;
+	}
 	float raw = gfx_size_char(&orig_ts, glyph_bytes) / ls_scale;
 	ts->font_size = orig_ts.font_size;
 	*out_adv = max(1.0f, ceilf(raw + orig_ts.font_spacing));
@@ -746,6 +766,8 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 	struct parts_text_char *ch = &line->chars[line->nr_chars++];
 
 	ch->off = text_style_offset(&eff_ts);
+	if (t->use_float_coordinates)
+		ch->off.x = 0;
 	memset(ch->ch, 0, sizeof(ch->ch));
 	memset(ch->display_ch, 0, sizeof(ch->display_ch));
 	int len = extract_sjis_char(str, ch->ch);
@@ -774,8 +796,9 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 	key.scale_x = canon_zero(eff_ts.scale_x);
 	key.space_scale_x = canon_zero(eff_ts.space_scale_x);
 	key.font_spacing = canon_zero(eff_ts.font_spacing);
-	key.advance_edges = gfx_text_advance_edges;
-	key.outer_only_edges = game_rance03_mg && gfx_text_advance_edges;
+	key.advance_edges = text_style_advance_edges(&eff_ts);
+	key.outer_only_edges = game_rance03_mg && key.advance_edges;
+	key.use_float_coordinates = t->use_float_coordinates;
 	key.letter_spacing_pct = gfx_get_letter_spacing_pct();
 
 	uint32_t hash = glyph_key_hash(&key);
@@ -827,7 +850,8 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 				line->height = max(line->height, e->height);
 				float orig_adv = 0.0f;
 				unsigned orig_h = 0;
-				parts_text_char_orig_metrics(&t->ts, glyph_bytes, ch->advance, e->height, &orig_adv, &orig_h);
+				parts_text_char_orig_metrics(&t->ts, glyph_bytes, t->use_float_coordinates,
+						ch->advance, e->height, &orig_adv, &orig_h);
 				line->orig_width += orig_adv;
 				line->orig_height = max(line->orig_height, orig_h);
 				return str + len;
@@ -925,16 +949,24 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 			}
 		}
 
+		// XXX: The `use_float_coordinates` flag disables char spacing and edge advance (Evenicle EN).
+		struct text_style core_ts = eff_ts;
+		if (t->use_float_coordinates)
+			core_ts.font_spacing = 0.0f;
 		if (core_page >= 0) {
 			e->t = atlas_pages[core_page].tex;
 			e->rect = core_rect;
 			gfx_set_draw_clip(&core_rect);
-			e->advance = ceilf(gfx_render_text_core_only(&e->t, (float)(core_rect.x + pad_x),
-					core_rect.y + pad_y, glyph_bytes, &eff_ts));
+			float raw_adv = gfx_render_text_core_only(&e->t, (float)(core_rect.x + pad_x),
+					core_rect.y + pad_y, glyph_bytes, &core_ts);
+			e->advance = parts_text_char_advance(raw_adv, &core_ts, glyph_bytes,
+					t->use_float_coordinates, key.outer_only_edges);
 			gfx_set_draw_clip(NULL);
 		} else {
 			gfx_init_texture_rgba(&e->t, tex_w, tex_h, (SDL_Color){0,0,0,0});
-			e->advance = ceilf(gfx_render_text_core_only(&e->t, (float)pad_x, pad_y, glyph_bytes, &eff_ts));
+			float raw_adv = gfx_render_text_core_only(&e->t, (float)pad_x, pad_y, glyph_bytes, &core_ts);
+			e->advance = parts_text_char_advance(raw_adv, &core_ts, glyph_bytes,
+					t->use_float_coordinates, key.outer_only_edges);
 			e->rect = (Rectangle){ 0, 0, tex_w, tex_h };
 		}
 
@@ -975,8 +1007,13 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 			gfx_render_text_edge_only(&ch->t_edge, (float)pad_x, pad_y, glyph_bytes, &eff_ts);
 			ch->t_edge_rect = (Rectangle){ 0, 0, tex_w, tex_h };
 		}
+		struct text_style core_ts = eff_ts;
+		if (t->use_float_coordinates)
+			core_ts.font_spacing = 0.0f;
 		gfx_init_texture_rgba(&ch->t, tex_w, tex_h, (SDL_Color){0,0,0,0});
-		ch->advance = ceilf(gfx_render_text_core_only(&ch->t, (float)pad_x, pad_y, glyph_bytes, &eff_ts));
+		float raw_adv = gfx_render_text_core_only(&ch->t, (float)pad_x, pad_y, glyph_bytes, &core_ts);
+		ch->advance = parts_text_char_advance(raw_adv, &core_ts, glyph_bytes,
+				t->use_float_coordinates, key.outer_only_edges);
 		ch->t_rect = (Rectangle){ 0, 0, tex_w, tex_h };
 		ch->pad = pad;
 		ch->cache_idx = -1;
@@ -986,7 +1023,8 @@ static const char *parts_text_append_display_char(struct parts_text *t, const ch
 	line->height = max(line->height, height);
 	float orig_adv = 0.0f;
 	unsigned orig_h = 0;
-	parts_text_char_orig_metrics(&t->ts, glyph_bytes, ch->advance, height, &orig_adv, &orig_h);
+	parts_text_char_orig_metrics(&t->ts, glyph_bytes, t->use_float_coordinates,
+			ch->advance, height, &orig_adv, &orig_h);
 	line->orig_width += orig_adv;
 	line->orig_height = max(line->orig_height, orig_h);
 	return str + len;
@@ -1071,7 +1109,7 @@ void parts_text_update_dims(struct parts *parts, struct parts_text *t)
 	// calculate dimensions of the text
 	float outer_pad_x = 0.0f;
 	float orig_outer_pad_x = 0.0f;
-	if (game_rance03_mg && gfx_text_advance_edges) {
+	if (game_rance03_mg && text_style_advance_edges(&t->ts)) {
 		float tx_scale = config.text_x_scale > 0.0f ? config.text_x_scale : 1.0f;
 		struct text_style eff_ts = parts_get_effective_text_style(&t->ts);
 		float extra_edge = text_style_outer_extra_side_pad(eff_ts.edge_left, eff_ts.bold_width, true)
@@ -1426,11 +1464,81 @@ bool PE_SetTextCharSpace(int parts_no, int char_space, int state)
 
 	struct parts *parts = parts_get(parts_no);
 	struct parts_text *text = parts_get_text(parts, state);
-	if (text->ts.font_spacing == char_space)
+	if (fabsf(text->ts.font_spacing - (float)char_space) < 0.001f)
 		return true;
-	text->ts.font_spacing = char_space;
+	text->ts.font_spacing = (float)char_space;
 	parts_text_rerender(parts, text);
 	return true;
+}
+
+// Evenicle EN
+void PE_SetTextCharSpaceFloat(int parts_no, float char_space, int state)
+{
+	if (!parts_state_valid(--state))
+		return;
+
+	struct parts *parts = parts_get(parts_no);
+	struct parts_text *text = parts_get_text(parts, state);
+	if (fabsf(text->ts.font_spacing - char_space) < 0.001f)
+		return;
+	text->ts.font_spacing = char_space;
+	parts_text_rerender(parts, text);
+}
+
+// Evenicle EN
+void PE_SetTextXOffset(int parts_no, float x_offset, int state)
+{
+	if (!parts_state_valid(--state))
+		return;
+
+	struct parts *parts = parts_get(parts_no);
+	struct parts_text *text = parts_get_text(parts, state);
+	if (fabsf(text->x_offset - x_offset) < 0.001f)
+		return;
+	text->x_offset = x_offset;
+	parts_text_rerender(parts, text);
+}
+
+// Evenicle EN
+void PE_SetTextScaleX(int parts_no, float scale_x, int state)
+{
+	if (!parts_state_valid(--state))
+		return;
+
+	struct parts *parts = parts_get(parts_no);
+	struct parts_text *text = parts_get_text(parts, state);
+	if (fabsf(text->ts.scale_x - scale_x) < 0.001f)
+		return;
+	text->ts.scale_x = scale_x;
+	parts_text_rerender(parts, text);
+}
+
+// Evenicle EN
+void PE_SetTextSpaceScaleX(int parts_no, float space_scale_x, int state)
+{
+	if (!parts_state_valid(--state))
+		return;
+
+	struct parts *parts = parts_get(parts_no);
+	struct parts_text *text = parts_get_text(parts, state);
+	if (fabsf(text->ts.space_scale_x - space_scale_x) < 0.001f)
+		return;
+	text->ts.space_scale_x = space_scale_x;
+	parts_text_rerender(parts, text);
+}
+
+// Evenicle EN
+void PE_SetTextUseFloatCoordinates(int parts_no, bool use_float_coordinates, int state)
+{
+	if (!parts_state_valid(--state))
+		return;
+
+	struct parts *parts = parts_get(parts_no);
+	struct parts_text *text = parts_get_text(parts, state);
+	if (text->use_float_coordinates == use_float_coordinates)
+		return;
+	text->use_float_coordinates = use_float_coordinates;
+	parts_text_rerender(parts, text);
 }
 
 bool PE_SetTextLineSpace(int parts_no, int line_space, int state)

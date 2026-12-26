@@ -59,6 +59,7 @@ bool game_rance9 = false;
 bool game_rance10 = false;
 bool game_dohnadohna = false;
 bool game_evenicle = false;
+bool game_evenicle_mg = false;
 bool game_evenicle_rance = false;
 bool game_evenicle_rance_cn = false;
 bool game_has_mixed_gbk_sjis_text = false;
@@ -2081,6 +2082,7 @@ void apply_game_specific_hacks(struct ain *ain)
 	game_rance10 = false;
 	game_dohnadohna = false;
 	game_evenicle = false;
+	game_evenicle_mg = false;
 	game_evenicle_rance = false;
 	game_evenicle_rance_cn = false;
 	game_has_mixed_gbk_sjis_text = false;
@@ -2138,6 +2140,7 @@ void apply_game_specific_hacks(struct ain *ain)
 		&& !game_evenicle_gaiden
 		&& ain_get_struct(ain, "CBigMap") >= 0
 		&& ain_get_function(ain, "CMapPlayer@RunPathFindMove") >= 0;
+	game_evenicle_mg = ain_get_library(ain, "ReplaceText") >= 0;
 	game_evenicle2 = ain->version == 14
 		&& ain_get_function(ain, "C_MedicaMenu@0") >= 0;
 	game_evenicle2_rance = game_evenicle2

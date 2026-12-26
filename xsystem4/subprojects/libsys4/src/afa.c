@@ -650,6 +650,7 @@ struct afa_archive *afa_open_conv(const char *file, int flags, int *error,
 #endif
 	FILE *fp;
 	struct afa_archive *ar = xcalloc(1, sizeof(struct afa_archive));
+	ar->ar.type = ARCHIVE_AFA;
 #ifdef __vita__
 	ar->vita_fd = -1;
 	if (!afa_vita_open(ar, file)) {

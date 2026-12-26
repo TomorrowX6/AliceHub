@@ -519,6 +519,7 @@ struct archive *ald_open_conv(char **files, int count, int flags, int *error, ch
 	int64_t filesize;
 	bool gotmap = false;
 	struct ald_archive *ar = calloc(1, sizeof(struct ald_archive));
+	ar->ar.type = ARCHIVE_ALD;
 	ar->conv = conv;
 
 #if defined(_WIN32) || defined(__SWITCH__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)

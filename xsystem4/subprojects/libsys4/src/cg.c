@@ -293,6 +293,21 @@ struct cg *cg_load(struct archive *ar, int no)
 	return cg;
 }
 
+struct cg *cg_load_by_name(struct archive *ar, const char *name)
+{
+	struct cg *cg;
+	struct archive_data *dfile;
+
+	if (!ar || !name || !(dfile = archive_get_by_name(ar, name))) {
+		WARNING("Failed to load CG");
+		return NULL;
+	}
+
+	cg = cg_load_data(dfile);
+	archive_free_data(dfile);
+	return cg;
+}
+
 struct cg *cg_load_file(const char *filename)
 {
 	size_t buf_size;

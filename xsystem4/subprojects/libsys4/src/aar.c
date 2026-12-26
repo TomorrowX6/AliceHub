@@ -404,6 +404,7 @@ struct aar_archive *aar_open(const char *file, int flags, int *error)
 #endif
 	FILE *fp;
 	struct aar_archive *ar = xcalloc(1, sizeof(struct aar_archive));
+	ar->ar.type = ARCHIVE_AAR;
 
 	if (!(fp = file_open_utf8(file, "rb"))) {
 		WARNING("fopen failed: %s", strerror(errno));

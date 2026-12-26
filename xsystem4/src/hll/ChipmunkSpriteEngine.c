@@ -271,6 +271,15 @@ static bool ChipmunkSpriteEngine_SP_GetFontWidth(struct string *text, int *width
 	return true;
 }
 
+static float ChipmunkSpriteEngine_SP_GetTextWidthFloat(struct string **str)
+{
+	if (!str || !*str || !(*str)->size)
+		return 0.0f;
+	struct text_style ts = text_sprite_ts;
+	ts.no_advance_edges = true;
+	return gfx_size_text(&ts, (*str)->text);
+}
+
 //static bool ChipmunkSpriteEngine_SP_SetAlphaClipperSpriteNumber(int sp_no, int ac_sp_no);
 //static int ChipmunkSpriteEngine_SP_GetAlphaClipperSpriteNumber(int sp_no);
 //static int CG_GetFormat_by_index(int cg_no);
@@ -455,7 +464,8 @@ HLL_LIBRARY(ChipmunkSpriteEngine,
 	    HLL_EXPORT(SP_IsSuspend, ChipmunkSpriteEngine_SP_IsSuspend),
 	    HLL_TODO_EXPORT(Debug_GetVideoMemoryInfo, ChipmunkSpriteEngine_Debug_GetVideoMemoryInfo),
 	    HLL_EXPORT(CombineTexture, ChipmunkSpriteEngine_CombineTexture),
-	    HLL_EXPORT(ReleaseCombinedTexture, ChipmunkSpriteEngine_ReleaseCombinedTexture));
+	    HLL_EXPORT(ReleaseCombinedTexture, ChipmunkSpriteEngine_ReleaseCombinedTexture),
+	    HLL_EXPORT(SP_GetTextWidthFloat, ChipmunkSpriteEngine_SP_GetTextWidthFloat));
 
 static struct ain_hll_function *get_fun(int libno, const char *name)
 {

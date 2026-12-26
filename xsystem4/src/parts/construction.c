@@ -564,7 +564,8 @@ bool PE_AddVBlurFilterToPartsConstructionProcess(int parts_no, int x, int y, int
 static bool add_text_to_cproc(int parts_no, int x, int y, struct string *text,
 		int type, int size, int r, int g, int b, float bold_weight,
 		int edge_r, int edge_g, int edge_b, float edge_weight,
-		int char_space, int line_space, int state, enum parts_cp_op_type op_type)
+		float char_space, int line_space, float scale_x, float space_scale_x,
+		float x_offset, bool no_advance_edges, int state, enum parts_cp_op_type op_type)
 {
 	if (!parts_state_valid(--state))
 		return false;
@@ -579,6 +580,7 @@ static bool add_text_to_cproc(int parts_no, int x, int y, struct string *text,
 		.x = x,
 		.y = y,
 		.line_space = line_space,
+		.x_offset = x_offset,
 		.style = {
 			.face = type,
 			.size = size,
@@ -590,17 +592,16 @@ static bool add_text_to_cproc(int parts_no, int x, int y, struct string *text,
 			.edge_down = edge_weight,
 			.color = { r, g, b, 255 },
 			.edge_color = { edge_r, edge_g, edge_b, 255 },
-			.scale_x = 1.0f,
-			.space_scale_x = 1.0f,
-			.font_spacing = char_space
+			.scale_x = scale_x,
+			.space_scale_x = space_scale_x,
+			.font_spacing = char_space,
+			.no_advance_edges = no_advance_edges
 		}
 	};
 
 	parts_add_cp_op(get_cproc(parts_no, state), op);
 	return true;
-
 }
-
 
 bool PE_AddDrawTextToPartsConstructionProcess(int parts_no, int x, int y, struct string *text,
 		int type, int size, int r, int g, int b, float bold_weight,
@@ -608,8 +609,8 @@ bool PE_AddDrawTextToPartsConstructionProcess(int parts_no, int x, int y, struct
 		int char_space, int line_space, int state)
 {
 	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
-			edge_r, edge_g, edge_b, edge_weight, char_space, line_space, state,
-			PARTS_CP_DRAW_TEXT);
+			edge_r, edge_g, edge_b, edge_weight, (float)char_space, line_space,
+			1.0f, 1.0f, 0.0f, false, state, PARTS_CP_DRAW_TEXT);
 }
 
 bool PE_AddCopyTextToPartsConstructionProcess(int parts_no, int x, int y, struct string *text,
@@ -618,8 +619,30 @@ bool PE_AddCopyTextToPartsConstructionProcess(int parts_no, int x, int y, struct
 		int char_space, int line_space, int state)
 {
 	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
-			edge_r, edge_g, edge_b, edge_weight, char_space, line_space, state,
-			PARTS_CP_COPY_TEXT);
+			edge_r, edge_g, edge_b, edge_weight, (float)char_space, line_space,
+			1.0f, 1.0f, 0.0f, false, state, PARTS_CP_COPY_TEXT);
+}
+
+bool PE_Parts_AddDrawTextToPartsConstructionProcess2(int parts_no, int x, int y,
+		struct string *text, int type, int size, int r, int g, int b,
+		float bold_weight, int edge_r, int edge_g, int edge_b, float edge_weight,
+		float char_space, float x_offset, float scale_x, float space_scale_x,
+		int line_space, int state)
+{
+	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
+			edge_r, edge_g, edge_b, edge_weight, char_space, line_space,
+			scale_x, space_scale_x, x_offset, true, state, PARTS_CP_DRAW_TEXT);
+}
+
+bool PE_Parts_AddCopyTextToPartsConstructionProcess2(int parts_no, int x, int y,
+		struct string *text, int type, int size, int r, int g, int b,
+		float bold_weight, int edge_r, int edge_g, int edge_b, float edge_weight,
+		float char_space, float x_offset, float scale_x, float space_scale_x,
+		int line_space, int state)
+{
+	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
+			edge_r, edge_g, edge_b, edge_weight, char_space, line_space,
+			scale_x, space_scale_x, x_offset, true, state, PARTS_CP_COPY_TEXT);
 }
 
 bool PE_AddAlphaBlendTextToPartsConstructionProcess(int parts_no, int x, int y, struct string *text,
@@ -628,8 +651,8 @@ bool PE_AddAlphaBlendTextToPartsConstructionProcess(int parts_no, int x, int y, 
 		int char_space, int line_space, int state)
 {
 	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
-			edge_r, edge_g, edge_b, edge_weight, char_space, line_space, state,
-			PARTS_CP_ALPHA_BLEND_TEXT);
+			edge_r, edge_g, edge_b, edge_weight, (float)char_space, line_space,
+			1.0f, 1.0f, 0.0f, false, state, PARTS_CP_ALPHA_BLEND_TEXT);
 }
 
 bool PE_AddOnlyAlphaTextToPartsConstructionProcess(int parts_no, int x, int y, struct string *text,
@@ -638,8 +661,8 @@ bool PE_AddOnlyAlphaTextToPartsConstructionProcess(int parts_no, int x, int y, s
 		int char_space, int line_space, int state)
 {
 	return add_text_to_cproc(parts_no, x, y, text, type, size, r, g, b, bold_weight,
-			edge_r, edge_g, edge_b, edge_weight, char_space, line_space, state,
-			PARTS_CP_ONLY_ALPHA_TEXT);
+			edge_r, edge_g, edge_b, edge_weight, (float)char_space, line_space,
+			1.0f, 1.0f, 0.0f, false, state, PARTS_CP_ONLY_ALPHA_TEXT);
 }
 
 static bool build_create(struct parts *parts, struct parts_construction_process *cproc,
@@ -909,6 +932,8 @@ static bool build_fill(struct parts_construction_process *cproc, struct parts_cp
 	int y = op->full_size ? 0 : op->y;
 	int w = op->full_size ? cproc->common.texture.w : op->w;
 	int h = op->full_size ? cproc->common.texture.h : op->h;
+	if (w <= 0 || h <= 0)
+		return true;
 	gfx_fill(&cproc->common.texture, x, y, w, h, op->r, op->g, op->b);
 	return true;
 }
@@ -921,6 +946,8 @@ static bool build_fill_alpha_color(struct parts_construction_process *cproc, str
 	int y = op->full_size ? 0 : op->y;
 	int w = op->full_size ? cproc->common.texture.w : op->w;
 	int h = op->full_size ? cproc->common.texture.h : op->h;
+	if (w <= 0 || h <= 0)
+		return true;
 	gfx_fill_alpha_color(&cproc->common.texture, x, y, w, h, op->r, op->g, op->b, op->a);
 	return true;
 }
@@ -933,6 +960,8 @@ static bool build_fill_amap(struct parts_construction_process *cproc, struct par
 	int y = op->full_size ? 0 : op->y;
 	int w = op->full_size ? cproc->common.texture.w : op->w;
 	int h = op->full_size ? cproc->common.texture.h : op->h;
+	if (w <= 0 || h <= 0)
+		return true;
 	gfx_fill_amap(&cproc->common.texture, x, y, w, h, op->a);
 	return true;
 }
@@ -945,6 +974,8 @@ static bool build_fill_with_alpha(struct parts_construction_process *cproc, stru
 	int y = op->full_size ? 0 : op->y;
 	int w = op->full_size ? cproc->common.texture.w : op->w;
 	int h = op->full_size ? cproc->common.texture.h : op->h;
+	if (w <= 0 || h <= 0)
+		return true;
 	gfx_fill_with_alpha(&cproc->common.texture, x, y, w, h, op->r, op->g, op->b, op->a);
 	return true;
 }
@@ -1012,6 +1043,8 @@ static bool build_draw_rect(struct parts_construction_process *cproc, struct par
 	int y = op->full_size ? 0 : op->y;
 	int w = op->full_size ? cproc->common.texture.w : op->w;
 	int h = op->full_size ? cproc->common.texture.h : op->h;
+	if (w <= 0 || h <= 0)
+		return true;
 	int x2 = x + w - 1;
 	int y2 = y + h - 1;
 	gfx_draw_line(&cproc->common.texture, x, y, x2, y, op->r, op->g, op->b);
@@ -1162,7 +1195,7 @@ static bool build_text_ex(struct parts_construction_process *cproc, struct parts
 	if ((pct != 100 || ls_pct > 100) && style.size > 0.0f && op->text && op->text->size > 0) {
 		style = parts_get_effective_text_style_pct(&op->style, pct);
 		if (gfx_overflow_guard_enabled() && (pct > 100 || ls_pct > 100)) {
-			int avail_w = cproc->common.texture.w - op->x;
+			int avail_w = cproc->common.texture.w - (int)ceilf((float)op->x + op->x_offset);
 			int avail_h = cproc->common.texture.h - op->y;
 			float orig_max_w = 0.0f;
 			float scaled_max_w = 0.0f;
@@ -1287,7 +1320,7 @@ static bool build_text_ex(struct parts_construction_process *cproc, struct parts
 			*next++ = '\0';
 		if (*line) {
 			if (mode == RENDER_COPY || mode == RENDER_ALPHA_ONLY) {
-				int w = ceilf(gfx_size_text(&style, line)
+				int w = ceilf(op->x_offset + gfx_size_text(&style, line)
 						+ (sjis_count_char(line) - 1) * style.font_spacing);
 				if (mode == RENDER_COPY)
 					gfx_fill_with_alpha(&cproc->common.texture, op->x, y, w, h,
@@ -1295,7 +1328,7 @@ static bool build_text_ex(struct parts_construction_process *cproc, struct parts
 				else
 					gfx_fill_amap(&cproc->common.texture, op->x, y, w, h, 0);
 			}
-			gfx_render_text_mode(&cproc->common.texture, op->x, y, line, &style, mode);
+			gfx_render_text_mode(&cproc->common.texture, op->x + op->x_offset, y, line, &style, mode);
 		}
 		y += h + line_space;
 		line = next;

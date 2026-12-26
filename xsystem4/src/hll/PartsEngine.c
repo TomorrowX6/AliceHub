@@ -3025,6 +3025,9 @@ static void PartsEngine_GetProxyFlatSound_v6(struct string **out, int no,
 	pf_assign_out_string(out, PE_GetProxyFlatSound(no, old_name, state));
 }
 
+HLL_WARN_UNIMPLEMENTED(, void, PartsEngine, Parts_SetTextUseVerticalHinting, int partsId,
+		bool useVerticalHinting, int state);
+
 static void PartsEngine_PreLink(void);
 
 HLL_LIBRARY(PartsEngine,
@@ -4014,6 +4017,12 @@ HLL_LIBRARY(PartsEngine,
 	    HLL_EXPORT(Parts_SetPartsFontEdgeColor, PE_SetPartsFontEdgeColor),
 	    HLL_EXPORT(Parts_SetPartsFontEdgeWeight, PE_SetPartsFontEdgeWeight),
 	    HLL_EXPORT(Parts_SetTextCharSpace, PE_SetTextCharSpace),
+	    HLL_EXPORT(Parts_SetTextCharSpaceFloat, PE_SetTextCharSpaceFloat),
+	    HLL_EXPORT(Parts_SetTextXOffset, PE_SetTextXOffset),
+	    HLL_EXPORT(Parts_SetTextScaleX, PE_SetTextScaleX),
+	    HLL_EXPORT(Parts_SetTextSpaceScaleX, PE_SetTextSpaceScaleX),
+	    HLL_EXPORT(Parts_SetTextUseFloatCoordinates, PE_SetTextUseFloatCoordinates),
+	    HLL_EXPORT(Parts_SetTextUseVerticalHinting, PartsEngine_Parts_SetTextUseVerticalHinting),
 	    HLL_EXPORT(Parts_SetTextLineSpace, PE_SetTextLineSpace),
 	    HLL_EXPORT(Parts_SetRubyFont, PartsEngine_Parts_SetRubyFont),
 	    HLL_EXPORT(Parts_GetRubyFont, PartsEngine_Parts_GetRubyFont),
@@ -4142,6 +4151,8 @@ HLL_LIBRARY(PartsEngine,
 	    HLL_EXPORT(Parts_BuildPartsConstructionProcess, PE_BuildPartsConstructionProcess),
 	    HLL_EXPORT(Parts_AddDrawTextToPartsConstructionProcess, PE_AddDrawTextToPartsConstructionProcess),
 	    HLL_EXPORT(Parts_AddCopyTextToPartsConstructionProcess, PE_AddCopyTextToPartsConstructionProcess),
+	    HLL_EXPORT(Parts_AddDrawTextToPartsConstructionProcess2, PE_Parts_AddDrawTextToPartsConstructionProcess2),
+	    HLL_EXPORT(Parts_AddCopyTextToPartsConstructionProcess2, PE_Parts_AddCopyTextToPartsConstructionProcess2),
 	    HLL_EXPORT(Parts_AddAlphaBlendTextToPartsConstructionProcess, PE_AddAlphaBlendTextToPartsConstructionProcess),
 	    HLL_EXPORT(Parts_AddOnlyAlphaTextToPartsConstructionProcess, PE_AddOnlyAlphaTextToPartsConstructionProcess),
 	    HLL_EXPORT(Parts_SetPartsConstructionSurfaceArea, PE_SetPartsConstructionSurfaceArea),
