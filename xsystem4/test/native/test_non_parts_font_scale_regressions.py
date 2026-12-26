@@ -503,7 +503,7 @@ struct render_call {
     int y;
     float size;
     float scale_x;
-    int adv;
+    float adv;
     char text[64];
 };
 static struct render_call g_calls[512];
@@ -553,9 +553,9 @@ float gfx_size_text(struct text_style *ts, const char *s) {
     }
     return w;
 }
-int gfx_render_text(Texture *t, float x, int y, char *s, struct text_style *ts, bool b) {
+float gfx_render_textf(Texture *t, float x, int y, char *s, struct text_style *ts, bool b) {
     (void)t;(void)b;
-    int adv = lroundf(gfx_size_text(ts, s));
+    float adv = gfx_size_text(ts, s);
     if (g_nr_calls < 512) {
         g_calls[g_nr_calls].x = x;
         g_calls[g_nr_calls].y = y;
@@ -566,6 +566,9 @@ int gfx_render_text(Texture *t, float x, int y, char *s, struct text_style *ts, 
         g_nr_calls++;
     }
     return adv;
+}
+int gfx_render_text(Texture *t, float x, int y, char *s, struct text_style *ts, bool b) {
+    return lroundf(gfx_render_textf(t, x, y, s, ts, b));
 }
 
 #include "sprite.c"
@@ -681,6 +684,55 @@ int main(void) {
     assert(g_nr_calls == 3);
     assert(g_calls[0].y + g_calls[0].size <= g_calls[1].y);
     assert(g_calls[0].x + g_calls[0].adv <= g_calls[2].x);
+
+    /* 7. Incremental typewriter draws keep the float pen used by whole-run replay.
+       At 24px and 120% spacing each glyph's float advance is 28.8px; adding the
+       rounded return value would place glyphs at 29px steps and cause a visible
+       leftward snap on the final replay. */
+    sprite_text_clear(&sp);
+    sp.rect = (Rectangle){ 0, 0, 580, 100 };
+    gfx_set_modifier_font_scale(100);
+    gfx_set_letter_spacing_pct(120);
+    gfx_set_line_spacing_pct(100);
+    gfx_set_overflow_guard_enabled(1);
+    sprite_set_text_home(&sp, 10, 10);
+    sprite_set_text_line_space(&sp, 0);
+    sprite_text_home(&sp, 24);
+    reset_calls();
+    for (int i = 0; i < 12; i++) {
+        char one[2] = { (char)('A' + i), '\0' };
+        struct string *ch = cstr_to_string(one);
+        sprite_text_draw(&sp, ch, &ts24);
+        free_string(ch);
+    }
+    assert(g_nr_calls == 12);
+    for (int i = 0; i < g_nr_calls; i++) {
+        assert(fabsf(g_calls[i].adv - 28.8f) < 0.01f);
+        assert(fabsf(g_calls[i].x - (10.0f + i * 28.8f)) < 0.01f);
+    }
+    assert(fabsf(sp.text.render_pos_x - (10.0f + 12 * 28.8f)) < 0.01f);
+    assert(sp.text.pos.x == lroundf(sp.text.render_pos_x));
+
+    /* Replaying the coalesced run must use the same pen and leave the exact
+       cursor unchanged, rather than shifting the already-visible glyphs. */
+    reset_calls();
+    sprite_text_refresh_font_scale(&sp);
+    assert(g_nr_calls == 1);
+    assert(fabsf(g_calls[0].x - 10.0f) < 0.01f);
+    assert(fabsf(g_calls[0].adv - 345.6f) < 0.01f);
+    assert(fabsf(sp.text.render_pos_x - 355.6f) < 0.01f);
+    assert(sp.text.pos.x == 356);
+
+    /* A later chunk starts from the fractional endpoint and stays on the same
+       grid as a fresh whole-string render. */
+    struct string *tail = cstr_to_string("!");
+    reset_calls();
+    sprite_text_draw(&sp, tail, &ts24);
+    assert(g_nr_calls == 1);
+    assert(fabsf(g_calls[0].x - 355.6f) < 0.01f);
+    assert(fabsf(sp.text.render_pos_x - 384.4f) < 0.01f);
+    free_string(tail);
+    gfx_set_letter_spacing_pct(100);
 
     free_string(c00); free_string(c01); free_string(c10);
     free_string(s1); free_string(s2);

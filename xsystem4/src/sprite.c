@@ -1045,6 +1045,7 @@ static void sprite_text_ops_free(struct sact_sprite *sp)
 	sp->text.cur_orig_line_h = 0;
 	sp->text.cur_eff_line_h = 0;
 	sp->text.has_multiple_blocks = false;
+	sp->text.render_pos_x = (float)sp->text.pos.x;
 }
 
 static bool sprite_text_style_equal(const struct text_style *a, const struct text_style *b)
@@ -1128,14 +1129,15 @@ static int sprite_text_decode_codepoint(const char *ch)
 static void sprite_text_run_block(struct sact_sprite *sp, int start, int end,
 		int bx, int by, int avail_w, int avail_h, int pct, float extra_scale_x,
 		bool allow_wrap, bool render,
-		int *out_max_w, int *out_h, Point *out_pos, int *out_orig_lh, int *out_eff_lh)
+		int *out_max_w, int *out_h, Point *out_pos, int *out_orig_lh, int *out_eff_lh,
+		float *out_end_x)
 {
-	int cur_x = bx;
+	float cur_x = (float)bx;
 	int cur_y = by;
-	int line_home_x = bx;
+	float line_home_x = (float)bx;
 	int cur_orig_lh = 0;
 	int cur_eff_lh = 0;
-	int max_right = bx;
+	float max_right = (float)bx;
 	int max_bottom = by;
 	int last_line_space = sp->text.line_space;
 
@@ -1184,12 +1186,12 @@ static void sprite_text_run_block(struct sact_sprite *sp, int start, int end,
 				&& avail_h >= eff_h * 2;
 
 			if (!can_wrap_here) {
-				int adv;
+				float adv;
 				if (render) {
-					adv = gfx_render_text(&sp->text.texture, (float)cur_x, cur_y,
+					adv = gfx_render_textf(&sp->text.texture, cur_x, cur_y,
 							op->text->text, &eff_ts, false);
 				} else {
-					adv = lroundf(gfx_size_text(&eff_ts, op->text->text));
+					adv = (float)lroundf(gfx_size_text(&eff_ts, op->text->text));
 				}
 				cur_x += adv;
 				if (cur_orig_lh < orig_h)
@@ -1204,7 +1206,7 @@ static void sprite_text_run_block(struct sact_sprite *sp, int start, int end,
 				const char *p = op->text->text;
 				while (*p) {
 					const char *seg_start = p;
-					int seg_x = cur_x;
+					float seg_x = cur_x;
 					while (*p) {
 						char ch[3] = { 0, 0, 0 };
 						const char *next = sjis_skip_char(p);
@@ -1232,12 +1234,12 @@ static void sprite_text_run_block(struct sact_sprite *sp, int start, int end,
 							? stack_buf : xmalloc(seg_len + 1);
 						memcpy(seg, seg_start, seg_len);
 						seg[seg_len] = '\0';
-						int adv;
+						float adv;
 						if (render) {
-							adv = gfx_render_text(&sp->text.texture, (float)cur_x, cur_y,
+							adv = gfx_render_textf(&sp->text.texture, cur_x, cur_y,
 									seg, &eff_ts, false);
 						} else {
-							adv = lroundf(gfx_size_text(&eff_ts, seg));
+							adv = (float)lroundf(gfx_size_text(&eff_ts, seg));
 						}
 						if (seg != stack_buf)
 							free(seg);
@@ -1264,15 +1266,17 @@ static void sprite_text_run_block(struct sact_sprite *sp, int start, int end,
 	}
 
 	if (out_max_w)
-		*out_max_w = max(0, max_right - bx);
+		*out_max_w = max(0, (int)lroundf(max_right) - bx);
 	if (out_h)
 		*out_h = max(0, max_bottom - by);
 	if (out_pos)
-		*out_pos = POINT(cur_x, cur_y);
+		*out_pos = POINT((int)lroundf(cur_x), cur_y);
 	if (out_orig_lh)
 		*out_orig_lh = cur_orig_lh;
 	if (out_eff_lh)
 		*out_eff_lh = cur_eff_lh;
+	if (out_end_x)
+		*out_end_x = cur_x;
 }
 
 struct sprite_text_block {
@@ -1335,7 +1339,7 @@ static void sprite_text_replay(struct sact_sprite *sp)
 	for (int b = 0; b < nr_blocks; b++) {
 		sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 				blocks[b].bx, blocks[b].by, 0, 0, 100, 1.0f, false, false,
-				&blocks[b].orig_w, &blocks[b].orig_h, NULL, NULL, NULL);
+				&blocks[b].orig_w, &blocks[b].orig_h, NULL, NULL, NULL, NULL);
 		blocks[b].avail_w = sp->rect.w > blocks[b].bx ? sp->rect.w - blocks[b].bx : sp->rect.w;
 		blocks[b].avail_h = sp->rect.h > blocks[b].by ? sp->rect.h - blocks[b].by : sp->rect.h;
 		blocks[b].fit_pct = pct;
@@ -1374,6 +1378,7 @@ static void sprite_text_replay(struct sact_sprite *sp)
 
 	// Find largest fitting scale per block when scaling > 100%.
 	Point final_pos = sp->text.pos;
+	float final_render_pos_x = sp->text.render_pos_x;
 	int final_orig_lh = 0;
 	int final_eff_lh = 0;
 	int last_fit_pct = pct;
@@ -1389,7 +1394,7 @@ static void sprite_text_replay(struct sact_sprite *sp)
 			sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 					blocks[b].bx, blocks[b].by, blocks[b].avail_w, blocks[b].avail_h,
 					pct, 1.0f, blocks[b].allow_wrap, false,
-					&meas_w, &meas_h, NULL, NULL, NULL);
+					&meas_w, &meas_h, NULL, NULL, NULL, NULL);
 			bool fits_full = (blocks[b].avail_h <= 0 || meas_h <= blocks[b].avail_h)
 				&& (blocks[b].avail_w <= 0 || meas_w <= blocks[b].avail_w);
 			if (fits_full) {
@@ -1401,7 +1406,7 @@ static void sprite_text_replay(struct sact_sprite *sp)
 					sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 							blocks[b].bx, blocks[b].by, blocks[b].avail_w, blocks[b].avail_h,
 							mid, 1.0f, blocks[b].allow_wrap, false,
-							&meas_w, &meas_h, NULL, NULL, NULL);
+							&meas_w, &meas_h, NULL, NULL, NULL, NULL);
 					bool ok = (blocks[b].avail_h <= 0 || meas_h <= blocks[b].avail_h)
 						&& (blocks[b].avail_w <= 0 || meas_w <= blocks[b].avail_w);
 					if (ok) {
@@ -1419,7 +1424,7 @@ static void sprite_text_replay(struct sact_sprite *sp)
 					sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 							blocks[b].bx, blocks[b].by, blocks[b].avail_w, blocks[b].avail_h,
 							try_pct, 1.0f, false, false,
-							&meas_w, &meas_h, NULL, NULL, NULL);
+							&meas_w, &meas_h, NULL, NULL, NULL, NULL);
 					if ((blocks[b].avail_h <= 0 || meas_h <= blocks[b].avail_h)
 							&& meas_w > blocks[b].avail_w) {
 						float sx = (float)blocks[b].avail_w / (float)meas_w;
@@ -1436,11 +1441,13 @@ static void sprite_text_replay(struct sact_sprite *sp)
 		sprite_text_run_block(sp, blocks[b].start, blocks[b].end,
 				blocks[b].bx, blocks[b].by, blocks[b].avail_w, blocks[b].avail_h,
 				fit_pct, extra_sx, blocks[b].allow_wrap, true,
-				NULL, NULL, &final_pos, &final_orig_lh, &final_eff_lh);
+				NULL, NULL, &final_pos, &final_orig_lh, &final_eff_lh,
+				&final_render_pos_x);
 		last_fit_pct = fit_pct;
 	}
 
 	sp->text.pos = final_pos;
+	sp->text.render_pos_x = final_render_pos_x;
 	sp->text.cur_orig_line_h = final_orig_lh;
 	sp->text.cur_eff_line_h = final_eff_lh;
 	sp->text.current_line_height = final_eff_lh;
@@ -1482,6 +1489,7 @@ void sprite_set_text_pos(struct sact_sprite *sp, int x, int y)
 		sp->text.cur_eff_line_h = 0;
 	}
 	sp->text.pos = (Point) { .x = x, .y = y };
+	sp->text.render_pos_x = (float)x;
 	if (sprite_text_has_draw_op(sp))
 		sp->text.has_multiple_blocks = true;
 	struct sprite_text_op op = {
@@ -1516,7 +1524,9 @@ void sprite_text_draw(struct sact_sprite *sp, struct string *text, struct text_s
 	int pct = gfx_get_modifier_font_scale();
 	bool ls_guard = gfx_overflow_guard_enabled() && gfx_get_letter_spacing_pct() > 100;
 	if (pct == 100 && !ls_guard && (!sp->text.applied_pct || sp->text.applied_pct == 100)) {
-		sp->text.pos.x += gfx_render_text(&sp->text.texture, sp->text.pos.x, sp->text.pos.y, text->text, ts, false);
+		sp->text.render_pos_x += gfx_render_textf(&sp->text.texture, sp->text.render_pos_x,
+				sp->text.pos.y, text->text, ts, false);
+		sp->text.pos.x = (int)lroundf(sp->text.render_pos_x);
 		int orig_h = max(1, (int)ceilf(text_style_height(ts)));
 		if (sp->text.current_line_height < (int)ts->size)
 			sp->text.current_line_height = (int)ts->size;
@@ -1536,14 +1546,15 @@ void sprite_text_draw(struct sact_sprite *sp, struct string *text, struct text_s
 	if (!need_replay) {
 		struct text_style eff_ts = gfx_effective_text_style_pct(&canon_ts, cur_fit);
 		int eff_h = max(1, (int)ceilf(text_style_height(&eff_ts)));
-		int chunk_w = lroundf(gfx_size_text(&eff_ts, text->text));
-		if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && ((sp->rect.w > 0 && sp->text.pos.x + chunk_w > sp->rect.w)
+		float chunk_w = gfx_size_text(&eff_ts, text->text);
+		if ((gfx_overflow_guard_enabled() && (pct > 100 || gfx_get_letter_spacing_pct() > 100)) && ((sp->rect.w > 0 && sp->text.render_pos_x + chunk_w > sp->rect.w)
 				|| (sp->rect.h > 0 && sp->text.pos.y + eff_h > sp->rect.h))) {
 			need_replay = true;
 		} else {
 			int orig_h = max(1, (int)ceilf(text_style_height(&canon_ts)));
-			sp->text.pos.x += gfx_render_text(&sp->text.texture, sp->text.pos.x, sp->text.pos.y,
-					text->text, &eff_ts, false);
+			sp->text.render_pos_x += gfx_render_textf(&sp->text.texture, sp->text.render_pos_x,
+					sp->text.pos.y, text->text, &eff_ts, false);
+			sp->text.pos.x = (int)lroundf(sp->text.render_pos_x);
 			if (sp->text.cur_orig_line_h < orig_h)
 				sp->text.cur_orig_line_h = orig_h;
 			if (sp->text.cur_eff_line_h < eff_h)
@@ -1570,6 +1581,7 @@ void sprite_text_clear(struct sact_sprite *sp)
 void sprite_text_home(struct sact_sprite *sp, int size)
 {
 	sp->text.pos = sp->text.home;
+	sp->text.render_pos_x = (float)sp->text.home.x;
 	int pct = gfx_get_modifier_font_scale();
 	int eff_size = size > 0 ? (int)ceilf(gfx_scale_modifier_font_size_pct((float)size, pct)) : 0;
 	sp->text.cur_orig_line_h = size;
@@ -1603,6 +1615,7 @@ void sprite_text_new_line(struct sact_sprite *sp, int size)
 		if (!size)
 			size = sp->text.current_line_height;
 		sp->text.pos = POINT(sp->text.home.x, sp->text.pos.y + size + sp->text.line_space);
+		sp->text.render_pos_x = (float)sp->text.home.x;
 		sp->text.current_line_height = 0;
 		sp->text.cur_orig_line_h = 0;
 		sp->text.cur_eff_line_h = 0;
@@ -1616,6 +1629,7 @@ void sprite_text_new_line(struct sact_sprite *sp, int size)
 		? (int)ceilf(gfx_scale_modifier_font_size_pct((float)raw_step, eff_pct)) : 0;
 	int step = max(scaled_step, sp->text.cur_eff_line_h);
 	sp->text.pos = POINT(sp->text.home.x, sp->text.pos.y + step + sp->text.line_space);
+	sp->text.render_pos_x = (float)sp->text.home.x;
 	sp->text.current_line_height = 0;
 	sp->text.cur_orig_line_h = 0;
 	sp->text.cur_eff_line_h = 0;
@@ -1633,6 +1647,7 @@ void sprite_text_copy(struct sact_sprite *dsp, struct sact_sprite *ssp)
 	}
 	dsp->text.home = ssp->text.home;
 	dsp->text.pos = ssp->text.pos;
+	dsp->text.render_pos_x = ssp->text.render_pos_x;
 	dsp->text.char_space = ssp->text.char_space;
 	dsp->text.line_space = ssp->text.line_space;
 	dsp->text.current_line_height = ssp->text.current_line_height;

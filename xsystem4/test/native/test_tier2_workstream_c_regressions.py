@@ -1073,6 +1073,7 @@ int gfx_texture_test_alpha(Texture *t, int x, int y) { (void)t;(void)x;(void)y; 
 SDL_Color gfx_get_pixel(Texture *t, int x, int y) { (void)t;(void)x;(void)y; return COLOR(0,0,0,0); }
 int gfx_save_texture(Texture *t, const char *p, enum cg_type ty) { (void)t;(void)p;(void)ty; return 0; }
 int gfx_render_text(Texture *t, float x, int y, char *s, struct text_style *ts, bool b) { (void)t;(void)x;(void)y;(void)s;(void)ts;(void)b; return 0; }
+float gfx_render_textf(Texture *t, float x, int y, char *s, struct text_style *ts, bool b) { (void)t;(void)x;(void)y;(void)s;(void)ts;(void)b; return 0.f; }
 float gfx_size_char(struct text_style *ts, const char *ch) { (void)ts;(void)ch; return 0.f; }
 float gfx_size_text(struct text_style *ts, const char *s) { (void)ts;(void)s; return 0.f; }
 int gfx_get_modifier_font_scale(void) { return 100; }

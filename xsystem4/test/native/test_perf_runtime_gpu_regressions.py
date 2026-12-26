@@ -889,6 +889,9 @@ void gfx_font_init(void) {}
 int gfx_render_text(Texture *dst, float x, int y, char *msg, struct text_style *ts, bool blend) {
     (void)dst; (void)x; (void)y; (void)msg; (void)ts; (void)blend; return 0;
 }
+float gfx_render_textf(Texture *dst, float x, int y, char *msg, struct text_style *ts, bool blend) {
+    (void)dst; (void)x; (void)y; (void)msg; (void)ts; (void)blend; return 0.f;
+}
 float gfx_size_char(struct text_style *ts, const char *ch) { (void)ts; (void)ch; return 0.f; }
 float gfx_size_text(struct text_style *ts, const char *text) { (void)ts; (void)text; return 0.f; }
 int gfx_get_modifier_font_scale(void) { return 100; }
