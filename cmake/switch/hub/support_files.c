@@ -312,6 +312,8 @@ HubStorage hub_support_storage(const char *root)
     }
     if (!make_path(path, root, HUB_SUPPORT_CACHE) || !walk_size(path, &result.cache, 0))
         result.sizes_ok = false;
+    if (!make_path(path, root, HUB_SUPPORT_ONLINE_CACHE) || !walk_size(path, &result.online_cache, 0))
+        result.sizes_ok = false;
     if (!hub_shader_cache_dir(root, path) ||
         !scan_shader_cache_dir(path, &result.shader_cache, &result.shader_cache_files))
         result.sizes_ok = false;
@@ -329,6 +331,12 @@ bool hub_support_clear_cache(const char *root)
 {
     char path[HUB_PATH_SIZE];
     return make_path(path, root, HUB_SUPPORT_CACHE) && clear_tree(path);
+}
+
+bool hub_support_clear_online_cache(const char *root)
+{
+    char path[HUB_PATH_SIZE];
+    return make_path(path, root, HUB_SUPPORT_ONLINE_CACHE) && clear_tree(path);
 }
 
 bool hub_support_clear_shader_cache(const char *root)

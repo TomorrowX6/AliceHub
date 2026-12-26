@@ -668,11 +668,22 @@ int main(int argc, char **argv)
     assert(!unlink(meta));
     assert(online_cached_bytes("testgame", &e1, cache) == saved);
     tx = (OnlineTransfer){.stopping = never_stop, .report = report_resume, .reuse_connection = true};
+    g_rb_opens = 0;
     assert(online_fetch_file("testgame", &e1, cache, out_path, &tx));
+    /* Saved P1 SHA-256 checkpoint resumes without re-reading/re-hashing the prefix! */
+    assert(g_rb_opens == 0);
     assert(first_present == saved);
+    /* Second call on the already-completed file skips full SHA-256 via V1 verified checkpoint! */
+    g_rb_opens = 0;
+    assert(online_fetch_file("testgame", &e1, cache, out_path, &tx));
+    assert(g_rb_opens == 0);
     tx.report = noop_report;
     printf("RESUMED %llu\n", (unsigned long long)saved);
 #else
+    assert(online_fetch_file("testgame", &e1, cache, out_path, &tx));
+    assert(g_rb_opens == 0);
+    /* Re-checking already-completed cached file uses V1 verified checkpoint (0 full reads). */
+    g_rb_opens = 0;
     assert(online_fetch_file("testgame", &e1, cache, out_path, &tx));
     assert(g_rb_opens == 0);
 #endif
@@ -772,10 +783,13 @@ typedef struct stat SceIoStat;
 typedef int SceUID;
 typedef off_t SceOff;
 typedef unsigned SceSize;
+#define SCE_O_RDONLY O_RDONLY
 #define SCE_O_WRONLY O_WRONLY
+#define SCE_SEEK_SET SEEK_SET
 #define SCE_SEEK_END SEEK_END
 #define sceIoOpen open
 #define sceIoLseek lseek
+#define sceIoRead read
 #define sceIoWrite write
 #define sceIoClose close
 """)

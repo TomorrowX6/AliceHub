@@ -110,7 +110,9 @@ bool online_clear_cache(const char *id)
         }
         size_t len = strspn(e->d_name, "0123456789abcdef");
         if (len != ONLINE_SHA_SIZE - 1 ||
-            (strcmp(e->d_name + len, ".part") && strcmp(e->d_name + len, ".resume")))
+            (strcmp(e->d_name + len, ".part") &&
+             strcmp(e->d_name + len, ".resume") &&
+             strcmp(e->d_name + len, ".chk")))
             continue;
         if (count == cap) {
             size_t next = cap ? cap * 2 : 16;

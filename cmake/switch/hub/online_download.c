@@ -6,6 +6,7 @@
 
 #include <curl/curl.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@
 #endif
 
 #define ONLINE_IO_BUFFER (256 * 1024)
+#define ONLINE_SAMPLE_BYTES 4096u
 
 static const uint64_t ONLINE_STALL_WINDOWS_MS[] = {
     UINT64_C(15000),
@@ -348,6 +350,11 @@ static bool cache_paths(const char *cache, const OnlineEntry *entry,
            (size_t)snprintf(meta, HUB_PATH_SIZE, "%s/%s.resume", cache, entry->sha256) < HUB_PATH_SIZE;
 }
 
+static bool checkpoint_path(const char *cache, const OnlineEntry *entry, char chk[HUB_PATH_SIZE])
+{
+    return (size_t)snprintf(chk, HUB_PATH_SIZE, "%s/%s.chk", cache, entry->sha256) < HUB_PATH_SIZE;
+}
+
 static bool read_line(FILE *file, char *line, size_t cap)
 {
     if (!fgets(line, cap, file))
@@ -486,53 +493,315 @@ typedef struct {
     HubSha256 ctx;
     uint64_t hashed_bytes;
     bool active;
+    bool from_checkpoint;
 } StreamSha;
 
-static bool hash_file_prefix(const char *path, uint64_t prefix_len, StreamSha *sha,
-                             OnlineTransfer *transfer)
+static void format_sha256_hex(const uint8_t hash[32], char out[ONLINE_SHA_SIZE])
 {
-    sha->active = false;
-    sha->hashed_bytes = 0;
-    if (stop(transfer))
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < 32; ++i) {
+        out[i * 2] = hex[(hash[i] >> 4) & 0x0Fu];
+        out[i * 2 + 1] = hex[hash[i] & 0x0Fu];
+    }
+    out[64] = '\0';
+}
+
+/* Compute a fast <=12 KiB edge+middle SHA-256 fingerprint using 64-bit seeks.
+ * Used to sanity-check cached .part checkpoints in <2 ms without scanning gigabytes. */
+static bool read_at_exact(const char *path, uint64_t file_size,
+                          const uint64_t offsets[3], const size_t lens[3], size_t count,
+                          HubSha256 *sha)
+{
+    unsigned char buf[ONLINE_SAMPLE_BYTES];
+#ifdef ALICEHUB_VITA
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0)
         return false;
+    bool ok = true;
+    for (size_t i = 0; i < count && ok; ++i) {
+        if (offsets[i] > file_size || lens[i] > file_size - offsets[i] || lens[i] > sizeof(buf)) {
+            ok = false;
+            break;
+        }
+        if (sceIoLseek(fd, (SceOff)offsets[i], SCE_SEEK_SET) != (SceOff)offsets[i]) {
+            ok = false;
+            break;
+        }
+        size_t got = 0;
+        while (got < lens[i]) {
+            int n = sceIoRead(fd, buf + got, (SceSize)(lens[i] - got));
+            if (n <= 0) {
+                ok = false;
+                break;
+            }
+            got += (size_t)n;
+        }
+        if (ok)
+            hub_sha256_update(sha, buf, lens[i]);
+    }
+    sceIoClose(fd);
+    return ok;
+#elif defined(_WIN32)
     FILE *file = fopen(path, "rb");
     if (!file)
         return false;
-    unsigned char *block = malloc(ONLINE_IO_BUFFER);
-    if (!block) {
-        fclose(file);
-        return false;
-    }
-    hub_sha256_init(&sha->ctx);
-    uint64_t remaining = prefix_len;
     bool ok = true;
-    while (remaining > 0) {
-#ifdef ALICEHUB_VITA
-        hub_vita_keep_awake();
-#endif
-        if (stop(transfer)) {
+    for (size_t i = 0; i < count && ok; ++i) {
+        if (offsets[i] > file_size || lens[i] > file_size - offsets[i] || lens[i] > sizeof(buf)) {
             ok = false;
             break;
         }
-        size_t want = remaining > ONLINE_IO_BUFFER ? ONLINE_IO_BUFFER : (size_t)remaining;
-        size_t n = fread(block, 1, want, file);
-        if (n > 0) {
-            hub_sha256_update(&sha->ctx, block, n);
-            remaining -= n;
-        }
-        if (n < want) {
+        if (_fseeki64(file, (__int64)offsets[i], SEEK_SET) != 0 ||
+            fread(buf, 1, lens[i], file) != lens[i]) {
             ok = false;
             break;
         }
+        hub_sha256_update(sha, buf, lens[i]);
     }
-    free(block);
     fclose(file);
-    if (ok) {
-        sha->hashed_bytes = prefix_len;
-        sha->active = true;
-    }
     return ok;
+#else
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    bool ok = true;
+    for (size_t i = 0; i < count && ok; ++i) {
+        if (offsets[i] > file_size || lens[i] > file_size - offsets[i] || lens[i] > sizeof(buf)) {
+            ok = false;
+            break;
+        }
+        if (lseek(fd, (off_t)offsets[i], SEEK_SET) != (off_t)offsets[i]) {
+            ok = false;
+            break;
+        }
+        size_t got = 0;
+        while (got < lens[i]) {
+            ssize_t n = read(fd, buf + got, lens[i] - got);
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                ok = false;
+                break;
+            }
+            if (n == 0) {
+                ok = false;
+                break;
+            }
+            got += (size_t)n;
+        }
+        if (ok)
+            hub_sha256_update(sha, buf, lens[i]);
+    }
+    close(fd);
+    return ok;
+#endif
 }
+
+static bool compute_sample_sha(const char *path, uint64_t size, char out[ONLINE_SHA_SIZE])
+{
+    HubSha256 sha;
+    hub_sha256_init(&sha);
+    unsigned char size_be[8];
+    for (int i = 0; i < 8; ++i)
+        size_be[i] = (unsigned char)((size >> (56 - i * 8)) & 0xFFu);
+    hub_sha256_update(&sha, size_be, sizeof(size_be));
+
+    if (size > 0) {
+        uint64_t offsets[3];
+        size_t lens[3];
+        size_t count = 0;
+        if (size <= ONLINE_SAMPLE_BYTES * 3u) {
+            uint64_t pos = 0;
+            while (pos < size && count < 3) {
+                size_t chunk = (size - pos) > ONLINE_SAMPLE_BYTES
+                    ? ONLINE_SAMPLE_BYTES : (size_t)(size - pos);
+                offsets[count] = pos;
+                lens[count] = chunk;
+                ++count;
+                pos += chunk;
+            }
+        } else {
+            offsets[0] = 0;
+            lens[0] = ONLINE_SAMPLE_BYTES;
+            offsets[1] = (size / 2u) - (ONLINE_SAMPLE_BYTES / 2u);
+            lens[1] = ONLINE_SAMPLE_BYTES;
+            offsets[2] = size - ONLINE_SAMPLE_BYTES;
+            lens[2] = ONLINE_SAMPLE_BYTES;
+            count = 3;
+        }
+        if (!read_at_exact(path, size, offsets, lens, count, &sha))
+            return false;
+    }
+
+    uint8_t digest[32];
+    hub_sha256_final(&sha, digest);
+    format_sha256_hex(digest, out);
+    return true;
+}
+
+static void save_verified_checkpoint(const char *chk, const char *path, const OnlineEntry *entry)
+{
+    if (!chk || !*chk)
+        return;
+    char sample[ONLINE_SHA_SIZE];
+    if (!compute_sample_sha(path, entry->size, sample))
+        return;
+    FILE *file = fopen(chk, "wb");
+    if (!file)
+        return;
+    bool ok = fprintf(file, "V1\n%s\n%" PRIu64 "\n%s\n",
+                      entry->sha256, entry->size, sample) >= 0 &&
+              !fflush(file);
+    if (fclose(file) || !ok)
+        unlink(chk);
+}
+
+static bool has_valid_verified_checkpoint(const char *chk, const char *path, const OnlineEntry *entry)
+{
+    if (!chk || !*chk)
+        return false;
+    FILE *file = fopen(chk, "rb");
+    if (!file)
+        return false;
+    char kind[16], sha[ONLINE_SHA_SIZE + 8], size_str[32], expected_sample[ONLINE_SHA_SIZE + 8];
+    char want_size[32];
+    snprintf(want_size, sizeof(want_size), "%" PRIu64, entry->size);
+    bool parsed = read_line(file, kind, sizeof(kind)) && !strcmp(kind, "V1") &&
+                  read_line(file, sha, sizeof(sha)) && !strcmp(sha, entry->sha256) &&
+                  read_line(file, size_str, sizeof(size_str)) && !strcmp(size_str, want_size) &&
+                  read_line(file, expected_sample, sizeof(expected_sample)) &&
+                  strlen(expected_sample) == ONLINE_SHA_SIZE - 1 &&
+                  fgetc(file) == EOF;
+    fclose(file);
+    if (!parsed)
+        return false;
+    uint64_t actual_size = 0;
+    char actual_sample[ONLINE_SHA_SIZE];
+    return file_regular_size(path, &actual_size) && actual_size == entry->size &&
+           compute_sample_sha(path, entry->size, actual_sample) &&
+           !strcmp(actual_sample, expected_sample);
+}
+
+#ifndef __SWITCH__
+static int hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void save_partial_checkpoint(const char *chk, const char *path,
+                                    const OnlineEntry *entry, const StreamSha *sha)
+{
+    if (!chk || !*chk || !sha || !sha->active ||
+        sha->hashed_bytes == 0 || sha->hashed_bytes >= entry->size ||
+        sha->ctx.count != sha->hashed_bytes)
+        return;
+    uint64_t actual_size = 0;
+    if (!file_regular_size(path, &actual_size) || actual_size != sha->hashed_bytes)
+        return;
+    char sample[ONLINE_SHA_SIZE];
+    if (!compute_sample_sha(path, sha->hashed_bytes, sample))
+        return;
+    size_t buf_len = (size_t)(sha->ctx.count & 63u);
+    char buf_hex[129];
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < buf_len; ++i) {
+        buf_hex[i * 2] = hex[(sha->ctx.buf[i] >> 4) & 0x0Fu];
+        buf_hex[i * 2 + 1] = hex[sha->ctx.buf[i] & 0x0Fu];
+    }
+    buf_hex[buf_len * 2] = '\0';
+
+    FILE *file = fopen(chk, "wb");
+    if (!file)
+        return;
+    bool ok = fprintf(file,
+                      "P1\n%s\n%" PRIu64 " %" PRIu64 "\n"
+                      "%08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " "
+                      "%08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n"
+                      "%s\n%s\n",
+                      entry->sha256, entry->size, sha->hashed_bytes,
+                      sha->ctx.state[0], sha->ctx.state[1], sha->ctx.state[2], sha->ctx.state[3],
+                      sha->ctx.state[4], sha->ctx.state[5], sha->ctx.state[6], sha->ctx.state[7],
+                      buf_len ? buf_hex : "-", sample) >= 0 &&
+              !fflush(file);
+    if (fclose(file) || !ok)
+        unlink(chk);
+}
+
+static bool load_partial_checkpoint(const char *chk, const char *path,
+                                    const OnlineEntry *entry, uint64_t offset,
+                                    StreamSha *sha)
+{
+    sha->active = false;
+    sha->hashed_bytes = 0;
+    sha->from_checkpoint = false;
+    if (!chk || !*chk || offset == 0 || offset >= entry->size)
+        return false;
+    FILE *file = fopen(chk, "rb");
+    if (!file)
+        return false;
+    char kind[16], expected_sha[ONLINE_SHA_SIZE + 8], sizes[64], state_line[96];
+    char buf_hex[144], expected_sample[ONLINE_SHA_SIZE + 8];
+    bool parsed = read_line(file, kind, sizeof(kind)) && !strcmp(kind, "P1") &&
+                  read_line(file, expected_sha, sizeof(expected_sha)) && !strcmp(expected_sha, entry->sha256) &&
+                  read_line(file, sizes, sizeof(sizes)) &&
+                  read_line(file, state_line, sizeof(state_line)) &&
+                  read_line(file, buf_hex, sizeof(buf_hex)) &&
+                  read_line(file, expected_sample, sizeof(expected_sample)) &&
+                  strlen(expected_sample) == ONLINE_SHA_SIZE - 1 &&
+                  fgetc(file) == EOF;
+    fclose(file);
+    if (!parsed)
+        return false;
+
+    uint64_t total_size = 0, hashed_bytes = 0;
+    if (sscanf(sizes, "%" SCNu64 " %" SCNu64, &total_size, &hashed_bytes) != 2 ||
+        total_size != entry->size || hashed_bytes != offset)
+        return false;
+
+    uint32_t st[8];
+    if (sscanf(state_line,
+               "%" SCNx32 " %" SCNx32 " %" SCNx32 " %" SCNx32 " "
+               "%" SCNx32 " %" SCNx32 " %" SCNx32 " %" SCNx32,
+               &st[0], &st[1], &st[2], &st[3],
+               &st[4], &st[5], &st[6], &st[7]) != 8)
+        return false;
+
+    size_t buf_len = (size_t)(hashed_bytes & 63u);
+    uint8_t buf[64] = {0};
+    if (buf_len == 0) {
+        if (strcmp(buf_hex, "-") != 0)
+            return false;
+    } else {
+        if (strlen(buf_hex) != buf_len * 2)
+            return false;
+        for (size_t i = 0; i < buf_len; ++i) {
+            int hi = hex_nibble(buf_hex[i * 2]);
+            int lo = hex_nibble(buf_hex[i * 2 + 1]);
+            if (hi < 0 || lo < 0)
+                return false;
+            buf[i] = (uint8_t)((hi << 4) | lo);
+        }
+    }
+
+    uint64_t actual_size = 0;
+    char actual_sample[ONLINE_SHA_SIZE];
+    if (!file_regular_size(path, &actual_size) || actual_size != offset ||
+        !compute_sample_sha(path, offset, actual_sample) ||
+        strcmp(actual_sample, expected_sample) != 0)
+        return false;
+
+    memcpy(sha->ctx.state, st, sizeof(st));
+    sha->ctx.count = hashed_bytes;
+    memcpy(sha->ctx.buf, buf, sizeof(buf));
+    sha->hashed_bytes = hashed_bytes;
+    sha->active = true;
+    sha->from_checkpoint = true;
+    return true;
+}
+#endif
 
 static bool finish_stream_sha(const char *path, const OnlineEntry *entry,
                               StreamSha *sha, OnlineTransfer *transfer)
@@ -545,18 +814,23 @@ static bool finish_stream_sha(const char *path, const OnlineEntry *entry,
         present_bytes(path, entry->size) == entry->size) {
         unsigned char hash[32];
         char actual[ONLINE_SHA_SIZE];
+        bool resumed_from_chk = sha->from_checkpoint;
         hub_sha256_final(&sha->ctx, hash);
         sha->active = false;
-        for (size_t i = 0; i < sizeof(hash); ++i)
-            snprintf(actual + i * 2, 3, "%02x", hash[i]);
-        return !strcmp(actual, entry->sha256);
+        sha->from_checkpoint = false;
+        format_sha256_hex(hash, actual);
+        if (!strcmp(actual, entry->sha256))
+            return true;
+        if (resumed_from_chk)
+            return online_verified_file(path, entry, transfer);
+        return false;
     }
     return online_verified_file(path, entry, transfer);
 }
 
 typedef struct {
     const OnlineEntry *entry;
-    const char *path, *meta, *url;
+    const char *path, *meta, *chk, *url;
     OnlineTransfer *transfer;
     OnlineStallDetector *stall_detector;
     StreamSha *stream_sha;
@@ -714,11 +988,15 @@ static bool prepare_payload(Payload *p)
     }
     if (p->stream_sha) {
         if (!append) {
+            if (p->chk && *p->chk)
+                unlink(p->chk);
             hub_sha256_init(&p->stream_sha->ctx);
             p->stream_sha->hashed_bytes = 0;
             p->stream_sha->active = true;
+            p->stream_sha->from_checkpoint = false;
         } else if (!p->stream_sha->active || p->stream_sha->hashed_bytes != p->offset) {
             p->stream_sha->active = false;
+            p->stream_sha->from_checkpoint = false;
         }
     }
     if (append) {
@@ -938,6 +1216,11 @@ static bool fetch_payload(Payload *p)
     if (p->stream_sha && p->stream_sha->active) {
         if (p->storage_error || (had_output && p->present != p->stream_sha->hashed_bytes))
             p->stream_sha->active = false;
+#ifndef __SWITCH__
+        else if (had_output && p->chk && *p->chk &&
+                 p->present > 0 && p->present < p->entry->size)
+            save_partial_checkpoint(p->chk, p->path, p->entry, p->stream_sha);
+#endif
     }
     release_curl(p->transfer, curl, p->low_speed_stalled || result != CURLE_OK);
     curl_slist_free_all(headers);
@@ -959,8 +1242,10 @@ static bool fetch_payload(Payload *p)
 bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cache,
                        char path[HUB_PATH_SIZE], OnlineTransfer *transfer)
 {
-    char meta[HUB_PATH_SIZE], url[ONLINE_URL_SIZE];
-    if (!cache_paths(cache, entry, path, meta) || !online_payload_url(id, entry->key, url))
+    char meta[HUB_PATH_SIZE], chk[HUB_PATH_SIZE], url[ONLINE_URL_SIZE];
+    if (!cache_paths(cache, entry, path, meta) ||
+        !checkpoint_path(cache, entry, chk) ||
+        !online_payload_url(id, entry->key, url))
         return false;
     OnlineStallDetector detector;
     online_stall_detector_init(&detector);
@@ -977,14 +1262,22 @@ bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cac
         if (offset && !received && transfer->report)
             transfer->report(transfer->context, offset, 0);
 #endif
-        if (offset == entry->size && online_verified_file(path, entry, transfer)) {
-            transfer->error[0] = 0;
-            return true;
+        if (offset == entry->size) {
+            if (has_valid_verified_checkpoint(chk, path, entry)) {
+                transfer->error[0] = 0;
+                return true;
+            }
+            if (online_verified_file(path, entry, transfer)) {
+                save_verified_checkpoint(chk, path, entry);
+                transfer->error[0] = 0;
+                return true;
+            }
+            unlink(chk);
         }
         if (stop(transfer))
             return false;
         Payload p = {
-            .entry = entry, .path = path, .meta = meta, .url = url,
+            .entry = entry, .path = path, .meta = meta, .chk = chk, .url = url,
             .transfer = transfer, .stall_detector = &detector, .stream_sha = &stream_sha,
             .received = received,
             .force_fresh = force_fresh,
@@ -994,7 +1287,14 @@ bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cac
         if (offset && offset < entry->size && resume_candidate(meta, url, entry, p.previous_tag))
             p.offset = offset;
         if (p.offset > 0 && (!stream_sha.active || stream_sha.hashed_bytes != p.offset)) {
-            hash_file_prefix(path, p.offset, &stream_sha, transfer);
+#ifndef __SWITCH__
+            /* Restore saved SHA-256 checkpoint in <2 ms if present; otherwise skip
+             * hashing the prefix upfront and verify once when the download finishes. */
+            (void)load_partial_checkpoint(chk, path, entry, p.offset, &stream_sha);
+#else
+            stream_sha.active = false;
+            stream_sha.from_checkpoint = false;
+#endif
             if (stop(transfer))
                 return false;
         }
@@ -1062,11 +1362,14 @@ bool online_fetch_file(const char *id, const OnlineEntry *entry, const char *cac
         ++attempt;
         force_fresh = false;
     }
-    if (finish_stream_sha(path, entry, &stream_sha, transfer))
+    if (finish_stream_sha(path, entry, &stream_sha, transfer)) {
+        save_verified_checkpoint(chk, path, entry);
         return true;
+    }
     if (!stop(transfer)) {
         unlink(path);
         unlink(meta);
+        unlink(chk);
         snprintf(transfer->error, sizeof(transfer->error), "SHA-256 mismatch: %.128s", entry->path);
     }
     return false;
