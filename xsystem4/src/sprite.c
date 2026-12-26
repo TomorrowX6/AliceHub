@@ -56,12 +56,21 @@ void sprite_init(struct sact_sprite *sp)
 
 static void sprite_text_ops_free(struct sact_sprite *sp);
 
+static void sprite_clear_cg_source(struct sact_sprite *sp)
+{
+	sp->cg_no = 0;
+	sp->cg_is_2x = false;
+	free(sp->cg_file_path);
+	sp->cg_file_path = NULL;
+}
+
 void sprite_free(struct sact_sprite *sp)
 {
 	scene_unregister_sprite(&sp->sp);
 	gfx_delete_texture(&sp->texture);
 	gfx_delete_texture(&sp->text.texture);
 	sprite_text_ops_free(sp);
+	sprite_clear_cg_source(sp);
 	if (sp->plugin) {
 		struct draw_plugin *plugin = sp->plugin;
 		sp->plugin = NULL;
@@ -295,6 +304,8 @@ static void sprite_render(struct sprite *_sp)
 
 struct texture *sprite_get_texture(struct sact_sprite *sp)
 {
+	if (sp->no == -1)
+		return gfx_main_surface();
 	sprite_init_texture(sp);
 	return &sp->texture;
 }
@@ -846,8 +857,10 @@ int sprite_set_cg_from_asset(struct sact_sprite *sp, int cg_no)
 	const struct cg *cg = sprite_cg_cache_load_by_id(cg_no, &owned);
 	if (!cg)
 		return 0;
+	sprite_clear_cg_source(sp);
 	sprite_set_cg(sp, (struct cg *)cg);
 	sp->cg_no = cg_no;
+	gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
 	if (owned)
 		cg_free((struct cg *)cg);
 	return 1;
@@ -859,8 +872,11 @@ int sprite_set_cg_2x_from_asset(struct sact_sprite *sp, int cg_no)
 	const struct cg *cg = sprite_cg_cache_load_by_id(cg_no, &owned);
 	if (!cg)
 		return 0;
+	sprite_clear_cg_source(sp);
 	sprite_set_cg_2x(sp, (struct cg *)cg);
 	sp->cg_no = cg_no;
+	sp->cg_is_2x = true;
+	gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
 	if (owned)
 		cg_free((struct cg *)cg);
 	return 1;
@@ -873,8 +889,11 @@ int sprite_set_cg_by_name(struct sact_sprite *sp, const char *name)
 	const struct cg *cg = sprite_cg_cache_load_by_name(name, &cg_no, &owned);
 	if (!cg)
 		return 0;
+	sprite_clear_cg_source(sp);
 	sp->cg_no = cg_no;
 	sprite_set_cg(sp, (struct cg *)cg);
+	if (cg_no > 0)
+		gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
 	if (owned)
 		cg_free((struct cg *)cg);
 	return 1;
@@ -885,7 +904,11 @@ int sprite_set_cg_from_file(struct sact_sprite *sp, const char *path)
 	struct cg *cg = cg_load_file(path);
 	if (!cg)
 		return 0;
+	char *path_copy = path ? xstrdup(path) : NULL;
+	sprite_clear_cg_source(sp);
+	sp->cg_file_path = path_copy;
 	sprite_set_cg(sp, cg);
+	gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
 	cg_free(cg);
 	return 1;
 }
@@ -900,6 +923,7 @@ int sprite_save_cg(struct sact_sprite *sp, const char *path)
  */
 void sprite_init_color(struct sact_sprite *sp, int w, int h, int r, int g, int b, int a)
 {
+	sprite_clear_cg_source(sp);
 	sp->color = (SDL_Color) { .r = r, .g = g, .b = b, .a = (a >= 0 ? a : 255) };
 	sp->rect.w = w;
 	sp->rect.h = h;
@@ -939,7 +963,11 @@ void sprite_init_copy(struct sact_sprite *dst, struct sact_sprite *src)
 	dst->rect.w = src->rect.w;
 	dst->rect.h = src->rect.h;
 	dst->surface_area = src->surface_area;
+	sprite_clear_cg_source(dst);
 	dst->cg_no = src->cg_no;
+	dst->cg_is_2x = src->cg_is_2x;
+	if (src->cg_file_path)
+		dst->cg_file_path = xstrdup(src->cg_file_path);
 	dst->sp.has_pixel = src->sp.has_pixel;
 	dst->sp.has_alpha = src->sp.has_alpha;
 	dst->sp.render = sprite_render;
