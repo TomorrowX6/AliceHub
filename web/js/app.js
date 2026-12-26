@@ -3352,12 +3352,19 @@ const UNIFIED_PICKER_GAMES = new Set([
   'rance10',
 ]);
 
+function r10OrgText(orgId) {
+  if (orgId >= 1 && orgId <= 10) return t(`mod.org${orgId}`);
+  return t('mod.org7');
+}
+
 function unifiedCategoryLabel(cat, type, isSr) {
   if (isSr) return srItemTypeText(type);
   if (cat === 'consumable') return t('mod.srCatConsumable');
   if (cat === 'equip') return t('mod.srCatEquip');
   if (cat === 'badge') return t('mod.catBadge');
   if (cat === 'card') return t('mod.catCard');
+  if (cat === 'card_char') return t('mod.catCardChar');
+  if (cat === 'card_item') return t('mod.catCardItem');
   if (cat === 'key') return t('mod.srCatEvent');
   return t('mod.catItem');
 }
@@ -3437,17 +3444,32 @@ function renderSrItemsPicker(detectedIdOverride = null) {
 
   const cats = isSr
     ? SR_ITEM_CATS.map((c) => ({ id: String(c.id), label: t(c.key) }))
-    : [
-        { id: 'all', label: t('mod.srCatAll') },
-        ...Array.from(new Set(items.map((it) => it.category))).map((cat) => ({
-          id: `cat:${cat}`,
-          label: unifiedCategoryLabel(cat, 0, false),
-        })),
-        { id: 'owned', label: t('mod.srCatOwned') },
-      ];
-  const curCat = String(state.srItemCategory ?? (isSr ? '0' : 'all'));
+    : isCardMode
+      ? [
+          { id: 'unowned', label: t('mod.cardUnowned') },
+          { id: 'all', label: t('mod.srCatAll') },
+          { id: 'cat:card_char', label: t('mod.catCardChar') },
+          { id: 'cat:card_item', label: t('mod.catCardItem') },
+          { id: 'owned', label: t('mod.cardOwned') },
+        ]
+      : [
+          { id: 'all', label: t('mod.srCatAll') },
+          ...Array.from(new Set(items.map((it) => it.category))).map((cat) => ({
+            id: `cat:${cat}`,
+            label: unifiedCategoryLabel(cat, 0, false),
+          })),
+          { id: 'owned', label: t('mod.srCatOwned') },
+        ];
+  if (isCardMode && state.srItemCategoryMode !== 'card') {
+    state.srItemCategoryMode = 'card';
+    state.srItemCategory = items.some((it) => it.count <= 0) ? 'unowned' : 'all';
+  } else if (!isCardMode && state.srItemCategoryMode === 'card') {
+    state.srItemCategoryMode = '';
+    state.srItemCategory = isSr ? 0 : 'all';
+  }
+  const curCat = String(state.srItemCategory ?? (isSr ? '0' : isCardMode ? 'unowned' : 'all'));
   const validCat = cats.some((c) => c.id === curCat) ? curCat : cats[0].id;
-  if (validCat !== curCat) state.srItemCategory = isSr ? 0 : 'all';
+  if (validCat !== curCat) state.srItemCategory = isSr ? 0 : validCat;
 
   if (els.modSrItemsCats) {
     els.modSrItemsCats.innerHTML = '';
@@ -3473,6 +3495,8 @@ function renderSrItemsPicker(detectedIdOverride = null) {
     if (isSr) {
       const cid = Number(validCat);
       catOk = cid === 0 ? true : cid === -1 ? it.count > 0 : it.type === cid;
+    } else if (validCat === 'unowned') {
+      catOk = it.count <= 0;
     } else if (validCat === 'owned') {
       catOk = it.count > 0;
     } else if (validCat.startsWith('cat:')) {
@@ -3481,10 +3505,12 @@ function renderSrItemsPicker(detectedIdOverride = null) {
     if (!catOk) return false;
     if (!q) return true;
     const idStr = String(it.itemId || '');
+    const orgHit = isCardMode && r10OrgText(it.type).toLowerCase().includes(q);
     return (
       it.name.toLowerCase().includes(q) ||
       it.desc.toLowerCase().includes(q) ||
       it.key.toLowerCase().includes(q) ||
+      orgHit ||
       (idStr && (idStr === q || `#${idStr}` === q))
     );
   });
@@ -3517,9 +3543,11 @@ function renderSrItemsPicker(detectedIdOverride = null) {
     showToast(
       clamped === 0
         ? `${t('mod.srRemove')}: ${item.name}`
-        : item.stackable
-          ? `${item.name} → ×${clamped}`
-          : `${t('mod.srGive')}: ${item.name}`
+        : isCardMode
+          ? `${t('mod.cardUnlock')}: ${item.name}`
+          : item.stackable
+            ? `${item.name} → ×${clamped}`
+            : `${t('mod.srGive')}: ${item.name}`
     );
     renderSrItemsPicker(detectedId);
     setTimeout(() => {
@@ -3543,11 +3571,17 @@ function renderSrItemsPicker(detectedIdOverride = null) {
     const status = document.createElement('span');
     status.className = 'mod-sr-item-status';
     status.textContent =
-      item.count <= 0 ? t('mod.srNotOwned') : item.stackable ? `×${item.count}` : t('mod.srOwned');
+      item.count <= 0
+        ? t(isCardMode ? 'mod.cardUnowned' : 'mod.srNotOwned')
+        : item.stackable
+          ? `×${item.count}`
+          : t(isCardMode ? 'mod.cardOwned' : 'mod.srOwned');
     top.append(title, status);
     card.appendChild(top);
 
-    const metaParts = [unifiedCategoryLabel(item.category, item.type, isSr)];
+    const metaParts = isCardMode
+      ? [r10OrgText(item.type), unifiedCategoryLabel(item.category, item.type, false)]
+      : [unifiedCategoryLabel(item.category, item.type, isSr)];
     if (item.atk != null && item.hp != null) metaParts.push(`ATK ${item.atk} · HP ${item.hp}`);
     if (item.owner) metaParts.push(t('mod.srEquippedBy', { owner: item.owner }));
     if (item.desc) metaParts.push(item.desc);
@@ -3578,7 +3612,7 @@ function renderSrItemsPicker(detectedIdOverride = null) {
     } else if (item.count > 0) {
       actRow.append(mkBtn(t('mod.srRemove'), 'btn-ghost btn-remove', false, () => sendItemCount(item, 0)));
     } else {
-      actRow.append(mkBtn(t('mod.srGive'), 'btn-primary', false, () => sendItemCount(item, 1)));
+      actRow.append(mkBtn(t(isCardMode ? 'mod.cardUnlock' : 'mod.srGive'), 'btn-primary', false, () => sendItemCount(item, 1)));
     }
     card.appendChild(actRow);
     els.modSrItemsList.appendChild(card);

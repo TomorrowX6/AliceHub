@@ -87,9 +87,12 @@ public sealed partial class RuntimeControlWindow : Window
         string Owner,
         string ModId = "",
         int MaxCount = 99,
-        string Category = "");
+        string Category = "",
+        int? Atk = null,
+        int? Hp = null);
 
     private static readonly int[] SrItemCategoryValues = { 0, 1, 2, 3, 9, -1 };
+    private static readonly int[] R10CardCategoryValues = { -2, 0, 1, 2, -1 };
 
     private readonly RuntimeGameSession _session;
     private readonly DispatcherTimer _pollTimer;
@@ -106,6 +109,7 @@ public sealed partial class RuntimeControlWindow : Window
     private readonly List<SrItemEntry> _filteredSrItems = new();
     private int _selectedSrItemId = -1;
     private int _srItemCategory;
+    private string _modItemKind = string.Empty;
     private DateTime _lastSrItemUserEditUtc = DateTime.MinValue;
     private bool _srItemsRebuildDeferred;
 
@@ -497,11 +501,9 @@ public sealed partial class RuntimeControlWindow : Window
         BoostCharacterButton.Content = Strings.T(lang, "一键强化", "Boost", "一括強化");
         ApplyCharacterButton.Content = Strings.T(lang, "应用角色修改", "Apply Character Changes", "キャラ変更を適用");
 
-        SrItemsSectionTitle.Text = Strings.T(lang, "自选物品", "Item Picker", "アイテム選択");
-        SrItemSearchBox.PlaceholderText = Strings.T(lang, "搜索物品名称 / 说明 / 编号…", "Search name, description, or ID...", "アイテム名・説明・ID で検索...");
+        UpdateSrItemPickerChrome(lang);
         SrItemSetCountButton.Content = Strings.T(lang, "应用", "Apply", "適用");
         SrItemClearButton.Content = Strings.T(lang, "清0", "Clear", "0にする");
-        SrItemGiveButton.Content = Strings.T(lang, "获得", "Give", "入手");
         SrItemRemoveButton.Content = Strings.T(lang, "移除", "Remove", "削除");
         SrAllConsumablesButton.Content = Strings.T(lang, "全部消耗品 ×99", "All Consumables ×99", "全消費 ×99");
         SrAllEquipsButton.Content = Strings.T(lang, "全部普通装备", "All Equippable", "全通常装備");
@@ -1242,6 +1244,23 @@ public sealed partial class RuntimeControlWindow : Window
         }
     }
 
+    private bool IsCardPickerMode => string.Equals(_modItemKind, "card", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetR10OrgLabel(int orgId, string lang) => orgId switch
+    {
+        1 => Strings.T(lang, "主人公", "Protagonist", "主人公"),
+        2 => Strings.T(lang, "利萨斯", "Leazas", "リーザス"),
+        3 => Strings.T(lang, "赫尔曼", "Helman", "ヘルマン"),
+        4 => Strings.T(lang, "赛斯", "Zeth", "ゼス"),
+        5 => Strings.T(lang, "自由都市", "Free Cities", "自由都市"),
+        6 => "JAPAN",
+        7 => Strings.T(lang, "其他", "Other", "その他"),
+        8 => Strings.T(lang, "亚人", "Subhuman", "亜人"),
+        9 => Strings.T(lang, "怪物", "Monster", "モンスター"),
+        10 => Strings.T(lang, "神魔", "God/Demon", "神魔"),
+        _ => Strings.T(lang, "其他", "Other", "その他"),
+    };
+
     private static string GetSrItemTypeLabel(int type, string lang) => type switch
     {
         1 => Strings.T(lang, "消耗品", "Consumable", "消費"),
@@ -1251,21 +1270,52 @@ public sealed partial class RuntimeControlWindow : Window
         _ => Strings.T(lang, "其他", "Other", "その他"),
     };
 
+    private void UpdateSrItemPickerChrome(string lang)
+    {
+        bool isCard = IsCardPickerMode;
+        SrItemsSectionTitle.Text = isCard
+            ? Strings.T(lang, "自选卡牌", "Card Picker", "カード選択")
+            : Strings.T(lang, "自选物品", "Item Picker", "アイテム選択");
+        SrItemSearchBox.PlaceholderText = isCard
+            ? Strings.T(lang, "搜索卡牌 / 角色 / 势力…", "Search card, character, or faction...", "カード名・キャラ・所属で検索...")
+            : Strings.T(lang, "搜索物品名称 / 说明 / 编号…", "Search name, description, or ID...", "アイテム名・説明・ID で検索...");
+        SrItemGiveButton.Content = isCard
+            ? Strings.T(lang, "解锁", "Unlock", "解放")
+            : Strings.T(lang, "获得", "Give", "入手");
+    }
+
     private void RebuildSrItemCategoryCombo(string lang)
     {
         bool prevSuppress = _suppressEvents;
         _suppressEvents = true;
         try
         {
-            int idx = Array.IndexOf(SrItemCategoryValues, _srItemCategory);
-            if (idx < 0) idx = 0;
+            bool isCard = IsCardPickerMode;
+            int[] values = isCard ? R10CardCategoryValues : SrItemCategoryValues;
+            int idx = Array.IndexOf(values, _srItemCategory);
+            if (idx < 0)
+            {
+                idx = 0;
+                _srItemCategory = values[0];
+            }
             SrItemCategoryCombo.Items.Clear();
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "全部", "All", "すべて"));
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "消耗品", "Consumables", "消費アイテム"));
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "可装备", "Equippable", "装備可能"));
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "固定装备", "Fixed Equip", "固定装備"));
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "事件物品", "Event Items", "イベント"));
-            SrItemCategoryCombo.Items.Add(Strings.T(lang, "已持有", "Owned", "所持中"));
+            if (isCard)
+            {
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "未拥有", "Unowned", "未所持"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "全部", "All", "すべて"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "角色卡", "Character Cards", "キャラカード"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "物品卡", "Item Cards", "アイテムカード"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "已拥有", "Owned", "所持中"));
+            }
+            else
+            {
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "全部", "All", "すべて"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "消耗品", "Consumables", "消費アイテム"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "可装备", "Equippable", "装備可能"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "固定装备", "Fixed Equip", "固定装備"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "事件物品", "Event Items", "イベント"));
+                SrItemCategoryCombo.Items.Add(Strings.T(lang, "已持有", "Owned", "所持中"));
+            }
             SrItemCategoryCombo.SelectedIndex = idx;
         }
         finally
@@ -1296,6 +1346,7 @@ public sealed partial class RuntimeControlWindow : Window
                 return;
             }
             bool readingMod = false;
+            string nextKind = string.Empty;
             JsonElement arr;
             if (doc.RootElement.TryGetProperty("srItems", out var srArr) && srArr.ValueKind == JsonValueKind.Array)
             {
@@ -1305,6 +1356,8 @@ public sealed partial class RuntimeControlWindow : Window
             {
                 arr = modArr;
                 readingMod = true;
+                if (doc.RootElement.TryGetProperty("modItemKind", out var kindProp) && kindProp.ValueKind == JsonValueKind.String)
+                    nextKind = kindProp.GetString() ?? string.Empty;
             }
             else
             {
@@ -1312,6 +1365,7 @@ public sealed partial class RuntimeControlWindow : Window
                 return;
             }
 
+            bool isCard = string.Equals(nextKind, "card", StringComparison.OrdinalIgnoreCase);
             var updated = new List<SrItemEntry>();
             int seqId = 1;
             foreach (var el in arr.EnumerateArray())
@@ -1342,7 +1396,7 @@ public sealed partial class RuntimeControlWindow : Window
                 bool found = (el.TryGetProperty("found", out var fProp) && fProp.ValueKind == JsonValueKind.True) || count > 0;
                 bool stackable = el.TryGetProperty("stackable", out var sProp)
                     ? sProp.ValueKind == JsonValueKind.True
-                    : (readingMod || type == 1 || (id == 5 && type == 9));
+                    : ((readingMod && !isCard) || type == 1 || (id == 5 && type == 9));
                 int maxCnt = el.TryGetProperty("maxCount", out var mProp) && mProp.TryGetInt32(out int mv) && mv > 0
                     ? mv
                     : (stackable ? 99 : 1);
@@ -1352,7 +1406,9 @@ public sealed partial class RuntimeControlWindow : Window
                 string category = el.TryGetProperty("category", out var catProp) && catProp.ValueKind == JsonValueKind.String
                     ? (catProp.GetString() ?? string.Empty).Trim()
                     : string.Empty;
-                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner, modId, maxCnt, category));
+                int? atk = el.TryGetProperty("atk", out var aProp) && aProp.TryGetInt32(out int av) ? av : null;
+                int? hp = el.TryGetProperty("hp", out var hProp) && hProp.TryGetInt32(out int hv) ? hv : null;
+                updated.Add(new SrItemEntry(id, name, desc, type, count, found, stackable, owner, modId, maxCnt, category, atk, hp));
             }
 
             if (updated.Count == 0)
@@ -1360,9 +1416,18 @@ public sealed partial class RuntimeControlWindow : Window
                 SrItemsCard.Visibility = Visibility.Collapsed;
                 return;
             }
+            bool kindChanged = !string.Equals(_modItemKind, nextKind, StringComparison.OrdinalIgnoreCase);
+            if (kindChanged)
+            {
+                _modItemKind = nextKind;
+                _srItemCategory = (isCard && updated.Any(x => x.Count <= 0)) ? -2 : 0;
+                string lang = Strings.ResolveLanguage(App.Settings.Language);
+                UpdateSrItemPickerChrome(lang);
+                RebuildSrItemCategoryCombo(lang);
+            }
             SrBatchRow.Visibility = readingMod ? Visibility.Collapsed : Visibility.Visible;
 
-            bool changed = updated.Count != _liveSrItems.Count ||
+            bool changed = kindChanged || updated.Count != _liveSrItems.Count ||
                 updated.Where((item, idx) => !_liveSrItems[idx].Equals(item)).Any();
             if (changed || SrItemsCard.Visibility != Visibility.Visible)
             {
@@ -1391,35 +1456,48 @@ public sealed partial class RuntimeControlWindow : Window
     private void RebuildFilteredSrItems(bool preserveFocusedCount)
     {
         string lang = Strings.ResolveLanguage(App.Settings.Language);
+        bool isCard = IsCardPickerMode;
         string q = (SrItemSearchBox.Text ?? string.Empty).Trim().ToLowerInvariant();
         _filteredSrItems.Clear();
         int ownedCount = 0;
         foreach (var item in _liveSrItems)
         {
             if (item.Count > 0) ownedCount++;
-            bool catOk = !string.IsNullOrEmpty(item.ModId)
+            bool catOk = isCard
                 ? _srItemCategory switch
                 {
+                    -2 => item.Count <= 0,
                     0 => true,
+                    1 => item.Category != "card_item",
+                    2 => item.Category == "card_item",
                     -1 => item.Count > 0,
-                    1 => item.Category == "consumable",
-                    2 => item.Category == "equip",
-                    3 => item.Category == "badge" || item.Category == "card",
-                    9 => item.Category == "key" || item.Category == "item",
-                    _ => false,
+                    _ => true,
                 }
-                : _srItemCategory switch
-                {
-                    0 => true,
-                    -1 => item.Count > 0,
-                    _ => item.Type == _srItemCategory,
-                };
+                : !string.IsNullOrEmpty(item.ModId)
+                    ? _srItemCategory switch
+                    {
+                        0 => true,
+                        -1 => item.Count > 0,
+                        1 => item.Category == "consumable",
+                        2 => item.Category == "equip",
+                        3 => item.Category == "badge" || item.Category == "card",
+                        9 => item.Category == "key" || item.Category == "item",
+                        _ => false,
+                    }
+                    : _srItemCategory switch
+                    {
+                        0 => true,
+                        -1 => item.Count > 0,
+                        _ => item.Type == _srItemCategory,
+                    };
             if (!catOk) continue;
             if (!string.IsNullOrEmpty(q))
             {
                 string idStr = item.ItemId.ToString();
+                bool orgHit = isCard && GetR10OrgLabel(item.Type, lang).ToLowerInvariant().Contains(q);
                 bool hit = item.Name.ToLowerInvariant().Contains(q) ||
                     item.Desc.ToLowerInvariant().Contains(q) ||
+                    orgHit ||
                     idStr == q ||
                     ($"#{idStr}") == q;
                 if (!hit) continue;
@@ -1427,11 +1505,17 @@ public sealed partial class RuntimeControlWindow : Window
             _filteredSrItems.Add(item);
         }
 
-        SrItemsSummaryText.Text = Strings.T(
-            lang,
-            $"已持有 {ownedCount}/{_liveSrItems.Count} · 显示 {_filteredSrItems.Count}",
-            $"Owned {ownedCount}/{_liveSrItems.Count} · Showing {_filteredSrItems.Count}",
-            $"所持 {ownedCount}/{_liveSrItems.Count} · 表示 {_filteredSrItems.Count}");
+        SrItemsSummaryText.Text = isCard
+            ? Strings.T(
+                lang,
+                $"已拥有 {ownedCount}/{_liveSrItems.Count} · 未拥有 {_liveSrItems.Count - ownedCount} · 显示 {_filteredSrItems.Count}",
+                $"Owned {ownedCount}/{_liveSrItems.Count} · Unowned {_liveSrItems.Count - ownedCount} · Showing {_filteredSrItems.Count}",
+                $"所持 {ownedCount}/{_liveSrItems.Count} · 未所持 {_liveSrItems.Count - ownedCount} · 表示 {_filteredSrItems.Count}")
+            : Strings.T(
+                lang,
+                $"已持有 {ownedCount}/{_liveSrItems.Count} · 显示 {_filteredSrItems.Count}",
+                $"Owned {ownedCount}/{_liveSrItems.Count} · Showing {_filteredSrItems.Count}",
+                $"所持 {ownedCount}/{_liveSrItems.Count} · 表示 {_filteredSrItems.Count}");
 
         bool prevSuppress = _suppressEvents;
         _suppressEvents = true;
@@ -1443,9 +1527,12 @@ public sealed partial class RuntimeControlWindow : Window
             {
                 var it = _filteredSrItems[i];
                 string status = it.Count <= 0
-                    ? Strings.T(lang, "未持有", "None", "未所持")
-                    : (it.Stackable ? $"×{it.Count}" : Strings.T(lang, "已持有", "Owned", "所持中"));
-                SrItemSelectorCombo.Items.Add($"#{it.ItemId} {it.Name} · {status}");
+                    ? (isCard ? Strings.T(lang, "未拥有", "Unowned", "未所持") : Strings.T(lang, "未持有", "None", "未所持"))
+                    : (it.Stackable ? $"×{it.Count}" : (isCard ? Strings.T(lang, "已拥有", "Owned", "所持中") : Strings.T(lang, "已持有", "Owned", "所持中")));
+                string label = isCard
+                    ? $"{it.Name} · {GetR10OrgLabel(it.Type, lang)} · {status}"
+                    : $"#{it.ItemId} {it.Name} · {status}";
+                SrItemSelectorCombo.Items.Add(label);
                 if (it.ItemId == _selectedSrItemId)
                     selIdx = i;
             }
@@ -1483,15 +1570,31 @@ public sealed partial class RuntimeControlWindow : Window
     {
         string lang = Strings.ResolveLanguage(App.Settings.Language);
         var item = GetSelectedSrItem();
+        bool isCard = IsCardPickerMode;
         if (item is null)
         {
-            SrItemDetailText.Text = Strings.T(lang, "没有匹配的物品", "No matching items", "一致するアイテムがありません");
+            SrItemDetailText.Text = isCard
+                ? Strings.T(lang, "没有匹配的卡牌", "No matching cards", "一致するカードがありません")
+                : Strings.T(lang, "没有匹配的物品", "No matching items", "一致するアイテムがありません");
             SrItemStackablePanel.Visibility = Visibility.Collapsed;
             SrItemUniquePanel.Visibility = Visibility.Collapsed;
             return;
         }
 
-        var parts = new List<string> { GetSrItemTypeLabel(item.Type, lang) };
+        var parts = new List<string>();
+        if (isCard)
+        {
+            parts.Add(GetR10OrgLabel(item.Type, lang));
+            parts.Add(item.Category == "card_item"
+                ? Strings.T(lang, "物品卡", "Item Card", "アイテムカード")
+                : Strings.T(lang, "角色卡", "Char Card", "キャラカード"));
+            if (item.Atk.HasValue && item.Hp.HasValue)
+                parts.Add($"ATK {item.Atk.Value} · HP {item.Hp.Value}");
+        }
+        else
+        {
+            parts.Add(GetSrItemTypeLabel(item.Type, lang));
+        }
         if (item.Count > 0 && !string.IsNullOrEmpty(item.Owner))
             parts.Add(Strings.T(lang, $"装备中：{item.Owner}", $"Equipped: {item.Owner}", $"装備中：{item.Owner}"));
         if (!string.IsNullOrEmpty(item.Desc))
@@ -1553,7 +1656,8 @@ public sealed partial class RuntimeControlWindow : Window
 
         if (ok)
         {
-            int idx = _liveSrItems.FindIndex(x => x.ItemId == item.ItemId);
+            int idx = _liveSrItems.FindIndex(x =>
+                !string.IsNullOrEmpty(item.ModId) ? x.ModId == item.ModId : x.ItemId == item.ItemId);
             if (idx >= 0)
             {
                 _liveSrItems[idx] = item with
@@ -1569,9 +1673,11 @@ public sealed partial class RuntimeControlWindow : Window
         ShowFeedback(
             ok ? (clamped == 0
                     ? Strings.T(lang, $"已移除：{item.Name}", $"Removed: {item.Name}", $"削除しました：{item.Name}")
-                    : (item.Stackable
-                        ? $"{item.Name} → ×{clamped}"
-                        : Strings.T(lang, $"已获得：{item.Name}", $"Obtained: {item.Name}", $"入手しました：{item.Name}")))
+                    : (IsCardPickerMode
+                        ? Strings.T(lang, $"已解锁：{item.Name}", $"Unlocked: {item.Name}", $"解放しました：{item.Name}")
+                        : (item.Stackable
+                            ? $"{item.Name} → ×{clamped}"
+                            : Strings.T(lang, $"已获得：{item.Name}", $"Obtained: {item.Name}", $"入手しました：{item.Name}"))))
                : Strings.T(lang, "指令发送失败，请确认游戏正在运行", "Failed to apply action", "コマンドの送信に失敗しました"),
             ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
@@ -1643,9 +1749,10 @@ public sealed partial class RuntimeControlWindow : Window
     {
         if (_suppressEvents) return;
         int idx = SrItemCategoryCombo.SelectedIndex;
-        if (idx >= 0 && idx < SrItemCategoryValues.Length)
+        int[] values = IsCardPickerMode ? R10CardCategoryValues : SrItemCategoryValues;
+        if (idx >= 0 && idx < values.Length)
         {
-            _srItemCategory = SrItemCategoryValues[idx];
+            _srItemCategory = values[idx];
             RebuildFilteredSrItems(preserveFocusedCount: false);
         }
     }

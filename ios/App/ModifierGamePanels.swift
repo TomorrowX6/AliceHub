@@ -42,8 +42,26 @@ struct UnifiedModItem: Identifiable, Equatable {
         case "equip": return "可装备"
         case "badge": return "徽章"
         case "card": return "卡牌"
+        case "card_char": return "角色卡"
+        case "card_item": return "物品卡"
         case "key": return "事件物品"
         default: return "道具"
+        }
+    }
+
+    var r10OrgLabelKey: String {
+        switch type {
+        case 1: return "主人公"
+        case 2: return "利萨斯"
+        case 3: return "赫尔曼"
+        case 4: return "赛斯"
+        case 5: return "自由都市"
+        case 6: return "JAPAN"
+        case 7: return "其他"
+        case 8: return "亚人"
+        case 9: return "怪物"
+        case 10: return "神魔"
+        default: return "其他"
         }
     }
 }

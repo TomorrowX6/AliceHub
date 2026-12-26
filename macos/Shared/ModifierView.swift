@@ -954,7 +954,7 @@ struct ModifierView: View {
             }
             if ModifierGamePanel.unifiedItemPickerGames.contains(panel.game.id) {
                 let isCard = panel.game.id == "rance10" || (live["modItemKind"] as? String) == "card"
-                NavigationLink(localized(isCard ? "自选卡牌（已拥有）" : "自选物品")) {
+                NavigationLink(localized(isCard ? "自选卡牌" : "自选物品")) {
                     UnifiedModItemPickerView(live: $live, isCardMode: isCard) { refreshID += 1 }
                 }.disabled(live["inGame"] as? Bool != true)
             }
@@ -1232,6 +1232,8 @@ private struct UnifiedModItemPickerView: View {
     @HubLocalizedText private var localized
     @State private var searchText = ""
     @State private var categoryFilter = "all"
+    @State private var didInitFilter = false
+    @State private var displayLimit = 200
     @State private var optimisticCounts: [String: Int] = [:]
     @State private var syncTasks: [String: Task<Void, Never>] = [:]
 
@@ -1266,31 +1268,42 @@ private struct UnifiedModItemPickerView: View {
         let ownedTotal = allItems.reduce(0) { $0 + (effectiveCount(for: $1) > 0 ? 1 : 0) }
         let shown = allItems.filter { item in
             let cnt = effectiveCount(for: item)
-            let catOk = categoryFilter == "all" || (categoryFilter == "owned" ? cnt > 0 : item.category == categoryFilter)
+            let catOk: Bool
+            if categoryFilter == "all" {
+                catOk = true
+            } else if categoryFilter == "unowned" {
+                catOk = cnt <= 0
+            } else if categoryFilter == "owned" {
+                catOk = cnt > 0
+            } else {
+                catOk = item.category == categoryFilter
+            }
             guard catOk else { return false }
             if q.isEmpty { return true }
             return item.name.lowercased().contains(q)
                 || item.desc.lowercased().contains(q)
                 || item.id.lowercased().contains(q)
+                || (isCardMode && localized(item.r10OrgLabelKey).lowercased().contains(q))
         }
         List {
             Section {
-                TextField(localized(isCardMode ? "搜索卡牌名称或编号" : "搜索名称、说明或编号"), text: $searchText)
+                TextField(localized(isCardMode ? "搜索卡牌、角色或势力" : "搜索名称、说明或编号"), text: $searchText)
 
                     .disableAutocorrection(true)
-                if categories.count > 1 || !isCardMode {
-                    Picker(localized("分类"), selection: $categoryFilter) {
-                        Text("全部").tag("all")
-                        ForEach(categories, id: \.self) { cat in
-                            Text(localized(UnifiedModItem(id: "", itemId: 0, name: "", desc: "", category: cat,
-                                                          type: 0, count: 0, maxCount: 1, stackable: false,
-                                                          owner: "", atk: nil, hp: nil).categoryLabelKey))
-                                .tag(cat)
-                        }
-                        Text("已持有").tag("owned")
+                Picker(localized("分类"), selection: $categoryFilter) {
+                    if isCardMode {
+                        Text(localized("未拥有")).tag("unowned")
                     }
-                    .pickerStyle(.menu)
+                    Text("全部").tag("all")
+                    ForEach(categories, id: \.self) { cat in
+                        Text(localized(UnifiedModItem(id: "", itemId: 0, name: "", desc: "", category: cat,
+                                                      type: 0, count: 0, maxCount: 1, stackable: false,
+                                                      owner: "", atk: nil, hp: nil).categoryLabelKey))
+                            .tag(cat)
+                    }
+                    Text(localized(isCardMode ? "已拥有" : "已持有")).tag("owned")
                 }
+                .pickerStyle(.menu)
             }
             Section {
                 if allItems.isEmpty {
@@ -1298,19 +1311,22 @@ private struct UnifiedModItemPickerView: View {
                 } else if shown.isEmpty {
                     Text(localized(isCardMode ? "没有匹配的卡牌" : "没有匹配的物品")).foregroundColor(.secondary)
                 } else {
-                    ForEach(shown.prefix(200)) { item in
+                    ForEach(shown.prefix(displayLimit)) { item in
                         let cnt = effectiveCount(for: item)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
                                 Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 Spacer()
-                                Text(cnt <= 0 ? localized("未持有") : (item.stackable ? "×\(cnt)" : localized("已持有")))
+                                Text(cnt <= 0
+                                     ? localized(isCardMode ? "未拥有" : "未持有")
+                                     : (item.stackable ? "×\(cnt)" : localized(isCardMode ? "已拥有" : "已持有")))
                                     .font(.caption.weight(.bold))
                                     .foregroundColor(cnt > 0 ? .accentColor : .secondary)
                                     .monospacedDigit()
                             }
+                            let orgLabel = isCardMode ? localized(item.r10OrgLabelKey) : ""
                             let stats = (item.atk != nil && item.hp != nil) ? "ATK \(item.atk!) · HP \(item.hp!)" : ""
-                            let subtitle = [localized(item.categoryLabelKey), stats, item.desc]
+                            let subtitle = [orgLabel, localized(item.categoryLabelKey), stats, item.desc]
                                 .filter { !$0.isEmpty }.joined(separator: " · ")
                             if !subtitle.isEmpty {
                                 Text(subtitle).font(.caption).foregroundColor(.secondary).lineLimit(2)
@@ -1331,12 +1347,18 @@ private struct UnifiedModItemPickerView: View {
                                     Button("移除", role: .destructive) { applyCount(0, to: item) }
                                         .buttonStyle(.bordered).controlSize(.small)
                                 } else {
-                                    Button("获得") { applyCount(1, to: item) }
+                                    Button(localized(isCardMode ? "解锁" : "获得")) { applyCount(1, to: item) }
                                         .buttonStyle(.borderedProminent).controlSize(.small)
                                 }
                             }
                         }
                         .padding(.vertical, 2)
+                    }
+                    if shown.count > displayLimit {
+                        Button(localized("显示更多")) {
+                            displayLimit += 200
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                 }
             } header: {
@@ -1344,8 +1366,18 @@ private struct UnifiedModItemPickerView: View {
             }
         }
         .modifier(HubListStyle())
-        .navigationTitle(localized(isCardMode ? "自选卡牌（已拥有）" : "自选物品"))
+        .navigationTitle(localized(isCardMode ? "自选卡牌" : "自选物品"))
 
+        .onAppear {
+            if !didInitFilter {
+                didInitFilter = true
+                if isCardMode && allItems.contains(where: { effectiveCount(for: $0) <= 0 }) {
+                    categoryFilter = "unowned"
+                }
+            }
+        }
+        .onChange(of: searchText) { _ in displayLimit = 200 }
+        .onChange(of: categoryFilter) { _ in displayLimit = 200 }
         .onDisappear {
             syncTasks.values.forEach { $0.cancel() }
             syncTasks.removeAll()

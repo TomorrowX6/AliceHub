@@ -885,7 +885,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             menuEntries.addAll(
                 listOf(
                     OverlayMenuItem("mod_locks", tr("实时锁定 · $lockCount 项…", "リアルタイムロック · $lockCount 項目…", "Live Locks · $lockCount…")) { showLocksDialog() },
-                    OverlayMenuItem("mod_items", tr("自选卡牌（已拥有）…", "カード選択（所持済）…", "Card Picker (Owned)…")) { showSrItemsDialog() }
+                    OverlayMenuItem("mod_items", tr("自选卡牌…", "カード選択…", "Card Picker…")) { showSrItemsDialog() }
                 )
             )
         } else if (isDohnaDohna) {
@@ -2631,6 +2631,20 @@ class FloatingModifierOverlay(private val activity: Activity) {
         else -> tr("其他", "その他", "Other")
     }
 
+    private fun r10OrgLabel(orgId: Int): String = when (orgId) {
+        1 -> tr("主人公", "主人公", "Protagonist")
+        2 -> tr("利萨斯", "リーザス", "Leazas")
+        3 -> tr("赫尔曼", "ヘルマン", "Helman")
+        4 -> tr("赛斯", "ゼス", "Zeth")
+        5 -> tr("自由都市", "自由都市", "Free Cities")
+        6 -> "JAPAN"
+        7 -> tr("其他", "その他", "Other")
+        8 -> tr("亚人", "亜人", "Subhuman")
+        9 -> tr("怪物", "モンスター", "Monster")
+        10 -> tr("神魔", "神魔", "God/Demon")
+        else -> tr("其他", "その他", "Other")
+    }
+
     private fun showSrItemsDialog(initial: JSONObject = readLiveJson()) {
         if (!initial.optBoolean("inGame", false)) {
             Toast.makeText(activity, tr("请先进入游戏", "先にゲームを開始してください", "Start game first"), Toast.LENGTH_SHORT).show()
@@ -2651,7 +2665,9 @@ class FloatingModifierOverlay(private val activity: Activity) {
             val maxCount: Int,
             var found: Boolean,
             val stackable: Boolean,
-            var owner: String
+            var owner: String,
+            val atk: Int? = null,
+            val hp: Int? = null
         )
 
         fun parseItems(src: JSONObject): MutableList<SrItemRow> {
@@ -2666,8 +2682,10 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 val id = o.optInt("itemId", if (readingMod) i + 1 else -1)
                 val name = o.optString("name", "").trim()
                 if (name.isEmpty() || (readingMod && modId.isEmpty()) || (!readingMod && id < 1)) continue
-                val stackable = o.optBoolean("stackable", readingMod)
+                val stackable = o.optBoolean("stackable", readingMod && !isCardMode)
                 val maxCnt = o.optInt("maxCount", if (stackable) 99 else 1).coerceAtLeast(1)
+                val atkVal = if (o.has("atk") && !o.isNull("atk")) o.optInt("atk") else null
+                val hpVal = if (o.has("hp") && !o.isNull("hp")) o.optInt("hp") else null
                 out.add(
                     SrItemRow(
                         id = id,
@@ -2680,7 +2698,9 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         maxCount = maxCnt,
                         found = o.optBoolean("found", o.optInt("count", 0) > 0),
                         stackable = stackable,
-                        owner = o.optString("owner", "").trim()
+                        owner = o.optString("owner", "").trim(),
+                        atk = atkVal,
+                        hp = hpVal
                     )
                 )
             }
@@ -2689,7 +2709,12 @@ class FloatingModifierOverlay(private val activity: Activity) {
 
         var items = parseItems(initial)
         if (items.isEmpty()) {
-            Toast.makeText(activity, tr("暂无物品数据", "アイテムデータなし", "No items available"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                activity,
+                if (isCardMode) tr("暂无卡牌数据", "カードデータなし", "No cards available")
+                else tr("暂无物品数据", "アイテムデータなし", "No items available"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
 
@@ -2698,7 +2723,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val onAccent = UiKit.contrastOn(accent)
         val textPrimary = UiKit.themeColor(uiCtx, android.R.attr.textColorPrimary, android.R.color.primary_text_dark)
         var query = ""
-        var selectedCat = 0 // 0=all, 1=consumable, 2=equip, 3=fixed, 9=event, -1=owned
+        var selectedCat = if (isCardMode && items.any { it.count <= 0 }) -2 else 0
+        var displayLimit = 200
 
         val maxListH = (activity.resources.displayMetrics.heightPixels * 0.65f).toInt().coerceAtLeast(dp(120))
         var boundedListH = maxListH
@@ -2760,7 +2786,11 @@ class FloatingModifierOverlay(private val activity: Activity) {
         }
 
         val searchBox = EditText(uiCtx).apply {
-            hint = tr("搜索物品名称 / 说明 / 编号…", "アイテム名・説明・IDで検索…", "Search name, description, or ID…")
+            hint = if (isCardMode) {
+                tr("搜索卡牌 / 角色 / 势力…", "カード名・キャラ名・所属で検索…", "Search card, character, or faction…")
+            } else {
+                tr("搜索物品名称 / 说明 / 编号…", "アイテム名・説明・IDで検索…", "Search name, description, or ID…")
+            }
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -2769,14 +2799,24 @@ class FloatingModifierOverlay(private val activity: Activity) {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) })
 
-        val categories = listOf(
-            0 to tr("全部", "すべて", "All"),
-            1 to tr("消耗品", "消費", "Consumable"),
-            2 to tr("可装备", "装備", "Equip"),
-            3 to tr("固定装备", "固定装備", "Fixed"),
-            9 to tr("事件物品", "イベント", "Event"),
-            -1 to tr("已持有", "所持中", "Owned")
-        )
+        val categories = if (isCardMode) {
+            listOf(
+                -2 to tr("未拥有", "未所持", "Unowned"),
+                0 to tr("全部", "すべて", "All"),
+                1 to tr("角色卡", "キャラ", "Character"),
+                2 to tr("物品卡", "アイテム", "Item"),
+                -1 to tr("已拥有", "所持中", "Owned")
+            )
+        } else {
+            listOf(
+                0 to tr("全部", "すべて", "All"),
+                1 to tr("消耗品", "消費", "Consumable"),
+                2 to tr("可装备", "装備", "Equip"),
+                3 to tr("固定装备", "固定装備", "Fixed"),
+                9 to tr("事件物品", "イベント", "Event"),
+                -1 to tr("已持有", "所持中", "Owned")
+            )
+        }
         val catRow = LinearLayout(uiCtx).apply { orientation = LinearLayout.HORIZONTAL }
         val catButtons = mutableMapOf<Int, TextView>()
 
@@ -2830,6 +2870,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
             }
             val toastText = if (clamped == 0) {
                 tr("已移除：${item.name}", "削除しました：${item.name}", "Removed: ${item.name}")
+            } else if (isCardMode) {
+                tr("已解锁：${item.name}", "解放しました：${item.name}", "Unlocked: ${item.name}")
             } else if (item.stackable) {
                 tr("${item.name} → ×$clamped", "${item.name} → ×$clamped", "${item.name} → ×$clamped")
             } else {
@@ -2905,6 +2947,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 setPadding(dp(11), dp(5), dp(11), dp(5))
                 setOnClickListener {
                     selectedCat = catId
+                    displayLimit = 200
                     updateCatChipStyles()
                     rebuildRows(false)
                 }
@@ -2970,7 +3013,16 @@ class FloatingModifierOverlay(private val activity: Activity) {
             val q = query.trim().lowercase()
             val ownedCount = items.count { it.count > 0 }
             val filtered = items.filter { it ->
-                val catOk = if (it.modId.isNotEmpty()) {
+                val catOk = if (isCardMode) {
+                    when (selectedCat) {
+                        -2 -> it.count <= 0
+                        0 -> true
+                        1 -> it.category != "card_item"
+                        2 -> it.category == "card_item"
+                        -1 -> it.count > 0
+                        else -> true
+                    }
+                } else if (it.modId.isNotEmpty()) {
                     when (selectedCat) {
                         0 -> true
                         -1 -> it.count > 0
@@ -2990,26 +3042,40 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 val qOk = q.isEmpty() ||
                     it.name.lowercase().contains(q) ||
                     it.desc.lowercase().contains(q) ||
+                    (isCardMode && r10OrgLabel(it.type).lowercase().contains(q)) ||
                     it.id.toString() == q ||
                     "#${it.id}" == q
                 catOk && qOk
             }
-            summaryTv.text = tr(
-                "已持有 $ownedCount / ${items.size} · 当前显示 ${filtered.size} 项",
-                "所持 $ownedCount / ${items.size} · 表示 ${filtered.size} 件",
-                "Owned $ownedCount / ${items.size} · Showing ${filtered.size}"
-            )
+            summaryTv.text = if (isCardMode) {
+                tr(
+                    "已拥有 $ownedCount / ${items.size} · 未拥有 ${items.size - ownedCount} · 显示 ${filtered.size}",
+                    "所持 $ownedCount / ${items.size} · 未所持 ${items.size - ownedCount} · 表示 ${filtered.size}",
+                    "Owned $ownedCount / ${items.size} · Unowned ${items.size - ownedCount} · Showing ${filtered.size}"
+                )
+            } else {
+                tr(
+                    "已持有 $ownedCount / ${items.size} · 当前显示 ${filtered.size} 项",
+                    "所持 $ownedCount / ${items.size} · 表示 ${filtered.size} 件",
+                    "Owned $ownedCount / ${items.size} · Showing ${filtered.size}"
+                )
+            }
 
             if (filtered.isEmpty()) {
                 listContainer.addView(TextView(uiCtx).apply {
-                    text = tr("没有匹配的物品", "一致するアイテムがありません", "No matching items")
+                    text = if (isCardMode) {
+                        tr("没有匹配的卡牌", "一致するカードがありません", "No matching cards")
+                    } else {
+                        tr("没有匹配的物品", "一致するアイテムがありません", "No matching items")
+                    }
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     alpha = 0.65f
                     gravity = Gravity.CENTER
                     setPadding(dp(8), dp(24), dp(8), dp(24))
                 })
             } else {
-                for (item in filtered) {
+                val visibleItems = if (filtered.size > displayLimit) filtered.subList(0, displayLimit) else filtered
+                for (item in visibleItems) {
                     val card = LinearLayout(uiCtx).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -3024,14 +3090,14 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         gravity = Gravity.CENTER_VERTICAL
                     }
                     val titleTv = TextView(uiCtx).apply {
-                        text = "#${item.id}  ${item.name}"
+                        text = if (isCardMode) item.name else "#${item.id}  ${item.name}"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(typeface, Typeface.BOLD)
                     }
                     val statusText = when {
-                        item.count <= 0 -> tr("未持有", "未所持", "None")
+                        item.count <= 0 -> if (isCardMode) tr("未拥有", "未所持", "Unowned") else tr("未持有", "未所持", "None")
                         item.stackable -> "×${item.count}"
-                        else -> tr("已持有", "所持中", "Owned")
+                        else -> if (isCardMode) tr("已拥有", "所持中", "Owned") else tr("已持有", "所持中", "Owned")
                     }
                     val statusTv = TextView(uiCtx).apply {
                         text = statusText
@@ -3043,7 +3109,19 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     topRow.addView(statusTv)
                     card.addView(topRow)
 
-                    val metaParts = mutableListOf(srItemTypeLabel(item.type))
+                    val metaParts = mutableListOf<String>()
+                    if (isCardMode) {
+                        metaParts.add(r10OrgLabel(item.type))
+                        metaParts.add(
+                            if (item.category == "card_item") tr("物品卡", "アイテム", "Item Card")
+                            else tr("角色卡", "キャラ", "Char Card")
+                        )
+                        if (item.atk != null && item.hp != null) {
+                            metaParts.add("ATK ${item.atk} · HP ${item.hp}")
+                        }
+                    } else {
+                        metaParts.add(srItemTypeLabel(item.type))
+                    }
                     if (item.owner.isNotEmpty()) {
                         metaParts.add(tr("装备中：${item.owner}", "装備中：${item.owner}", "Equipped: ${item.owner}"))
                     }
@@ -3090,7 +3168,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
                             applyItemCount(item, 0)
                         }, btnLp())
                     } else {
-                        btnRow.addView(makeActionChip(tr("获得", "入手", "Give"), highlighted = true) {
+                        val unlockLabel = if (isCardMode) tr("解锁", "解放", "Unlock") else tr("获得", "入手", "Give")
+                        btnRow.addView(makeActionChip(unlockLabel, highlighted = true) {
                             applyItemCount(item, 1)
                         }, btnLp())
                     }
@@ -3102,6 +3181,20 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(6) })
                 }
+                if (filtered.size > displayLimit) {
+                    val remaining = filtered.size - displayLimit
+                    listContainer.addView(
+                        makeActionChip(
+                            tr("显示更多（还有 $remaining 项）", "さらに表示（残り $remaining 件）", "Show more ($remaining left)")
+                        ) {
+                            displayLimit += 200
+                            rebuildRows(true)
+                        },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(4); bottomMargin = dp(6) }
+                    )
+                }
             }
             listScroll.post { listScroll.scrollTo(0, savedScrollY) }
         }
@@ -3110,6 +3203,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 query = s?.toString() ?: ""
+                displayLimit = 200
                 rebuildRows(false)
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -3118,7 +3212,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         rebuildRows(false)
         val dlg = dialogBuilder()
             .setTitle(
-                if (isCardMode) tr("自选卡牌（已拥有）", "カード選択（所持済）", "Card Picker (Owned)")
+                if (isCardMode) tr("自选卡牌", "カード選択", "Card Picker")
                 else if (useModItems) tr("自选物品", "アイテム選択", "Item Picker")
                 else tr("战国兰斯 · 自选物品", "戦国ランス · アイテム選択", "Sengoku Rance · Item Picker")
             )
@@ -3135,7 +3229,12 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 if (parsed.isNotEmpty()) {
                     items = parsed
                     rebuildRows(true)
-                    Toast.makeText(activity, tr("已刷新物品列表", "アイテム一覧を更新しました", "Item list refreshed"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        activity,
+                        if (isCardMode) tr("已刷新卡牌列表", "カード一覧を更新しました", "Card list refreshed")
+                        else tr("已刷新物品列表", "アイテム一覧を更新しました", "Item list refreshed"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }

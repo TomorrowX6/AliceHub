@@ -79,10 +79,23 @@ Kirigami.ScrollablePage {
     property int selectedCharId: -1
     property int selectedCharScope: -1
     property int srItemCategory: 0
+    property bool cardCatInitialized: false
     property int selectedSrItemId: -1
     property string pendingSrBatchKind: ""
     readonly property var srItemCategoryValues: [0, 1, 2, 3, 9, -1]
+    readonly property var r10CardCategoryValues: [-2, 0, 1, 2, -1]
     readonly property bool usingModItems: !!(page.session && page.session.liveState && !Array.isArray(page.session.liveState.srItems) && Array.isArray(page.session.liveState.modItems))
+    readonly property bool isCardMode: !!(page.usingModItems && page.session && page.session.liveState && page.session.liveState.modItemKind === "card")
+    onIsCardModeChanged: {
+        if (isCardMode) {
+            page.srItemCategory = -2
+            page.cardCatInitialized = true
+        } else {
+            page.srItemCategory = 0
+            page.cardCatInitialized = false
+        }
+        page.syncSelectedSrItem()
+    }
     readonly property var srItems: {
         if (!page.session || !page.session.liveState) return []
         if (Array.isArray(page.session.liveState.srItems)) return page.session.liveState.srItems
@@ -101,6 +114,19 @@ Kirigami.ScrollablePage {
         if (t === 9) return I18n.tr("事件物品", "Event Item", "イベント")
         return I18n.tr("其他", "Other", "その他")
     }
+    function r10OrgLabel(orgId) {
+        if (orgId === 1) return I18n.tr("主人公", "Protagonist", "主人公")
+        if (orgId === 2) return I18n.tr("利萨斯", "Leazas", "リーザス")
+        if (orgId === 3) return I18n.tr("赫尔曼", "Helman", "ヘルマン")
+        if (orgId === 4) return I18n.tr("赛斯", "Zeth", "ゼス")
+        if (orgId === 5) return I18n.tr("自由都市", "Free Cities", "自由都市")
+        if (orgId === 6) return "JAPAN"
+        if (orgId === 7) return I18n.tr("其他", "Other", "その他")
+        if (orgId === 8) return I18n.tr("亚人", "Subhuman", "亜人")
+        if (orgId === 9) return I18n.tr("怪物", "Monster", "モンスター")
+        if (orgId === 10) return I18n.tr("神魔", "God/Demon", "神魔")
+        return I18n.tr("其他", "Other", "その他")
+    }
     function srItemOwnedCount() {
         let n = 0
         for (let i = 0; i < page.srItems.length; ++i) {
@@ -112,6 +138,7 @@ Kirigami.ScrollablePage {
         const q = (typeof srItemSearch !== "undefined" && srItemSearch.text)
             ? srItemSearch.text.trim().toLowerCase() : ""
         const out = []
+        const isCard = page.isCardMode
         for (let i = 0; i < page.srItems.length; ++i) {
             const it = page.srItems[i]
             if (!it) continue
@@ -120,31 +147,47 @@ Kirigami.ScrollablePage {
             if (page.usingModItems ? !modId.length : numId < 1) continue
             const cnt = Number(it.count || 0)
             const cat = page.srItemCategory
-            const catOk = page.usingModItems
-                ? (cat === -1 ? cnt > 0 : true)
-                : ((cat === 0) ? true : (cat === -1 ? cnt > 0 : Number(it.type || 0) === cat))
+            const category = String(it.category || "")
+            let catOk = true
+            if (isCard) {
+                if (cat === -2) catOk = cnt <= 0
+                else if (cat === 0) catOk = true
+                else if (cat === 1) catOk = category !== "card_item"
+                else if (cat === 2) catOk = category === "card_item"
+                else if (cat === -1) catOk = cnt > 0
+            } else if (page.usingModItems) {
+                catOk = (cat === -1 ? cnt > 0 : true)
+            } else {
+                catOk = (cat === 0) ? true : (cat === -1 ? cnt > 0 : Number(it.type || 0) === cat)
+            }
             if (!catOk) continue
             const name = String(it.name || "")
             const desc = String(it.desc || "")
+            const orgName = isCard ? page.r10OrgLabel(Number(it.type || 0)) : ""
             const idStr = page.usingModItems ? modId : String(numId)
-            if (q.length > 0 && name.toLowerCase().indexOf(q) < 0 && desc.toLowerCase().indexOf(q) < 0 && idStr.toLowerCase().indexOf(q) < 0 && ("#" + idStr) !== q)
+            if (q.length > 0 && name.toLowerCase().indexOf(q) < 0 && desc.toLowerCase().indexOf(q) < 0 && orgName.toLowerCase().indexOf(q) < 0 && idStr.toLowerCase().indexOf(q) < 0 && ("#" + idStr) !== q)
                 continue
-            const stackable = page.usingModItems ? (it.stackable !== false) : !!it.stackable
+            const stackable = page.usingModItems ? (isCard ? (it.stackable === true) : (it.stackable !== false)) : !!it.stackable
             const maxCount = Math.max(1, Number(it.maxCount || (stackable ? 99 : 1)))
             const status = cnt <= 0
-                ? I18n.tr("未持有", "None", "未所持")
-                : (stackable ? ("×" + cnt) : I18n.tr("已持有", "Owned", "所持中"))
+                ? (isCard ? I18n.tr("未拥有", "Unowned", "未所持") : I18n.tr("未持有", "None", "未所持"))
+                : (stackable ? ("×" + cnt) : (isCard ? I18n.tr("已拥有", "Owned", "所持中") : I18n.tr("已持有", "Owned", "所持中")))
             out.push({
                 itemId: page.usingModItems ? (i + 1) : numId,
                 modId: modId,
+                category: category,
                 name: name,
                 desc: desc,
                 type: Number(it.type || 0),
                 count: cnt,
                 maxCount: maxCount,
                 stackable: stackable,
+                atk: it.atk !== undefined ? Number(it.atk) : -1,
+                hp: it.hp !== undefined ? Number(it.hp) : -1,
                 owner: String(it.owner || ""),
-                label: (page.usingModItems ? name : ("#" + idStr + " " + name)) + " · " + status
+                label: isCard
+                    ? (name + " · " + orgName + " · " + status)
+                    : ((page.usingModItems ? name : ("#" + idStr + " " + name)) + " · " + status)
             })
         }
         return out
@@ -823,23 +866,36 @@ Kirigami.ScrollablePage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: I18n.tr("自选物品", "Item Picker", "アイテム選択")
+                Kirigami.FormData.label: page.isCardMode
+                    ? I18n.tr("自选卡牌", "Card Picker", "カード選択")
+                    : I18n.tr("自选物品", "Item Picker", "アイテム選択")
                 visible: page.srItems.length > 0
             }
             QQC2.Label {
-                Kirigami.FormData.label: I18n.tr("持有进度", "Inventory", "所持状況")
+                Kirigami.FormData.label: page.isCardMode
+                    ? I18n.tr("收集进度", "Collection", "所持状況")
+                    : I18n.tr("持有进度", "Inventory", "所持状況")
                 visible: page.srItems.length > 0
                 opacity: 0.78
-                text: I18n.tr(
-                    "已持有 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 显示 " + page.filteredSrItems().length + " 项",
-                    "Owned " + page.srItemOwnedCount() + " / " + page.srItems.length + " · Showing " + page.filteredSrItems().length,
-                    "所持 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 表示 " + page.filteredSrItems().length + " 件")
+                text: page.isCardMode
+                    ? I18n.tr(
+                        "已拥有 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 未拥有 " + (page.srItems.length - page.srItemOwnedCount()) + " · 显示 " + page.filteredSrItems().length,
+                        "Owned " + page.srItemOwnedCount() + " / " + page.srItems.length + " · Unowned " + (page.srItems.length - page.srItemOwnedCount()) + " · Showing " + page.filteredSrItems().length,
+                        "所持 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 未所持 " + (page.srItems.length - page.srItemOwnedCount()) + " · 表示 " + page.filteredSrItems().length)
+                    : I18n.tr(
+                        "已持有 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 显示 " + page.filteredSrItems().length + " 项",
+                        "Owned " + page.srItemOwnedCount() + " / " + page.srItems.length + " · Showing " + page.filteredSrItems().length,
+                        "所持 " + page.srItemOwnedCount() + " / " + page.srItems.length + " · 表示 " + page.filteredSrItems().length + " 件")
             }
             QQC2.TextField {
                 id: srItemSearch
-                Kirigami.FormData.label: I18n.tr("搜索物品", "Search item", "アイテム検索")
+                Kirigami.FormData.label: page.isCardMode
+                    ? I18n.tr("搜索卡牌", "Search card", "カード検索")
+                    : I18n.tr("搜索物品", "Search item", "アイテム検索")
                 visible: page.srItems.length > 0
-                placeholderText: I18n.tr("名称 / 说明 / 编号…", "Name, description, or ID…", "名前・説明・ID…")
+                placeholderText: page.isCardMode
+                    ? I18n.tr("卡牌 / 角色 / 势力…", "Card, character, or faction…", "カード・キャラ・所属…")
+                    : I18n.tr("名称 / 说明 / 编号…", "Name, description, or ID…", "名前・説明・ID…")
                 implicitWidth: Kirigami.Units.gridUnit * 18
                 onTextChanged: page.syncSelectedSrItem()
             }
@@ -849,26 +905,37 @@ Kirigami.ScrollablePage {
                 visible: page.srItems.length > 0
                 implicitWidth: Kirigami.Units.gridUnit * 14
                 currentIndex: {
-                    const idx = page.srItemCategoryValues.indexOf(page.srItemCategory)
+                    const vals = page.isCardMode ? page.r10CardCategoryValues : page.srItemCategoryValues
+                    const idx = vals.indexOf(page.srItemCategory)
                     return idx >= 0 ? idx : 0
                 }
-                model: [
-                    I18n.tr("全部", "All", "すべて"),
-                    I18n.tr("消耗品", "Consumables", "消費アイテム"),
-                    I18n.tr("可装备", "Equippable", "装備可能"),
-                    I18n.tr("固定装备", "Fixed Equip", "固定装備"),
-                    I18n.tr("事件物品", "Event Items", "イベント"),
-                    I18n.tr("已持有", "Owned", "所持中")
-                ]
+                model: page.isCardMode
+                    ? [
+                        I18n.tr("未拥有", "Unowned", "未所持"),
+                        I18n.tr("全部", "All", "すべて"),
+                        I18n.tr("角色卡", "Character Cards", "キャラカード"),
+                        I18n.tr("物品卡", "Item Cards", "アイテムカード"),
+                        I18n.tr("已拥有", "Owned", "所持中")
+                    ]
+                    : [
+                        I18n.tr("全部", "All", "すべて"),
+                        I18n.tr("消耗品", "Consumables", "消費アイテム"),
+                        I18n.tr("可装备", "Equippable", "装備可能"),
+                        I18n.tr("固定装备", "Fixed Equip", "固定装備"),
+                        I18n.tr("事件物品", "Event Items", "イベント"),
+                        I18n.tr("已持有", "Owned", "所持中")
+                    ]
                 onActivated: {
-                    page.srItemCategory = page.srItemCategoryValues[currentIndex] !== undefined
-                        ? page.srItemCategoryValues[currentIndex] : 0
+                    const vals = page.isCardMode ? page.r10CardCategoryValues : page.srItemCategoryValues
+                    page.srItemCategory = vals[currentIndex] !== undefined ? vals[currentIndex] : vals[0]
                     page.syncSelectedSrItem()
                 }
             }
             QQC2.ComboBox {
                 id: srItemBox
-                Kirigami.FormData.label: I18n.tr("选择物品", "Select item", "アイテム")
+                Kirigami.FormData.label: page.isCardMode
+                    ? I18n.tr("选择卡牌", "Select card", "カード")
+                    : I18n.tr("选择物品", "Select item", "アイテム")
                 visible: page.srItems.length > 0
                 implicitWidth: Kirigami.Units.gridUnit * 20
                 model: page.filteredSrItems()
@@ -889,8 +956,22 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 text: {
                     const it = page.selectedSrItem()
-                    if (!it) return I18n.tr("没有匹配的物品", "No matching items", "一致するアイテムがありません")
-                    const parts = [page.srItemTypeLabel(it.type)]
+                    if (!it) {
+                        return page.isCardMode
+                            ? I18n.tr("没有匹配的卡牌", "No matching cards", "一致するカードがありません")
+                            : I18n.tr("没有匹配的物品", "No matching items", "一致するアイテムがありません")
+                    }
+                    const parts = []
+                    if (page.isCardMode) {
+                        parts.push(page.r10OrgLabel(it.type))
+                        parts.push(it.category === "card_item"
+                            ? I18n.tr("物品卡", "Item Card", "アイテムカード")
+                            : I18n.tr("角色卡", "Char Card", "キャラカード"))
+                        if (it.atk >= 0 && it.hp >= 0)
+                            parts.push("ATK " + it.atk + " · HP " + it.hp)
+                    } else {
+                        parts.push(page.srItemTypeLabel(it.type))
+                    }
                     if (it.count > 0 && it.owner.length > 0)
                         parts.push(I18n.tr("装备中：" + it.owner, "Equipped: " + it.owner, "装備中：" + it.owner))
                     if (it.desc.length > 0)
@@ -958,7 +1039,9 @@ Kirigami.ScrollablePage {
             RowLayout {
                 visible: page.srItems.length > 0 && !!page.selectedSrItem() && !page.selectedSrItem().stackable
                 QQC2.Button {
-                    text: I18n.tr("获得", "Give", "入手")
+                    text: page.isCardMode
+                        ? I18n.tr("解锁", "Unlock", "解放")
+                        : I18n.tr("获得", "Give", "入手")
                     icon.name: "list-add"
                     enabled: {
                         const it = page.selectedSrItem()
