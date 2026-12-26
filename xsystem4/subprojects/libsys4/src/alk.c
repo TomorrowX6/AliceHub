@@ -237,6 +237,7 @@ struct alk_archive *alk_open(const char *file, int flags, int *error)
 #endif
 	FILE *fp;
 	struct alk_archive *ar = xcalloc(1, sizeof(struct alk_archive));
+	ar->ar.type = ARCHIVE_ALK;
 
 	if (!(fp = file_open_utf8(file, "rb"))) {
 		WARNING("fopen failed: %s", strerror(errno));

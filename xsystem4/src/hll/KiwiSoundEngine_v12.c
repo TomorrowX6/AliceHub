@@ -669,10 +669,12 @@ static struct channel *open_sound(struct string *name)
 {
 	if (!name) return NULL;
 	struct channel *channel = NULL;
+	enum asset_type found_type = ASSET_SOUND;
 	const enum asset_type types[] = { ASSET_SOUND, ASSET_BGM, ASSET_VOICE };
 	for (unsigned i = 0; i < sizeof(types) / sizeof(*types); i++) {
 		struct archive_data *data = asset_get_by_name(types[i], name->text, NULL);
 		if (!data) continue;
+		found_type = types[i];
 		channel = channel_open_archive_data(data, types[i], AUDIO_NO_METADATA);
 		break;
 	}
@@ -694,7 +696,11 @@ static struct channel *open_sound(struct string *name)
 				row[2].i >= 0 && row[3].i > row[2].i &&
 				row[3].i <= channel_get_sample_length(channel)) {
 			channel_set_loop_start_pos(channel, row[2].i);
-			channel_set_loop_end_pos(channel, row[3].i);
+			// XXX: Evenicle EN consistently underreports LoopEndSample in voice timemap
+			if (game_evenicle_mg && found_type == ASSET_VOICE)
+				channel_set_loop_end_pos(channel, channel_get_sample_length(channel));
+			else
+				channel_set_loop_end_pos(channel, row[3].i);
 		}
 	}
 	return channel;

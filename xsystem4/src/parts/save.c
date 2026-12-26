@@ -31,7 +31,7 @@
 #include "sprite.h"
 #include "../hll/iarray.h"
 
-#define CURRENT_SAVE_VERSION 39
+#define CURRENT_SAVE_VERSION 40
 #define MIN_SINGLE_PART_SAVE_VERSION 32
 
 static struct parts_context *back_scene;
@@ -97,6 +97,9 @@ static void save_parts_text(struct iarray_writer *w, struct parts_text *text)
 {
 	iarray_write(w, text->line_space);
 	iarray_write_text_style(w, &text->ts);
+	iarray_write_float(w, text->x_offset);
+	iarray_write(w, text->use_float_coordinates ? 1 : 0);
+	iarray_write(w, text->ts.no_advance_edges ? 1 : 0);
 	iarray_write(w, text->nr_lines);
 	for (unsigned i = 0; i < text->nr_lines; i++) {
 		struct string *s = parts_text_line_get(&text->lines[i]);
@@ -106,12 +109,21 @@ static void save_parts_text(struct iarray_writer *w, struct parts_text *text)
 }
 
 static void load_parts_text(struct iarray_reader *r, struct parts *parts,
-		struct parts_text *text)
+		struct parts_text *text, int version)
 {
 	// FIXME: this won't accurately restore the text state if the text style
 	//        varies per-character
 	text->line_space = iarray_read(r);
 	iarray_read_text_style(r, &text->ts);
+	if (version >= 40) {
+		text->x_offset = iarray_read_float(r);
+		text->use_float_coordinates = !!iarray_read(r);
+		text->ts.no_advance_edges = !!iarray_read(r);
+	} else {
+		text->x_offset = 0.0f;
+		text->use_float_coordinates = false;
+		text->ts.no_advance_edges = false;
+	}
 
 	text->nr_lines = 0;
 	text->lines = NULL;
@@ -364,6 +376,8 @@ static void save_parts_cp_op(struct iarray_writer *w, struct parts_cp_op *op)
 		iarray_write(w, op->text.y);
 		iarray_write(w, op->text.line_space);
 		iarray_write_text_style(w, &op->text.style);
+		iarray_write_float(w, op->text.x_offset);
+		iarray_write(w, op->text.style.no_advance_edges ? 1 : 0);
 		break;
 	case PARTS_CP_GRAY_FILTER:
 		iarray_write(w, op->filter.x);
@@ -520,6 +534,13 @@ static struct parts_cp_op *load_parts_cp_op(struct iarray_reader *r, int version
 		op->text.y = iarray_read(r);
 		op->text.line_space = iarray_read(r);
 		iarray_read_text_style(r, &op->text.style);
+		if (version >= 40) {
+			op->text.x_offset = iarray_read_float(r);
+			op->text.style.no_advance_edges = !!iarray_read(r);
+		} else {
+			op->text.x_offset = 0.0f;
+			op->text.style.no_advance_edges = false;
+		}
 		break;
 	case PARTS_CP_GRAY_FILTER:
 		op->filter.x = iarray_read(r);
@@ -1166,7 +1187,7 @@ static void load_parts_state(struct iarray_reader *r, struct parts *parts,
 		load_parts_cg(r, parts, &state->cg);
 		break;
 	case PARTS_TEXT:
-		load_parts_text(r, parts, &state->text);
+		load_parts_text(r, parts, &state->text, version);
 		break;
 	case PARTS_ANIMATION:
 		load_parts_animation(r, parts, &state->anim);

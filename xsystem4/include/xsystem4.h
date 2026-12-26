@@ -165,6 +165,7 @@ extern bool game_rance9;
 extern bool game_rance10;
 extern bool game_dohnadohna;
 extern bool game_evenicle;
+extern bool game_evenicle_mg;
 extern bool game_evenicle_rance;
 extern bool game_evenicle_rance_cn;
 extern bool game_has_mixed_gbk_sjis_text;

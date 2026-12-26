@@ -170,6 +170,8 @@ struct parts_text {
 	struct { float x; int y; } cursor;
 	struct text_style ts;
 	struct text_style ruby_ts;
+	float x_offset;
+	bool use_float_coordinates;
 	int ruby_char_space;
 	int show_time;
 	int text_pos;
@@ -293,6 +295,7 @@ struct parts_cp_text {
 	struct string *text;
 	int x, y;
 	int line_space;
+	float x_offset;
 	struct text_style style;
 };
 

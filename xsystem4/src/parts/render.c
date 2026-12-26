@@ -2127,7 +2127,7 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 	bool use_quad_batch = quad_shader.program != 0;
 
 	for (int pass = any_edge ? 0 : 1; pass < 2; pass++) {
-		int x = t->common.origin_offset.x;
+		int x = t->common.origin_offset.x + (int)t->x_offset;
 		int y = t->common.origin_offset.y;
 		for (unsigned i = 0; i < t->nr_lines; i++) {
 			struct parts_text_line *line = &t->lines[i];
@@ -2210,7 +2210,7 @@ static void parts_render_text(struct parts *parts, struct parts_text *t,
 				}
 				x += ch->advance;
 			}
-			x = t->common.origin_offset.x;
+			x = t->common.origin_offset.x + (int)t->x_offset;
 			y += gfx_scale_line_pitch((float)line->height + line->line_space);
 		}
 	}

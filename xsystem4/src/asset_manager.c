@@ -53,12 +53,6 @@
 #include "savedata.h"
 #include "gfx/font.h"
 
-enum archive_type {
-	AR_TYPE_ALD,
-	AR_TYPE_AFA,
-	AR_TYPE_MAX
-};
-
 const char *asset_strtype(enum asset_type type)
 {
 	switch (type) {
