@@ -757,7 +757,9 @@ static void live_append_char_group(const cJSON *root, const char *list_key,
                 LiveCharField *f = &dst->fields[dst->field_count++];
                 SDL_strlcpy(f->key, child->string, sizeof(f->key));
                 f->value = child->valueint;
-                bool is_big = !strcmp(f->key, "exp") || !strcmp(f->key, "hp") || !strcmp(f->key, "hpMax") ||
+                bool is_big = !strcmp(f->key, "exp") || !strcmp(f->key, "sExp") ||
+                              !strcmp(f->key, "hp") || !strcmp(f->key, "hpMax") ||
+                              !strcmp(f->key, "sHp") || !strcmp(f->key, "sHpMax") ||
                               !strcmp(f->key, "troops") || !strcmp(f->key, "troopsMax");
                 f->step = is_big ? 100 : 10;
                 f->max_val = is_big ? 999999 : 9999;

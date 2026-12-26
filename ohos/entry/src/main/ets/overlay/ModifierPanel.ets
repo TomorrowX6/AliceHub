@@ -548,10 +548,10 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
   if (id === 'sengokurance') {
     return [
       new ModifierActionItem('sr_gold', '国库资金 +10 万', '{"srAddGold":100000}'),
-      new ModifierActionItem('sr_heal', '我方全员补满兵力', '{"srHealAllTroops":true}'),
-      new ModifierActionItem('sr_1hp', '敌方兵力设为 1', '{"srBattle1HpEnemies":true}'),
+      new ModifierActionItem('sr_heal', '我方全员补满兵力与个人HP', '{"srHealAllTroops":true}'),
+      new ModifierActionItem('sr_1hp', '敌方兵力/个人HP设为 1', '{"srBattle1HpEnemies":true}'),
       new ModifierActionItem('sr_ap', '恢复行动次数', '{"srRefillAp":true,"srResetAllActions":true}'),
-      new ModifierActionItem('sr_boost', '全军武将超强化', '{"srBoostAllParty":true}', true),
+      new ModifierActionItem('sr_boost', '全军武将超强化 (含个人战LV99)', '{"srBoostAllParty":true}', true),
       new ModifierActionItem('sr_all_cons', '全部消耗品 ×99', '{"srGiveAllConsumables":true}', true),
       new ModifierActionItem('sr_all_eq', '全部普通装备', '{"srGiveAllEquips":true}', true)
     ];
