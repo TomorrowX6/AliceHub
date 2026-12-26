@@ -115,7 +115,9 @@ static void sact_on_gl_reset(void *user)
 	if (sprites[-1]) {
 		Texture *ms = gfx_main_surface();
 		sprites[-1]->texture = *ms;
-		gfx_remap_texture(&sprites[-1]->text.texture);
+		bool text_ok = gfx_remap_texture(&sprites[-1]->text.texture);
+		if (!text_ok && sprites[-1]->text.nr_ops > 0)
+			sprite_text_refresh_font_scale(sprites[-1]);
 		sprite_dirty(sprites[-1]);
 	}
 	for (int i = 0; i < nr_sprites; i++) {
@@ -124,16 +126,29 @@ static void sact_on_gl_reset(void *user)
 			continue;
 		bool had_cg = sp->cg_no > 0;
 		bool remap_ok = gfx_remap_texture(&sp->texture);
-		gfx_remap_texture(&sp->text.texture);
+		bool text_ok = gfx_remap_texture(&sp->text.texture);
 		if (!remap_ok && had_cg) {
 			bool owned = false;
 			const struct cg *cg = sprite_cg_cache_load_by_id(sp->cg_no, &owned);
 			if (cg) {
-				gfx_init_texture_with_cg(&sp->texture, (struct cg *)cg);
+				if (sp->cg_is_2x)
+					sprite_set_cg_2x(sp, (struct cg *)cg);
+				else
+					gfx_init_texture_with_cg(&sp->texture, (struct cg *)cg);
+				gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
 				if (owned)
 					cg_free((struct cg *)cg);
 			}
+		} else if (!remap_ok && sp->cg_file_path && sp->cg_file_path[0]) {
+			struct cg *cg = cg_load_file(sp->cg_file_path);
+			if (cg) {
+				gfx_init_texture_with_cg(&sp->texture, cg);
+				gfx_texture_set_backup_priority(&sp->texture, GFX_TEX_BACKUP_RELOADABLE);
+				cg_free(cg);
+			}
 		}
+		if (!text_ok && sp->text.nr_ops > 0)
+			sprite_text_refresh_font_scale(sp);
 		sprite_dirty(sp);
 	}
 	scene_dirty();
@@ -332,6 +347,11 @@ int sact_Effect(int type, int time, possibly_unused int key)
 	scene_is_dirty = false;
 	if (time <= 0) {
 		effect_fini();
+		if (scene_is_dirty) {
+			sprite_call_plugins();
+			scene_render();
+			scene_is_dirty = false;
+		}
 		gfx_clear_frame_presented();
 		gfx_swap();
 		gfx_mark_frame_presented();
@@ -359,6 +379,11 @@ int sact_Effect(int type, int time, possibly_unused int key)
 	}
 
 	effect_fini();
+	if (scene_is_dirty) {
+		sprite_call_plugins();
+		scene_render();
+		scene_is_dirty = false;
+	}
 	gfx_clear_frame_presented();
 	gfx_swap();
 	gfx_mark_frame_presented();

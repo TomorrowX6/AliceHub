@@ -1083,6 +1083,8 @@ float gfx_scale_line_pitch(float pitch) { return pitch; }
 int gfx_overflow_guard_enabled(void) { return 1; }
 struct cJSON;
 struct cJSON *sprite_to_json(struct sact_sprite *sp, bool verbose) { (void)sp;(void)verbose; return NULL; }
+Texture *gfx_main_surface(void) { static Texture ms = { .handle = 1, .w = 640, .h = 480 }; return &ms; }
+void gfx_texture_set_backup_priority(Texture *t, enum gfx_texture_backup_priority p) { (void)t;(void)p; }
 void RE_plugin_detach_sprite(struct draw_plugin *plugin) { (void)plugin; }
 GLint glGetUniformLocation(GLuint p, const GLchar *n) { (void)p;(void)n; return 0; }
 void glUniform1f(GLint l, GLfloat v) { (void)l;(void)v; }
@@ -1486,8 +1488,10 @@ static struct sact_sprite **sprites = NULL;
 static int nr_sprites = 0;
 static const struct ain *s_update_view_ain = NULL;
 static bool s_update_view_present = false;
+static int next_z2 = 0;
 static uint32_t s_last_update_ms = 0;
 static bool s_has_last_update = false;
+static uint32_t s_last_idle_mod_ms = 0;
 
 int gfx_init(void) {{ return 0; }}
 void gfx_font_init(void) {{}}
@@ -1498,6 +1502,10 @@ void gfx_set_clear_color(int r, int g, int b, int a) {{ (void)r;(void)g;(void)b;
 void gfx_delete_texture(Texture *t) {{ if (t) memset(t, 0, sizeof(*t)); }}
 bool gfx_remap_texture(Texture *t) {{ (void)t; return false; }}
 void gfx_register_reset_callback(gfx_reset_callback cb, void *u) {{ (void)cb;(void)u; }}
+void gfx_texture_set_backup_priority(Texture *t, enum gfx_texture_backup_priority p) {{ (void)t;(void)p; }}
+struct cg *cg_load_file(const char *path) {{ (void)path; return NULL; }}
+void sprite_set_cg_2x(struct sact_sprite *sp, struct cg *cg) {{ (void)sp;(void)cg; }}
+void sprite_text_refresh_font_scale(struct sact_sprite *sp) {{ (void)sp; }}
 void gfx_init_texture_with_cg(Texture *t, struct cg *cg) {{ t->handle = 9; t->w = cg->metrics.w; t->h = cg->metrics.h; }}
 void gfx_init_texture_rgb(Texture *t, int w, int h, SDL_Color c) {{ (void)c; t->handle = 9; t->w = w; t->h = h; }}
 void gfx_init_texture_with_pixels(Texture *t, int w, int h, void *p) {{ (void)p; t->handle = 9; t->w = w; t->h = h; }}
