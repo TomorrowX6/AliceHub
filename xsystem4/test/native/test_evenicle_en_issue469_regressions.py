@@ -801,7 +801,7 @@ int main(void)
                 LIBSYS4_ROOT / "src" / "hashtable.c",
                 LIBSYS4_ROOT / "src" / "utfsjis.c",
             ],
-            extra_flags=["-lm"],
+            extra_flags=["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-lm"],
         )
         self.assertEqual(out, "OK")
 
@@ -877,6 +877,221 @@ int main(void)
         for key, exp in expected.items():
             self.assertIn(key, sigs, f"Missing WASM HLL sig: {key}")
             self.assertEqual(sigs[key], exp, f"Wrong WASM HLL sig for {key}")
+
+    def test_5_xpe_v40_text_layout_persistence_and_native_fallback(self):
+        """Real parts/save.c + parts/save_native.inc + iarray.c:
+        - XPE v40 persists & restores x_offset, use_float_coordinates, and no_advance_edges
+          for PARTS_TEXT and PARTS_CP_DRAW_TEXT / PARTS_CP_COPY_TEXT (before rendering lines).
+        - XPE v39 backwards compatibility defaults new fields to 0.0f / false.
+        - npe_state_is_native_supported() rejects non-native Evenicle EN text/cproc2 properties
+          so PE_Save / PE_SaveBackScene falls back to lossless XPE v40 instead of dropping them.
+        """
+        save_src = (XSYS4_ROOT / "src/parts/save.c").read_text(encoding="utf-8")
+        native_src = (XSYS4_ROOT / "src/parts/save_native.inc").read_text(encoding="utf-8")
+        self.assertIn("#define CURRENT_SAVE_VERSION 40", save_src)
+
+        def extract_fn(src: str, sig: str) -> str:
+            idx = src.index(sig)
+            brace = src.index("{", idx)
+            depth = 1
+            pos = brace + 1
+            while depth > 0:
+                if src[pos] == "{":
+                    depth += 1
+                elif src[pos] == "}":
+                    depth -= 1
+                pos += 1
+            return src[idx:pos]
+
+        save_text_fn = extract_fn(save_src, "static void save_parts_text(")
+        load_text_fn = extract_fn(save_src, "static void load_parts_text(")
+        npe_cp_fn = extract_fn(native_src, "static bool npe_cp_op_is_native_supported(")
+        npe_state_fn = extract_fn(native_src, "static bool npe_state_is_native_supported(")
+
+        # Verify construction-process text op v40 serialization + v39 fallback in save.c
+        self.assertIn("iarray_write_float(w, op->text.x_offset);", save_src)
+        self.assertIn("iarray_write(w, op->text.style.no_advance_edges ? 1 : 0);", save_src)
+        self.assertIn("op->text.x_offset = iarray_read_float(r);", save_src)
+        self.assertIn("op->text.style.no_advance_edges = !!iarray_read(r);", save_src)
+
+        rsm_src = (XSYS4_ROOT / "src/savedata_pc_rsm.inc").read_text(encoding="utf-8")
+        self.assertIn("if (r.err || version < 12 || version > 40)", rsm_src)
+        self.assertIn("if (r.err || version < 32 || version > 40 || total_size != a->nr_slots)", rsm_src)
+        self.assertIn("rsm_ts_is_native_supported", rsm_src)
+
+        harness = (
+            r"""
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "system4.h"
+#include "system4/string.h"
+#include "vm/page.h"
+#include "parts.h"
+#include "parts/parts_internal.h"
+#include "iarray.h"
+
+void *file_read(const char *p, size_t *l) { (void)p;(void)l; return NULL; }
+struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init)
+{
+    (void)rank;(void)dt;(void)st;(void)init;
+    struct page *p = calloc(1, sizeof(*p) + (size_t)dims[0].i * sizeof(union vm_value));
+    p->type = ARRAY_PAGE;
+    p->nr_vars = dims[0].i;
+    return p;
+}
+
+static bool g_append_saw_float_coords = false;
+static bool g_append_saw_no_adv = false;
+static float g_append_saw_x_offset = 0.0f;
+
+struct string *parts_text_line_get(struct parts_text_line *line)
+{
+    return make_string(line->chars[0].ch, strlen(line->chars[0].ch));
+}
+
+void parts_text_append(struct parts *parts, struct parts_text *t, struct string *text)
+{
+    (void)parts; (void)text;
+    g_append_saw_float_coords = t->use_float_coordinates;
+    g_append_saw_no_adv = t->ts.no_advance_edges;
+    g_append_saw_x_offset = t->x_offset;
+    t->nr_lines++;
+}
+
+"""
+            + save_text_fn
+            + "\n"
+            + load_text_fn
+            + "\n"
+            + npe_cp_fn
+            + "\n"
+            + npe_state_fn
+            + r"""
+int main(void)
+{
+    // 1. Round-trip XPE v40 PARTS_TEXT with x_offset=12.5, use_float_coordinates=true, no_advance_edges=true
+    struct parts_text_char ch = {0};
+    strcpy(ch.ch, "Hi");
+    struct parts_text_line ln = { .chars = &ch, .nr_chars = 1 };
+    struct parts_text src = {0};
+    src.line_space = 3;
+    src.ts.face = FONT_GOTHIC;
+    src.ts.size = 22.0f;
+    src.ts.scale_x = 0.85f;
+    src.ts.space_scale_x = 0.6f;
+    src.ts.font_spacing = -1.5f;
+    src.ts.no_advance_edges = true;
+    src.x_offset = 12.5f;
+    src.use_float_coordinates = true;
+    src.nr_lines = 1;
+    src.lines = &ln;
+
+    struct iarray_writer w;
+    iarray_init_writer(&w, "XPE");
+    save_parts_text(&w, &src);
+    struct page *pg = iarray_to_page(&w);
+    iarray_free_writer(&w);
+
+    struct iarray_reader r;
+    assert(iarray_init_reader(&r, pg, "XPE"));
+    struct parts dummy = {0};
+    struct parts_text dst = {0};
+    load_parts_text(&r, &dummy, &dst, 40);
+    assert(!r.error && iarray_end(&r));
+    assert(fabsf(dst.x_offset - 12.5f) < 0.001f);
+    assert(dst.use_float_coordinates == true);
+    assert(dst.ts.no_advance_edges == true);
+    assert(fabsf(dst.ts.scale_x - 0.85f) < 0.001f);
+    assert(fabsf(dst.ts.space_scale_x - 0.6f) < 0.001f);
+    assert(fabsf(dst.ts.font_spacing - (-1.5f)) < 0.001f);
+    // Crucial: properties MUST be restored BEFORE parts_text_append renders glyphs!
+    assert(g_append_saw_float_coords == true);
+    assert(g_append_saw_no_adv == true);
+    assert(fabsf(g_append_saw_x_offset - 12.5f) < 0.001f);
+    free(pg);
+
+    // 2. Backwards compatibility: loading XPE v39 (without the 3 new slots) defaults to 0.0f / false
+    struct iarray_writer w39;
+    iarray_init_writer(&w39, "XPE");
+    iarray_write(&w39, 4);
+    iarray_write_text_style(&w39, &src.ts);
+    iarray_write(&w39, 1);
+    struct string *s_hi = make_string("Hi", 2);
+    iarray_write_string(&w39, s_hi);
+    free_string(s_hi);
+    struct page *pg39 = iarray_to_page(&w39);
+    iarray_free_writer(&w39);
+
+    struct iarray_reader r39;
+    assert(iarray_init_reader(&r39, pg39, "XPE"));
+    struct parts_text dst39 = {0};
+    dst39.x_offset = 99.0f;
+    dst39.use_float_coordinates = true;
+    dst39.ts.no_advance_edges = true;
+    load_parts_text(&r39, &dummy, &dst39, 39);
+    assert(!r39.error && iarray_end(&r39));
+    assert(dst39.x_offset == 0.0f);
+    assert(dst39.use_float_coordinates == false);
+    assert(dst39.ts.no_advance_edges == false);
+    free(pg39);
+
+    // 3. Native-save selection MUST reject non-native Evenicle EN text/cproc2 properties
+    struct parts_state st = {0};
+    st.type = PARTS_TEXT;
+    st.text.ts.scale_x = 1.0f;
+    st.text.ts.space_scale_x = 1.0f;
+    st.text.ts.font_spacing = -2.0f;
+    assert(npe_state_is_native_supported(&st, 18) == true);
+
+    st.text.x_offset = 0.5f;
+    assert(npe_state_is_native_supported(&st, 18) == false);
+    st.text.x_offset = 0.0f;
+    st.text.use_float_coordinates = true;
+    assert(npe_state_is_native_supported(&st, 18) == false);
+    st.text.use_float_coordinates = false;
+    st.text.ts.no_advance_edges = true;
+    assert(npe_state_is_native_supported(&st, 18) == false);
+    st.text.ts.no_advance_edges = false;
+    st.text.ts.scale_x = 0.8f;
+    assert(npe_state_is_native_supported(&st, 18) == false);
+    st.text.ts.scale_x = 1.0f;
+    st.text.ts.font_spacing = -1.5f;
+    assert(npe_state_is_native_supported(&st, 18) == false);
+
+    struct parts_cp_op op = {0};
+    op.type = PARTS_CP_DRAW_TEXT;
+    op.text.style.scale_x = 1.0f;
+    op.text.style.space_scale_x = 1.0f;
+    op.text.style.font_spacing = 0.0f;
+    assert(npe_cp_op_is_native_supported(&op, 18) == true);
+    op.text.x_offset = 4.5f;
+    assert(npe_cp_op_is_native_supported(&op, 18) == false);
+    op.text.x_offset = 0.0f;
+    op.text.style.no_advance_edges = true;
+    assert(npe_cp_op_is_native_supported(&op, 18) == false);
+
+    puts("OK");
+    return 0;
+}
+"""
+        )
+        out = _compile_and_run(
+            harness,
+            extra_sources=[
+                XSYS4_ROOT / "src" / "hll" / "iarray.c",
+                LIBSYS4_ROOT / "src" / "string.c",
+                LIBSYS4_ROOT / "src" / "utfsjis.c",
+                LIBSYS4_ROOT / "src" / "system.c",
+            ],
+            extra_flags=["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-lm"],
+        )
+        self.assertEqual(out, "OK")
 
 
 if __name__ == "__main__":

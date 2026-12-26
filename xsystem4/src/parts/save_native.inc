@@ -4137,8 +4137,6 @@ static bool npe_cp_op_is_native_supported(const struct parts_cp_op *op, int max_
 	case PARTS_CP_FILL_ALPHA_COLOR:
 	case PARTS_CP_FILL_AMAP:
 	case PARTS_CP_FILL_WITH_ALPHA:
-	case PARTS_CP_DRAW_TEXT:
-	case PARTS_CP_COPY_TEXT:
 	case PARTS_CP_FILL_GRADATION_HORIZON:
 	case PARTS_CP_DRAW_RECT:
 	case PARTS_CP_DRAW_CUT_CG:
@@ -4148,6 +4146,13 @@ static bool npe_cp_op_is_native_supported(const struct parts_cp_op *op, int max_
 	case PARTS_CP_MUL_FILTER:
 	case PARTS_CP_DRAW_LINE:
 		return true;
+	case PARTS_CP_DRAW_TEXT:
+	case PARTS_CP_COPY_TEXT:
+		return op->text.x_offset == 0.0f
+			&& !op->text.style.no_advance_edges
+			&& (op->text.style.scale_x == 0.0f || fabsf(op->text.style.scale_x - 1.0f) < 0.001f)
+			&& (op->text.style.space_scale_x == 0.0f || fabsf(op->text.style.space_scale_x - 1.0f) < 0.001f)
+			&& fabsf(op->text.style.font_spacing - roundf(op->text.style.font_spacing)) < 0.001f;
 	case PARTS_CP_ALPHA_BLEND_CUT_CG:
 	case PARTS_CP_ONLY_ALPHA_CUT_CG:
 		return max_cproc_op >= 22;
@@ -4161,7 +4166,6 @@ static bool npe_state_is_native_supported(const struct parts_state *state, int m
 	switch (state->type) {
 	case PARTS_UNINITIALIZED:
 	case PARTS_CG:
-	case PARTS_TEXT:
 	case PARTS_ANIMATION:
 	case PARTS_NUMERAL:
 	case PARTS_HGAUGE:
@@ -4170,6 +4174,13 @@ static bool npe_state_is_native_supported(const struct parts_state *state, int m
 	case PARTS_RECT_DETECTION:
 	case PARTS_LAYOUT_BOX:
 		return true;
+	case PARTS_TEXT:
+		return state->text.x_offset == 0.0f
+			&& !state->text.use_float_coordinates
+			&& !state->text.ts.no_advance_edges
+			&& (state->text.ts.scale_x == 0.0f || fabsf(state->text.ts.scale_x - 1.0f) < 0.001f)
+			&& (state->text.ts.space_scale_x == 0.0f || fabsf(state->text.ts.space_scale_x - 1.0f) < 0.001f)
+			&& fabsf(state->text.ts.font_spacing - roundf(state->text.ts.font_spacing)) < 0.001f;
 	case PARTS_FLAT:
 		return !state->flat.stopped
 			&& state->flat.begin_seek_frame == 0
