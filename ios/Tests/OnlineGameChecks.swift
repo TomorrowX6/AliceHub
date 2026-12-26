@@ -671,6 +671,12 @@ struct OnlineGameChecks {
         precondition(LibraryHomeFilter.resolve("system35") == .system35)
         precondition(LibraryHomeFilter.resolve("unknown") == .all)
         precondition(LibraryHomeFilter.resolve(nil) == .all)
+        precondition(LibraryHomeFilter.system35.isEngineFilter)
+        precondition(LibraryHomeFilter.system35.primaryFilter == .all)
+        precondition(LibraryHomeFilter.system35.engineFilter == .system35)
+        precondition(!LibraryHomeFilter.favorites.isEngineFilter)
+        precondition(LibraryHomeFilter.favorites.primaryFilter == .favorites)
+        precondition(LibraryHomeFilter.favorites.engineFilter == nil)
 
         let kichikuouCatalog = OnlineGame.all.first { $0.id == "kichikuou" }!
         let rance41Catalog = OnlineGame.all.first { $0.id == "rance41" }!
@@ -686,6 +692,12 @@ struct OnlineGameChecks {
         precondition(LibraryEntry.filter(filterSamples, by: .system4, favoriteRawIDs: favOnlyRaw).map(\.id) == ["catalog:rance10"])
         precondition(LibraryEntry.filter(filterSamples, by: .system35, favoriteRawIDs: favOnlyRaw).map(\.id) == ["catalog:kichikuou"])
         precondition(LibraryEntry.filter(filterSamples, by: .system13, favoriteRawIDs: favOnlyRaw).map(\.id) == ["catalog:rance41"])
+        // Primary filters combine with the optional engine refinement.
+        precondition(LibraryEntry.filter(filterSamples, by: .all, favoriteRawIDs: favOnlyRaw, engineFilter: .system4).map(\.id) == ["catalog:rance10"])
+        precondition(LibraryEntry.filter(filterSamples, by: .all, favoriteRawIDs: favOnlyRaw, engineFilter: .system35).map(\.id) == ["catalog:kichikuou"])
+        precondition(LibraryEntry.filter(filterSamples, by: .favorites, favoriteRawIDs: favOnlyRaw, engineFilter: .system35).map(\.id) == ["catalog:kichikuou"])
+        precondition(LibraryEntry.filter(filterSamples, by: .favorites, favoriteRawIDs: favOnlyRaw, engineFilter: .system4).isEmpty)
+        precondition(LibraryEntry.filter(filterSamples, by: .installed, favoriteRawIDs: favOnlyRaw, engineFilter: .system4).map(\.id) == ["catalog:rance10"])
         print("PASS: OnlineGame engine mapping and LibraryHomeFilter filtering")
 
         // Verify ModGameDescriptor.resolve(for:) across online, built-in System 4/3.5/1-3, spin-offs, and custom games

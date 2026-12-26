@@ -27,7 +27,10 @@ struct LauncherView: View {
     @AppStorage(LibraryHomeFilter.storageKey) private var defaultHomeFilterRaw = LibraryHomeFilter.all.rawValue
     @State private var activeFilter = LibraryHomeFilter.resolve(
         UserDefaults.standard.string(forKey: LibraryHomeFilter.storageKey)
-    )
+    ).primaryFilter
+    @State private var activeEngineFilter = LibraryHomeFilter.resolve(
+        UserDefaults.standard.string(forKey: LibraryHomeFilter.storageKey)
+    ).engineFilter
     @State private var didCheckForUpdates = false
     @State private var didActivateOnce = false
     @State private var availableRelease: UpdateCheck.ReleaseInfo?
@@ -45,6 +48,7 @@ struct LauncherView: View {
             includeOnline: onlineInstall,
             language: localized.language,
             filter: activeFilter,
+            engineFilter: activeEngineFilter,
             favoriteIDsRaw: favoriteIDsRaw,
             query: query
         )
@@ -127,7 +131,9 @@ struct LauncherView: View {
             if !enabled { availableRelease = nil }
         }
         .onChange(of: defaultHomeFilterRaw) { raw in
-            activeFilter = LibraryHomeFilter.resolve(raw)
+            let resolved = LibraryHomeFilter.resolve(raw)
+            activeFilter = resolved.primaryFilter
+            activeEngineFilter = resolved.engineFilter
         }
         .modifier(HubAppearanceModifier())
         .sheet(isPresented: $importPresented) {
@@ -214,9 +220,19 @@ struct LauncherView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(LibraryHomeFilter.allCases) { filter in
-                        let selected = activeFilter == filter
+                        let selected = filter.isEngineFilter
+                            ? activeEngineFilter == filter
+                            : activeFilter == filter
                         Button {
-                            activeFilter = filter
+                            if filter.isEngineFilter {
+                                // Engine is an optional refinement; tapping the active
+                                // engine again clears only that refinement.
+                                activeEngineFilter = activeEngineFilter == filter ? nil : filter
+                            } else {
+                                // Primary filters are exclusive with each other but do
+                                // not clear or replace the engine refinement.
+                                activeFilter = filter
+                            }
                         } label: {
                             Text(localized(filter.title))
                                 .font(.subheadline.weight(.medium))
@@ -239,11 +255,18 @@ struct LauncherView: View {
                 .padding(.vertical, 2)
             }
             .onAppear {
-                if activeFilter != .all {
-                    proxy.scrollTo(activeFilter, anchor: .center)
+                let initialTarget = activeFilter != .all ? activeFilter : activeEngineFilter
+                if let initialTarget {
+                    proxy.scrollTo(initialTarget, anchor: .center)
                 }
             }
             .onChange(of: activeFilter) { target in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(target, anchor: .center)
+                }
+            }
+            .onChange(of: activeEngineFilter) { target in
+                guard let target else { return }
                 withAnimation(.easeInOut(duration: 0.2)) {
                     proxy.scrollTo(target, anchor: .center)
                 }
@@ -257,6 +280,9 @@ struct LauncherView: View {
         if hasSearch {
             icon = "magnifyingglass"
             titleKey = "没有找到相关游戏"
+        } else if activeEngineFilter != nil {
+            icon = "puzzlepiece.extension"
+            titleKey = "该引擎分类下暂无游戏"
         } else {
             switch activeFilter {
             case .favorites:
@@ -278,8 +304,11 @@ struct LauncherView: View {
             Text(localized(titleKey)).font(.headline)
             if hasSearch {
                 Button("清除搜索") { query = "" }
-            } else if activeFilter != .all {
-                Button("查看全部") { activeFilter = .all }
+            } else if activeFilter != .all || activeEngineFilter != nil {
+                Button("查看全部") {
+                    activeFilter = .all
+                    activeEngineFilter = nil
+                }
             }
         }.frame(maxWidth: .infinity).padding(32).modifier(HubCard())
     }
@@ -398,6 +427,7 @@ private final class LauncherListCache: ObservableObject {
     struct DisplayKey: Equatable {
         let base: BaseKey
         let filter: LibraryHomeFilter
+        let engineFilter: LibraryHomeFilter?
         let favoriteIDsRaw: String
         let trimmedQuery: String
     }
@@ -421,6 +451,7 @@ private final class LauncherListCache: ObservableObject {
         includeOnline: Bool,
         language: HubLanguage,
         filter: LibraryHomeFilter,
+        engineFilter: LibraryHomeFilter?,
         favoriteIDsRaw: String,
         query: String
     ) -> Snapshot {
@@ -434,6 +465,7 @@ private final class LauncherListCache: ObservableObject {
         let displayKey = DisplayKey(
             base: baseKey,
             filter: filter,
+            engineFilter: engineFilter,
             favoriteIDsRaw: favoriteIDsRaw,
             trimmedQuery: trimmed
         )
@@ -454,7 +486,12 @@ private final class LauncherListCache: ObservableObject {
             lastBaseKey = baseKey
             cachedBuilt = built
         }
-        let filtered = LibraryEntry.filter(built, by: filter, favoriteRawIDs: favoriteIDsRaw)
+        let filtered = LibraryEntry.filter(
+            built,
+            by: filter,
+            favoriteRawIDs: favoriteIDsRaw,
+            engineFilter: engineFilter
+        )
         let entries = trimmed.isEmpty ? filtered : filtered.filter {
             $0.matches(trimmed, language: language, includeChineseBadge: includeOnline)
         }
@@ -463,7 +500,7 @@ private final class LauncherListCache: ObservableObject {
             entries: entries,
             favorites: partitioned.favorites,
             others: partitioned.others,
-            showFavorites: filter != .favorites && !partitioned.favorites.isEmpty,
+            showFavorites: filter.primaryFilter != .favorites && !partitioned.favorites.isEmpty,
             hasSearch: !trimmed.isEmpty
         )
         lastDisplayKey = displayKey

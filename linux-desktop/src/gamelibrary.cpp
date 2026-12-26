@@ -210,16 +210,29 @@ void LibraryProxy::setCategory(const QString &c)
 #endif
     m_category = c; refilter(); emit filterChanged();
 }
+void LibraryProxy::setEngine(const QString &e)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    beginFilterChange();
+#endif
+    m_engine = e; refilter(); emit filterChanged();
+}
 void LibraryProxy::setSortMode(const QString &s) { m_sort = s; invalidate(); emit filterChanged(); }
 
 bool LibraryProxy::filterAcceptsRow(int row, const QModelIndex &parent) const
 {
     const QModelIndex i = sourceModel()->index(row, 0, parent);
     if (!m_text.isEmpty() && !i.data(GameLibrary::TitleRole).toString().contains(m_text, Qt::CaseInsensitive)) return false;
-    if (m_category == "favorites") return i.data(GameLibrary::FavoriteRole).toBool();
-    if (m_category == "system4") return i.data(GameLibrary::EngineRole).toInt() == 2;
-    if (m_category == "system35") return i.data(GameLibrary::EngineRole).toInt() == 1;
-    if (m_category == "system3") return i.data(GameLibrary::EngineRole).toInt() == 0;
+    // Legacy callers could pass an engine id as category; treat it as the optional
+    // refinement so old bindings keep working while UI selections stay independent.
+    const QString primary = (m_category == "system4" || m_category == "system35" || m_category == "system3")
+        ? QStringLiteral("all") : m_category;
+    const QString engine = (m_category == "system4" || m_category == "system35" || m_category == "system3")
+        ? m_category : m_engine;
+    if (primary == "favorites" && !i.data(GameLibrary::FavoriteRole).toBool()) return false;
+    if (engine == "system4" && i.data(GameLibrary::EngineRole).toInt() != 2) return false;
+    if (engine == "system35" && i.data(GameLibrary::EngineRole).toInt() != 1) return false;
+    if (engine == "system3" && i.data(GameLibrary::EngineRole).toInt() != 0) return false;
     return true;
 }
 bool LibraryProxy::lessThan(const QModelIndex &l, const QModelIndex &r) const

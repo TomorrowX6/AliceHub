@@ -28,7 +28,8 @@ Kirigami.ScrollablePage {
         Kirigami.Action { text: I18n.tr("导入游戏", "Import", "インポート"); icon.name: "document-import"; onTriggered: applicationWindow().navigate("import") }
     ]
 
-    // Category switcher: checkable ToolButtons in a ButtonGroup (avoids the qqc2-desktop-style TabBar warning).
+    // Primary filters are mutually exclusive. Engine chips are an independent optional
+    // refinement: one primary + at most one engine can be highlighted together.
     header: QQC2.ToolBar {
         contentItem: RowLayout {
             spacing: Kirigami.Units.smallSpacing
@@ -36,10 +37,7 @@ Kirigami.ScrollablePage {
             Repeater {
                 model: [
                     { k: "all", t: I18n.tr("全部", "All", "すべて") + " (" + Library.count + ")" },
-                    { k: "favorites", t: I18n.tr("收藏", "Favorites", "お気に入り") },
-                    { k: "system4", t: "System 4" },
-                    { k: "system35", t: "System 3.5" },
-                    { k: "system3", t: "System 1–3" }
+                    { k: "favorites", t: I18n.tr("收藏", "Favorites", "お気に入り") }
                 ]
                 delegate: QQC2.ToolButton {
                     required property var modelData
@@ -48,6 +46,27 @@ Kirigami.ScrollablePage {
                     checked: LibraryView.category === modelData.k
                     QQC2.ButtonGroup.group: cats
                     onClicked: LibraryView.category = modelData.k
+                }
+            }
+            Repeater {
+                model: [
+                    { k: "system4", t: "System 4" },
+                    { k: "system35", t: "System 3.5" },
+                    { k: "system3", t: "System 1–3" }
+                ]
+                delegate: QQC2.ToolButton {
+                    required property var modelData
+                    text: modelData.t
+                    checkable: true
+                    checked: LibraryView.engine === modelData.k
+                    onClicked: {
+                        // Tapping the active engine again clears only the refinement.
+                        LibraryView.engine = LibraryView.engine === modelData.k ? "all" : modelData.k
+                        // ToolButton's own click toggles checked imperatively and breaks the
+                        // model binding above. Restore it so previously clicked engine chips
+                        // follow the single active engine instead of retaining a stale highlight.
+                        checked = Qt.binding(() => LibraryView.engine === modelData.k)
+                    }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -93,8 +112,13 @@ Kirigami.ScrollablePage {
             width: Math.max(0, parent.width - Kirigami.Units.gridUnit * 4)
             visible: grid.count === 0
             icon.name: "applications-games"
-            text: LibraryView.category === "favorites" ? I18n.tr("暂无收藏游戏", "No favorite games yet", "お気に入りのゲームはまだありません")
-                                                       : I18n.tr("游戏库为空", "Your library is empty", "ライブラリは空です")
+            text: LibraryView.filterText.length > 0
+                  ? I18n.tr("未找到匹配的游戏", "No matching games", "一致するゲームが見つかりません")
+                  : LibraryView.engine !== "all"
+                    ? I18n.tr("该引擎分类下暂无游戏", "No games in this engine category", "このエンジン分類にゲームはありません")
+                    : LibraryView.category === "favorites"
+                      ? I18n.tr("暂无收藏游戏", "No favorite games yet", "お気に入りのゲームはまだありません")
+                      : I18n.tr("游戏库为空", "Your library is empty", "ライブラリは空です")
             explanation: I18n.tr("可导入本地文件夹/压缩包，或在在线商店中安装。", "Import a folder/archive, or install from the Online Store.", "フォルダー／アーカイブをインポートするか、ストアからインストールしてください。")
             helpfulAction: Kirigami.Action {
                 icon.name: "document-import"

@@ -47,6 +47,7 @@ public sealed partial class LibraryPage : Page
     private List<UnifiedLibraryItem> _allItems = [];
     private List<LibraryCardViewModel> _visibleCards = [];
     private LibraryCategoryFilter _activeCategory;
+    private LibraryCategoryFilter? _activeEngineFilter;
     private GameSortMode _sortMode;
     private bool _suppressSortEvent = true;
     private int _loadGeneration;
@@ -61,7 +62,9 @@ public sealed partial class LibraryPage : Page
         _searchDebounceTimer.Interval = TimeSpan.FromMilliseconds(120);
         _searchDebounceTimer.IsRepeating = false;
         _searchDebounceTimer.Tick += (_, _) => ApplyFilter();
-        _activeCategory = UnifiedGameCatalog.ParseCategory(App.Settings.DefaultHomeCategory);
+        LibraryCategoryFilter defaultCategory = UnifiedGameCatalog.ParseCategory(App.Settings.DefaultHomeCategory);
+        _activeCategory = UnifiedGameCatalog.PrimaryCategory(defaultCategory);
+        _activeEngineFilter = UnifiedGameCatalog.EngineCategory(defaultCategory);
         _sortMode = UnifiedGameCatalog.ParseSortMode(App.Settings.LibrarySortMode);
         SelectSortCombo(_sortMode);
         _suppressSortEvent = false;
@@ -214,7 +217,9 @@ public sealed partial class LibraryPage : Page
 
         foreach ((Button btn, LibraryCategoryFilter filter) in buttons)
         {
-            bool active = _activeCategory == filter;
+            bool active = UnifiedGameCatalog.IsEngineCategory(filter)
+                ? _activeEngineFilter == filter
+                : _activeCategory == filter;
             if (active && chipBrush is not null)
                 btn.Background = chipBrush;
             else
@@ -237,7 +242,8 @@ public sealed partial class LibraryPage : Page
             _activeCategory,
             _sortMode,
             query,
-            pinInstalledFirstInCatalogMode: _activeCategory == LibraryCategoryFilter.All);
+            pinInstalledFirstInCatalogMode: _activeCategory == LibraryCategoryFilter.All,
+            engineFilter: _activeEngineFilter);
 
         var cards = filtered.Select(item => BuildCardViewModel(item, lang)).ToList();
         _visibleCards = cards;
@@ -249,18 +255,21 @@ public sealed partial class LibraryPage : Page
 
         if (isEmpty)
         {
-            EmptyTitle.Text = _activeCategory == LibraryCategoryFilter.Favorites
-                ? Strings.T(lang, "暂无收藏游戏", "No favorite games yet", "お気に入りのゲームはまだありません")
-                : Strings.T(lang, "暂无匹配游戏", "No matching games", "ゲームがありません");
-            EmptySubtitle.Text = _activeCategory == LibraryCategoryFilter.Installed
+            bool specificPrimaryEmpty = _activeEngineFilter is null;
+            EmptyTitle.Text = _activeEngineFilter is not null
+                ? Strings.T(lang, "该引擎分类下暂无游戏", "No games in this engine category", "このエンジン分類にゲームはありません")
+                : _activeCategory == LibraryCategoryFilter.Favorites
+                    ? Strings.T(lang, "暂无收藏游戏", "No favorite games yet", "お気に入りのゲームはまだありません")
+                    : Strings.T(lang, "暂无匹配游戏", "No matching games", "ゲームがありません");
+            EmptySubtitle.Text = specificPrimaryEmpty && _activeCategory == LibraryCategoryFilter.Installed
                 ? Strings.T(lang,
                     "请前往「导入游戏」或「在线商店」安装游戏，或将游戏放入 AliceHub-data\\games 目录。",
                     "Use Import or Store to install games, or place them in AliceHub-data\\games.",
                     "インポートまたはストアからゲームを追加するか、AliceHub-data\\games に配置してください。")
                 : Strings.T(lang,
-                    "请尝试切换分类或清空搜索关键词。",
-                    "Try switching categories or clearing your search query.",
-                    "カテゴリを切り替えるか、検索語を消してみてください。");
+                    "请尝试切换分类、更改引擎筛选或清空搜索关键词。",
+                    "Try switching categories, changing the engine filter, or clearing your search query.",
+                    "カテゴリの切り替え、エンジンフィルターの変更、検索語のクリアをお試しください。");
         }
     }
 
@@ -325,7 +334,17 @@ public sealed partial class LibraryPage : Page
     {
         if (sender is not Button { Tag: string tag })
             return;
-        _activeCategory = UnifiedGameCatalog.ParseCategory(tag);
+        LibraryCategoryFilter selected = UnifiedGameCatalog.ParseCategory(tag);
+        if (UnifiedGameCatalog.IsEngineCategory(selected))
+        {
+            // Engine is an optional refinement. Tapping the selected engine again clears only it.
+            _activeEngineFilter = _activeEngineFilter == selected ? null : selected;
+        }
+        else
+        {
+            // Primary categories are independent from the engine refinement.
+            _activeCategory = selected;
+        }
         UpdateCategoryButtons(Strings.ResolveLanguage(App.Settings.Language));
         ApplyFilter();
     }

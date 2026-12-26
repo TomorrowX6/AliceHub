@@ -2116,6 +2116,28 @@ int main(void) {{
             self.assertIn("AppLockOverlay", page_src, f"{page_name} must mount AppLockOverlay")
             self.assertIn("this.privacyLocked", page_src, f"{page_name} must track privacyLocked state")
 
+    def test_home_engine_filter_is_independent_refinement(self):
+        index_src = (ETS_DIR / "pages/Index.ets").read_text(encoding="utf-8")
+        catalog_src = (ETS_DIR / "services/CatalogService.ets").read_text(encoding="utf-8")
+
+        # Engine state is separate from the exclusive primary category and survives
+        # disclosure collapse/primary switches. The toggle label stays neutral.
+        self.assertIn("@State private selectedEngineFilter: CatalogFilter | null = null;", index_src)
+        self.assertIn("this.selectedEngineFilter = this.selectedEngineFilter === filter ? null : filter;", index_src)
+        self.assertIn("this.activeFilter = filter;\n        }\n        this.updateResults();", index_src)
+        self.assertIn("return this.enginesExpanded ? '引擎  ▴' : '引擎  ▾';", index_src)
+        self.assertNotIn("catalogFilterLabel(this.activeFilter)\n      : '引擎'", index_src)
+        self.assertIn("if (filter === 'engine') {\n      return false;\n    }", index_src)
+        self.assertIn("return this.selectedEngineFilter === filter;", index_src)
+        self.assertIn("this.applyDefaultHomeFilter(gs.defaultHomeFilter);", index_src)
+
+        # The catalog intersects the independent engine refinement with the primary filter.
+        self.assertIn("requestedEngineFilter: CatalogFilter | null = null", catalog_src)
+        self.assertIn("const primaryFilter: CatalogFilter = this.isEngineFilter(filter) ? 'all' : filter;", catalog_src)
+        self.assertIn("const engineFilter: CatalogFilter | null = this.isEngineFilter(filter) ? filter : requestedEngineFilter;", catalog_src)
+        self.assertIn("if (primaryFilter === 'favorite' && !item.isFavorite)", catalog_src)
+        self.assertIn("if (engineFilter === 'xsystem4' && item.engine !== 'xsystem4')", catalog_src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,6 +41,21 @@ enum LibraryHomeFilter: String, CaseIterable, Identifiable {
         }
     }
 
+    var isEngineFilter: Bool {
+        switch self {
+        case .system4, .system35, .system13: return true
+        case .all, .favorites, .installed: return false
+        }
+    }
+
+    var primaryFilter: Self {
+        isEngineFilter ? .all : self
+    }
+
+    var engineFilter: Self? {
+        isEngineFilter ? self : nil
+    }
+
     static func resolve(_ raw: String?) -> Self {
         raw.flatMap(Self.init(rawValue:)) ?? .all
     }
@@ -74,10 +89,20 @@ struct LibraryEntry: Identifiable {
         }
     }
 
-    static func filter(_ entries: [Self], by filter: LibraryHomeFilter, favoriteRawIDs: String) -> [Self] {
-        guard filter != .all else { return entries }
-        let favIDs = filter == .favorites ? HubFavorites.decode(favoriteRawIDs) : []
-        return entries.filter { $0.matches(filter, favoriteIDs: favIDs) }
+    static func filter(
+        _ entries: [Self],
+        by filter: LibraryHomeFilter,
+        favoriteRawIDs: String,
+        engineFilter: LibraryHomeFilter? = nil
+    ) -> [Self] {
+        let primary = filter.primaryFilter
+        let engine = filter.isEngineFilter ? filter : engineFilter
+        let favIDs = primary == .favorites ? HubFavorites.decode(favoriteRawIDs) : []
+        return entries.filter { entry in
+            guard entry.matches(primary, favoriteIDs: favIDs) else { return false }
+            guard let engine = engine, engine.isEngineFilter else { return true }
+            return entry.matches(engine, favoriteIDs: favIDs)
+        }
     }
 
     func displayTitle(in language: HubLanguage, bundle: Bundle = .main) -> String {
