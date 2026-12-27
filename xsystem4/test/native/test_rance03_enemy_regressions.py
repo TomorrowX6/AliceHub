@@ -236,6 +236,7 @@ struct parts_params {
 struct parts_common {
     int w, h;
     Point origin_offset;
+    Rectangle surface_area;
     Rectangle hitbox;
 };
 
@@ -301,6 +302,9 @@ static struct parts *parts_get(int no) {
     struct parts *p = parts_try_get(no);
     assert(p != NULL);
     return p;
+}
+static struct parts_state *parts_display_state(struct parts *p) {
+    return &p->states[p->state];
 }
 static SDL_FPoint parts_local_position(struct parts *p) {
     return p->local.pos;

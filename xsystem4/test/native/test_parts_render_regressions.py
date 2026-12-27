@@ -160,22 +160,28 @@ typedef float mat4[4][4];
 typedef float vec3[3];
 typedef struct { float x, y; } SDL_FPoint;
 typedef struct { int x, y; } Point;
+typedef struct { int x, y, w, h; } Rectangle;
 #define PARTS_LAYOUT_BOX 1
 #define PARTS_LAYOUT_FREE 2
 #define TAILQ_FIRST(head) ((head)->tqh_first)
+struct parts_state {
+    int type;
+    struct { int layout_type; } layout_box;
+    struct { Point origin_offset; Rectangle surface_area; } common;
+};
 struct parts {
     struct parts *parent;
     int component_type;
     int state;
     struct { struct parts *tqh_first; } children;
-    struct { int type; struct { int layout_type; } layout_box;
-             struct { Point origin_offset; } common; } states[1];
+    struct parts_state states[1];
     struct { float x, y, z; } dummy;
     struct { SDL_FPoint pos, scale; struct { float x, y, z; } rotation; } local;
     int scroll_links[2];
     struct { float pos; } *scrollbar;
     bool reverse_lr, reverse_tb;
 };
+static struct parts_state *parts_display_state(struct parts *p) { return &p->states[p->state]; }
 static struct parts component;
 static int transform_dirty, draw_dirty;
 static struct parts *parts_get(int n) { assert(n == 1); return &component; }

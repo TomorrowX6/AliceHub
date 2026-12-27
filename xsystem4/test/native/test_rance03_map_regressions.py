@@ -166,6 +166,7 @@ static int dirty_calls = 0;
 static int warning_calls = 0;
 
 static bool parts_flat_is_origin_centered(const struct parts_flat *f) { (void)f; return false; }
+static struct parts_state *parts_display_state(struct parts *p) { return &p->states[p->state]; }
 
 #define WARNING(...) do { warning_calls++; } while (0)
 #define TAILQ_FIRST(head) ((head)->tqh_first)

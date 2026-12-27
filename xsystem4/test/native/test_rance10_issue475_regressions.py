@@ -233,6 +233,13 @@ void parts_widget_get_size(struct parts *parts, int *w, int *h) {{ (void)parts; 
 struct parts *parts_try_get(int no) {{ (void)no; return NULL; }}
 void parts_dirty(struct parts *p) {{ (void)p; }}
 void parts_component_dirty(struct parts *p) {{ parts_mark_transform_dirty(p); }}
+struct parts_state *parts_display_state(struct parts *parts) {{
+    if (parts->message_box || parts->panel) return &parts->states[0];
+    if (parts->component_type == 1 && parts->widget && parts->widget->checked)
+        return parts->widget->enabled ? &parts->widget->checked_states[parts->state] : &parts->widget->checked_disabled;
+    return parts->widget && !parts->widget->enabled
+        ? &parts->widget->disabled : &parts->states[parts->state];
+}}
 static void parts_layout_calc_size_horizontal(struct parts_layout_box *lb, struct parts *parts,
         bool cached, int *out_w, int *out_h);
 static void parts_layout_calc_size_vertical(struct parts_layout_box *lb, struct parts *parts,
@@ -300,10 +307,16 @@ int main(void) {{
     assert(fabsf(x0 - 332.0f) < 1e-4f && fabsf(y0 - 144.0f) < 1e-4f);
     assert(fabsf(x1 - 381.0f) < 1e-4f && fabsf(y1 - 193.0f) < 1e-4f);
 
-    /* During SituationGauge@FadeIn (scale 2.5x), chevron must scale symmetrically around (356, 168). */
+    /* During SituationGauge@FadeIn (scale 2.5x), chevron must scale symmetrically around (356, 168)
+     * and must NOT mark its UC parent transform_dirty (avoiding sibling matrix cascade). */
+    sg_root.transform_dirty = sg_root.subtree_dirty = false;
+    gauge0.transform_dirty = gauge0.subtree_dirty = false;
+    chevron.transform_dirty = chevron.subtree_dirty = false;
     chevron.local.scale.x = 2.5f;
     chevron.local.scale.y = 2.5f;
     parts_mark_transform_dirty(&chevron);
+    parts_update_layout_tree(&sg_root);
+    assert(!gauge0.transform_dirty);
     parts_render_gen++;
     render_quad_bounds(&chevron, &x0, &y0, &x1, &y1);
     assert(fabsf(x0 - (356.0f - 24.0f * 2.5f)) < 1e-4f);
@@ -394,13 +407,54 @@ int main(void) {{
     assert(fabsf(x0 - 480.0f) < 1e-4f && fabsf(y0 - 280.0f) < 1e-4f);
 
     /* Now flip multi_bg to origin_mode=5 (same size 200x100): container offset becomes (0,0),
-     * so multi_icon (at local (100,50)) moves to (500+100-20, 300+50-20) = (580, 330). */
+     * and multi_uc must be marked transform_dirty IMMEDIATELY (even BEFORE parts_update_layout_tree)
+     * so multi_icon's cached world_matrix is invalidated on direct queries. */
     multi_bg.origin_mode = 5;
     parts_recalculate_hitbox(&multi_bg);
-    parts_update_layout_tree(&multi_uc);
     assert(multi_uc.transform_dirty);
     render_quad_bounds(&multi_icon, &x0, &y0, &x1, &y1);
     assert(fabsf(x0 - 580.0f) < 1e-4f && fabsf(y0 - 330.0f) < 1e-4f);
+
+    /* 7. surface_area cropped first child inside centered UC:
+     *    First child is 200x100 with surface_area = {40, 20, 60, 40}, orig=1.
+     *    origin_offset = (-40, -20) purely to cancel surface_area.x/y crop offset;
+     *    subtracting raw origin_offset would wrongly add (+40, +20)! */
+    struct parts crop_uc, crop_cg;
+    init_part(&crop_uc, 60, 5, 300.0f, 200.0f);
+    crop_uc.component_type = 15;
+    init_part(&crop_cg, 61, 1, 0.0f, 0.0f);
+    crop_cg.states[0].type = PARTS_CG;
+    crop_cg.states[0].common.surface_area = (Rectangle){{ 40, 20, 60, 40 }};
+    parts_set_dims(&crop_cg, &crop_cg.states[0].common, 200, 100);
+    assert(crop_cg.states[0].common.origin_offset.x == -40 && crop_cg.states[0].common.origin_offset.y == -20);
+    attach_child(&crop_uc, &crop_cg);
+    parts_update_layout_tree(&crop_uc);
+    /* UC inherits 200x100 -> origin_offset = (-100, -50). Effective child alignment is (0, 0),
+     * so crop_cg's world origin must be (300 - 100, 200 - 50) = (200, 150), NOT (240, 170). */
+    mat4 crop_m;
+    parts_world_matrix(&crop_cg, crop_m);
+    assert(fabsf(crop_m[3][0] - 200.0f) < 1e-4f && fabsf(crop_m[3][1] - 150.0f) < 1e-4f);
+
+    /* 8. Disabled widget as first child uses parts_display_state(first). */
+    struct parts w_uc, w_btn;
+    struct parts_widget w_data = {{0}};
+    w_data.enabled = false;
+    w_data.disabled.type = PARTS_CG;
+    w_data.disabled.common.w = 80;
+    w_data.disabled.common.h = 40;
+    w_data.disabled.common.origin_offset = (Point){{ -40, -20 }};
+    init_part(&w_uc, 70, 5, 400.0f, 200.0f);
+    w_uc.component_type = 15;
+    init_part(&w_btn, 71, 5, 0.0f, 0.0f);
+    w_btn.widget = &w_data;
+    w_btn.states[0].common.origin_offset = (Point){{ 0, 0 }};
+    attach_child(&w_uc, &w_btn);
+    w_uc.states[0].common.w = 80;
+    w_uc.states[0].common.h = 40;
+    w_uc.states[0].common.origin_offset = (Point){{ -40, -20 }};
+    mat4 w_m;
+    parts_world_matrix(&w_btn, w_m);
+    assert(fabsf(w_m[3][0] - 400.0f) < 1e-4f && fabsf(w_m[3][1] - 200.0f) < 1e-4f);
 
     puts("rance10_user_component_origin_ok");
     return 0;
