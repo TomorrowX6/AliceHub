@@ -1648,7 +1648,7 @@ static void render_s3de_billboard_particles(struct RE_renderer *r, struct RE_ins
 					    struct s3de_object *obj, struct s3de_object_state *st,
 					    mat3 camera_rot, float frame)
 {
-	if (!obj->texture || obj->particle_count == 0)
+	if (!obj->texture || !st->particles || obj->particle_count <= 0)
 		return;
 
 	struct billboard_texture *bt = ht_get(
@@ -1698,7 +1698,7 @@ static void render_s3de_polygon_particles(struct RE_renderer *r, struct RE_insta
 					  enum draw_phase phase)
 {
 	struct model *model = obj->model;
-	if (!model || obj->particle_count == 0)
+	if (!model || !st->particles || obj->particle_count <= 0)
 		return;
 
 	bool obj_additive = obj->blend_type == S3DE_BLEND_ADDITIVE;
@@ -1778,6 +1778,41 @@ static void render_s3de_object_at(struct RE_renderer *r, struct RE_instance *ins
 				  struct s3de *s, struct s3de_object *obj,
 				  struct s3de_object_state *st, mat3 camera_rot,
 				  vec3 camera_pos, float frame, enum draw_phase phase,
+				  int sub_depth);
+
+static void render_s3de_folder_children(struct RE_renderer *r, struct RE_instance *child_inst,
+					struct s3de *s, int folder_uid, float rel_frame,
+					float p_alpha, vec3 p_mul, mat3 camera_rot,
+					vec3 camera_pos, enum draw_phase phase,
+					int sub_depth, int folder_depth)
+{
+	if (folder_depth >= 8)
+		return;
+	for (int c = 0; c < s->nr_objects; c++) {
+		struct s3de_object *co = &s->objects[c];
+		if (co->parent_folder_uid != folder_uid || co->self_hidden)
+			continue;
+		if (co->type == S3DE_OBJ_FOLDER) {
+			if (co->uid >= 0) {
+				render_s3de_folder_children(r, child_inst, s, co->uid, rel_frame,
+					p_alpha, p_mul, camera_rot, camera_pos, phase,
+					sub_depth, folder_depth + 1);
+			}
+			continue;
+		}
+		struct s3de_object_state cst = child_inst->s3de_effect->objects[c];
+		s3de_eval_object_state(co, &cst, rel_frame);
+		cst.emitter_alpha *= p_alpha;
+		glm_vec3_mul(cst.multiply_color, p_mul, cst.multiply_color);
+		render_s3de_object_at(r, child_inst, s, co, &cst, camera_rot, camera_pos,
+			rel_frame, phase, sub_depth + 1);
+	}
+}
+
+static void render_s3de_object_at(struct RE_renderer *r, struct RE_instance *inst,
+				  struct s3de *s, struct s3de_object *obj,
+				  struct s3de_object_state *st, mat3 camera_rot,
+				  vec3 camera_pos, float frame, enum draw_phase phase,
 				  int sub_depth)
 {
 	switch (obj->type) {
@@ -1787,6 +1822,10 @@ static void render_s3de_object_at(struct RE_renderer *r, struct RE_instance *ins
 			render_s3de_billboard_particles(r, inst, obj, st, camera_rot, frame);
 		break;
 	case S3DE_OBJ_POLYGON: {
+		if (!obj->model || !st->particles || obj->particle_count <= 0)
+			break;
+		if (phase == DRAW_OPAQUE && (st->emitter_alpha < 1.0f || obj->blend_type == S3DE_BLEND_ADDITIVE))
+			break;
 		if (phase == DRAW_TRANSPARENT)
 			particle_batch_flush(r, inst->plugin);
 		struct reign_program *p = re_use_program(r, REIGN_PROG_NO_DISCARD);
@@ -1800,9 +1839,11 @@ static void render_s3de_object_at(struct RE_renderer *r, struct RE_instance *ins
 	case S3DE_OBJ_SUB_EMITTER: {
 		if (sub_depth >= 2 || obj->ref_emitter_idx < 0 || obj->ref_emitter_idx >= s->nr_objects)
 			break;
-		if (obj->particle_count <= 0)
+		if (!st->particles || obj->particle_count <= 0)
 			break;
 		struct s3de_object *ref_obj = &s->objects[obj->ref_emitter_idx];
+		if (phase == DRAW_OPAQUE && ref_obj->type == S3DE_OBJ_BILLBOARD)
+			break;
 		for (int i = 0; i < obj->particle_count; i++) {
 			struct s3de_particle *p = &st->particles[i];
 			float p_alpha;
@@ -1818,21 +1859,14 @@ static void render_s3de_object_at(struct RE_renderer *r, struct RE_instance *ins
 			struct RE_instance child_inst = *inst;
 			glm_mat4_copy(p_world, child_inst.local_transform);
 			child_inst.local_transform_needs_update = false;
-			glm_vec3_one(child_inst.scale);
+			child_inst.scale[0] = glm_vec3_norm(p_world[0]);
+			child_inst.scale[1] = glm_vec3_norm(p_world[1]);
+			child_inst.scale[2] = glm_vec3_norm(p_world[2]);
 			glm_vec3_add(inst->ambient, p_add, child_inst.ambient);
 
 			if (ref_obj->type == S3DE_OBJ_FOLDER && ref_obj->uid >= 0) {
-				for (int c = 0; c < s->nr_objects; c++) {
-					struct s3de_object *co = &s->objects[c];
-					if (co->parent_folder_uid != ref_obj->uid || co->type == S3DE_OBJ_FOLDER)
-						continue;
-					struct s3de_object_state cst = inst->s3de_effect->objects[c];
-					s3de_eval_object_state(co, &cst, rel_frame);
-					cst.emitter_alpha *= p_alpha;
-					glm_vec3_mul(cst.multiply_color, p_mul, cst.multiply_color);
-					render_s3de_object_at(r, &child_inst, s, co, &cst, camera_rot, camera_pos,
-						rel_frame, phase, sub_depth + 1);
-				}
+				render_s3de_folder_children(r, &child_inst, s, ref_obj->uid, rel_frame,
+					p_alpha, p_mul, camera_rot, camera_pos, phase, sub_depth, 0);
 			} else if (ref_obj->type != S3DE_OBJ_FOLDER) {
 				struct s3de_object_state cst = inst->s3de_effect->objects[obj->ref_emitter_idx];
 				s3de_eval_object_state(ref_obj, &cst, rel_frame);
@@ -1900,7 +1934,7 @@ static void render_s3de_effect(struct RE_instance *inst, struct RE_renderer *r, 
 	qsort(keys, s->nr_objects, sizeof(*keys), cmp_s3de_obj);
 
 	float frame = inst->motion->current_frame;
-	float loop_span = (s->loop_end_frame > s->loop_start_frame)
+	float loop_span = (s->loop_start_frame >= 0 && s->loop_end_frame > s->loop_start_frame)
 		? (float)(s->loop_end_frame - s->loop_start_frame) : 0.0f;
 
 	for (int k = 0; k < s->nr_objects; k++) {
@@ -1912,13 +1946,14 @@ static void render_s3de_effect(struct RE_instance *inst, struct RE_renderer *r, 
 
 		render_s3de_object_at(r, inst, s, obj, st, camera_rot, camera_pos, frame, phase, 0);
 
-		if (obj->loop_copy_count > 0 && loop_span > 0.0f) {
+		if (obj->loop_copy_count > 0 && loop_span > 0.0f && isfinite(frame)) {
+			float lstart = (float)s->loop_start_frame;
 			for (int c = 1; c <= obj->loop_copy_count; c++) {
 				float cf = frame + loop_span * (float)c / (float)(obj->loop_copy_count + 1);
-				while (cf >= (float)s->loop_end_frame)
-					cf -= loop_span;
-				while (cf < (float)s->loop_start_frame)
-					cf += loop_span;
+				float wrapped = fmodf(cf - lstart, loop_span);
+				if (wrapped < 0.0f)
+					wrapped += loop_span;
+				cf = lstart + wrapped;
 				struct s3de_object_state copy_st = *st;
 				s3de_eval_object_state(obj, &copy_st, cf);
 				render_s3de_object_at(r, inst, s, obj, &copy_st, camera_rot, camera_pos, cf, phase, 0);

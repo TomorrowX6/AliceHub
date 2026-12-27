@@ -130,10 +130,15 @@ void parts_message_window_rebuild_text(struct parts *parts)
 	}
 	t->ruby_char_space = ruby_char_space;
 	t->line_space = line_space;
-	struct message_font_frame *fonts = NULL;
-	double *times = NULL, time = floor(max(0, w->text_speed) * w->speed_rate);
-	int *pos_stack = NULL;
-	int nr_fonts = 0, nr_times = 0, nr_pos = 0, cur_pos = 0;
+	struct message_font_frame fonts_inline[8];
+	struct message_font_frame *fonts = fonts_inline;
+	double times_inline[8];
+	double *times = times_inline, time = floor(max(0, w->text_speed) * w->speed_rate);
+	int pos_inline[8];
+	int *pos_stack = pos_inline;
+	int nr_fonts = 0, cap_fonts = 8;
+	int nr_times = 0, cap_times = 8;
+	int nr_pos = 0, cap_pos = 8, cur_pos = 0;
 	double cursor = 0;
 	w->finish_time = 0;
 	const char *src = w->text->text;
@@ -143,12 +148,22 @@ void parts_message_window_rebuild_text(struct parts *parts)
 		if (src[0] == '$' && src[1] == '{') {
 			const char *end = parts_find_tag_end(src + 2);
 			if (end) {
-				char *tag = xmalloc(end - src - 1);
-				memcpy(tag, src + 2, end - src - 2);
-				tag[end - src - 2] = 0;
+				size_t tag_len = (size_t)(end - (src + 2));
+				char tag_buf[128];
+				char *tag = tag_len < sizeof(tag_buf) ? tag_buf : xmalloc(tag_len + 1);
+				memcpy(tag, src + 2, tag_len);
+				tag[tag_len] = 0;
 				bool handled = true;
 				if (!strncmp(tag, "font ", 5)) {
-					fonts = xrealloc(fonts, (nr_fonts + 1) * sizeof(*fonts));
+					if (nr_fonts >= cap_fonts) {
+						cap_fonts *= 2;
+						if (fonts == fonts_inline) {
+							fonts = xmalloc((size_t)cap_fonts * sizeof(*fonts));
+							memcpy(fonts, fonts_inline, (size_t)nr_fonts * sizeof(*fonts));
+						} else {
+							fonts = xrealloc(fonts, (size_t)cap_fonts * sizeof(*fonts));
+						}
+					}
 					fonts[nr_fonts++] = (struct message_font_frame){t->ts, t->line_space};
 					parts_parse_font_tag(t, tag + 5);
 				} else if (!strcmp(tag, "/font")) {
@@ -158,7 +173,15 @@ void parts_message_window_rebuild_text(struct parts *parts)
 						t->line_space = fonts[nr_fonts].line_space;
 					}
 				} else if (!strncmp(tag, "time ", 5)) {
-					times = xrealloc(times, (nr_times + 1) * sizeof(*times));
+					if (nr_times >= cap_times) {
+						cap_times *= 2;
+						if (times == times_inline) {
+							times = xmalloc((size_t)cap_times * sizeof(*times));
+							memcpy(times, times_inline, (size_t)nr_times * sizeof(*times));
+						} else {
+							times = xrealloc(times, (size_t)cap_times * sizeof(*times));
+						}
+					}
 					times[nr_times++] = time;
 					double value = strtod(tag + 5, NULL);
 					time = isfinite(value) ? floor(min(INT_MAX, max(0., value)) * w->speed_rate) : 0;
@@ -167,10 +190,18 @@ void parts_message_window_rebuild_text(struct parts *parts)
 				} else if (!strncmp(tag, "pos ", 4)) {
 					int p = parts_parse_pos_tag(tag + 4);
 					if (p > 0) {
-						pos_stack = xrealloc(pos_stack, (nr_pos + 1) * sizeof(*pos_stack));
+						if (nr_pos >= cap_pos) {
+							cap_pos *= 2;
+							if (pos_stack == pos_inline) {
+								pos_stack = xmalloc((size_t)cap_pos * sizeof(*pos_stack));
+								memcpy(pos_stack, pos_inline, (size_t)nr_pos * sizeof(*pos_stack));
+							} else {
+								pos_stack = xrealloc(pos_stack, (size_t)cap_pos * sizeof(*pos_stack));
+							}
+						}
 						pos_stack[nr_pos++] = cur_pos;
 						cur_pos = p;
-						if (t->nr_lines)
+						if (t->nr_lines && t->lines[t->nr_lines - 1].nr_chars == 0)
 							t->lines[t->nr_lines - 1].align = cur_pos;
 					} else {
 						handled = false;
@@ -182,7 +213,8 @@ void parts_message_window_rebuild_text(struct parts *parts)
 				} else if (!strncmp(tag, "ruby ", 5) || !strcmp(tag, "/ruby")) {
 					// Consumed cleanly so ruby tags never leak verbatim.
 				} else handled = false;
-				free(tag);
+				if (tag != tag_buf)
+					free(tag);
 				if (handled) { src = end + 1; continue; }
 			}
 		}
@@ -203,7 +235,7 @@ void parts_message_window_rebuild_text(struct parts *parts)
 		src = parts_text_append_display_char_raw(t, src, disp_src);
 		struct parts_text_line *line = &t->lines[t->nr_lines - 1];
 		line->line_space = t->line_space;
-		if (cur_pos > 0)
+		if (cur_pos > 0 && line->nr_chars == 1)
 			line->align = cur_pos;
 		struct parts_text_char *ch = &line->chars[line->nr_chars - 1];
 		ch->fade_start = cursor;
@@ -215,9 +247,12 @@ void parts_message_window_rebuild_text(struct parts *parts)
 			&& parts_text_wrap_last_char(t, w->text_area.w, w->enable_word_wrap, cur_pos);
 	}
 	free(display_text);
-	free(fonts);
-	free(times);
-	free(pos_stack);
+	if (fonts != fonts_inline)
+		free(fonts);
+	if (times != times_inline)
+		free(times);
+	if (pos_stack != pos_inline)
+		free(pos_stack);
 	t->ts = base;
 	t->ts.font_size = NULL;
 	t->ruby_ts = ruby_base;

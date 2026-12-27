@@ -693,6 +693,7 @@ struct s3de_object {
 	char *name;
 	int uid;
 	int parent_folder_uid;
+	bool self_hidden;
 	bool hidden;
 	enum s3de_object_type type;
 	enum s3de_move_type movement_type;

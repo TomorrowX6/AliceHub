@@ -800,6 +800,7 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 			o->parent_folder_uid = -1;
 			if (RE_ex_int(c, "ParentFolderUID", &iv))
 				o->parent_folder_uid = iv;
+			o->self_hidden = !visible;
 			o->hidden = !visible;
 			o->ref_emitter_idx = -1;
 			o->goal_emitter_idx = -1;
@@ -928,7 +929,7 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 					}
 					if (found < 0)
 						break;
-					if (s->objects[found].hidden) {
+					if (s->objects[found].self_hidden) {
 						o->hidden = true;
 						break;
 					}
@@ -1730,6 +1731,12 @@ static bool eval_particle(struct RE_instance *inst, struct s3de_object *obj,
 void s3de_particle_colors(const struct s3de_object *obj, const struct s3de_object_state *st,
 		const struct s3de_particle *p, float frame, vec3 mul_out, vec3 add_out)
 {
+	if (obj->nr_particle_multiply_color_entries == 0 &&
+	    obj->nr_particle_additive_color_entries == 0) {
+		glm_vec3_copy((float *)st->multiply_color, mul_out);
+		glm_vec3_copy((float *)st->additive_color, add_out);
+		return;
+	}
 	float first_frame = obj->nr_position_entries > 0 ? (float)obj->position_list[0].frame : 0.0f;
 	float pframe = first_frame + (frame - p->begin_frame);
 	vec3 pmul, padd;
@@ -1776,6 +1783,7 @@ bool s3de_billboard_world_transform(struct RE_instance *inst,
 	glm_translate_make(out, pos);
 
 	mat3 rot;
+	bool basis_from_xform = false;
 	if (!billboard_posture_basis(obj, p, inst->local_transform, camera_rot[2], rot)) {
 		// Fall back to the instance rotation (NONE / EMITTER_ROT) or the camera basis.
 		if (obj->posture_type == S3DE_POSE_NONE || obj->posture_type == S3DE_POSE_EMITTER_ROT) {
@@ -1786,6 +1794,7 @@ bool s3de_billboard_world_transform(struct RE_instance *inst,
 			if (try_normalize(c0) && try_normalize(c1) && try_normalize(c2)) {
 				mat3 r3 = { { c0[0], c0[1], c0[2] }, { c1[0], c1[1], c1[2] }, { c2[0], c2[1], c2[2] } };
 				glm_mat4_ins3(r3, m);
+				basis_from_xform = true;
 			} else {
 				vec3 euler = { glm_rad(inst->pitch), glm_rad(inst->yaw), glm_rad(inst->roll) };
 				glm_euler(euler, m);
@@ -1808,7 +1817,12 @@ bool s3de_billboard_world_transform(struct RE_instance *inst,
 	glm_mat4_ins3(rot, out);
 
 	glm_mat4_mul(out, px.rmat, out);
-	glm_scale(out, px.scale);
+	vec3 bb_scale = {
+		(basis_from_xform && inst->scale[0] < 0.0f) ? -px.scale[0] : px.scale[0],
+		(basis_from_xform && inst->scale[1] < 0.0f) ? -px.scale[1] : px.scale[1],
+		(basis_from_xform && inst->scale[2] < 0.0f) ? -px.scale[2] : px.scale[2],
+	};
+	glm_scale(out, bb_scale);
 
 	glm_translate_x(out, -p->offset_x);
 	glm_translate_y(out, -p->offset_y);
@@ -1839,9 +1853,22 @@ bool s3de_mesh_world_transform(struct RE_instance *inst,
 		glm_mat4_mul(out, px.rmat, out);
 		glm_scale(out, px.scale);
 	} else {
-		// Keep the instance-local orientation (plus optional emitter rotation for pose 6):
-		mat4 local;
-		glm_translate_make(local, px.pos_local);
+		// Keep the instance-local orientation without re-applying inst->scale
+		// (eval_particle() already folded inst->scale into px.scale), plus
+		// optional emitter rotation for S3DE_POSE_EMITTER_ROT:
+		glm_translate_make(out, pos);
+		mat4 m = GLM_MAT4_IDENTITY_INIT;
+		vec3 c0 = { inst->local_transform[0][0], inst->local_transform[0][1], inst->local_transform[0][2] };
+		vec3 c1 = { inst->local_transform[1][0], inst->local_transform[1][1], inst->local_transform[1][2] };
+		vec3 c2 = { inst->local_transform[2][0], inst->local_transform[2][1], inst->local_transform[2][2] };
+		bool has_basis = try_normalize(c0) && try_normalize(c1) && try_normalize(c2);
+		if (has_basis) {
+			mat3 r3 = { { c0[0], c0[1], c0[2] }, { c1[0], c1[1], c1[2] }, { c2[0], c2[1], c2[2] } };
+			glm_mat4_ins3(r3, m);
+		} else {
+			vec3 euler = { glm_rad(inst->pitch), glm_rad(inst->yaw), glm_rad(inst->roll) };
+			glm_euler(euler, m);
+		}
 		if (obj->posture_type == S3DE_POSE_EMITTER_ROT && obj->nr_rotation_entries > 0) {
 			vec3 er = {
 				glm_rad(-st->emitter_rotation_deg[0]),
@@ -1850,11 +1877,17 @@ bool s3de_mesh_world_transform(struct RE_instance *inst,
 			};
 			mat4 em;
 			glm_euler_zxy(er, em);
-			glm_mat4_mul(local, em, local);
+			glm_mat4_mul(m, em, m);
 		}
-		glm_mat4_mul(local, px.rmat, local);
-		glm_scale(local, px.scale);
-		glm_mat4_mul(inst->local_transform, local, out);
+		glm_mat4_pick3(m, rot);
+		glm_mat4_ins3(rot, out);
+		glm_mat4_mul(out, px.rmat, out);
+		vec3 mesh_scale = {
+			(has_basis && inst->scale[0] < 0.0f) ? -px.scale[0] : px.scale[0],
+			(has_basis && inst->scale[1] < 0.0f) ? -px.scale[1] : px.scale[1],
+			(has_basis && inst->scale[2] < 0.0f) ? -px.scale[2] : px.scale[2],
+		};
+		glm_scale(out, mesh_scale);
 	}
 	vec3 total_off = { p->offset_x, p->offset_y, p->offset_z };
 	if (obj->model) {
@@ -1877,9 +1910,42 @@ struct s3de_effect *s3de_effect_create(struct s3de *s, struct archive *aar)
 		eff->objects = xcalloc(s->nr_objects, sizeof(struct s3de_object_state));
 	eff->wav_channel = -1;
 
+	// Determine all objects reachable either directly (visible) or transitively
+	// through S3DE_OBJ_SUB_EMITTER references (including hidden template emitters
+	// and hidden folders with enabled children/subfolders).
+	bool *need_init = s->nr_objects > 0 ? xcalloc((size_t)s->nr_objects, sizeof(bool)) : NULL;
+	for (int i = 0; i < s->nr_objects; i++) {
+		if (!s->objects[i].hidden && s->objects[i].type != S3DE_OBJ_FOLDER)
+			need_init[i] = true;
+	}
+	bool changed = true;
+	for (int pass = 0; pass < s->nr_objects && changed; pass++) {
+		changed = false;
+		for (int i = 0; i < s->nr_objects; i++) {
+			if (!need_init[i])
+				continue;
+			struct s3de_object *obj = &s->objects[i];
+			if (obj->type == S3DE_OBJ_SUB_EMITTER &&
+			    obj->ref_emitter_idx >= 0 && obj->ref_emitter_idx < s->nr_objects) {
+				if (!need_init[obj->ref_emitter_idx]) {
+					need_init[obj->ref_emitter_idx] = true;
+					changed = true;
+				}
+			} else if (obj->type == S3DE_OBJ_FOLDER && obj->uid >= 0) {
+				for (int c = 0; c < s->nr_objects; c++) {
+					if (s->objects[c].parent_folder_uid == obj->uid &&
+					    !s->objects[c].self_hidden && !need_init[c]) {
+						need_init[c] = true;
+						changed = true;
+					}
+				}
+			}
+		}
+	}
+
 	for (int i = 0; i < s->nr_objects; i++) {
 		struct s3de_object *obj = &s->objects[i];
-		if (obj->hidden || obj->type == S3DE_OBJ_FOLDER)
+		if (!need_init[i] || obj->type == S3DE_OBJ_FOLDER)
 			continue;
 		struct s3de_object_state *st = &eff->objects[i];
 		// Default per-emitter values used when a list is empty.
@@ -1887,13 +1953,14 @@ struct s3de_effect *s3de_effect_create(struct s3de *s, struct archive *aar)
 		st->emitter_alpha = 1.0f;
 		glm_vec3_one(st->multiply_color);
 
-		if (obj->particle_count <= 0 || obj->type == S3DE_OBJ_CAMERA || obj->type == S3DE_OBJ_FOLDER)
+		if (obj->particle_count <= 0 || obj->type == S3DE_OBJ_CAMERA)
 			continue;
 		struct s3de_rng rng = {};
 		st->particles = xcalloc(obj->particle_count, sizeof(struct s3de_particle));
 		for (int j = 0; j < obj->particle_count; j++)
 			init_particle(&rng, obj, j, &st->particles[j]);
 	}
+	free(need_init);
 
 	const char *basename = RE_path_basename(s->path);
 	struct archive_data *dfile = RE_get_aar_entry(aar, s->path, basename, ".wav");

@@ -1496,12 +1496,13 @@ bool RE_instance_calc_height_ex(struct RE_instance *instance, float x, float z, 
 	float sx = instance->scale[0] != 0.0f ? instance->scale[0] : 1.0f;
 	float sy = instance->scale[1] != 0.0f ? instance->scale[1] : 1.0f;
 	float sz = instance->scale[2] != 0.0f ? instance->scale[2] : 1.0f;
-	float lx = (x - instance->pos[0]) / sx;
-	float lz = (z - instance->pos[2]) / sz;
+	float ms = instance->model->scale > 0.0f ? instance->model->scale : 1.0f;
+	float lx = ((x - instance->pos[0]) / sx - instance->model->offset[0]) / ms;
+	float lz = ((z - instance->pos[2]) / sz - instance->model->offset[2]) / ms;
 
 	float y;
 	if (instance->model->collider && collider_height(instance->model->collider, (vec2){ lx, lz }, &y)) {
-		*y_out = y * sy + instance->pos[1];
+		*y_out = (y * ms + instance->model->offset[1]) * sy + instance->pos[1];
 		return true;
 	}
 
@@ -1516,7 +1517,7 @@ bool RE_instance_calc_height_ex(struct RE_instance *instance, float x, float z, 
 	}
 
 	if (RE_renderer_detect_height(instance->height_detector, lx, lz, &y)) {
-		*y_out = y * sy + instance->pos[1];
+		*y_out = (y * ms + instance->model->offset[1]) * sy + instance->pos[1];
 		return true;
 	}
 
@@ -1529,7 +1530,7 @@ bool RE_instance_calc_height_ex(struct RE_instance *instance, float x, float z, 
 	if (RE_renderer_detect_height(instance->height_detector, lx, lz + 0.5f, &y)) { cnt++; total += y; }
 	if (!cnt)
 		return false;
-	*y_out = (total / cnt) * sy + instance->pos[1];
+	*y_out = ((total / cnt) * ms + instance->model->offset[1]) * sy + instance->pos[1];
 	return true;
 }
 
@@ -2673,7 +2674,6 @@ static void load_re_instance(struct RE_plugin *plugin, int slot, struct iarray_r
 		inst->draw_edge = draw_edge;
 		inst->draw_shadow = draw_shadow;
 		inst->make_shadow = make_shadow;
-		inst->shadow_volume_bone_radius = sh_rad;
 		inst->draw_bump = draw_bump;
 		inst->fps = fps;
 		inst->use_mag_speed = use_mag;
@@ -2724,6 +2724,7 @@ static void load_re_instance(struct RE_plugin *plugin, int slot, struct iarray_r
 	load_re_motion(r, inst, true);
 
 	if (inst) {
+		inst->shadow_volume_bone_radius = sh_rad;
 		inst->texture_animation_index = tex_anim_idx;
 		if (debug_shvol)
 			RE_instance_set_debug_draw_shadow_volume(inst, true);

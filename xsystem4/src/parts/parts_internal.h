@@ -108,6 +108,7 @@ struct parts_text_char {
 	Rectangle t_rect;
 	Rectangle t_edge_rect;
 	uint32_t cache_gen;
+	size_t raw_offset;
 };
 
 struct parts_text_line {
@@ -120,6 +121,7 @@ struct parts_text_line {
 	float orig_width;
 	int line_space;
 	int align;
+	size_t raw_offset;
 };
 
 enum parts_type {
@@ -1089,6 +1091,7 @@ struct parts_mixed_display_ops {
 };
 void parts_register_mixed_display_ops(const struct parts_mixed_display_ops *ops);
 void parts_text_append(struct parts *parts, struct parts_text *t, struct string *text);
+void parts_text_append_translated(struct parts *parts, struct parts_text *t, struct string *text);
 const char *parts_text_append_display_char_raw(struct parts_text *t, const char *str, const char *display);
 bool parts_text_set_display_override(struct parts *parts, struct parts_text *t, const char *display);
 bool parts_cproc_set_single_char_display(struct parts *parts, struct parts_construction_process *cproc,

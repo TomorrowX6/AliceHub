@@ -163,15 +163,15 @@ static void load_parts_text(struct iarray_reader *r, struct parts *parts,
 	}
 	if (!r->error) {
 		if (raw_text) {
-			parts_text_append(parts, text, raw_text);
+			parts_text_append_translated(parts, text, raw_text);
 		} else {
 			for (int i = 0; i < nr_lines; i++) {
 				if (i > 0) {
 					struct string *nl = make_string("\n", 1);
-					parts_text_append(parts, text, nl);
+					parts_text_append_translated(parts, text, nl);
 					free_string(nl);
 				}
-				parts_text_append(parts, text, saved_lines[i]);
+				parts_text_append_translated(parts, text, saved_lines[i]);
 			}
 		}
 	}

@@ -126,15 +126,38 @@ struct string *parts_text_get(struct parts_text *t)
 	return s;
 }
 
+static inline bool parts_is_utf8_cont(unsigned char c)
+{
+	return (c & 0xC0) == 0x80;
+}
+
 const char *parts_find_tag_end(const char *p)
 {
 	while (*p) {
-		if (SJIS_2BYTE((unsigned char)p[0]) && p[1] != '\0') {
-			p += 2;
-			continue;
-		}
-		if (*p == '}')
+		unsigned char c = (unsigned char)p[0];
+		if (c == '}')
 			return p;
+		if (sys4_source_is_utf8) {
+			if (c >= 0xC2 && c <= 0xDF && parts_is_utf8_cont((unsigned char)p[1])) { p += 2; continue; }
+			if (c >= 0xE0 && c <= 0xEF && parts_is_utf8_cont((unsigned char)p[1]) &&
+					parts_is_utf8_cont((unsigned char)p[2])) { p += 3; continue; }
+			if (c >= 0xF0 && c <= 0xF4 && parts_is_utf8_cont((unsigned char)p[1]) &&
+					parts_is_utf8_cont((unsigned char)p[2]) &&
+					parts_is_utf8_cont((unsigned char)p[3])) { p += 4; continue; }
+		} else {
+			if (!sys4_text_is_gbk && c >= 0xE0 && c <= 0xEF &&
+					parts_is_utf8_cont((unsigned char)p[1]) &&
+					parts_is_utf8_cont((unsigned char)p[2]) &&
+					(p[3] == '}' || p[3] == '\0' || isspace((unsigned char)p[3]) ||
+					 ((unsigned char)p[3] >= 0xE0 && (unsigned char)p[3] <= 0xEF))) {
+				p += 3;
+				continue;
+			}
+			if (SJIS_2BYTE(c) && p[1] != '\0') {
+				p += 2;
+				continue;
+			}
+		}
 		p++;
 	}
 	return NULL;
@@ -1185,12 +1208,14 @@ bool parts_text_wrap_last_char(struct parts_text *t, int max_w, bool word_wrap, 
 	int last_idx = line->nr_chars - 1;
 	if (word_wrap && parts_char_is_ascii_space(&line->chars[last_idx])) {
 		// Drop the overflowing ASCII space and start a new line cleanly.
+		size_t drop_end = line->chars[last_idx].raw_offset + strlen(line->chars[last_idx].ch);
 		parts_text_char_free(&line->chars[last_idx]);
 		line->nr_chars--;
 		parts_text_line_recalc(t, line);
 		parts_text_append_char(t, "\n");
 		struct parts_text_line *nline = &t->lines[t->nr_lines - 1];
 		nline->align = line_align;
+		nline->raw_offset = drop_end;
 		return true;
 	}
 
@@ -1199,22 +1224,31 @@ bool parts_text_wrap_last_char(struct parts_text *t, int max_w, bool word_wrap, 
 		int k = last_idx;
 		while (k > 0 && parts_char_is_ascii_word(&line->chars[k - 1]))
 			k--;
-		if (k > 0)
-			split_idx = k;
+		if (k > 0) {
+			bool has_non_space = false;
+			for (int j = 0; j < k; j++) {
+				if (!parts_char_is_ascii_space(&line->chars[j])) {
+					has_non_space = true;
+					break;
+				}
+			}
+			if (has_non_space)
+				split_idx = k;
+		}
 	}
 
 	int move_cnt = line->nr_chars - split_idx;
 	int old_line_idx = (int)t->nr_lines - 1;
-	int old_align = line->align;
 	parts_text_append_char(t, "\n");
 	line = &t->lines[old_line_idx];
 	struct parts_text_line *nline = &t->lines[t->nr_lines - 1];
-	nline->align = line_align ? line_align : old_align;
+	nline->align = line_align;
 
 	nline->chars = xmalloc((size_t)move_cnt * sizeof(struct parts_text_char));
 	memcpy(nline->chars, &line->chars[split_idx], (size_t)move_cnt * sizeof(struct parts_text_char));
 	nline->nr_chars = move_cnt;
 	nline->cap_chars = move_cnt;
+	nline->raw_offset = nline->chars[0].raw_offset;
 
 	line->nr_chars = split_idx;
 	if (word_wrap) {
@@ -1243,25 +1277,38 @@ struct parts_text_font_frame {
 	int line_space;
 };
 
-static void parts_text_append_bytes(struct parts_text *t, const char *original, const char *display)
+static void parts_text_append_bytes(struct parts_text *t, const char *original, const char *display,
+		size_t base_offset)
 {
 	if (!t->enable_tag && t->en_wrap_width <= 0) {
 		const char *msgp = original;
 		while (*msgp) {
+			bool had_lines = t->nr_lines > 0;
+			bool is_nl = (*msgp == '\n');
+			size_t char_off = base_offset + (size_t)(msgp - original);
 			msgp = parts_text_append_display_char(t, msgp, display ? display + (msgp - original) : msgp);
+			if (!had_lines && t->nr_lines > 0)
+				t->lines[0].raw_offset = char_off;
+			if (is_nl && t->nr_lines > 0) {
+				t->lines[t->nr_lines - 1].raw_offset = base_offset + (size_t)(msgp - original);
+			} else if (t->nr_lines > 0) {
+				struct parts_text_line *line = &t->lines[t->nr_lines - 1];
+				if (line->nr_chars > 0)
+					line->chars[line->nr_chars - 1].raw_offset = char_off;
+			}
 		}
 		return;
 	}
 
 	struct text_style base_ts = t->ts;
 	int base_line_space = t->line_space;
-	struct parts_text_font_frame *fonts = NULL;
-	int nr_fonts = 0;
-	int *pos_stack = NULL;
-	int nr_pos = 0;
+	struct parts_text_font_frame fonts_inline[8];
+	struct parts_text_font_frame *fonts = fonts_inline;
+	int nr_fonts = 0, cap_fonts = 8;
+	int pos_inline[8];
+	int *pos_stack = pos_inline;
+	int nr_pos = 0, cap_pos = 8;
 	int cur_pos = 0;
-	if (t->nr_lines > 0 && t->lines[t->nr_lines - 1].align > 0)
-		cur_pos = t->lines[t->nr_lines - 1].align;
 
 	const char *msgp = original;
 	bool just_wrapped = false;
@@ -1270,12 +1317,21 @@ static void parts_text_append_bytes(struct parts_text *t, const char *original, 
 			const char *end = parts_find_tag_end(msgp + 2);
 			if (end) {
 				size_t tag_len = (size_t)(end - (msgp + 2));
-				char *tag = xmalloc(tag_len + 1);
+				char tag_buf[128];
+				char *tag = tag_len < sizeof(tag_buf) ? tag_buf : xmalloc(tag_len + 1);
 				memcpy(tag, msgp + 2, tag_len);
 				tag[tag_len] = '\0';
 				bool handled = true;
 				if (!strncmp(tag, "font ", 5)) {
-					fonts = xrealloc(fonts, (size_t)(nr_fonts + 1) * sizeof(*fonts));
+					if (nr_fonts >= cap_fonts) {
+						cap_fonts *= 2;
+						if (fonts == fonts_inline) {
+							fonts = xmalloc((size_t)cap_fonts * sizeof(*fonts));
+							memcpy(fonts, fonts_inline, (size_t)nr_fonts * sizeof(*fonts));
+						} else {
+							fonts = xrealloc(fonts, (size_t)cap_fonts * sizeof(*fonts));
+						}
+					}
 					fonts[nr_fonts++] = (struct parts_text_font_frame){ t->ts, t->line_space };
 					parts_parse_font_tag(t, tag + 5);
 				} else if (!strcmp(tag, "/font")) {
@@ -1287,10 +1343,18 @@ static void parts_text_append_bytes(struct parts_text *t, const char *original, 
 				} else if (!strncmp(tag, "pos ", 4)) {
 					int p = parts_parse_pos_tag(tag + 4);
 					if (p > 0) {
-						pos_stack = xrealloc(pos_stack, (size_t)(nr_pos + 1) * sizeof(*pos_stack));
+						if (nr_pos >= cap_pos) {
+							cap_pos *= 2;
+							if (pos_stack == pos_inline) {
+								pos_stack = xmalloc((size_t)cap_pos * sizeof(*pos_stack));
+								memcpy(pos_stack, pos_inline, (size_t)nr_pos * sizeof(*pos_stack));
+							} else {
+								pos_stack = xrealloc(pos_stack, (size_t)cap_pos * sizeof(*pos_stack));
+							}
+						}
 						pos_stack[nr_pos++] = cur_pos;
 						cur_pos = p;
-						if (t->nr_lines > 0)
+						if (t->nr_lines > 0 && t->lines[t->nr_lines - 1].nr_chars == 0)
 							t->lines[t->nr_lines - 1].align = cur_pos;
 					} else {
 						handled = false;
@@ -1305,7 +1369,8 @@ static void parts_text_append_bytes(struct parts_text *t, const char *original, 
 				} else {
 					handled = false;
 				}
-				free(tag);
+				if (tag != tag_buf)
+					free(tag);
 				if (handled) {
 					msgp = end + 1;
 					continue;
@@ -1317,30 +1382,44 @@ static void parts_text_append_bytes(struct parts_text *t, const char *original, 
 			continue;
 		}
 		if (*msgp == '\n') {
+			bool had_lines = t->nr_lines > 0;
 			msgp = parts_text_append_char(t, msgp);
-			if (t->nr_lines > 0)
+			if (!had_lines && t->nr_lines > 0)
+				t->lines[0].raw_offset = base_offset;
+			if (t->nr_lines > 0) {
 				t->lines[t->nr_lines - 1].align = cur_pos;
+				t->lines[t->nr_lines - 1].raw_offset = base_offset + (size_t)(msgp - original);
+			}
 			just_wrapped = false;
 			continue;
 		}
 		if (just_wrapped && t->nr_lines > 0 && t->lines[t->nr_lines - 1].nr_chars == 0 &&
 				(*msgp == ' ' || *msgp == '\t')) {
 			msgp++;
+			t->lines[t->nr_lines - 1].raw_offset = base_offset + (size_t)(msgp - original);
 			continue;
 		}
+		bool had_lines = t->nr_lines > 0;
+		size_t char_off = base_offset + (size_t)(msgp - original);
 		const char *disp_src = display ? (display + (msgp - original)) : msgp;
 		msgp = parts_text_append_display_char(t, msgp, disp_src);
+		if (!had_lines && t->nr_lines > 0)
+			t->lines[0].raw_offset = base_offset;
 		if (t->nr_lines > 0) {
 			struct parts_text_line *line = &t->lines[t->nr_lines - 1];
 			line->line_space = t->line_space;
-			if (cur_pos > 0)
+			if (line->nr_chars > 0)
+				line->chars[line->nr_chars - 1].raw_offset = char_off;
+			if (cur_pos > 0 && line->nr_chars == 1)
 				line->align = cur_pos;
 		}
 		just_wrapped = (t->en_wrap_width > 0)
 			&& parts_text_wrap_last_char(t, t->en_wrap_width, true, cur_pos);
 	}
-	free(fonts);
-	free(pos_stack);
+	if (fonts != fonts_inline)
+		free(fonts);
+	if (pos_stack != pos_inline)
+		free(pos_stack);
 	t->ts = base_ts;
 	t->ts.font_size = NULL;
 	t->line_space = base_line_space;
@@ -1380,17 +1459,18 @@ bool parts_text_set_display_override(struct parts *parts, struct parts_text *t, 
 	t->lines = NULL;
 	t->nr_lines = 0;
 	t->raw_text = string_ref(orig);
-	parts_text_append_bytes(t, orig->text, display);
+	parts_text_append_bytes(t, orig->text, display, 0);
 	free_string(orig);
 	parts_text_update_dims(parts, t);
 	return true;
 }
 
-void parts_text_append(struct parts *parts, struct parts_text *t, struct string *text)
+static void parts_text_append_raw_cstr(struct parts *parts, struct parts_text *t,
+		const char *original, size_t orig_len)
 {
-	char *dict_mapped = text ? sys4_text_dict_translate_lines(text->text) : NULL;
-	const char *original = dict_mapped ? dict_mapped : (text ? text->text : "");
-	size_t orig_len = strlen(original);
+	if (!t->raw_text && t->nr_lines > 0)
+		t->raw_text = parts_text_get(t);
+	size_t base_offset = t->raw_text ? (size_t)t->raw_text->size : 0;
 	if (orig_len > 0 || !t->raw_text) {
 		if (!t->raw_text)
 			t->raw_text = make_string(original, (unsigned)orig_len);
@@ -1398,10 +1478,25 @@ void parts_text_append(struct parts *parts, struct parts_text *t, struct string 
 			string_append_cstr(&t->raw_text, original, orig_len);
 	}
 	char *display = parts_prepare_display_text(original);
-	parts_text_append_bytes(t, original, display);
+	parts_text_append_bytes(t, original, display, base_offset);
 	free(display);
-	free(dict_mapped);
 	parts_text_update_dims(parts, t);
+}
+
+void parts_text_append_translated(struct parts *parts, struct parts_text *t, struct string *text)
+{
+	const char *original = text ? text->text : "";
+	size_t orig_len = text ? (size_t)text->size : 0;
+	parts_text_append_raw_cstr(parts, t, original, orig_len);
+}
+
+void parts_text_append(struct parts *parts, struct parts_text *t, struct string *text)
+{
+	char *dict_mapped = text ? sys4_text_dict_translate_lines(text->text) : NULL;
+	const char *original = dict_mapped ? dict_mapped : (text ? text->text : "");
+	size_t orig_len = dict_mapped ? strlen(dict_mapped) : (text ? (size_t)text->size : 0);
+	parts_text_append_raw_cstr(parts, t, original, orig_len);
+	free(dict_mapped);
 }
 
 void parts_text_update_dims(struct parts *parts, struct parts_text *t)
@@ -1494,7 +1589,7 @@ static void parts_text_rerender(struct parts *parts, struct parts_text *t)
 	t->ts.font_size = NULL; // clear cached font
 	t->lines = NULL;
 	t->nr_lines = 0;
-	parts_text_append(parts, t, text);
+	parts_text_append_translated(parts, t, text);
 	free_string(text);
 	parts_dirty(parts);
 }
@@ -1536,7 +1631,7 @@ bool PE_SetText(int parts_no, struct string *text, int state)
 		}
 	}
 	parts_text_clear(parts, state);
-	parts_text_append(parts, parts_get_text(parts, state), effective);
+	parts_text_append_translated(parts, parts_get_text(parts, state), effective);
 	if (effective != text)
 		free_string(effective);
 	parts_dirty(parts);
@@ -1545,7 +1640,7 @@ bool PE_SetText(int parts_no, struct string *text, int state)
 
 static void parts_text_append_fragment(struct parts *parts, struct parts_text *t, struct string *text)
 {
-	if (t->enable_tag || t->en_wrap_width > 0) {
+	if (t->enable_tag) {
 		if (!text || !text->size)
 			return;
 		char *mapped = sys4_text_dict_translate_lines(text->text);
@@ -1556,7 +1651,26 @@ static void parts_text_append_fragment(struct parts *parts, struct parts_text *t
 		parts_text_free(t);
 		t->lines = NULL;
 		t->nr_lines = 0;
-		parts_text_append(parts, t, joined);
+		parts_text_append_translated(parts, t, joined);
+		free_string(joined);
+		return;
+	}
+	if (t->en_wrap_width > 0) {
+		if (!text || !text->size)
+			return;
+		if (!parts_uses_mixed_display_text()) {
+			parts_text_append(parts, t, text);
+			return;
+		}
+		char *mapped = sys4_text_dict_translate_lines(text->text);
+		const char *fragment = mapped ? mapped : text->text;
+		struct string *joined = parts_text_get(t);
+		string_append_cstr(&joined, fragment, strlen(fragment));
+		free(mapped);
+		parts_text_free(t);
+		t->lines = NULL;
+		t->nr_lines = 0;
+		parts_text_append_translated(parts, t, joined);
 		free_string(joined);
 		return;
 	}
@@ -1573,14 +1687,15 @@ static void parts_text_append_fragment(struct parts *parts, struct parts_text *t
 	char *mapped = sys4_text_dict_translate_lines(text->text);
 	const char *fragment = mapped ? mapped : text->text;
 	if (!t->raw_text)
-		t->raw_text = make_string(fragment, (unsigned)strlen(fragment));
-	else
-		string_append_cstr(&t->raw_text, fragment, strlen(fragment));
+		t->raw_text = parts_text_get(t);
+	size_t old_raw_len = (size_t)t->raw_text->size;
+	string_append_cstr(&t->raw_text, fragment, strlen(fragment));
 	struct string *joined = string_ref(prefix);
 	string_append_cstr(&joined, fragment, strlen(fragment));
 	char *display = parts_prepare_display_text(joined->text);
 	const char *new_display = display ? display : joined->text;
 	size_t offset = prefix->size;
+	size_t base_offset = old_raw_len;
 	if (memcmp(old_display, new_display, offset)) {
 		parts_text_line_free(line);
 		line->width = 0;
@@ -1588,8 +1703,9 @@ static void parts_text_append_fragment(struct parts *parts, struct parts_text *t
 		line->orig_width = 0;
 		line->orig_height = 0;
 		offset = 0;
+		base_offset = old_raw_len >= (size_t)prefix->size ? old_raw_len - (size_t)prefix->size : 0;
 	}
-	parts_text_append_bytes(t, joined->text + offset, new_display + offset);
+	parts_text_append_bytes(t, joined->text + offset, new_display + offset, base_offset);
 	free(display);
 	free(mapped);
 	free(prefix_display);
@@ -1620,6 +1736,125 @@ bool PE_SetPartsTextSurfaceArea(int parts_no, int x, int y, int w, int h, int st
 	return true;
 }
 
+enum parts_open_tag_kind {
+	PARTS_OPEN_TAG_FONT = 0,
+	PARTS_OPEN_TAG_POS,
+	PARTS_OPEN_TAG_TIME,
+	PARTS_OPEN_TAG_RUBY,
+};
+
+struct parts_open_tag_span {
+	enum parts_open_tag_kind kind;
+	const char *start;
+	size_t len;
+};
+
+static struct string *parts_text_rebuild_raw_after_cut(const struct string *raw_text, size_t cut,
+		bool enable_tag)
+{
+	if (!raw_text)
+		return NULL;
+	if (cut > (size_t)raw_text->size)
+		cut = (size_t)raw_text->size;
+	const char *raw = raw_text->text;
+	if (!enable_tag || cut == 0)
+		return make_string(raw + cut, (unsigned)((size_t)raw_text->size - cut));
+
+	struct parts_open_tag_span inline_stack[16];
+	struct parts_open_tag_span *stack = inline_stack;
+	int nr_stack = 0, cap_stack = 16;
+
+	const char *p = raw;
+	const char *limit = raw + cut;
+	while (p < limit && *p) {
+		if (p + 1 < limit && p[0] == '$' && p[1] == '{') {
+			const char *end = parts_find_tag_end(p + 2);
+			if (end && end < limit) {
+				const char *body = p + 2;
+				size_t blen = (size_t)(end - body);
+				size_t span_len = (size_t)((end + 1) - p);
+				int open_kind = -1;
+				int close_kind = -1;
+				if (blen >= 5 && !memcmp(body, "font ", 5))
+					open_kind = PARTS_OPEN_TAG_FONT;
+				else if (blen == 5 && !memcmp(body, "/font", 5))
+					close_kind = PARTS_OPEN_TAG_FONT;
+				else if (blen >= 4 && !memcmp(body, "pos ", 4)) {
+					char pbuf[64];
+					size_t alen = blen - 4;
+					char *arg = alen < sizeof(pbuf) ? pbuf : xmalloc(alen + 1);
+					memcpy(arg, body + 4, alen);
+					arg[alen] = '\0';
+					if (parts_parse_pos_tag(arg) > 0)
+						open_kind = PARTS_OPEN_TAG_POS;
+					if (arg != pbuf)
+						free(arg);
+				} else if (blen == 4 && !memcmp(body, "/pos", 4))
+					close_kind = PARTS_OPEN_TAG_POS;
+				else if (blen >= 5 && !memcmp(body, "time ", 5))
+					open_kind = PARTS_OPEN_TAG_TIME;
+				else if (blen == 5 && !memcmp(body, "/time", 5))
+					close_kind = PARTS_OPEN_TAG_TIME;
+				else if (blen >= 5 && !memcmp(body, "ruby ", 5))
+					open_kind = PARTS_OPEN_TAG_RUBY;
+				else if (blen == 5 && !memcmp(body, "/ruby", 5))
+					close_kind = PARTS_OPEN_TAG_RUBY;
+
+				if (open_kind >= 0) {
+					if (nr_stack >= cap_stack) {
+						cap_stack *= 2;
+						if (stack == inline_stack) {
+							stack = xmalloc((size_t)cap_stack * sizeof(*stack));
+							memcpy(stack, inline_stack, (size_t)nr_stack * sizeof(*stack));
+						} else {
+							stack = xrealloc(stack, (size_t)cap_stack * sizeof(*stack));
+						}
+					}
+					stack[nr_stack++] = (struct parts_open_tag_span){
+						.kind = (enum parts_open_tag_kind)open_kind,
+						.start = p,
+						.len = span_len,
+					};
+					p = end + 1;
+					continue;
+				}
+				if (close_kind >= 0) {
+					for (int k = nr_stack - 1; k >= 0; k--) {
+						if ((int)stack[k].kind == close_kind) {
+							memmove(&stack[k], &stack[k + 1],
+									(size_t)(nr_stack - 1 - k) * sizeof(*stack));
+							nr_stack--;
+							break;
+						}
+					}
+					p = end + 1;
+					continue;
+				}
+			}
+		}
+		if (sys4_source_is_utf8) {
+			unsigned char c = (unsigned char)*p;
+			if (c >= 0xC2 && c <= 0xDF && p + 2 <= limit) { p += 2; continue; }
+			if (c >= 0xE0 && c <= 0xEF && p + 3 <= limit) { p += 3; continue; }
+			if (c >= 0xF0 && c <= 0xF4 && p + 4 <= limit) { p += 4; continue; }
+		} else if (SJIS_2BYTE((unsigned char)*p) && p + 2 <= limit) {
+			p += 2;
+			continue;
+		}
+		p++;
+	}
+
+	size_t tail_len = (size_t)raw_text->size - cut;
+	struct string *out = make_string("", 0);
+	for (int i = 0; i < nr_stack; i++)
+		string_append_cstr(&out, stack[i].start, stack[i].len);
+	if (tail_len > 0)
+		string_append_cstr(&out, raw + cut, tail_len);
+	if (stack != inline_stack)
+		free(stack);
+	return out;
+}
+
 bool PE_DeletePartsTopTextLine(int parts_no, int state)
 {
 	if (!parts_state_valid(--state))
@@ -1634,14 +1869,20 @@ bool PE_DeletePartsTopTextLine(int parts_no, int state)
 	if (t->nr_lines > 0) {
 		memmove(&t->lines[0], &t->lines[1], t->nr_lines * sizeof(struct parts_text_line));
 		if (t->raw_text) {
-			const char *nl = strchr(t->raw_text->text, '\n');
-			if (nl) {
-				struct string *rest = make_string(nl + 1, (unsigned)strlen(nl + 1));
-				free_string(t->raw_text);
-				t->raw_text = rest;
-			} else {
-				free_string(t->raw_text);
-				t->raw_text = NULL;
+			size_t cut = min(t->lines[0].raw_offset, (size_t)t->raw_text->size);
+			size_t tail_len = (size_t)t->raw_text->size - cut;
+			struct string *rebuilt = parts_text_rebuild_raw_after_cut(t->raw_text, cut, t->enable_tag);
+			size_t prefix_len = (rebuilt && (size_t)rebuilt->size >= tail_len)
+				? (size_t)rebuilt->size - tail_len : 0;
+			free_string(t->raw_text);
+			t->raw_text = rebuilt;
+			for (int i = 0; i < t->nr_lines; i++) {
+				struct parts_text_line *l = &t->lines[i];
+				l->raw_offset = (l->raw_offset >= cut) ? (l->raw_offset - cut + prefix_len) : prefix_len;
+				for (int j = 0; j < l->nr_chars; j++) {
+					size_t off = l->chars[j].raw_offset;
+					l->chars[j].raw_offset = (off >= cut) ? (off - cut + prefix_len) : prefix_len;
+				}
 			}
 		}
 	} else {

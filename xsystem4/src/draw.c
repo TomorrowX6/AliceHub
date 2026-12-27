@@ -953,6 +953,16 @@ static void run_fill_shader(Shader *s, Texture *dst, struct copy_data *data)
 	if (cy0 < 0) cy0 = 0;
 	if (cx1 > dst->w) cx1 = dst->w;
 	if (cy1 > dst->h) cy1 = dst->h;
+	if (draw_clip_active) {
+		int64_t rx0 = draw_clip_rect.x;
+		int64_t ry0 = draw_clip_rect.y;
+		int64_t rx1 = rx0 + draw_clip_rect.w;
+		int64_t ry1 = ry0 + draw_clip_rect.h;
+		if (rx0 > cx0) cx0 = rx0;
+		if (ry0 > cy0) cy0 = ry0;
+		if (rx1 < cx1) cx1 = rx1;
+		if (ry1 < cy1) cy1 = ry1;
+	}
 	if (cx1 <= cx0 || cy1 <= cy0)
 		return;
 	int cw = (int)(cx1 - cx0);
@@ -971,7 +981,10 @@ static void run_fill_shader(Shader *s, Texture *dst, struct copy_data *data)
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
 	struct copy_data copy = COPY_DATA(0, 0, (int)cx0, (int)cy0, cw, ch);
+	bool prev_clip = draw_clip_active;
+	draw_clip_active = false;
 	run_copy_shader(&copy_shader.s, &tmp, dst, &copy);
+	draw_clip_active = prev_clip;
 
 	struct copy_data fill = *data;
 	if (s == &fill_amap_gradation_ud_shader.s) {
@@ -3034,6 +3047,16 @@ void gfx_copy_stretch_blend_straight_alpha(Texture *dst, int dx, int dy, int dw,
 	if (uy0 < 0) uy0 = 0;
 	if (ux1 > dst->w) ux1 = dst->w;
 	if (uy1 > dst->h) uy1 = dst->h;
+	if (draw_clip_active) {
+		int64_t rx0 = draw_clip_rect.x;
+		int64_t ry0 = draw_clip_rect.y;
+		int64_t rx1 = rx0 + draw_clip_rect.w;
+		int64_t ry1 = ry0 + draw_clip_rect.h;
+		if (rx0 > ux0) ux0 = rx0;
+		if (ry0 > uy0) uy0 = ry0;
+		if (rx1 < ux1) ux1 = rx1;
+		if (ry1 < uy1) uy1 = ry1;
+	}
 	if (ux1 <= ux0 || uy1 <= uy0)
 		return;
 	int uw = (int)(ux1 - ux0);
@@ -3041,7 +3064,13 @@ void gfx_copy_stretch_blend_straight_alpha(Texture *dst, int dx, int dy, int dw,
 
 	Texture under = {0};
 	gfx_init_texture_blank(&under, uw, uh);
+	glBindTexture(GL_TEXTURE_2D, under.handle);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	bool prev_clip = draw_clip_active;
+	draw_clip_active = false;
 	gfx_copy_with_alpha_map(&under, 0, 0, dst, (int)ux0, (int)uy0, uw, uh);
+	draw_clip_active = prev_clip;
 
 	glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
 	struct copy_data data = STRETCH_DATA(dx, dy, dw, dh, sx, sy, sw, sh);

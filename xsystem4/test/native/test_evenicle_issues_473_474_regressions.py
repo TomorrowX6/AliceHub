@@ -230,6 +230,8 @@ static int last_tmp_w, last_tmp_h;
 static int render_calls = 0;
 static int copy_amap_calls = 0;
 static int last_amap_sx, last_amap_sy, last_amap_w, last_amap_h;
+static bool last_amap_clip_active = false;
+static int nearest_filter_sets = 0;
 
 static void ensure_draw_shader(Shader *s) {{ (void)s; }}
 static bool gfx_remap_texture(Texture *t) {{ return t && t->handle != 0; }}
@@ -272,7 +274,11 @@ static void glDisable(GLenum c) {{
 static void glActiveTexture(GLenum u) {{ (void)u; }}
 static void glBindTexture(GLenum t, GLuint id) {{ (void)t; (void)id; }}
 static void glGetTexParameteriv(GLenum t, GLenum p, GLint *v) {{ (void)t; (void)p; *v = GL_LINEAR; }}
-static void glTexParameteri(GLenum t, GLenum p, GLint v) {{ (void)t; (void)p; (void)v; }}
+static void glTexParameteri(GLenum t, GLenum p, GLint v) {{
+    (void)t;
+    if ((p == GL_TEXTURE_MIN_FILTER || p == GL_TEXTURE_MAG_FILTER) && v == GL_NEAREST)
+        nearest_filter_sets++;
+}}
 static void glBlendFuncSeparate(GLenum a, GLenum b, GLenum c, GLenum d) {{ (void)a;(void)b;(void)c;(void)d; }}
 static void glScissor(GLint x, GLint y, GLsizei w, GLsizei h) {{
     assert(x >= 0 && y >= 0 && w > 0 && h > 0);
@@ -292,6 +298,7 @@ static void gfx_copy_with_alpha_map(Texture *dst, int dx, int dy, Texture *src,
     (void)dst; (void)dx; (void)dy; (void)src;
     copy_amap_calls++;
     last_amap_sx = sx; last_amap_sy = sy; last_amap_w = w; last_amap_h = h;
+    last_amap_clip_active = draw_clip_active;
 }}
 
 static void run_copy_shader(Shader *s, Texture *dst, Texture *src, struct copy_data *data);
@@ -370,6 +377,29 @@ int main(void) {{
     assert(last_vp[2] == 1280 && last_vp[3] == 720);
     assert(feq(last_mw[0][0],  32.0f) && feq(last_mw[3][0], 10.0f - 4.0f));
     assert(feq(last_mw[1][1], -48.0f) && feq(last_mw[3][1], 20.0f + 6.0f + 24.0f));
+
+    // 6. Active draw_clip_rect must clip temp-texture allocation AND temporarily disable
+    //    draw_clip_active while copying into the (0,0)-origin tmp/under texture (never
+    //    leaving uninitialized VRAM!), and set GL_NEAREST on under for Vita/GLES2!
+    draw_clip_active = true;
+    draw_clip_rect = (Rectangle){{ 100, 50, 200, 120 }};
+    struct copy_data dclip_fill = COPY_DATA(0, 0, 0, 0, 1280, 720);
+    dclip_fill.threshold = 0.0f;
+    dclip_fill.threshold2 = 1.0f;
+    run_fill_shader(&fill_amap_gradation_ud_shader.s, &dst, &dclip_fill);
+    assert(draw_clip_active == true);
+    assert(last_tmp_w == 200 && last_tmp_h == 120);
+    assert(last_sc[0] == 100 && last_sc[1] == 50 && last_sc[2] == 200 && last_sc[3] == 120);
+
+    int prev_nearest = nearest_filter_sets;
+    gfx_copy_stretch_blend_straight_alpha(&dst, 0, 0, 1280, 720, &src, 0, 0, 1280, 720);
+    assert(draw_clip_active == true);
+    assert(last_amap_clip_active == false);
+    assert(last_amap_sx == 100 && last_amap_sy == 50 && last_amap_w == 200 && last_amap_h == 120);
+    assert(last_data.dst_origin_x == 100 && last_data.dst_origin_y == 50);
+    assert(last_data.dst_w == 200 && last_data.dst_h == 120);
+    assert(nearest_filter_sets >= prev_nearest + 2);
+    draw_clip_active = false;
 
     puts("PASS_CUTCG_VIEWPORT_CLAMP");
     return 0;
@@ -462,11 +492,20 @@ struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, 
             + load_text_fn
             + r"""
 int main(void) {
-    // 1. SJIS/GBK-safe parts_find_tag_end must NOT break on 2nd byte 0x7D ('}').
+    // 1. SJIS/GBK-safe parts_find_tag_end must NOT break on 2nd byte 0x7D ('}'),
+    //    AND must NOT swallow closing '}' on UTF-8 tags like "${pos 左上}" or "${pos 左}"!
     //    CP932 "\x81\x7d" = '』' (lead 0x81, trail 0x7D = '}').
     const char *tag_with_7d = "ruby text=\x81\x7d}after";
     const char *end = parts_find_tag_end(tag_with_7d);
     assert(end && strcmp(end, "}after") == 0);
+    const char *utf8_pos_tl = "pos \xe5\xb7\xa6\xe4\xb8\x8a}body";
+    const char *utf8_pos_l = "pos \xe5\xb7\xa6}body";
+    sys4_source_is_utf8 = false;
+    assert(parts_find_tag_end(utf8_pos_tl) && strcmp(parts_find_tag_end(utf8_pos_tl), "}body") == 0);
+    assert(parts_find_tag_end(utf8_pos_l) && strcmp(parts_find_tag_end(utf8_pos_l), "}body") == 0);
+    sys4_source_is_utf8 = true;
+    assert(parts_find_tag_end(utf8_pos_tl) && strcmp(parts_find_tag_end(utf8_pos_tl), "}body") == 0);
+    sys4_source_is_utf8 = false;
 
     // 2. parts_parse_pos_tag handles numeric "1".."9", UTF-8, CP932, and GBK.
     assert(parts_parse_pos_tag("5") == 5);
@@ -613,6 +652,11 @@ static struct parts g_part = {0};
 
 struct parts *parts_get(int no) { (void)no; return &g_part; }
 struct parts *parts_try_get(int no) { (void)no; return &g_part; }
+struct parts_text *parts_get_text(struct parts *p, int state) {
+    if (p->states[state].type != PARTS_TEXT)
+        parts_state_reset(&p->states[state], PARTS_TEXT);
+    return &p->states[state].text;
+}
 void parts_state_reset(struct parts_state *state, enum parts_type type) {
     if (state->type == PARTS_TEXT)
         parts_text_free(&state->text);
@@ -729,6 +773,104 @@ int main(void) {
     assert_line(&pt, 1, "girl");
     assert_line(&pt, 2, "smacked");
 
+    // 7. Leading spaces before an overlong first word must NOT insert a phantom blank line!
+    struct parts_text pt_lead = {0};
+    pt_lead.ts.size = 20.0f;
+    pt_lead.en_wrap_width = 120; // 12 chars
+    struct string *s_lead = make_string("   Supercalifragilistic", 23);
+    parts_text_append(NULL, &pt_lead, s_lead);
+    free_string(s_lead);
+    assert(pt_lead.nr_lines == 2);
+    assert(pt_lead.lines[0].nr_chars > 0);
+    assert_line(&pt_lead, 0, "   Supercali");
+    assert_line(&pt_lead, 1, "fragilistic");
+    parts_text_free(&pt_lead);
+
+    // 8. Closed ${/pos} must NOT leak onto wrapped continuation lines, and mid-line ${pos}
+    //    must NOT retroactively change alignment of already-placed text on that line!
+    struct parts_text pt_pos = {0};
+    pt_pos.ts.size = 20.0f;
+    pt_pos.enable_tag = true;
+    pt_pos.en_wrap_width = 120;
+    const char *pos_wrap_cstr = "${pos 5}Head${/pos} body text wraps";
+    struct string *s_pw = make_string(pos_wrap_cstr, strlen(pos_wrap_cstr));
+    parts_text_append(NULL, &pt_pos, s_pw);
+    free_string(s_pw);
+    assert(pt_pos.nr_lines == 2);
+    assert(pt_pos.lines[0].align == 5);
+    assert(pt_pos.lines[1].align == 0); // closed ${/pos} did NOT leak!
+    parts_text_free(&pt_pos);
+
+    struct parts_text pt_mid = {0};
+    pt_mid.ts.size = 20.0f;
+    pt_mid.enable_tag = true;
+    const char *mid_pos_cstr = "Left ${pos 9}tail\nNext";
+    struct string *s_mp = make_string(mid_pos_cstr, strlen(mid_pos_cstr));
+    parts_text_append(NULL, &pt_mid, s_mp);
+    free_string(s_mp);
+    assert(pt_mid.nr_lines == 2);
+    assert(pt_mid.lines[0].align == 0); // mid-line ${pos 9} did NOT overwrite line 0!
+    assert(pt_mid.lines[1].align == 9); // subsequent line gets align 9!
+    parts_text_free(&pt_mid);
+
+    // 9. PE_DeletePartsTopTextLine on soft-wrapped PARTS_TEXT (en_wrap_width > 0) AND
+    //    spanning ${font}/${pos} tags MUST trim raw_text at exact visual-line boundary
+    //    and preserve still-open tags across rerender!
+    parts_state_reset(&g_part.states[0], PARTS_TEXT);
+    struct parts_text *dt = &g_part.states[0].text;
+    dt->ts.size = 20.0f;
+    dt->ts.color = (SDL_Color){ 255, 255, 255, 255 };
+    dt->enable_tag = true;
+    dt->en_wrap_width = 110; // 11 chars: "the masked" / "girl" / "smacked"
+    const char *del_cstr = "${pos 5}${font r=180}the masked girl smacked${/font}${/pos}";
+    struct string *s_del = make_string(del_cstr, strlen(del_cstr));
+    parts_text_append(&g_part, dt, s_del);
+    free_string(s_del);
+    assert(dt->nr_lines == 3);
+    assert_line(dt, 0, "the masked");
+    assert_line(dt, 1, "girl");
+    assert_line(dt, 2, "smacked");
+
+    assert(PE_DeletePartsTopTextLine(1, 1) == true);
+    assert(dt->nr_lines == 2);
+    assert_line(dt, 0, "girl");
+    assert_line(dt, 1, "smacked");
+    struct string *raw_after_1 = parts_text_get(dt);
+    assert(strcmp(raw_after_1->text, "${pos 5}${font r=180}girl smacked${/font}${/pos}") == 0);
+    free_string(raw_after_1);
+
+    // Rerender (e.g., PE_SetFont or PE_AddPartsText) must NOT lose remaining soft-wrapped lines
+    // and must preserve alignment & font tags!
+    parts_text_rerender_all(&g_part, dt);
+    assert(dt->nr_lines == 2);
+    assert_line(dt, 0, "girl");
+    assert_line(dt, 1, "smacked");
+    assert(dt->lines[0].align == 5 && dt->lines[1].align == 5);
+
+    assert(PE_DeletePartsTopTextLine(1, 1) == true);
+    assert(dt->nr_lines == 1);
+    assert_line(dt, 0, "smacked");
+    struct string *raw_after_2 = parts_text_get(dt);
+    assert(strcmp(raw_after_2->text, "${pos 5}${font r=180}smacked${/font}${/pos}") == 0);
+    free_string(raw_after_2);
+
+    // Incremental PE_AddPartsText on en_wrap_width > 0 without enable_tag wraps boundary words cleanly.
+    parts_state_reset(&g_part.states[0], PARTS_TEXT);
+    dt = &g_part.states[0].text;
+    dt->ts.size = 20.0f;
+    dt->en_wrap_width = 110;
+    struct string *s_inc1 = make_string("the masked gi", 13);
+    struct string *s_inc2 = make_string("rl smacked", 10);
+    PE_AddPartsText(1, s_inc1, 1);
+    PE_AddPartsText(1, s_inc2, 1);
+    free_string(s_inc1);
+    free_string(s_inc2);
+    assert(dt->nr_lines == 3);
+    assert_line(dt, 0, "the masked");
+    assert_line(dt, 1, "girl");
+    assert_line(dt, 2, "smacked");
+    parts_state_reset(&g_part.states[0], PARTS_UNINITIALIZED);
+
     parts_text_free(&pt);
     parts_message_window_free(&g_part);
     puts("PASS_WORD_WRAP");
@@ -830,11 +972,21 @@ void s3de_calc_frame_range(struct s3de *s, struct motion *m) { (void)s;(void)m; 
 struct mpr *mpr_load(uint8_t *d, size_t s, struct model *m) { (void)d;(void)s;(void)m; return NULL; }
 struct mpr *mpr_load_txtex(uint8_t *d, size_t s, struct model *m, const char *n) { (void)d;(void)s;(void)m;(void)n; return NULL; }
 void mpr_free(struct mpr *m) { (void)m; }
-struct height_detector *height_detector_new(struct model *m) { (void)m; return NULL; }
-void height_detector_free(struct height_detector *h) { (void)h; }
-bool height_detector_detect(struct height_detector *h, float x, float z, float *y) { (void)h;(void)x;(void)z;(void)y; return false; }
-bool collider_calc_height(struct collider *c, float x, float z, float *y) { (void)c;(void)x;(void)z;(void)y; return false; }
-bool collider_raycast(struct collider *c, vec3 a, vec3 b, vec3 out) { (void)c;(void)a;(void)b;(void)out; return false; }
+static float g_hd_last_lx = 0.0f, g_hd_last_lz = 0.0f;
+struct height_detector *RE_renderer_create_height_detector(struct RE_renderer *r, struct model *m) {
+    (void)r; (void)m;
+    static int dummy_hd;
+    return (struct height_detector *)&dummy_hd;
+}
+bool RE_renderer_detect_height(struct height_detector *h, float x, float z, float *y) {
+    (void)h;
+    g_hd_last_lx = x;
+    g_hd_last_lz = z;
+    *y = 4.0f;
+    return true;
+}
+bool collider_height(struct collider *c, vec2 xz, float *y) { (void)c;(void)xz;(void)y; return false; }
+bool check_collision(struct collider *c, vec2 p0, vec2 p1, float r, vec2 out) { (void)c;(void)p0;(void)p1;(void)r;(void)out; return false; }
 struct RE_renderer *RE_renderer_new(enum RE_plugin_version v) { (void)v; return NULL; }
 void RE_renderer_free(struct RE_renderer *r) { (void)r; }
 void RE_renderer_render(struct RE_plugin *p) { (void)p; }
@@ -913,6 +1065,16 @@ int main(int argc, char **argv) {
     // Bounding sphere radius = sqrt(3) * (1.5 * 2.0) + 0.35
     float expected_r = sqrtf(3.0f) * 3.0f + 0.35f;
     assert(feq(inst->bounding_sphere[3], expected_r));
+
+    // 4. RE_instance_calc_height_ex MUST invert model->scale & model->offset cleanly!
+    //    World point (15.25, *, 25.5) maps to local model (1.0, *, 0.0).
+    //    Stubbed local height y = 4.0 -> (4.0 * 2.0 + 2.0) * 1.5 + 20.0 = 35.0!
+    struct RE_renderer *dummy_r = (struct RE_renderer *)&m;
+    plugin.renderer = dummy_r;
+    float hy = 0.0f;
+    assert(RE_instance_calc_height_ex(inst, 15.25f, 25.5f, &hy));
+    assert(feq(g_hd_last_lx, 1.0f) && feq(g_hd_last_lz, 0.0f));
+    assert(feq(hy, 35.0f));
 
     xfree_aligned(inst);
     free(buf1);
@@ -1110,6 +1272,7 @@ int main(void) {
             _ex_leaf(_sjis("ParentFolderUID"), 1, struct.pack("<i", 100)),
             _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 0)),
             _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 2)),
             _ex_leaf(_sjis("ブレンドタイプ"), 1, struct.pack("<i", 2)),
             _ex_leaf(_sjis("Ｚサイズリスト"), 4, _ex_scalar_table([(0, 1, 3.0)])),
         ])
@@ -1118,7 +1281,43 @@ int main(void) {
             _ex_leaf(_sjis("エミッタ名"), 3, _ex_pstr(_sjis("SubLink"))),
             _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 2)),
             _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 1)),
             _ex_leaf(_sjis("参照エミッタ"), 3, _ex_pstr(_sjis("SlashStreak"))),
+        ])
+        # Emitter 5: Self-hidden child inside hidden folder (MUST remain uninitialized even when
+        #            HiddenFolder is referenced by a visible sub-emitter!)
+        em_hidden_child = _ex_tree(_sjis("5"), [
+            _ex_leaf(_sjis("エミッタ名"), 3, _ex_pstr(_sjis("SelfHiddenChild"))),
+            _ex_leaf(_sjis("ParentFolderUID"), 1, struct.pack("<i", 100)),
+            _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 0)),
+            _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 0)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 2)),
+        ])
+        # Emitter 6: Hidden standalone template emitter referenced by a visible sub-emitter (Codex P1!)
+        em_hidden_tmpl = _ex_tree(_sjis("6"), [
+            _ex_leaf(_sjis("エミッタ名"), 3, _ex_pstr(_sjis("HiddenTemplate"))),
+            _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 0)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 2)),
+            _ex_leaf(_sjis("寿命"), 5, _ex_range2(20.0, 0.0)),
+            _ex_leaf(_sjis("姿勢タイプ"), 1, struct.pack("<i", 0)),
+            _ex_leaf(_sjis("サイズ"), 5, _ex_range5(3.0, 0.0, 3.0, 0.0, 0)),
+        ])
+        # Emitter 7: Visible sub-emitter referencing HiddenTemplate
+        em_sub_hidden = _ex_tree(_sjis("7"), [
+            _ex_leaf(_sjis("エミッタ名"), 3, _ex_pstr(_sjis("SubHiddenRef"))),
+            _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 2)),
+            _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("参照エミッタ"), 3, _ex_pstr(_sjis("HiddenTemplate"))),
+        ])
+        # Emitter 8: Visible sub-emitter referencing HiddenFolder
+        em_sub_folder = _ex_tree(_sjis("8"), [
+            _ex_leaf(_sjis("エミッタ名"), 3, _ex_pstr(_sjis("SubFolderRef"))),
+            _ex_leaf(_sjis("種類"), 1, struct.pack("<i", 2)),
+            _ex_leaf(_sjis("表示フラグ"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("個数"), 1, struct.pack("<i", 1)),
+            _ex_leaf(_sjis("参照エミッタ"), 3, _ex_pstr(_sjis("HiddenFolder"))),
         ])
 
         fx_ex = build_extf([
@@ -1126,6 +1325,7 @@ int main(void) {
             _ex_block(_sjis("ループ終了フレーム"), 1, struct.pack("<i", 60)),
             _ex_block(_sjis("エミッタリスト"), 6, _ex_tree(_sjis("エミッタリスト"), [
                 em_goal, em_slash, em_folder, em_child, em_sub,
+                em_hidden_child, em_hidden_tmpl, em_sub_hidden, em_sub_folder,
             ])),
         ])
 
@@ -1161,6 +1361,7 @@ void model_reset_gl(struct model *m, struct archive *a, enum RE_plugin_version v
 struct model *model_load(struct archive *a, const char *p, enum RE_plugin_version v) { (void)a;(void)p;(void)v; return NULL; }
 void RE_instance_update_local_transform(struct RE_instance *inst) {
     glm_translate_make(inst->local_transform, inst->pos);
+    glm_scale(inst->local_transform, inst->scale);
     inst->local_transform_needs_update = false;
 }
 const char *RE_path_basename(const char *path) {
@@ -1209,7 +1410,7 @@ int main(int argc, char **argv) {
     g_dir = argv[1];
 
     struct s3de *s = s3de_load(&dummy_archive, "ParticleEffect\\fx_test");
-    assert(s && s->nr_objects == 5);
+    assert(s && s->nr_objects == 9);
 
     // 1. Verify parsed properties & link resolution.
     struct s3de_object *goal = &s->objects[0];
@@ -1217,6 +1418,10 @@ int main(int argc, char **argv) {
     struct s3de_object *folder = &s->objects[2];
     struct s3de_object *child = &s->objects[3];
     struct s3de_object *sub = &s->objects[4];
+    struct s3de_object *hidden_child = &s->objects[5];
+    struct s3de_object *hidden_tmpl = &s->objects[6];
+    struct s3de_object *sub_hidden = &s->objects[7];
+    struct s3de_object *sub_folder = &s->objects[8];
 
     assert(goal->hidden == true);
     assert(slash->hidden == false);
@@ -1230,11 +1435,15 @@ int main(int argc, char **argv) {
     assert(feq(slash->start_x_size.base, 0.05f) && feq(slash->end_x_size.base, 1.0f));
     assert(feq(slash->start_z_size.base, 2.0f) && feq(slash->end_z_size.base, 4.0f));
 
-    assert(folder->type == S3DE_OBJ_FOLDER && folder->hidden == true);
-    assert(child->hidden == true); // inherited from hidden ParentFolderUID=100!
+    assert(folder->type == S3DE_OBJ_FOLDER && folder->hidden == true && folder->self_hidden == true);
+    assert(child->hidden == true && child->self_hidden == false); // inherited from hidden ParentFolderUID=100!
     assert(child->blend_type == S3DE_BLEND_NORMAL); // blend_type 2 -> normal!
     assert(child->nr_z_size_entries == 1 && feq(child->z_size_list[0].value, 3.0f));
     assert(sub->type == S3DE_OBJ_SUB_EMITTER && sub->ref_emitter_idx == 1);
+    assert(hidden_child->hidden == true && hidden_child->self_hidden == true);
+    assert(hidden_tmpl->hidden == true && hidden_tmpl->self_hidden == true);
+    assert(sub_hidden->ref_emitter_idx == 6);
+    assert(sub_folder->ref_emitter_idx == 2);
 
     // 2. Create effect and evaluate at frame 10 (particle 0 is at mid-life: begin=0, end=20, t=0.5).
     struct RE_plugin plugin = {0};
@@ -1295,6 +1504,39 @@ int main(int argc, char **argv) {
     float end_col1 = sqrtf(m_end[1][0]*m_end[1][0] + m_end[1][1]*m_end[1][1] + m_end[1][2]*m_end[1][2]);
     assert(feq(end_col0, 0.05f));
     assert(feq(end_col1, 1.45f));
+
+    // 5. Sub-emitter reachability (Codex P1): hidden standalone template AND non-self-hidden
+    //    children of a referenced hidden folder MUST have initialized particles[], while
+    //    self-hidden children remain NULL!
+    assert(eff->objects[6].particles != NULL); // HiddenTemplate referenced by SubHiddenRef
+    assert(eff->objects[3].particles != NULL); // FolderChild inside HiddenFolder referenced by SubFolderRef
+    assert(eff->objects[5].particles == NULL); // SelfHiddenChild stays skipped
+
+    // 6. s3de_mesh_world_transform with S3DE_POSE_NONE MUST apply inst->scale ONCE (NOT squared!),
+    //    and preserve negative reflection scale without double-negating!
+    glm_vec3_copy((vec3){ 2.0f, 2.0f, 2.0f }, inst.scale);
+    RE_instance_update_local_transform(&inst);
+    struct s3de_object_state *hst = &eff->objects[6];
+    s3de_eval_object_state(hidden_tmpl, hst, 10.0f);
+    mat4 mesh_w;
+    vec3 cam_pos = { 0.0f, 0.0f, 10.0f };
+    assert(s3de_mesh_world_transform(&inst, hidden_tmpl, hst, &hst->particles[0], 10.0f, cam_id, cam_pos, mesh_w));
+    // particle size = 3.0, inst.scale = 2.0 -> total column norm = 6.0 (NOT 12.0!).
+    assert(feq(glm_vec3_norm(mesh_w[0]), 6.0f));
+    assert(feq(glm_vec3_norm(mesh_w[1]), 6.0f));
+    assert(feq(glm_vec3_norm(mesh_w[2]), 6.0f));
+
+    // Negative X reflection: column 0 must be (-6, 0, 0), NOT (+6, 0, 0)!
+    glm_vec3_copy((vec3){ -2.0f, 2.0f, 2.0f }, inst.scale);
+    RE_instance_update_local_transform(&inst);
+    assert(s3de_mesh_world_transform(&inst, hidden_tmpl, hst, &hst->particles[0], 10.0f, cam_id, cam_pos, mesh_w));
+    assert(feq(mesh_w[0][0], -6.0f) && feq(mesh_w[1][1], 6.0f) && feq(mesh_w[2][2], 6.0f));
+
+    // Empty per-particle color lists fast path returns emitter colors verbatim.
+    vec3 fm, fa;
+    s3de_particle_colors(hidden_tmpl, hst, &hst->particles[0], 10.0f, fm, fa);
+    assert(feq(fm[0], 1.0f) && feq(fm[1], 1.0f) && feq(fm[2], 1.0f));
+    assert(feq(fa[0], 0.0f) && feq(fa[1], 0.0f) && feq(fa[2], 0.0f));
 
     s3de_effect_free(eff);
     s3de_free(s);

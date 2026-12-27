@@ -469,8 +469,9 @@ class PartsRenderingTests(unittest.TestCase):
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
-enum { GL_ONE, GL_ZERO };
+enum { GL_ONE, GL_ZERO, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_NEAREST };
 enum { PARTS_CP_DRAW_CUT_CG, PARTS_CP_ALPHA_BLEND_CUT_CG };
+typedef struct { int x, y, w, h; } Rectangle;
 typedef struct { uint8_t r, g, b, a; } SDL_Color;
 typedef struct { int handle, w, h; float alpha; } Texture;
 struct parts_construction_process { struct { Texture texture; } common; };
@@ -480,11 +481,19 @@ struct copy_data { int dx, dy, dw, dh, sx, sy, sw, sh, dst_texture, dst_origin_x
 #define STRETCH_DATA(...) { __VA_ARGS__, 0, 0, 0, 0, 0 }
 static int copy_straight_alpha_shader;
 static bool game_okusama;
+static bool draw_clip_active;
+static Rectangle draw_clip_rect;
 static Texture source = {1, 64, 220, 1.0f};
 static bool source_alpha_enabled;
 static float under_alpha;
 static int blank_inits;
 static int last_under_w, last_under_h;
+static int nearest_params;
+static void glBindTexture(int target, int tex) { (void)target; assert(tex == 2); }
+static void glTexParameteri(int target, int pname, int param) {
+    assert(target == GL_TEXTURE_2D && (pname == GL_TEXTURE_MIN_FILTER || pname == GL_TEXTURE_MAG_FILTER) && param == GL_NEAREST);
+    nearest_params++;
+}
 static Texture *cproc_get_cached_texture(int name) { return name ? &source : 0; }
 static void gfx_init_texture_blank(Texture *dst, int w, int h) {
     blank_inits++;
@@ -539,6 +548,7 @@ int main(void) {
     // Out-of-bounds target region clips under texture allocation to [0..dst->w, 0..dst->h].
     cproc.common.texture.w = 10;
     assert(build_draw_cut_cg(&cproc, &cmd) && last_under_w == 8 && last_under_h == 110);
+    assert(nearest_params == blank_inits * 2);
     assert(!source_alpha_enabled);
 }
 '''
