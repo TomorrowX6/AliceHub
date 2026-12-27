@@ -123,6 +123,7 @@ static bool scene_redraw_registered = false;
 extern void gfx_register_post_reset_redraw(gfx_post_reset_redraw_fn fn) __attribute__((weak));
 extern void gfx_texture_set_backup_priority(struct texture *t,
 		enum gfx_texture_backup_priority priority) __attribute__((weak));
+extern void sprite_call_plugins(void) __attribute__((weak));
 #endif
 
 static void scene_mark_wp_reloadable(void)
@@ -140,6 +141,13 @@ static void scene_post_reset_redraw(void)
 {
 	if (!wp.handle && TAILQ_EMPTY(&sprite_list))
 		return;
+#if defined(__GNUC__) && defined(__ELF__)
+	void (*volatile call_plugins)(void) = sprite_call_plugins;
+	if (call_plugins)
+		call_plugins();
+#else
+	sprite_call_plugins();
+#endif
 	scene_render();
 	scene_is_dirty = false;
 }

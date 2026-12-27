@@ -209,8 +209,9 @@ static bool has_backup_main_surface = false;
 
 static int64_t g_now_ns = 0;
 static int64_t g_snap_cost_ns = 0;
+static int g_clock_calls = 0;
 
-static int64_t android_monotonic_ns(void) { return g_now_ns; }
+static int64_t android_monotonic_ns(void) { g_clock_calls++; return g_now_ns; }
 static SDL_GLContext ensure_current_gl_context(bool allow_recreate) { (void)allow_recreate; return sdl.gl.context; }
 static bool glIsFramebuffer(GLuint fb) { return fb != 0; }
 static void gfx_end_draw_target(void) {}
@@ -307,9 +308,12 @@ int main(void) {
 	assert(find_live_texture(12)->backup_priority == GFX_TEX_BACKUP_CACHE);
 
 	/* Cost 50ms per snapshot: 4 required textures = 200ms (< 300ms Pass 0 cap, >= 150ms Pass 1 cap).
-	 * All 4 required textures MUST be backed up, and reloadable/cache textures skipped cleanly! */
+	 * All 4 required textures MUST be backed up, and reloadable/cache textures skipped cleanly!
+	 * Also verify android_monotonic_ns() is only queried for matching live entries and exits
+	 * immediately via goto backup_done on Pass 1 cutoff (no Pass 2 scan). */
 	g_now_ns = 1000000000LL;
 	g_snap_cost_ns = 50000000LL;
+	g_clock_calls = 0;
 	gfx_prepare_context_backup();
 
 	assert(has_backup_main_surface);
@@ -320,6 +324,7 @@ int main(void) {
 	assert(!was_backed_up(10)); /* unmodified reloadable CG */
 	assert(!was_backed_up(11)); /* unmodified reloadable CG */
 	assert(!was_backed_up(12)); /* rebuildable glyph cache */
+	assert(g_clock_calls == 6); /* 1 start + 4 pass0 + 1 pass1 cutoff */
 
 	/* When snapshots are fast (5ms each), Pass 1 ALSO backs up reloadable & cache textures
 	 * and preserves their backup_priority tags for subsequent resets! */
@@ -347,7 +352,12 @@ int main(void) {
     def test_sact_gl_reset_recovery_mainsurface_and_effect_guard_real_c(self):
         fn_sact_reset = extract_c_function("src/hll/SACT2.c", "static void sact_on_gl_reset")
         fn_sact_effect = extract_c_function("src/hll/SACT2.c", "int sact_Effect")
+        fn_reload_cg = extract_c_function("src/sprite.c", "bool sprite_reload_cg")
+        fn_init_tex = extract_c_function("src/sprite.c", "static void sprite_init_texture")
         fn_get_tex = extract_c_function("src/sprite.c", "struct texture *sprite_get_texture")
+        fn_set_cg = extract_c_function("src/sprite.c", "void sprite_set_cg")
+        fn_set_cg_by_name = extract_c_function("src/sprite.c", "int sprite_set_cg_by_name")
+        fn_set_cg_from_file = extract_c_function("src/sprite.c", "int sprite_set_cg_from_file")
         fn_clear_cg = extract_c_function("src/sprite.c", "static void sprite_clear_cg_source")
         fn_init_color = extract_c_function("src/sprite.c", "void sprite_init_color")
 
@@ -434,7 +444,7 @@ void cg_free(struct cg *cg) {
 	if (cg && cg != &g_dummy_cg)
 		free(cg);
 }
-void sprite_set_cg_2x(struct sact_sprite *sp, struct cg *cg) {
+static void sprite_upload_cg_2x(struct sact_sprite *sp, struct cg *cg) {
 	g_reload_2x_calls++;
 	sp->texture.handle = 800;
 	sp->texture.w = cg->metrics.w * 2;
@@ -448,9 +458,18 @@ void sprite_text_refresh_font_scale(struct sact_sprite *sp) {
 	sp->text.texture.h = sp->rect.h;
 	sp->text.texture.ctx_gen = 2;
 }
-static void sprite_init_texture(struct sact_sprite *sp) {
-	if (!sp->texture.handle) sp->texture.handle = 1234;
+void gfx_init_texture_rgba(Texture *t, int w, int h, SDL_Color c) { (void)c; t->handle = 1234; t->w = w; t->h = h; t->ctx_gen = 2; }
+void gfx_init_texture_rgb(Texture *t, int w, int h, SDL_Color c) { (void)c; t->handle = 1235; t->w = w; t->h = h; t->ctx_gen = 2; }
+void gfx_invalidate_texture_alpha(Texture *t) { (void)t; }
+const struct cg *sprite_cg_cache_load_by_name(const char *name, int *id_out, bool *owned_out) {
+	if (owned_out) *owned_out = false;
+	if (name && strcmp(name, "cg_named") == 0) {
+		if (id_out) *id_out = 4321;
+		return &g_dummy_cg;
+	}
+	return NULL;
 }
+char *_xstrdup(const char *s, const char *func) { (void)func; return strdup(s); }
 static void sprite_render(struct sprite *sp) { (void)sp; }
 static struct cJSON *_sprite_to_json(struct sprite *sp, bool v) { (void)sp;(void)v; return NULL; }
 void scene_register_sprite(struct sprite *sp) { (void)sp; }
@@ -478,7 +497,17 @@ void vm_sleep(int ms) { g_vm_time += (uint32_t)ms; }
 """
             + fn_clear_cg
             + "\n"
+            + fn_reload_cg
+            + "\n"
+            + fn_init_tex
+            + "\n"
             + fn_get_tex
+            + "\n"
+            + fn_set_cg
+            + "\n"
+            + fn_set_cg_by_name
+            + "\n"
+            + fn_set_cg_from_file
             + "\n"
             + fn_init_color
             + "\n"
@@ -504,31 +533,35 @@ int main(void) {
 	assert(sprite_get_texture(sprites[-1]) == &g_main_surface);
 	assert(sprite_get_texture(sprites[-1])->handle == 100);
 
-	/* sp0: 1x CG lost on reset -> reload 1x + replay text ops */
+	/* sp0: visible 1x CG lost on reset -> reload 1x + replay text ops */
 	sprites[0] = calloc(1, sizeof(struct sact_sprite));
 	sprites[0]->no = 0;
+	sprites[0]->sp.in_scene = true;
 	sprites[0]->cg_no = 2921;
 	sprites[0]->rect = (Rectangle){ 0, 0, 200, 146 };
 	sprites[0]->texture = (Texture){ .handle = 10, .w = 200, .h = 146, .ctx_gen = 1 };
 	sprites[0]->text.texture = (Texture){ .handle = 11, .w = 200, .h = 146, .ctx_gen = 1 };
 	sprites[0]->text.nr_ops = 2;
 
-	/* sp1: 2x CG lost on reset -> reload 2x */
+	/* sp1: visible 2x CG lost on reset -> reload 2x AND preserve cg_no/cg_is_2x */
 	sprites[1] = calloc(1, sizeof(struct sact_sprite));
 	sprites[1]->no = 1;
+	sprites[1]->sp.in_scene = true;
 	sprites[1]->cg_no = 2922;
 	sprites[1]->cg_is_2x = true;
 	sprites[1]->texture = (Texture){ .handle = 12, .w = 400, .h = 292, .ctx_gen = 1 };
 
-	/* sp2: SP_SetCGFromFile lost on reset -> reload from file path */
+	/* sp2: visible SP_SetCGFromFile lost on reset -> reload from file path */
 	sprites[2] = calloc(1, sizeof(struct sact_sprite));
 	sprites[2]->no = 2;
+	sprites[2]->sp.in_scene = true;
 	sprites[2]->cg_file_path = strdup("/saves/ScreenA.qnt");
 	sprites[2]->texture = (Texture){ .handle = 13, .w = 200, .h = 146, .ctx_gen = 1 };
 
 	/* sp3: backed-up pixel-only sprite -> remaps cleanly, no spurious CG reload */
 	sprites[3] = calloc(1, sizeof(struct sact_sprite));
 	sprites[3]->no = 3;
+	sprites[3]->sp.in_scene = true;
 	sprites[3]->cg_no = 9999;
 	sprite_init_color(sprites[3], 200, 146, 0, 0, 0, -1);
 	assert(sprites[3]->cg_no == 0);
@@ -536,19 +569,54 @@ int main(void) {
 	assert(sprites[3]->cg_file_path == NULL);
 	sprites[3]->texture = (Texture){ .handle = 555, .w = 200, .h = 146, .ctx_gen = 1 };
 
+	/* sp4: offscreen (!in_scene) CG sprite -> skipped during sact_on_gl_reset,
+	 * then lazily reloaded on demand via sprite_init_texture() (also covers Stoat MultiSprite!). */
+	sprites[4] = calloc(1, sizeof(struct sact_sprite));
+	sprites[4]->no = 4;
+	sprites[4]->sp.in_scene = false;
+	sprites[4]->cg_no = 3001;
+	sprites[4]->rect = (Rectangle){ 0, 0, 200, 146 };
+	sprites[4]->texture = (Texture){ .handle = 14, .w = 200, .h = 146, .ctx_gen = 1 };
+
+	/* sp5: sprite with queued SP_TextHome/SP_TextSetPos ops (nr_ops > 0) but NEVER drew text
+	 * (text.texture.handle == 0) -> MUST NOT spuriously allocate text texture on GL reset! */
+	sprites[5] = calloc(1, sizeof(struct sact_sprite));
+	sprites[5]->no = 5;
+	sprites[5]->rect = (Rectangle){ 0, 0, 640, 480 };
+	sprites[5]->text.nr_ops = 2;
+	sprites[5]->text.texture.handle = 0;
+
 	sact_on_gl_reset(NULL);
 
 	assert(sprites[-1]->texture.handle == 100);
 	assert(sprites[-1]->text.texture.handle >= 900);
-	assert(g_reload_1x_calls == 2); /* sp0 (1x) + sp2 (file) */
+	assert(g_reload_1x_calls == 2); /* sp0 (1x) + sp2 (file); sp4 deferred */
 	assert(g_reload_2x_calls == 1); /* sp1 (2x) */
 	assert(g_reload_file_calls == 1);
-	assert(g_text_replay_calls == 2); /* sprites[-1] + sp0 */
+	assert(g_text_replay_calls == 2); /* sprites[-1] + sp0 ONLY (not sp5!) */
 	assert(g_priority_reloadable_calls == 3); /* sp0, sp1, sp2 */
 	assert(sprites[0]->texture.handle != 0 && sprites[0]->text.texture.handle >= 900);
 	assert(sprites[1]->texture.handle == 800 && sprites[1]->texture.w == 400);
+	assert(sprites[1]->cg_no == 2922 && sprites[1]->cg_is_2x);
 	assert(sprites[2]->texture.handle != 0);
 	assert(sprites[3]->texture.handle == 556);
+	assert(sprites[4]->texture.handle == 0); /* deferred offscreen reload */
+	assert(sprites[5]->text.texture.handle == 0); /* no spurious allocation */
+
+	/* On-demand reload via sprite_get_texture() -> sprite_init_texture() -> sprite_reload_cg() */
+	Texture *t4 = sprite_get_texture(sprites[4]);
+	assert(t4->handle != 0 && t4->handle != 1234 && t4->handle != 1235);
+	assert(g_reload_1x_calls == 3);
+	assert(g_priority_reloadable_calls == 4);
+
+	/* Direct sprite_set_cg() (ChrLoader/MapLoader) MUST clear stale cg_no/cg_file_path,
+	 * while sprite_set_cg_by_name() and sprite_set_cg_from_file() preserve their source! */
+	assert(sprite_set_cg_by_name(sprites[4], "cg_named") == 1);
+	assert(sprites[4]->cg_no == 4321 && sprites[4]->cg_file_path == NULL);
+	assert(sprite_set_cg_from_file(sprites[4], "/saves/ScreenA.qnt") == 1);
+	assert(sprites[4]->cg_no == 0 && sprites[4]->cg_file_path && strcmp(sprites[4]->cg_file_path, "/saves/ScreenA.qnt") == 0);
+	sprite_set_cg(sprites[4], &g_dummy_cg);
+	assert(sprites[4]->cg_no == 0 && !sprites[4]->cg_is_2x && sprites[4]->cg_file_path == NULL);
 
 	/* sact_Effect: if GL reset dirties the scene mid-fade, scene MUST be re-rendered
 	 * after effect_fini() so main_surface is populated before CScreenJump@Save reads it! */
@@ -562,7 +630,7 @@ int main(void) {
 	assert(!scene_is_dirty);
 
 	free(sprites[2]->cg_file_path);
-	for (int i = -1; i <= 3; i++) free(sprites[i]);
+	for (int i = -1; i <= 5; i++) free(sprites[i]);
 	free(raw);
 	puts("OK");
 	return 0;
@@ -603,6 +671,8 @@ static gfx_post_reset_redraw_fn g_post_redraw = NULL;
 static int g_clear_calls = 0;
 static int g_render_tex_calls = 0;
 static int g_sp_render_calls = 0;
+static int g_plugin_calls = 0;
+static int g_plugin_before_render = 0;
 static int g_wp_reload_calls = 0;
 static int g_priority_reloadable = 0;
 
@@ -635,6 +705,7 @@ const struct cg *sprite_cg_cache_load_by_id(int cg_no, bool *owned) {
 	return NULL;
 }
 void cg_free(struct cg *cg) { (void)cg; }
+void sprite_call_plugins(void) { g_plugin_calls++; }
 void *file_read(const char *p, size_t *len) { (void)p; if (len) *len = 0; return NULL; }
 void parts_sprite_render(struct sprite *sp) { (void)sp; }
 void parts_background_render(struct sprite *sp) { (void)sp; }
@@ -645,7 +716,7 @@ struct cJSON *scene_sprite_to_json(struct sprite *sp, bool v) { (void)sp;(void)v
 
 #include "scene.c"
 
-static void mock_sp_render(struct sprite *sp) { (void)sp; g_sp_render_calls++; }
+static void mock_sp_render(struct sprite *sp) { (void)sp; if (g_plugin_calls > 0) g_plugin_before_render++; g_sp_render_calls++; }
 
 int main(void) {
 	assert(scene_set_wp(77) == 1);
@@ -666,6 +737,8 @@ int main(void) {
 	assert(scene_is_dirty);
 
 	g_post_redraw();
+	assert(g_plugin_calls == 1);
+	assert(g_plugin_before_render == 1);
 	assert(g_clear_calls == 1);
 	assert(g_render_tex_calls == 1);
 	assert(g_sp_render_calls == 1);

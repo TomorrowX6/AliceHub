@@ -1387,6 +1387,7 @@ int main(void) {
 
     def test_xsystem4_caller_wiring_sact2_chipmunk_cgmanager_scene_asset_manager(self) -> None:
         """Verify SACT2, ChipmunkSpriteEngine, CGManager, scene_set_wp, asset_manager, system4, and resume wiring."""
+        sprite_reload_cg_fn = extract_function("src/sprite.c", "sprite_reload_cg")
         sact_init_fn = extract_function("src/hll/SACT2.c", "sact_init")
         sact_fini_fn = extract_function("src/hll/SACT2.c", "sact_ModuleFini")
         sact_reset_fn = extract_function("src/hll/SACT2.c", "sact_on_gl_reset")
@@ -1504,7 +1505,7 @@ bool gfx_remap_texture(Texture *t) {{ (void)t; return false; }}
 void gfx_register_reset_callback(gfx_reset_callback cb, void *u) {{ (void)cb;(void)u; }}
 void gfx_texture_set_backup_priority(Texture *t, enum gfx_texture_backup_priority p) {{ (void)t;(void)p; }}
 struct cg *cg_load_file(const char *path) {{ (void)path; return NULL; }}
-void sprite_set_cg_2x(struct sact_sprite *sp, struct cg *cg) {{ (void)sp;(void)cg; }}
+static void sprite_upload_cg_2x(struct sact_sprite *sp, struct cg *cg) {{ (void)sp;(void)cg; }}
 void sprite_text_refresh_font_scale(struct sact_sprite *sp) {{ (void)sp; }}
 void gfx_init_texture_with_cg(Texture *t, struct cg *cg) {{ t->handle = 9; t->w = cg->metrics.w; t->h = cg->metrics.h; }}
 void gfx_init_texture_rgb(Texture *t, int w, int h, SDL_Color c) {{ (void)c; t->handle = 9; t->w = w; t->h = h; }}
@@ -1536,6 +1537,7 @@ static struct sact_sprite *sact_alloc_sprite(int sp) {{
 #include "scene.c"
 #include "hll/CGManager.c"
 
+{sprite_reload_cg_fn}
 {sact_reset_fn}
 {sact_init_fn}
 {sact_fini_fn}
@@ -1565,6 +1567,7 @@ int main(void) {{
 
     // 4. sact_on_gl_reset uses sprite_cg_cache_load_by_id & respects owned flag
     struct sact_sprite *sp0 = sact_alloc_sprite(0);
+    sp0->sp.in_scene = true;
     sp0->cg_no = 7;
     g_load_returns_owned = false;
     sact_on_gl_reset(NULL);

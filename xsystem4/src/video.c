@@ -1136,6 +1136,11 @@ void gfx_prepare_context_backup(void)
 #endif
 	for (int pass = 0; pass < 3 && backup_budget > 0; pass++) {
 		for (size_t i = 0; i < live_tex_cap && backup_budget > 0; i++) {
+			struct tracked_tex_entry *e = &live_tex_table[i];
+			if (e->state != 1 || e->skip_backup || !e->handle || e->handle == main_surface.handle)
+				continue;
+			if (e->backup_priority != (uint8_t)pass)
+				continue;
 #ifdef __ANDROID__
 			if (backup_start_ns > 0) {
 				int64_t elapsed_ns = android_monotonic_ns() - backup_start_ns;
@@ -1143,14 +1148,9 @@ void gfx_prepare_context_backup(void)
 					? ANDROID_CONTEXT_BACKUP_BUDGET_NS
 					: ANDROID_CONTEXT_BACKUP_PASS2_BUDGET_NS;
 				if (elapsed_ns >= limit_ns)
-					break;
+					goto backup_done;
 			}
 #endif
-			struct tracked_tex_entry *e = &live_tex_table[i];
-			if (e->state != 1 || e->skip_backup || !e->handle || e->handle == main_surface.handle)
-				continue;
-			if (e->backup_priority != (uint8_t)pass)
-				continue;
 			struct backup_tex_entry snap;
 			if (!snapshot_texture_pixels(e->handle, e->w, e->h, e->internal_format, e->rgb_only,
 					&backup_budget, &snap))
