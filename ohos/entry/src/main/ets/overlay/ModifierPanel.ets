@@ -408,8 +408,8 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
       new ModifierLockItem(1 << 0, '无限国库资金', false),
       new ModifierLockItem(1 << 1, '无限行动次数', false),
       new ModifierLockItem(1 << 2, '满满意度', false),
-      new ModifierLockItem(1 << 3, '我方兵力常满', false),
-      new ModifierLockItem(1 << 4, '敌方 1 兵秒杀', false),
+      new ModifierLockItem(1 << 3, '我方兵力/个人HP常满', false),
+      new ModifierLockItem(1 << 4, '敌方 1 兵/1 HP 秒杀', false),
       new ModifierLockItem(1 << 5, '武将无限行动', false)
     ];
   }

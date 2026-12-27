@@ -91,6 +91,8 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             "static int32_t sr_calc_solo_max_hp(",
             "static void sr_heal_chara_unit(",
             "static void sr_boost_chara_unit(",
+            "static void sr_collect_battle_ally_copies(",
+            "static struct page *sr_match_battle_ally_copy(",
             "static struct page *sr_find_battle_ally_copy(",
             "static struct page *sr_items_array(",
             "static void sr_clean_item_text(",
@@ -259,8 +261,14 @@ static int s_sr_m_chara_s_class = -1;
 static int s_sr_m_chara_s_exp = -1;
 static int s_sr_m_chara_aa = -1;
 static int s_sr_m_chara_bb = -1;
+static int s_sr_m_chara_kojin = -1;
 static bool s_sr_extra_gm_scanned = false;
 static uint64_t s_sr_extra_gm_lo = 0, s_sr_extra_gm_hi = 0;
+
+struct sr_battle_ally_cache {
+    struct page *copies[9];
+    int count;
+};
 
 '''
             + extracted

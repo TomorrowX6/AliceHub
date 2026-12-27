@@ -582,7 +582,7 @@ static void ai_apply_and_persist(void)
 enum {
     LIVE_MAX_RES = 16,
     LIVE_MAX_CHARS = 64,
-    LIVE_MAX_FIELDS = 12,
+    LIVE_MAX_FIELDS = 24,
 };
 
 typedef struct {

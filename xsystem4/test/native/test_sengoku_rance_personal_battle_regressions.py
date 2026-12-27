@@ -110,6 +110,8 @@ class SengokuRancePersonalBattleTests(unittest.TestCase):
             "static int32_t sr_calc_solo_max_hp(",
             "static void sr_heal_chara_unit(",
             "static void sr_boost_chara_unit(",
+            "static void sr_collect_battle_ally_copies(",
+            "static struct page *sr_match_battle_ally_copy(",
             "static struct page *sr_find_battle_ally_copy(",
             "static void sr_iterate_battle_roster(",
             "static void vm_enforce_sr_locks(",
@@ -325,8 +327,14 @@ static int s_sr_m_chara_s_class = -1;
 static int s_sr_m_chara_s_exp = -1;
 static int s_sr_m_chara_aa = -1;
 static int s_sr_m_chara_bb = -1;
+static int s_sr_m_chara_kojin = -1;
 static bool s_sr_extra_gm_scanned = false;
 static uint64_t s_sr_extra_gm_lo = 0, s_sr_extra_gm_hi = 0;
+
+struct sr_battle_ally_cache {
+    struct page *copies[9];
+    int count;
+};
 
 '''
             + extracted
@@ -361,6 +369,7 @@ int main(void) {
     chara_members[59].name = SR_M_CHARA_S_EXP_SJIS;
     chara_members[60].name = SR_M_CHARA_AA_SJIS;
     chara_members[61].name = SR_M_CHARA_BB_SJIS;
+    chara_members[68].name = SR_M_CHARA_KOJIN_SJIS;
 
     static struct ain_variable battle_members[2] = {
         { "m_nEnable", { AIN_INT, -1, 0 } },
@@ -602,6 +611,47 @@ int main(void) {
     vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL);
     assert(b_boss_vals[54].i == 1);
 
+    /* 9. Individual-HP boss (個人 == 1, member 68) in standard army battle (solo == false)
+     *    must ALSO have Ｓ体力 (54) drained to 1 HP! */
+    gvals[9].i = 0;
+    gvals[10].i = 0;
+    b_boss_vals[68].i = 1;
+    b_boss_vals[23].i = 800;
+    b_boss_vals[54].i = 6666;
+    vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL);
+    assert(b_boss_vals[54].i == 1);
+    assert(b_boss_vals[23].i == 800);
+    b_boss_vals[68].i = 0;
+
+    /* 10. Full-form UI submit in solo battle:
+     *     (a) Editing wazaNow while submitting unchanged pre-filled meikyuWaza must NOT clobber wazaNow!
+     *     (b) Increasing sLevel while submitting unchanged pre-filled sHpMax/sHp must still auto-scale! */
+    gvals[9].i = 1;
+    rance_vals[30].i = 1;
+    rance_vals[31].i = 1;
+    b_rance_vals[30].i = 1;
+    b_rance_vals[31].i = 1;
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":1,\"wazaNow\":5,\"meikyuWaza\":1}}");
+    assert(rance_vals[30].i == 5 && rance_vals[31].i == 5);
+    assert(b_rance_vals[30].i == 5 && b_rance_vals[31].i == 5);
+
+    sill_vals[56].i = 10;
+    sill_vals[57].i = 50;
+    sill_vals[55].i = 72;
+    sill_vals[54].i = 50;
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":2,\"sLevel\":99,\"sHpMax\":72,\"sHp\":50}}");
+    assert(sill_vals[56].i == 99 && sill_vals[57].i == 99);
+    assert(sill_vals[55].i == 312 && sill_vals[54].i == 50 + (312 - 72));
+
+    /* 11. inSoloBattle must be false when inBattle is false even if dungeon flag remains set */
+    bt_vals[0].i = 0; /* g_sBattle.m_nEnable = 0 */
+    gvals[9].i = 1;
+    cJSON *live_oob = cJSON_CreateObject();
+    vm_sr_populate_live_state_json(live_oob);
+    assert(cJSON_IsFalse(cJSON_GetObjectItem(live_oob, "inBattle")));
+    assert(cJSON_IsFalse(cJSON_GetObjectItem(live_oob, "inSoloBattle")));
+    cJSON_Delete(live_oob);
+
     puts("PERSONAL_BATTLE_OK");
     return 0;
 }
@@ -658,6 +708,16 @@ int main(void) {
         sw = (REPO_ROOT / "cmake/switch/hub/runtime_menu_system4.c").read_text(encoding="utf-8")
         self.assertIn('"sHp"', sw)
         self.assertIn('"sHpMax"', sw)
+        m = re.search(r"LIVE_MAX_FIELDS\s*=\s*(\d+)", sw)
+        self.assertIsNotNone(m, "LIVE_MAX_FIELDS enum not found")
+        self.assertGreaterEqual(int(m.group(1)), 20, "LIVE_MAX_FIELDS too small for SR personal battle fields")
+
+        # 8. Android GameModifierActivity & OHOS fallback labels updated
+        act_kt = (REPO_ROOT / "project/app/src/main/java/io/github/kichikuou/xsystem4/GameModifierActivity.kt").read_text(encoding="utf-8")
+        self.assertIn("个人HP", act_kt)
+        ohos_panel = (REPO_ROOT / "ohos/entry/src/main/ets/overlay/ModifierPanel.ets").read_text(encoding="utf-8")
+        self.assertIn("我方兵力/个人HP常满", ohos_panel)
+        self.assertIn("敌方 1 兵/1 HP 秒杀", ohos_panel)
 
 
 if __name__ == "__main__":

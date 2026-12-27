@@ -7840,6 +7840,8 @@ static void vm_ev_populate_live_state_json(cJSON *root)
 #define SR_M_CHARA_AA_GBK        "\xa3\xc1\xa3\xc1"
 #define SR_M_CHARA_BB_SJIS       "\x82\x61\x82\x61"                                  /* ＢＢ */
 #define SR_M_CHARA_BB_GBK        "\xa3\xc2\xa3\xc2"
+#define SR_M_CHARA_KOJIN_SJIS    "\x8c\xc2\x90\x6c"                                  /* 個人 */
+#define SR_M_CHARA_KOJIN_GBK     "\x82\x80\xc8\xcb"
 #define SR_MAX_ITEMS           512
 
 static struct ain *s_sr_inspected_ain = NULL;
@@ -7882,6 +7884,7 @@ static int s_sr_m_chara_s_class = -1;
 static int s_sr_m_chara_s_exp = -1;
 static int s_sr_m_chara_aa = -1;
 static int s_sr_m_chara_bb = -1;
+static int s_sr_m_chara_kojin = -1;
 static bool s_sr_extra_gm_scanned = false;
 static uint64_t s_sr_extra_gm_lo = 0, s_sr_extra_gm_hi = 0;
 static bool s_sr_saving_global = false;
@@ -7955,6 +7958,7 @@ static void vm_inspect_sr_ain(void)
 	s_sr_m_chara_s_exp = -1;
 	s_sr_m_chara_aa = -1;
 	s_sr_m_chara_bb = -1;
+	s_sr_m_chara_kojin = -1;
 	s_sr_glob_battle_type = -1;
 	s_sr_glob_dungeon_battle = -1;
 	s_sr_glob_pii = -1;
@@ -8049,6 +8053,7 @@ static void vm_inspect_sr_ain(void)
 		s_sr_m_chara_s_exp = sr_find_member_idx_typed(s_sr_st_chara, SR_M_CHARA_S_EXP_SJIS, SR_M_CHARA_S_EXP_GBK, 59, false);
 		s_sr_m_chara_aa = sr_find_member_idx_typed(s_sr_st_chara, SR_M_CHARA_AA_SJIS, SR_M_CHARA_AA_GBK, 60, false);
 		s_sr_m_chara_bb = sr_find_member_idx_typed(s_sr_st_chara, SR_M_CHARA_BB_SJIS, SR_M_CHARA_BB_GBK, 61, false);
+		s_sr_m_chara_kojin = sr_find_member_idx_typed(s_sr_st_chara, SR_M_CHARA_KOJIN_SJIS, SR_M_CHARA_KOJIN_GBK, 68, false);
 	}
 	if (s_sr_glob_gs >= 0 && s_sr_glob_gold >= 0 && s_sr_glob_ap >= 0 && s_sr_glob_ap_max >= 0
 			&& s_sr_st_chara >= 0
@@ -8496,19 +8501,35 @@ static void sr_boost_chara_unit(struct page *ch, bool in_battle)
 		ch->values[s_sr_m_chara_s_hp].i = ch->values[s_sr_m_chara_s_hp_max].i;
 }
 
-static struct page *sr_find_battle_ally_copy(int pf, int char_idx, struct page *src_ch)
+struct sr_battle_ally_cache {
+	struct page *copies[9];
+	int count;
+};
+
+static void sr_collect_battle_ally_copies(bool in_battle, struct sr_battle_ally_cache *cache)
 {
-	if (!sr_is_in_battle() || pf <= 0 || char_idx < 1)
-		return NULL;
+	cache->count = 0;
+	if (!in_battle)
+		return;
 	struct page *row0 = sr_faction_char_array(0);
 	if (!row0)
+		return;
+	int lim = row0->nr_vars < 20 ? row0->nr_vars : 20;
+	for (int s = 11; s < lim && cache->count < 9; s++) {
+		struct page *bch = sr_get_chara_page(0, s);
+		if (bch)
+			cache->copies[cache->count++] = bch;
+	}
+}
+
+static struct page *sr_match_battle_ally_copy(const struct sr_battle_ally_cache *cache,
+		int pf, int char_idx, struct page *src_ch)
+{
+	if (!cache || cache->count <= 0 || pf <= 0 || char_idx < 1)
 		return NULL;
 	int32_t serial = src_ch ? src_ch->values[2].i : 0;
-	int lim = row0->nr_vars < 20 ? row0->nr_vars : 20;
-	for (int s = 11; s < lim; s++) {
-		struct page *bch = sr_get_chara_page(0, s);
-		if (!bch)
-			continue;
+	for (int i = 0; i < cache->count; i++) {
+		struct page *bch = cache->copies[i];
 		if (s_sr_m_chara_aa >= 0 && s_sr_m_chara_aa < bch->nr_vars &&
 		    s_sr_m_chara_bb >= 0 && s_sr_m_chara_bb < bch->nr_vars &&
 		    bch->values[s_sr_m_chara_aa].i == pf &&
@@ -8518,6 +8539,13 @@ static struct page *sr_find_battle_ally_copy(int pf, int char_idx, struct page *
 			return bch;
 	}
 	return NULL;
+}
+
+static struct page *sr_find_battle_ally_copy(int pf, int char_idx, struct page *src_ch)
+{
+	struct sr_battle_ally_cache cache;
+	sr_collect_battle_ally_copies(sr_is_in_battle(), &cache);
+	return sr_match_battle_ally_copy(&cache, pf, char_idx, src_ch);
 }
 
 static void sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_enemies,
@@ -8541,10 +8569,12 @@ static void sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_e
 		struct page *ch = sr_get_chara_page(f, c);
 		if (!ch)
 			continue;
+		bool unit_solo_hp = solo || (s_sr_m_chara_kojin >= 0 && s_sr_m_chara_kojin < ch->nr_vars &&
+				ch->values[s_sr_m_chara_kojin].i != 0);
 		if (heal_allies)
 			sr_heal_chara_unit(ch, true);
 		if (drain_enemies) {
-			if (solo && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars) {
+			if (unit_solo_hp && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars) {
 				if (ch->values[s_sr_m_chara_s_hp].i > 1)
 					ch->values[s_sr_m_chara_s_hp].i = 1;
 			} else if (ch->values[23].i > 1) {
@@ -8552,7 +8582,7 @@ static void sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_e
 			}
 		}
 		cnt++;
-		if (solo && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars)
+		if (unit_solo_hp && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars)
 			total += ch->values[s_sr_m_chara_s_hp].i;
 		else
 			total += ch->values[23].i;
@@ -8758,6 +8788,8 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 	if (!ch || !ce)
 		return;
 	cJSON *it;
+	bool in_battle = sr_is_in_battle();
+	bool in_solo_battle = in_battle && sr_is_solo_battle();
 	if ((it = cJSON_GetObjectItem(ce, "troopsMax")) && cJSON_IsNumber(it))
 		ch->values[22].i = vm_dd_clamp(it->valueint, 1, 99999);
 	if ((it = cJSON_GetObjectItem(ce, "troops")) && cJSON_IsNumber(it)) {
@@ -8765,7 +8797,7 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 		if (tv > ch->values[22].i)
 			ch->values[22].i = tv;
 		ch->values[21].i = tv;
-		if (sr_is_in_battle())
+		if (in_battle)
 			ch->values[23].i = tv;
 	}
 	if ((it = cJSON_GetObjectItem(ce, "atk")) && cJSON_IsNumber(it))
@@ -8780,55 +8812,75 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 		ch->values[11].i = vm_dd_clamp(it->valueint, 0, 99999);
 	if ((it = cJSON_GetObjectItem(ce, "wazaMax")) && cJSON_IsNumber(it))
 		ch->values[29].i = vm_dd_clamp(it->valueint, 0, 99);
-	if ((it = cJSON_GetObjectItem(ce, "wazaNow")) && cJSON_IsNumber(it)) {
-		int32_t wn = vm_dd_clamp(it->valueint, 0, 99);
-		ch->values[30].i = wn;
-		if (sr_is_solo_battle() && s_sr_m_chara_meikyu >= 0 && s_sr_m_chara_meikyu < ch->nr_vars)
-			ch->values[s_sr_m_chara_meikyu].i = wn;
+	{
+		bool has_meikyu_slot = (s_sr_m_chara_meikyu >= 0 && s_sr_m_chara_meikyu < ch->nr_vars);
+		int32_t old_waza = ch->values[30].i;
+		int32_t old_meikyu = has_meikyu_slot ? ch->values[s_sr_m_chara_meikyu].i : 0;
+		cJSON *jw = cJSON_GetObjectItem(ce, "wazaNow");
+		cJSON *jm = has_meikyu_slot ? cJSON_GetObjectItem(ce, "meikyuWaza") : NULL;
+		bool has_waza = jw && cJSON_IsNumber(jw);
+		bool has_meikyu = jm && cJSON_IsNumber(jm);
+		int32_t wn = has_waza ? vm_dd_clamp(jw->valueint, 0, 99) : old_waza;
+		int32_t mw = has_meikyu ? vm_dd_clamp(jm->valueint, 0, 99) : old_meikyu;
+		if (has_waza)
+			ch->values[30].i = wn;
+		if (has_meikyu)
+			ch->values[s_sr_m_chara_meikyu].i = mw;
+		if (in_solo_battle && has_meikyu_slot) {
+			bool waza_changed = has_waza && wn != old_waza;
+			bool meikyu_changed = has_meikyu && mw != old_meikyu;
+			if (has_waza && (!has_meikyu || (waza_changed && !meikyu_changed)))
+				ch->values[s_sr_m_chara_meikyu].i = wn;
+			else if (has_meikyu && (!has_waza || (meikyu_changed && !waza_changed)))
+				ch->values[30].i = mw;
+		}
 	}
-	if (s_sr_m_chara_meikyu >= 0 && s_sr_m_chara_meikyu < ch->nr_vars &&
-	    (it = cJSON_GetObjectItem(ce, "meikyuWaza")) && cJSON_IsNumber(it)) {
-		int32_t mw = vm_dd_clamp(it->valueint, 0, 99);
-		ch->values[s_sr_m_chara_meikyu].i = mw;
-		if (sr_is_in_battle() && sr_is_solo_battle())
-			ch->values[30].i = mw;
-	}
-	bool has_s_hp_max = false;
+	bool has_s_hp_slot = (s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars);
+	bool has_s_hp_max_slot = (s_sr_m_chara_s_hp_max >= 0 && s_sr_m_chara_s_hp_max < ch->nr_vars);
+	bool has_s_lv_slot = (s_sr_m_chara_s_lv >= 0 && s_sr_m_chara_s_lv < ch->nr_vars);
+	int32_t old_s_hp = has_s_hp_slot ? ch->values[s_sr_m_chara_s_hp].i : 0;
+	int32_t old_s_hp_max = has_s_hp_max_slot ? ch->values[s_sr_m_chara_s_hp_max].i : 0;
+	int32_t old_s_lv = has_s_lv_slot ? ch->values[s_sr_m_chara_s_lv].i : 0;
+	bool s_hp_max_explicit = false;
+	bool s_hp_auto_scaled = false;
 	if (s_sr_m_chara_s_lv_max >= 0 && s_sr_m_chara_s_lv_max < ch->nr_vars &&
 	    (it = cJSON_GetObjectItem(ce, "sLevelMax")) && cJSON_IsNumber(it))
 		ch->values[s_sr_m_chara_s_lv_max].i = vm_dd_clamp(it->valueint, 1, 999);
-	if (s_sr_m_chara_s_hp_max >= 0 && s_sr_m_chara_s_hp_max < ch->nr_vars &&
+	if (has_s_hp_max_slot &&
 	    (it = cJSON_GetObjectItem(ce, "sHpMax")) && cJSON_IsNumber(it)) {
-		ch->values[s_sr_m_chara_s_hp_max].i = vm_dd_clamp(it->valueint, 1, 99999);
-		has_s_hp_max = true;
+		int32_t next_max = vm_dd_clamp(it->valueint, 1, 99999);
+		ch->values[s_sr_m_chara_s_hp_max].i = next_max;
+		s_hp_max_explicit = (next_max != old_s_hp_max);
 	}
-	if (s_sr_m_chara_s_lv >= 0 && s_sr_m_chara_s_lv < ch->nr_vars &&
+	if (has_s_lv_slot &&
 	    (it = cJSON_GetObjectItem(ce, "sLevel")) && cJSON_IsNumber(it)) {
 		int32_t lv = vm_dd_clamp(it->valueint, 1, 999);
 		ch->values[s_sr_m_chara_s_lv].i = lv;
 		if (s_sr_m_chara_s_lv_max >= 0 && s_sr_m_chara_s_lv_max < ch->nr_vars &&
 		    ch->values[s_sr_m_chara_s_lv_max].i < lv)
 			ch->values[s_sr_m_chara_s_lv_max].i = lv;
-		if (!has_s_hp_max && s_sr_m_chara_s_hp_max >= 0 && s_sr_m_chara_s_hp_max < ch->nr_vars) {
+		if (!s_hp_max_explicit && lv > old_s_lv && has_s_hp_max_slot) {
 			int32_t calc_hp = sr_calc_solo_max_hp(ch);
 			if (calc_hp > ch->values[s_sr_m_chara_s_hp_max].i) {
 				int32_t delta = calc_hp - ch->values[s_sr_m_chara_s_hp_max].i;
 				ch->values[s_sr_m_chara_s_hp_max].i = calc_hp;
-				if (s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars) {
+				if (has_s_hp_slot) {
 					int32_t next_hp = ch->values[s_sr_m_chara_s_hp].i + delta;
 					if (next_hp > calc_hp) next_hp = calc_hp;
 					ch->values[s_sr_m_chara_s_hp].i = next_hp;
+					s_hp_auto_scaled = true;
 				}
 			}
 		}
 	}
-	if (s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars &&
+	if (has_s_hp_slot &&
 	    (it = cJSON_GetObjectItem(ce, "sHp")) && cJSON_IsNumber(it)) {
 		int32_t hp = vm_dd_clamp(it->valueint, 0, 99999);
-		if (s_sr_m_chara_s_hp_max >= 0 && s_sr_m_chara_s_hp_max < ch->nr_vars &&
-		    hp > ch->values[s_sr_m_chara_s_hp_max].i)
-			ch->values[s_sr_m_chara_s_hp_max].i = hp;
-		ch->values[s_sr_m_chara_s_hp].i = hp;
+		if (!s_hp_auto_scaled || hp != old_s_hp) {
+			if (has_s_hp_max_slot && hp > ch->values[s_sr_m_chara_s_hp_max].i)
+				ch->values[s_sr_m_chara_s_hp_max].i = hp;
+			ch->values[s_sr_m_chara_s_hp].i = hp;
+		}
 	}
 	if (s_sr_m_chara_s_exp >= 0 && s_sr_m_chara_s_exp < ch->nr_vars &&
 	    (it = cJSON_GetObjectItem(ce, "sExp")) && cJSON_IsNumber(it))
@@ -8907,11 +8959,13 @@ static void vm_execute_sr_action(const char *json_str)
 	}
 	if ((it = cJSON_GetObjectItem(act, "srHealAllTroops")) && cJSON_IsTrue(it) && row) {
 		bool in_b = sr_is_in_battle();
+		struct sr_battle_ally_cache bcache;
+		sr_collect_battle_ally_copies(in_b, &bcache);
 		for (int c = 1; c < row->nr_vars; c++) {
 			struct page *ch = sr_get_chara_page(pf, c);
 			if (!ch) continue;
 			sr_heal_chara_unit(ch, in_b);
-			struct page *bch = sr_find_battle_ally_copy(pf, c, ch);
+			struct page *bch = sr_match_battle_ally_copy(&bcache, pf, c, ch);
 			if (bch)
 				sr_heal_chara_unit(bch, true);
 		}
@@ -8920,22 +8974,19 @@ static void vm_execute_sr_action(const char *json_str)
 	}
 	if ((it = cJSON_GetObjectItem(act, "srBoostAllParty")) && cJSON_IsTrue(it) && row) {
 		bool in_b = sr_is_in_battle();
+		struct sr_battle_ally_cache bcache;
+		sr_collect_battle_ally_copies(in_b, &bcache);
 		for (int c = 1; c < row->nr_vars; c++) {
 			struct page *ch = sr_get_chara_page(pf, c);
 			if (!ch) continue;
 			sr_boost_chara_unit(ch, in_b);
-			struct page *bch = sr_find_battle_ally_copy(pf, c, ch);
+			struct page *bch = sr_match_battle_ally_copy(&bcache, pf, c, ch);
 			if (bch)
 				sr_boost_chara_unit(bch, true);
 		}
 		if (in_b) {
-			struct page *row0 = sr_faction_char_array(0);
-			int lim = (row0 && row0->nr_vars < 20) ? row0->nr_vars : (row0 ? 20 : 0);
-			for (int s = 11; s < lim; s++) {
-				struct page *bch = sr_get_chara_page(0, s);
-				if (bch)
-					sr_boost_chara_unit(bch, true);
-			}
+			for (int i = 0; i < bcache.count; i++)
+				sr_boost_chara_unit(bcache.copies[i], true);
 		}
 	}
 	if ((it = cJSON_GetObjectItem(act, "srBattle1HpEnemies")) && cJSON_IsTrue(it) && sr_is_in_battle()) {
@@ -8957,10 +9008,12 @@ static void vm_execute_sr_action(const char *json_str)
 		} else {
 			struct page *frow = sr_faction_char_array(target_f);
 			if (frow) {
+				struct sr_battle_ally_cache bcache;
+				sr_collect_battle_ally_copies(sr_is_in_battle(), &bcache);
 				for (int c = 1; c < frow->nr_vars; c++) {
 					struct page *ch = sr_get_chara_page(target_f, c);
 					sr_apply_char_edit(ch, ce);
-					struct page *bch = sr_find_battle_ally_copy(target_f, c, ch);
+					struct page *bch = sr_match_battle_ally_copy(&bcache, target_f, c, ch);
 					if (bch)
 						sr_apply_char_edit(bch, ce);
 				}
@@ -9043,7 +9096,7 @@ static void vm_sr_populate_live_state_json(cJSON *root)
 		return;
 	}
 	bool in_battle = sr_is_in_battle();
-	bool in_solo_battle = sr_is_solo_battle();
+	bool in_solo_battle = in_battle && sr_is_solo_battle();
 	cJSON_AddBoolToObject(root, "inGame", true);
 	cJSON_AddBoolToObject(root, "inBattle", in_battle);
 	cJSON_AddBoolToObject(root, "inSoloBattle", in_solo_battle);
@@ -9061,6 +9114,8 @@ static void vm_sr_populate_live_state_json(cJSON *root)
 	}
 
 	cJSON *j_chars = cJSON_CreateArray();
+	struct sr_battle_ally_cache bcache;
+	sr_collect_battle_ally_copies(in_battle, &bcache);
 	int added = 0;
 	for (int c = 1; c < row->nr_vars && added < 80; c++) {
 		struct page *ch = sr_get_chara_page(pf, c);
@@ -9072,7 +9127,7 @@ static void vm_sr_populate_live_state_json(cJSON *root)
 			free(name_u);
 			continue;
 		}
-		struct page *live_ch = sr_find_battle_ally_copy(pf, c, ch);
+		struct page *live_ch = sr_match_battle_ally_copy(&bcache, pf, c, ch);
 		struct page *src = live_ch ? live_ch : ch;
 		cJSON *jc = cJSON_CreateObject();
 		cJSON_AddNumberToObject(jc, "factionIdx", pf);
