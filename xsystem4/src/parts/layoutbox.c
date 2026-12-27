@@ -481,6 +481,9 @@ static void parts_update_layout_tree_impl(struct parts *parts, bool force)
 			if (parts->states[i].common.w != w || parts->states[i].common.h != h)
 				parts_set_dims(parts, &parts->states[i].common, w, h);
 		}
+		struct parts *first = TAILQ_FIRST(&parts->children);
+		if (first && first->transform_dirty)
+			parts_mark_transform_dirty(parts);
 	}
 }
 

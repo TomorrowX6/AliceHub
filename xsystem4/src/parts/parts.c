@@ -1891,9 +1891,26 @@ SDL_FPoint parts_local_position(struct parts *parts)
 static void parts_apply_local_matrix(struct parts *parts, mat4 out)
 {
 	float tx = 0.0f, ty = 0.0f;
-	if (parts->parent && (parts->parent->component_type == 15 ||
-			(parts->parent->states[0].type == PARTS_LAYOUT_BOX &&
-			parts->parent->states[0].layout_box.layout_type == PARTS_LAYOUT_FREE))) {
+	if (parts->parent && parts->parent->component_type == 15) {
+		Point off = parts->parent->states[0].common.origin_offset;
+		struct parts *first = TAILQ_FIRST(&parts->parent->children);
+		if (first) {
+			// The user component inherits its size from its first child; if that child
+			// already carries its own origin_offset (e.g. Rance 10 SituationGauge with
+			// origin_mode=5 inside Gauge_0..7 with origin_mode=5), subtract it on aligned
+			// axes so the origin shift is not applied twice while leaving origin_mode=1
+			// containers (e.g. NumberJp2) free to preserve child alignment.
+			int st = first->states[0].type == PARTS_LAYOUT_BOX ? 0 : first->state;
+			Point child_off = first->states[st].common.origin_offset;
+			if (off.x != 0)
+				off.x -= child_off.x;
+			if (off.y != 0)
+				off.y -= child_off.y;
+		}
+		tx += off.x;
+		ty += off.y;
+	} else if (parts->parent && parts->parent->states[0].type == PARTS_LAYOUT_BOX &&
+			parts->parent->states[0].layout_box.layout_type == PARTS_LAYOUT_FREE) {
 		Point off = parts->parent->states[0].common.origin_offset;
 		tx += off.x;
 		ty += off.y;

@@ -252,9 +252,11 @@ struct parts_scrollbar {
 struct parts {
     int no;
     int component_type;
+    int state;
     struct { int z, z2; } sp;
     struct parts *parent;
     struct parts *first_child;
+    struct { struct parts *tqh_first; } children;
     struct parts *next_sibling;
     struct parts_state states[PARTS_NR_STATES];
     struct parts_params local;
@@ -274,6 +276,7 @@ struct parts {
     for ((child) = (p)->first_child; (child) != NULL; (child) = (child)->next_sibling)
 
 static int dirty_list;
+#define TAILQ_FIRST(head) ((head)->tqh_first)
 #define TAILQ_REMOVE(head, elem, field) do { (void)(head); (void)(elem); } while (0)
 
 static bool parts_v2 = true;
@@ -383,6 +386,7 @@ static void init_part(struct parts *p, int no, struct parts *parent) {
     if (parent) {
         p->next_sibling = parent->first_child;
         parent->first_child = p;
+        parent->children.tqh_first = p;
     }
     assert(no > 0 && no < MAX_PARTS);
     parts_registry[no] = p;
