@@ -97,6 +97,9 @@ struct parts_text_char {
 	char ch[4];
 	char display_ch[4];
 	int advance;
+	unsigned height;
+	float orig_advance;
+	unsigned orig_height;
 	int cache_idx;
 	Point off;
 	Point pad;
@@ -116,6 +119,7 @@ struct parts_text_line {
 	unsigned orig_height;
 	float orig_width;
 	int line_space;
+	int align;
 };
 
 enum parts_type {
@@ -166,6 +170,7 @@ struct parts_text {
 	int layout_width_limit; // Optional bound on the width reported to the script.
 	unsigned nr_lines;
 	struct parts_text_line *lines;
+	struct string *raw_text;
 	int line_space;
 	struct { float x; int y; } cursor;
 	struct text_style ts;
@@ -175,6 +180,7 @@ struct parts_text {
 	int ruby_char_space;
 	int show_time;
 	int text_pos;
+	int en_wrap_width;
 	bool enable_tag;
 	bool fixed;
 	bool count_return;
@@ -637,6 +643,7 @@ struct parts_scrollbar {
 
 struct parts_message_window {
 	bool active, fixed, key_show;
+	bool enable_word_wrap;
 	bool use_read_color;
 	SDL_Color read_color;
 	int inactive_color[3], text_origin, text_speed, flat_wait_frame;
@@ -1044,6 +1051,10 @@ void parts_message_window_create(struct parts *parts);
 void parts_message_window_free(struct parts *parts);
 void parts_message_window_rebuild_text(struct parts *parts);
 bool parts_message_window_update(struct parts *parts, int passed_time);
+const char *parts_find_tag_end(const char *p);
+void parts_parse_font_tag(struct parts_text *text, char *tag);
+int parts_parse_pos_tag(const char *arg);
+bool parts_text_wrap_last_char(struct parts_text *t, int max_w, bool word_wrap, int line_align);
 bool parts_state_update(struct parts_state *state, int passed_time);
 struct parts_state *parts_display_state(struct parts *parts);
 struct parts_texture_pixels {

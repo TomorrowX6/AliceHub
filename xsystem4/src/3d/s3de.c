@@ -401,7 +401,15 @@ static struct s3de *parse_3de(char *text, bool gbk)
 					s->nr_objects + 1, sizeof(struct s3de_object));
 				current = &s->objects[s->nr_objects++];
 				current->name = utf2cjk(buf, 0, gbk);
+				current->uid = -1;
+				current->parent_folder_uid = -1;
+				current->ref_emitter_idx = -1;
+				current->goal_emitter_idx = -1;
+				current->goal_influence = 1.0f;
 				current->texture_anime_frame = 1.0f;
+				current->start_z_size = current->end_z_size = (struct s3de_range){ 1.0f, 0.0f };
+				current->size_interp = current->x_size_interp = current->y_size_interp = current->z_size_interp = true;
+				current->x_rot_interp = current->y_rot_interp = current->z_rot_interp = true;
 			} else {
 				parse_error("unknown toplevel token.", text);
 				goto err;
@@ -661,7 +669,8 @@ static void ex_read_range2(const struct ex_tree *t, const char *key, struct s3de
 }
 
 static void ex_read_range5(const struct ex_tree *t, const char *key,
-                           struct s3de_range *start, struct s3de_range *end)
+                           struct s3de_range *start, struct s3de_range *end,
+                           bool *interp_out)
 {
 	struct ex_value *v = RE_ex_field(t, key);
 	if (!v || v->type != EX_LIST || v->list->nr_items < 4)
@@ -670,6 +679,12 @@ static void ex_read_range5(const struct ex_tree *t, const char *key,
 	start->random = ex_val_float(ex_list_get(v->list, 1), start->random);
 	end->base     = ex_val_float(ex_list_get(v->list, 2), end->base);
 	end->random   = ex_val_float(ex_list_get(v->list, 3), end->random);
+	if (interp_out) {
+		if (v->list->nr_items >= 5)
+			*interp_out = ex_val_int(ex_list_get(v->list, 4), 1) != 0;
+		else
+			*interp_out = true;
+	}
 }
 
 static enum s3de_interp_type ex_map_interp(int raw)
@@ -772,28 +787,59 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 			// In SealEngine 2 .txtex.ex files:
 			//   kind 0 = billboard, kind 1 = polygon,
 			//   kind 2 = sub-emitter reference (参照エミッタ),
-			//   kind 6 = composite/group container.
-			// Skip hidden and unsupported emitters instead of mapping them to
-			// S3DE_OBJ_CAMERA, which activates update_camera_override() and
-			// hijacks the 3D scene camera.
-			if (!visible || (kind != 0 && kind != 1))
+			//   kind 6 = composite/folder container.
+			// Keep hidden emitters so goal emitters (ゴールエミッタ名) and
+			// referenced sub-emitters (参照エミッタ) can resolve by name,
+			// while never mapping unsupported kinds to S3DE_OBJ_CAMERA.
+			if (kind != 0 && kind != 1 && kind != 2 && kind != 6)
 				continue;
 
 			struct s3de_object *o = &s->objects[s->nr_objects++];
+			o->uid = (c->name && isdigit((unsigned char)c->name->text[0]))
+				? atoi(c->name->text) : -1;
+			o->parent_folder_uid = -1;
+			if (RE_ex_int(c, "ParentFolderUID", &iv))
+				o->parent_folder_uid = iv;
+			o->hidden = !visible;
+			o->ref_emitter_idx = -1;
+			o->goal_emitter_idx = -1;
+			o->goal_influence = 1.0f;
 			o->texture_anime_frame = 1.0f;
 			o->start_size = o->end_size = (struct s3de_range){ 1.0f, 0.0f };
 			o->start_x_size = o->end_x_size = (struct s3de_range){ 1.0f, 0.0f };
 			o->start_y_size = o->end_y_size = (struct s3de_range){ 1.0f, 0.0f };
+			o->start_z_size = o->end_z_size = (struct s3de_range){ 1.0f, 0.0f };
+			o->size_interp = o->x_size_interp = o->y_size_interp = o->z_size_interp = true;
+			o->x_rot_interp = o->y_rot_interp = o->z_rot_interp = true;
 
 			const char *ename = RE_ex_sjis_str(c, "エミッタ名");
 			o->name = strdup(ename ? ename : (c->name ? c->name->text : ""));
-			o->type = (kind == 1) ? S3DE_OBJ_POLYGON : S3DE_OBJ_BILLBOARD;
+			if (kind == 1)
+				o->type = S3DE_OBJ_POLYGON;
+			else if (kind == 2)
+				o->type = S3DE_OBJ_SUB_EMITTER;
+			else if (kind == 6)
+				o->type = S3DE_OBJ_FOLDER;
+			else
+				o->type = S3DE_OBJ_BILLBOARD;
 			const char *tex = RE_ex_sjis_str(c, "テクスチャ");
 			if (tex && *tex)
 				o->texture = strdup(tex);
 			const char *pol = RE_ex_sjis_str(c, "ポリゴン");
 			if (pol && *pol)
 				o->polygon_name = strdup(pol);
+			const char *ref_em = RE_ex_sjis_str(c, "参照エミッタ");
+			if (ref_em && *ref_em)
+				o->ref_emitter_name = strdup(ref_em);
+			if (RE_ex_int(c, "ゴールタイプ", &iv))
+				o->goal_type = iv;
+			const char *goal_em = RE_ex_sjis_str(c, "ゴールエミッタ名");
+			if (goal_em && *goal_em)
+				o->goal_emitter_name = strdup(goal_em);
+			if (RE_ex_float(c, "ゴール影響率", &fv))
+				o->goal_influence = fv;
+			if (RE_ex_int(c, "ループコピー数", &iv) && iv > 0)
+				o->loop_copy_count = iv > 16 ? 16 : iv;
 
 			if (RE_ex_int(c, "移動タイプ", &iv))
 				o->movement_type = iv == 1 ? S3DE_MOVE_BEZIER : S3DE_MOVE_LINEAR;
@@ -811,13 +857,13 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 			if (RE_ex_int(c, "個数", &iv))
 				o->particle_count = iv;
 			if (RE_ex_int(c, "ブレンドタイプ", &iv))
-				o->blend_type = (iv == 1 || iv == 2 || iv == 4) ? S3DE_BLEND_ADDITIVE : S3DE_BLEND_NORMAL;
+				o->blend_type = (iv == 1 || iv == 4) ? S3DE_BLEND_ADDITIVE : S3DE_BLEND_NORMAL;
 			if (RE_ex_int(c, "エミッタ連動タイプ", &iv) && iv >= 0 && iv <= S3DE_LINK_MAX)
 				o->emitter_link_type = (enum s3de_emitter_link_type)iv;
 			if (RE_ex_int(c, "ソフトフォグエッジ", &iv))
 				o->soft_fog_edge = iv != 0;
 			if (RE_ex_int(c, "姿勢タイプ", &iv))
-				o->posture_type = (iv >= 0 && iv <= S3DE_POSE_FLY_AND_EMITTER_MOVE)
+				o->posture_type = (iv >= 0 && iv <= S3DE_POSE_MAX)
 					? (enum s3de_posture_type)iv : S3DE_POSE_CAMERA;
 			if (RE_ex_int(c, "方向タイプ", &iv) && iv >= 0 && iv <= S3DE_DIR_SPAWN)
 				o->direction_type = (enum s3de_direction_type)iv;
@@ -831,9 +877,10 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 			o->child_frame = (int)life.base;
 			o->child_frame_random = life.random;
 
-			ex_read_range5(c, "サイズ", &o->start_size, &o->end_size);
-			ex_read_range5(c, "Ｘサイズ", &o->start_x_size, &o->end_x_size);
-			ex_read_range5(c, "Ｙサイズ", &o->start_y_size, &o->end_y_size);
+			ex_read_range5(c, "サイズ", &o->start_size, &o->end_size, &o->size_interp);
+			ex_read_range5(c, "Ｘサイズ", &o->start_x_size, &o->end_x_size, &o->x_size_interp);
+			ex_read_range5(c, "Ｙサイズ", &o->start_y_size, &o->end_y_size, &o->y_size_interp);
+			ex_read_range5(c, "Ｚサイズ", &o->start_z_size, &o->end_z_size, &o->z_size_interp);
 			ex_read_range2(c, "オフセットＸ", &o->offset_x);
 			ex_read_range2(c, "オフセットＹ", &o->offset_y);
 			ex_read_range2(c, "オフセットＺ", &o->offset_z);
@@ -848,9 +895,9 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 				o->mass = fv;
 			if (RE_ex_float(c, "空気抵抗係数", &fv))
 				o->air_resistance = fv;
-			ex_read_range5(c, "Ｘ回転角度", &o->start_x_rotation, &o->end_x_rotation);
-			ex_read_range5(c, "Ｙ回転角度", &o->start_y_rotation, &o->end_y_rotation);
-			ex_read_range5(c, "Ｚ回転角度", &o->start_z_rotation, &o->end_z_rotation);
+			ex_read_range5(c, "Ｘ回転角度", &o->start_x_rotation, &o->end_x_rotation, &o->x_rot_interp);
+			ex_read_range5(c, "Ｙ回転角度", &o->start_y_rotation, &o->end_y_rotation, &o->y_rot_interp);
+			ex_read_range5(c, "Ｚ回転角度", &o->start_z_rotation, &o->end_z_rotation, &o->z_rot_interp);
 			ex_read_range2(c, "アルファフェードインフレーム", &o->alpha_fade_in_frame);
 			ex_read_range2(c, "アルファフェードアウトフレーム", &o->alpha_fade_out_frame);
 
@@ -858,10 +905,52 @@ static struct s3de *parse_s3de_ex(const uint8_t *data, size_t size)
 			ex_read_scalar_table(c, "サイズリスト", &o->size_list, &o->nr_size_entries);
 			ex_read_scalar_table(c, "Ｘサイズリスト", &o->x_size_list, &o->nr_x_size_entries);
 			ex_read_scalar_table(c, "Ｙサイズリスト", &o->y_size_list, &o->nr_y_size_entries);
+			ex_read_scalar_table(c, "Ｚサイズリスト", &o->z_size_list, &o->nr_z_size_entries);
 			ex_read_scalar_table(c, "アルファリスト", &o->alpha_list, &o->nr_alpha_entries);
 			ex_read_vec3_table(c, "回転リスト", &o->rotation_list, &o->nr_rotation_entries);
 			ex_read_vec3_table(c, "乗算カラーリスト", &o->multiply_color_list, &o->nr_multiply_color_entries);
 			ex_read_vec3_table(c, "加算カラーリスト", &o->additive_color_list, &o->nr_additive_color_entries);
+			ex_read_vec3_table(c, "パーティクル乗算カラーリスト", &o->particle_multiply_color_list, &o->nr_particle_multiply_color_entries);
+			ex_read_vec3_table(c, "パーティクル加算カラーリスト", &o->particle_additive_color_list, &o->nr_particle_additive_color_entries);
+		}
+		// Propagate hidden state from parent folders and resolve goal/sub-emitter links.
+		for (int i = 0; i < s->nr_objects; i++) {
+			struct s3de_object *o = &s->objects[i];
+			if (!o->hidden && o->parent_folder_uid >= 0) {
+				int cur_parent = o->parent_folder_uid;
+				for (int hop = 0; hop < 8 && cur_parent >= 0; hop++) {
+					int found = -1;
+					for (int j = 0; j < s->nr_objects; j++) {
+						if (s->objects[j].uid == cur_parent) {
+							found = j;
+							break;
+						}
+					}
+					if (found < 0)
+						break;
+					if (s->objects[found].hidden) {
+						o->hidden = true;
+						break;
+					}
+					cur_parent = s->objects[found].parent_folder_uid;
+				}
+			}
+			if (o->goal_type == 1 && o->goal_emitter_name && *o->goal_emitter_name) {
+				for (int j = 0; j < s->nr_objects; j++) {
+					if (j != i && s->objects[j].name && !strcmp(s->objects[j].name, o->goal_emitter_name)) {
+						o->goal_emitter_idx = j;
+						break;
+					}
+				}
+			}
+			if (o->type == S3DE_OBJ_SUB_EMITTER && o->ref_emitter_name && *o->ref_emitter_name) {
+				for (int j = 0; j < s->nr_objects; j++) {
+					if (j != i && s->objects[j].name && !strcmp(s->objects[j].name, o->ref_emitter_name)) {
+						o->ref_emitter_idx = j;
+						break;
+					}
+				}
+			}
 		}
 		if (s->nr_objects == 0) {
 			free(s->objects);
@@ -929,15 +1018,20 @@ void s3de_free(struct s3de *s)
 		free(o->name);
 		free(o->texture);
 		free(o->polygon_name);
+		free(o->ref_emitter_name);
+		free(o->goal_emitter_name);
 		free(o->damages);
 		free(o->position_list);
 		free(o->size_list);
 		free(o->x_size_list);
 		free(o->y_size_list);
+		free(o->z_size_list);
 		free(o->alpha_list);
 		free(o->rotation_list);
 		free(o->multiply_color_list);
 		free(o->additive_color_list);
+		free(o->particle_multiply_color_list);
+		free(o->particle_additive_color_list);
 		if (o->model)
 			model_free(o->model);
 	}
@@ -1284,9 +1378,10 @@ static void init_particle(struct s3de_rng *rng, struct s3de_object *obj, int ind
 	p->begin_frame = first_frame + t * (last_frame - first_frame);
 	p->end_frame = p->begin_frame + eval_range(rng, (struct s3de_range){ (float)obj->child_frame, obj->child_frame_random });
 
-	// Per-particle quad pivot offset.
+	// Per-particle quad/mesh pivot offset.
 	p->offset_x = eval_range(rng, obj->offset_x);
 	p->offset_y = eval_range(rng, obj->offset_y);
+	p->offset_z = eval_range(rng, obj->offset_z);
 
 	// Spawn position offset from the emitter, built in two stages:
 	//   offset = R_y(spawn_angle) * (spawn_radius, 0, 0)
@@ -1341,6 +1436,8 @@ static void init_particle(struct s3de_rng *rng, struct s3de_object *obj, int ind
 	p->end_x_scale      = eval_range(rng, obj->end_x_size);
 	p->start_y_scale    = eval_range(rng, obj->start_y_size);
 	p->end_y_scale      = eval_range(rng, obj->end_y_size);
+	p->start_z_scale    = eval_range(rng, obj->start_z_size);
+	p->end_z_scale      = eval_range(rng, obj->end_z_size);
 
 	p->start_rotation_deg[0] = eval_range(rng, obj->start_x_rotation);
 	p->start_rotation_deg[1] = eval_range(rng, obj->start_y_rotation);
@@ -1356,7 +1453,8 @@ static void init_particle(struct s3de_rng *rng, struct s3de_object *obj, int ind
 // Compute particle position in instance-local space at the given frame. Sums a
 // motion vector (distance traveled along p->direction, plus optional gravity)
 // onto a base position chosen by emitter_link_type.
-static void particle_local_pos(const struct s3de_object *obj,
+static void particle_local_pos(const struct s3de *s3de,
+			     const struct s3de_object *obj,
 			     struct s3de_object_state *st,
 			     struct s3de_particle *p, float frame, vec3 dest)
 {
@@ -1440,25 +1538,40 @@ static void particle_local_pos(const struct s3de_object *obj,
 		glm_vec3_add(p->world_pos, motion, dest);
 		break;
 	}
+	if (obj->goal_type == 1 && obj->goal_emitter_idx >= 0 && s3de &&
+	    obj->goal_emitter_idx < s3de->nr_objects) {
+		const struct s3de_object *goal = &s3de->objects[obj->goal_emitter_idx];
+		vec3 goal_pos;
+		interp_pos(goal->position_list, goal->nr_position_entries, frame,
+			   goal->movement_type, goal_pos);
+		float t_norm = lifetime > 0.0f ? glm_clamp_zo(rel_frame / lifetime) : 0.0f;
+		float w = glm_clamp_zo(t_norm * obj->goal_influence);
+		glm_vec3_lerp(dest, goal_pos, w, dest);
+	}
 }
 
-static void particle_scale(const struct s3de_particle *p,
+static void particle_scale(const struct s3de_object *obj,
+			 const struct s3de_particle *p,
 			 const struct s3de_object_state *st,
-			 float inst_scale, float t, vec3 out)
+			 vec3 inst_scale, float t, vec3 out)
 {
-	float size = glm_lerp(p->start_size_scale, p->end_size_scale, t);
-	float sx = glm_lerp(p->start_x_scale, p->end_x_scale, t);
-	float sy = glm_lerp(p->start_y_scale, p->end_y_scale, t);
-	size *= st->emitter_size * inst_scale;
-	out[0] = size * sx * st->emitter_x_size;
-	out[1] = size * sy * st->emitter_y_size;
-	out[2] = size;
+	float size = obj->size_interp ? glm_lerp(p->start_size_scale, p->end_size_scale, t) : p->start_size_scale;
+	float sx = obj->x_size_interp ? glm_lerp(p->start_x_scale, p->end_x_scale, t) : p->start_x_scale;
+	float sy = obj->y_size_interp ? glm_lerp(p->start_y_scale, p->end_y_scale, t) : p->start_y_scale;
+	float sz = obj->z_size_interp ? glm_lerp(p->start_z_scale, p->end_z_scale, t) : p->start_z_scale;
+	size *= st->emitter_size;
+	out[0] = size * sx * st->emitter_x_size * inst_scale[0];
+	out[1] = size * sy * st->emitter_y_size * inst_scale[1];
+	out[2] = size * sz * st->emitter_z_size * inst_scale[2];
 }
 
-static void particle_rotation_mat(struct s3de_particle *p, float t, mat4 out)
+static void particle_rotation_mat(const struct s3de_object *obj, struct s3de_particle *p, float t, mat4 out)
 {
-	vec3 angles;
-	glm_vec3_lerp(p->start_rotation_deg, p->end_rotation_deg, t, angles);
+	vec3 angles = {
+		obj->x_rot_interp ? glm_lerp(p->start_rotation_deg[0], p->end_rotation_deg[0], t) : p->start_rotation_deg[0],
+		obj->y_rot_interp ? glm_lerp(p->start_rotation_deg[1], p->end_rotation_deg[1], t) : p->start_rotation_deg[1],
+		obj->z_rot_interp ? glm_lerp(p->start_rotation_deg[2], p->end_rotation_deg[2], t) : p->start_rotation_deg[2],
+	};
 	angles[0] = glm_rad(-angles[0]);
 	angles[1] = glm_rad(-angles[1]);
 	angles[2] = glm_rad(angles[2]);
@@ -1501,6 +1614,7 @@ static bool billboard_posture_basis(struct s3de_object *obj,
 	vec3 right = {0}, up = {0};
 	switch (obj->posture_type) {
 	case S3DE_POSE_MOVE_DIR:
+	case S3DE_POSE_VELOCITY_CAMERA:
 		glm_vec3_cross(camera_front, dir_world, right);
 		if (!try_normalize(right))
 			return false;
@@ -1509,7 +1623,8 @@ static bool billboard_posture_basis(struct s3de_object *obj,
 			return false;
 		break;
 	case S3DE_POSE_MOVE_AND_FLY:
-	case S3DE_POSE_FLY_AND_EMITTER_MOVE: {
+	case S3DE_POSE_FLY_AND_EMITTER_MOVE:
+	case S3DE_POSE_SPAWN_DIR: {
 		vec3 axis;
 		if (obj->posture_type == S3DE_POSE_MOVE_AND_FLY)
 			glm_vec3_copy(obj->direction, axis);
@@ -1525,6 +1640,7 @@ static bool billboard_posture_basis(struct s3de_object *obj,
 	}
 	case S3DE_POSE_NONE:
 	case S3DE_POSE_CAMERA:
+	case S3DE_POSE_EMITTER_ROT:
 	default:
 		return false;
 	}
@@ -1549,9 +1665,9 @@ static bool mesh_posture_basis(struct s3de_object *obj,
 	case S3DE_POSE_CAMERA:
 	case S3DE_POSE_MOVE_DIR:
 	case S3DE_POSE_MOVE_AND_FLY:
-		// Unlike the billboard path, the mesh path collapses these three
-		// modes into a single "look at the camera position" basis that
-		// ignores the particle's flight direction.
+	case S3DE_POSE_VELOCITY_CAMERA:
+		// Unlike the billboard path, the mesh path collapses these modes
+		// into a single "look at the camera position" basis.
 		glm_vec3_sub(world_pos, camera_pos, forward);
 		if (!try_normalize(forward))
 			return false;
@@ -1560,7 +1676,8 @@ static bool mesh_posture_basis(struct s3de_object *obj,
 			return false;
 		glm_vec3_cross(forward, right, up);
 		break;
-	case S3DE_POSE_FLY_AND_EMITTER_MOVE: {
+	case S3DE_POSE_FLY_AND_EMITTER_MOVE:
+	case S3DE_POSE_SPAWN_DIR: {
 		if (!particle_world_dir(p, inst_xform, up))
 			return false;
 		vec3 spawn;
@@ -1576,6 +1693,7 @@ static bool mesh_posture_basis(struct s3de_object *obj,
 		break;
 	}
 	case S3DE_POSE_NONE:
+	case S3DE_POSE_EMITTER_ROT:
 		return false;
 	}
 
@@ -1602,12 +1720,25 @@ static bool eval_particle(struct RE_instance *inst, struct s3de_object *obj,
 	float rel = frame - p->begin_frame;
 	float lifetime = p->end_frame - p->begin_frame;
 	out->t = lifetime > 0.0f ? rel / lifetime : 0.0f;
-	particle_local_pos(obj, st, p, frame, out->pos_local);
-	// Only the instance's scale_x sizes the quad/mesh; scale_y/_z affect
-	// position via the world matrix but not the particle size.
-	particle_scale(p, st, inst->scale[0], out->t, out->scale);
-	particle_rotation_mat(p, out->t, out->rmat);
+	struct s3de *s3de = inst->s3de_effect ? inst->s3de_effect->s3de : NULL;
+	particle_local_pos(s3de, obj, st, p, frame, out->pos_local);
+	particle_scale(obj, p, st, inst->scale, out->t, out->scale);
+	particle_rotation_mat(obj, p, out->t, out->rmat);
 	return true;
+}
+
+void s3de_particle_colors(const struct s3de_object *obj, const struct s3de_object_state *st,
+		const struct s3de_particle *p, float frame, vec3 mul_out, vec3 add_out)
+{
+	float first_frame = obj->nr_position_entries > 0 ? (float)obj->position_list[0].frame : 0.0f;
+	float pframe = first_frame + (frame - p->begin_frame);
+	vec3 pmul, padd;
+	interp_vec3(obj->particle_multiply_color_list, obj->nr_particle_multiply_color_entries,
+		    pframe, pmul, GLM_VEC3_ONE);
+	interp_vec3(obj->particle_additive_color_list, obj->nr_particle_additive_color_entries,
+		    pframe, padd, GLM_VEC3_ZERO);
+	glm_vec3_mul((float *)st->multiply_color, pmul, mul_out);
+	glm_vec3_add((float *)st->additive_color, padd, add_out);
 }
 
 // Current alpha (emitter alpha * per-particle fade) for one particle. Returns
@@ -1646,11 +1777,29 @@ bool s3de_billboard_world_transform(struct RE_instance *inst,
 
 	mat3 rot;
 	if (!billboard_posture_basis(obj, p, inst->local_transform, camera_rot[2], rot)) {
-		// Fall back to the instance rotation (NONE) or the camera basis.
-		if (obj->posture_type == S3DE_POSE_NONE) {
-			vec3 euler = { glm_rad(inst->pitch), glm_rad(inst->yaw), glm_rad(inst->roll) };
-			mat4 m;
-			glm_euler(euler, m);
+		// Fall back to the instance rotation (NONE / EMITTER_ROT) or the camera basis.
+		if (obj->posture_type == S3DE_POSE_NONE || obj->posture_type == S3DE_POSE_EMITTER_ROT) {
+			mat4 m = GLM_MAT4_IDENTITY_INIT;
+			vec3 c0 = { inst->local_transform[0][0], inst->local_transform[0][1], inst->local_transform[0][2] };
+			vec3 c1 = { inst->local_transform[1][0], inst->local_transform[1][1], inst->local_transform[1][2] };
+			vec3 c2 = { inst->local_transform[2][0], inst->local_transform[2][1], inst->local_transform[2][2] };
+			if (try_normalize(c0) && try_normalize(c1) && try_normalize(c2)) {
+				mat3 r3 = { { c0[0], c0[1], c0[2] }, { c1[0], c1[1], c1[2] }, { c2[0], c2[1], c2[2] } };
+				glm_mat4_ins3(r3, m);
+			} else {
+				vec3 euler = { glm_rad(inst->pitch), glm_rad(inst->yaw), glm_rad(inst->roll) };
+				glm_euler(euler, m);
+			}
+			if (obj->posture_type == S3DE_POSE_EMITTER_ROT && obj->nr_rotation_entries > 0) {
+				vec3 er = {
+					glm_rad(-st->emitter_rotation_deg[0]),
+					glm_rad(-st->emitter_rotation_deg[1]),
+					glm_rad(st->emitter_rotation_deg[2]),
+				};
+				mat4 em;
+				glm_euler_zxy(er, em);
+				glm_mat4_mul(m, em, m);
+			}
 			glm_mat4_pick3(m, rot);
 		} else {
 			glm_mat3_copy(camera_rot, rot);
@@ -1690,13 +1839,32 @@ bool s3de_mesh_world_transform(struct RE_instance *inst,
 		glm_mat4_mul(out, px.rmat, out);
 		glm_scale(out, px.scale);
 	} else {
-		// Keep the instance-local orientation:
-		//   out = inst_xform * ( T(pos_local) * R_particle * S )
+		// Keep the instance-local orientation (plus optional emitter rotation for pose 6):
 		mat4 local;
 		glm_translate_make(local, px.pos_local);
+		if (obj->posture_type == S3DE_POSE_EMITTER_ROT && obj->nr_rotation_entries > 0) {
+			vec3 er = {
+				glm_rad(-st->emitter_rotation_deg[0]),
+				glm_rad(-st->emitter_rotation_deg[1]),
+				glm_rad(st->emitter_rotation_deg[2]),
+			};
+			mat4 em;
+			glm_euler_zxy(er, em);
+			glm_mat4_mul(local, em, local);
+		}
 		glm_mat4_mul(local, px.rmat, local);
 		glm_scale(local, px.scale);
 		glm_mat4_mul(inst->local_transform, local, out);
+	}
+	vec3 total_off = { p->offset_x, p->offset_y, p->offset_z };
+	if (obj->model) {
+		glm_vec3_add(total_off, obj->model->offset, total_off);
+		if (total_off[0] != 0.0f || total_off[1] != 0.0f || total_off[2] != 0.0f)
+			glm_translate(out, total_off);
+		if (obj->model->scale > 0.0f && obj->model->scale != 1.0f)
+			glm_scale_uni(out, obj->model->scale);
+	} else if (total_off[0] != 0.0f || total_off[1] != 0.0f || total_off[2] != 0.0f) {
+		glm_translate(out, total_off);
 	}
 	return true;
 }
@@ -1711,13 +1879,15 @@ struct s3de_effect *s3de_effect_create(struct s3de *s, struct archive *aar)
 
 	for (int i = 0; i < s->nr_objects; i++) {
 		struct s3de_object *obj = &s->objects[i];
+		if (obj->hidden || obj->type == S3DE_OBJ_FOLDER)
+			continue;
 		struct s3de_object_state *st = &eff->objects[i];
 		// Default per-emitter values used when a list is empty.
-		st->emitter_size = st->emitter_x_size = st->emitter_y_size = 1.0f;
+		st->emitter_size = st->emitter_x_size = st->emitter_y_size = st->emitter_z_size = 1.0f;
 		st->emitter_alpha = 1.0f;
 		glm_vec3_one(st->multiply_color);
 
-		if (obj->particle_count <= 0 || obj->type == S3DE_OBJ_CAMERA)
+		if (obj->particle_count <= 0 || obj->type == S3DE_OBJ_CAMERA || obj->type == S3DE_OBJ_FOLDER)
 			continue;
 		struct s3de_rng rng = {};
 		st->particles = xcalloc(obj->particle_count, sizeof(struct s3de_particle));
@@ -1800,22 +1970,26 @@ static void update_sound(struct s3de_effect *eff, struct motion *m)
 	eff->last_frame = frame;
 }
 
+void s3de_eval_object_state(const struct s3de_object *obj, struct s3de_object_state *st, float frame)
+{
+	interp_pos(obj->position_list, obj->nr_position_entries, frame,
+		   obj->movement_type, st->emitter_pos);
+	interp_vec3(obj->rotation_list, obj->nr_rotation_entries, frame, st->emitter_rotation_deg, GLM_VEC3_ZERO);
+	if (obj->type == S3DE_OBJ_CAMERA || obj->type == S3DE_OBJ_FOLDER)
+		return;
+	st->emitter_size   = interp_scalar(obj->size_list,   obj->nr_size_entries,   frame, 1.0f);
+	st->emitter_x_size = interp_scalar(obj->x_size_list, obj->nr_x_size_entries, frame, 1.0f);
+	st->emitter_y_size = interp_scalar(obj->y_size_list, obj->nr_y_size_entries, frame, 1.0f);
+	st->emitter_z_size = interp_scalar(obj->z_size_list, obj->nr_z_size_entries, frame, 1.0f);
+	st->emitter_alpha  = interp_scalar(obj->alpha_list,  obj->nr_alpha_entries,  frame, 1.0f);
+	interp_vec3(obj->multiply_color_list, obj->nr_multiply_color_entries, frame, st->multiply_color, GLM_VEC3_ONE);
+	interp_vec3(obj->additive_color_list, obj->nr_additive_color_entries, frame, st->additive_color, GLM_VEC3_ZERO);
+}
+
 static void update_object_states(struct s3de_effect *eff, float frame)
 {
 	for (int i = 0; i < eff->s3de->nr_objects; i++) {
-		struct s3de_object *obj = &eff->s3de->objects[i];
-		struct s3de_object_state *st = &eff->objects[i];
-		interp_pos(obj->position_list, obj->nr_position_entries, frame,
-			   obj->movement_type, st->emitter_pos);
-		interp_vec3(obj->rotation_list, obj->nr_rotation_entries, frame, st->emitter_rotation_deg, GLM_VEC3_ZERO);
-		if (obj->type == S3DE_OBJ_CAMERA)
-			continue;
-		st->emitter_size   = interp_scalar(obj->size_list,   obj->nr_size_entries,   frame, 1.0f);
-		st->emitter_x_size = interp_scalar(obj->x_size_list, obj->nr_x_size_entries, frame, 1.0f);
-		st->emitter_y_size = interp_scalar(obj->y_size_list, obj->nr_y_size_entries, frame, 1.0f);
-		st->emitter_alpha  = interp_scalar(obj->alpha_list,  obj->nr_alpha_entries,  frame, 1.0f);
-		interp_vec3(obj->multiply_color_list, obj->nr_multiply_color_entries, frame, st->multiply_color, GLM_VEC3_ONE);
-		interp_vec3(obj->additive_color_list, obj->nr_additive_color_entries, frame, st->additive_color, GLM_VEC3_ZERO);
+		s3de_eval_object_state(&eff->s3de->objects[i], &eff->objects[i], frame);
 	}
 }
 
@@ -1863,6 +2037,8 @@ void s3de_calc_frame_range(struct s3de *s, struct motion *motion)
 	int64_t max_frame = INT64_MIN;
 	for (int i = 0; i < s->nr_objects; i++) {
 		struct s3de_object *obj = &s->objects[i];
+		if (obj->hidden || obj->type == S3DE_OBJ_FOLDER)
+			continue;
 		int64_t first = obj->nr_position_entries > 0 ? obj->position_list[0].frame : 0;
 		int64_t last = obj->nr_position_entries > 0 ? obj->position_list[obj->nr_position_entries - 1].frame : 0;
 		int64_t obj_end;

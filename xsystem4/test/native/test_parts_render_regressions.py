@@ -476,28 +476,26 @@ typedef struct { int handle, w, h; float alpha; } Texture;
 struct parts_construction_process { struct { Texture texture; } common; };
 struct parts_cp_cut_cg { int cg_name, dx, dy, dw, dh, sx, sy, sw, sh; };
 struct parts_cp_op { int type; struct parts_cp_cut_cg cut_cg; };
-struct copy_data { int dx, dy, dw, dh, sx, sy, sw, sh, dst_texture; };
-#define STRETCH_DATA(...) { __VA_ARGS__, 0 }
+struct copy_data { int dx, dy, dw, dh, sx, sy, sw, sh, dst_texture, dst_origin_x, dst_origin_y, dst_w, dst_h; };
+#define STRETCH_DATA(...) { __VA_ARGS__, 0, 0, 0, 0, 0 }
 static int copy_straight_alpha_shader;
 static bool game_okusama;
 static Texture source = {1, 64, 220, 1.0f};
 static bool source_alpha_enabled;
 static float under_alpha;
-static int blank_inits, rgba_inits;
+static int blank_inits;
+static int last_under_w, last_under_h;
 static Texture *cproc_get_cached_texture(int name) { return name ? &source : 0; }
 static void gfx_init_texture_blank(Texture *dst, int w, int h) {
     blank_inits++;
-    *dst = (Texture){2, w, h, 0};
-}
-static void gfx_init_texture_rgba(Texture *dst, int w, int h, SDL_Color c) {
-    assert(c.r == 0 && c.g == 0 && c.b == 0 && c.a == 0);
-    rgba_inits++;
+    last_under_w = w;
+    last_under_h = h;
     *dst = (Texture){2, w, h, 0};
 }
 static void gfx_copy_with_alpha_map(Texture *dst, int dx, int dy, Texture *src,
                                     int sx, int sy, int w, int h) {
     assert(dst->handle == 2 && src->handle == 1 && dx == 0 && dy == 0);
-    assert(sx == 2 && sy == 3 && w == 32 && h == 110);
+    assert(sx == 2 && sy == 3 && w == last_under_w && h == last_under_h);
     under_alpha = src->alpha;
 }
 static void gfx_delete_texture(Texture *dst) { assert(dst->handle == 2); }
@@ -510,6 +508,8 @@ static void run_copy_shader(int *shader, Texture *dst, Texture *src, struct copy
     assert(shader == &copy_straight_alpha_shader && source_alpha_enabled && data->dst_texture == 2);
     assert(data->dx == 2 && data->dy == 3 && data->dw == 32 && data->dh == 110);
     assert(data->sx == 4 && data->sy == 5 && data->sw == 64 && data->sh == 220);
+    assert(data->dst_origin_x == 2 && data->dst_origin_y == 3);
+    assert(data->dst_w == last_under_w && data->dst_h == last_under_h);
     dst->alpha = src->alpha + (1.0f - src->alpha) * under_alpha;
 }
 static void restore_blend_mode(void) { source_alpha_enabled = false; }
@@ -530,15 +530,15 @@ int main(void) {
     cmd.type = PARTS_CP_DRAW_CUT_CG;
     assert(build_draw_cut_cg(&cproc, &cmd) && cproc.common.texture.alpha == 0);
     cmd.type = PARTS_CP_ALPHA_BLEND_CUT_CG;
-    assert(build_draw_cut_cg(&cproc, &cmd) && cproc.common.texture.alpha == 1 && blank_inits == 1 && rgba_inits == 0);
+    assert(build_draw_cut_cg(&cproc, &cmd) && cproc.common.texture.alpha == 1 && blank_inits == 1 && last_under_w == 32);
     source.alpha = 0.5f;
     cproc.common.texture.alpha = 0;
     assert(build_draw_cut_cg(&cproc, &cmd) && cproc.common.texture.alpha == 0.5f);
     cproc.common.texture.alpha = 0.5f;
     assert(build_draw_cut_cg(&cproc, &cmd) && cproc.common.texture.alpha == 0.75f);
-    // Out-of-bounds target region must zero-initialize under texture via gfx_init_texture_rgba.
+    // Out-of-bounds target region clips under texture allocation to [0..dst->w, 0..dst->h].
     cproc.common.texture.w = 10;
-    assert(build_draw_cut_cg(&cproc, &cmd) && rgba_inits == 1);
+    assert(build_draw_cut_cg(&cproc, &cmd) && last_under_w == 8 && last_under_h == 110);
     assert(!source_alpha_enabled);
 }
 '''
@@ -1451,7 +1451,7 @@ int main(void) {
 
     def test_save_flags_have_version_gate(self):
         save = (ROOT / 'src/parts/save.c').read_text()
-        self.assertIn('#define CURRENT_SAVE_VERSION 40', save)
+        self.assertIn('#define CURRENT_SAVE_VERSION 41', save)
         for axis in ('lr', 'tb'):
             self.assertIn(f'iarray_write(w, parts->reverse_{axis});', save)
             self.assertIn(f'parts->reverse_{axis} = version >= 32 ? !!iarray_read(r) : false;', save)
@@ -1534,8 +1534,8 @@ int main(void) {
     gfx_copy_reverse_amap_UD(&dst, 4, 6, &src, 2, 10, 16, 20);
     assert(last_blend[0] == GL_ZERO && last_blend[1] == GL_ONE);
     assert(last_blend[2] == GL_ONE && last_blend[3] == GL_ZERO);
-    assert(last_m00 == 32.f && last_m30 == -2.f);
-    assert(last_m11 == -48.f && last_m31 == 30.f);
+    assert(last_m00 == 32.f && last_m30 == 2.f);
+    assert(last_m11 == -48.f && last_m31 == 36.f);
     assert(restore_calls == 1);
 
     // Font names in Shift-JIS and GBK (both v1.10 黑体/宋体 and v0.90 GBK MS Gothic/Mincho)

@@ -346,7 +346,8 @@ static void update_bounding_sphere(struct RE_instance *inst)
 	vec3 center;
 	glm_aabb_center(inst->bone_origin_aabb, center);
 	glm_mat4_mulv3(inst->local_transform, center, 1.0f, inst->bounding_sphere);
-	float max_scale = fmaxf(fabsf(inst->scale[0]), fmaxf(fabsf(inst->scale[1]), fabsf(inst->scale[2])));
+	float model_scale = (inst->model && inst->model->scale > 0.0f) ? inst->model->scale : 1.0f;
+	float max_scale = fmaxf(fabsf(inst->scale[0]), fmaxf(fabsf(inst->scale[1]), fabsf(inst->scale[2]))) * model_scale;
 	inst->bounding_sphere[3] = glm_aabb_radius(inst->bone_origin_aabb) * max_scale + inst->shadow_volume_bone_radius;
 
 	struct RE_instance *shvol = inst->shadow_volume_instance;
@@ -1303,6 +1304,10 @@ bool RE_instance_load(struct RE_instance *instance, const char *name)
 			if (instance->model)
 				ht_put(instance->plugin->model_cache, name, instance->model);
 		}
+		if (instance->model) {
+			instance->shadow_volume_bone_radius = instance->model->shadow_bone_radius;
+			instance->local_transform_needs_update = true;
+		}
 		if (instance->model && instance->model->nr_bones > 0) {
 			instance->bone_transforms = xcalloc_aligned(instance->model->nr_bones, mat3x4);
 			init_bone_transforms_identity(instance->bone_transforms, instance->model->nr_bones);
@@ -1905,6 +1910,12 @@ void RE_instance_update_local_transform(struct RE_instance *inst)
 	glm_translate_make(inst->local_transform, inst->pos);
 	glm_mat4_mul(inst->local_transform, rot, inst->local_transform);
 	glm_scale(inst->local_transform, inst->scale);
+	if (inst->model) {
+		if (inst->model->offset[0] != 0.0f || inst->model->offset[1] != 0.0f || inst->model->offset[2] != 0.0f)
+			glm_translate(inst->local_transform, inst->model->offset);
+		if (inst->model->scale > 0.0f && inst->model->scale != 1.0f)
+			glm_scale_uni(inst->local_transform, inst->model->scale);
+	}
 
 	mat3 normal;
 	glm_mat4_pick3(inst->local_transform, normal);
