@@ -1839,6 +1839,24 @@ struct LibraryChecks {
         precondition(CustomFontStore.sanitizeFontFileName("../evil/MyFont.TTF") == "MyFont.TTF")
         precondition(CustomFontStore.sanitizeFontFileName(".hidden.ttf") == nil)
         precondition(CustomFontStore.sanitizeFontFileName("readme.txt") == nil)
+        // A provider may advertise a font as generic data. Validate the copied file here.
+        for ext in ["ttf", "OTF", "ttc", "OTC"] {
+            let source = encTemp.appendingPathComponent("字体-2.\(ext)")
+            try! Data([0x00, 0x01]).write(to: source)
+            let item = try! fontStore.importFont(from: source)
+            try! FileManager.default.removeItem(at: source)
+            precondition(fontStore.listFonts().map(\.name) == [source.lastPathComponent])
+            precondition((try? Data(contentsOf: item.url)) == Data([0x00, 0x01]))
+            try! fontStore.deleteFont(named: item.name)
+        }
+        let invalid = encTemp.appendingPathComponent("readme.txt")
+        try! Data([1]).write(to: invalid)
+        do {
+            try fontStore.importFont(from: invalid)
+            preconditionFailure("generic data must still pass the font extension check")
+        } catch {
+            precondition(error as? CustomFontStore.FontError == .unsupportedFormat)
+        }
         let sampleFont = encTemp.appendingPathComponent("TestFont.ttf")
         try! Data([0x00, 0x01, 0x00, 0x00]).write(to: sampleFont)
         let imported = try! fontStore.importFont(from: sampleFont)
