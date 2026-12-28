@@ -1655,11 +1655,29 @@ struct LibraryChecks {
         var legacyRaw = try! JSONSerialization.jsonObject(with: try! JSONEncoder().encode(legacySource)) as! [String: Any]
         var legacyVirtual = legacyRaw["virtual"] as! [String: Any]
         legacyVirtual.removeValue(forKey: "abxySwapMigrated")
+        legacyVirtual.removeValue(forKey: "menuButton")
         legacyRaw["virtual"] = legacyVirtual
         let legacyKey = "gamepad.game." + Data("legacy-layout".utf8).base64EncodedString()
         defaults.set(try! JSONSerialization.data(withJSONObject: legacyRaw), forKey: legacyKey)
         let migrated = profiles.active("legacy-layout")
         precondition(migrated.virtual.abxySwapMigrated)
+        let safeArea = CGRect(x: 20, y: 10, width: 644, height: 444)
+        var menuProfile = migrated
+        precondition(menuProfile.virtual.menuButton.visible)
+        precondition(menuProfile.virtual.menuButton.frame(in: safeArea) == CGRect(x: 320, y: 14, width: 44, height: 36))
+        menuProfile.virtual.menuButton.move(by: CGPoint(x: -150, y: 200), in: safeArea)
+        precondition(menuProfile.virtual.menuButton.frame(in: safeArea).origin == CGPoint(x: 170, y: 214))
+        menuProfile.virtual.menuButton.move(by: CGPoint(x: 20, y: 30), in: .zero)
+        menuProfile.virtual.menuButton.visible = false
+        profiles.save(menuProfile, for: "moved-menu")
+        var restored = profiles.active("moved-menu").virtual.menuButton
+        precondition(!restored.visible && profiles.active(nil).virtual.menuButton.visible)
+        let resized = CGRect(x: 4, y: 0, width: 444, height: 244)
+        precondition(restored.frame(in: resized).origin == CGPoint(x: 104, y: 104))
+        restored.move(by: CGPoint(x: -1000, y: 1000), in: resized)
+        precondition(restored.frame(in: resized).origin == CGPoint(x: 4, y: 204))
+        restored.move(by: CGPoint(x: 1000, y: -1000), in: resized)
+        precondition(restored.frame(in: resized).origin == CGPoint(x: 404, y: 4))
         precondition(migrated.virtual.controls.contains {
             $0.id == VirtualPad.abxySwapControlID && $0.action == .toggleAbxy && $0.slot == 12
         })
