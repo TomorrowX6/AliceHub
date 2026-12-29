@@ -1311,35 +1311,42 @@ bool parts_flat_update(struct parts_flat *f, int passed_time)
 		f->needs_advance = false;
 		f->root_state->stopped = false;
 		f->root_state->jump_target = -1;
-		// Advance root frame-by-frame to target so active child timelines and
-		// emitter birth histories stay synchronized, without letting intermediate
-		// root STOP or JUMP script keys trap the seek.
+		struct flat_key_stack key_stack = {
+			.asset = f->asset,
+			.timeline_lib_idx = f->asset ? f->asset->root_timeline_lib_idx : NULL,
+			.flat_instance = f,
+		};
+		// Advance root frame-by-frame through strictly intermediate frames so
+		// active child timelines and emitter birth histories stay synchronized,
+		// without letting intermediate root STOP or JUMP script keys trap the seek.
+		bool stepped_final = false;
 		if (f->root_state->suppress_advance) {
 			f->root_state->suppress_advance = false;
-			struct flat_key_stack key_stack = {
-				.asset = f->asset,
-				.timeline_lib_idx = f->asset ? f->asset->root_timeline_lib_idx : NULL,
-				.flat_instance = f,
-			};
-			flat_advance_children(f->flat, f->root_state,
-					f->flat->timelines, f->flat->nr_timelines, &key_stack);
+			if (f->root_state->current_frame < target) {
+				flat_advance_children(f->flat, f->root_state,
+						f->flat->timelines, f->flat->nr_timelines, &key_stack);
+			} else {
+				stepped_final = true;
+			}
 		}
-		while (f->root_state->current_frame < target) {
+		while (f->root_state->current_frame + 1 < target) {
 			f->root_state->current_frame++;
-			struct flat_key_stack key_stack = {
-				.asset = f->asset,
-				.timeline_lib_idx = f->asset ? f->asset->root_timeline_lib_idx : NULL,
-				.flat_instance = f,
-			};
 			flat_advance_children(f->flat, f->root_state,
 					f->flat->timelines, f->flat->nr_timelines, &key_stack);
 		}
-		// Only trigger script keys placed at the exact target frame.
+		if (f->root_state->current_frame < target) {
+			f->root_state->current_frame = target;
+			stepped_final = true;
+		}
+		// Only trigger script keys placed at the exact target frame, and resolve
+		// any JUMP chain before advancing children at the final frame so children
+		// are never advanced twice when the target frame itself carries a JUMP key.
 		flat_preset_script_keys_before(f->root_state,
 				f->flat->timelines, f->flat->nr_timelines,
 				f->root_state->current_frame);
 		flat_process_layer_scripts(f->root_state,
 				f->flat->timelines, f->flat->nr_timelines);
+		bool jumped = false;
 		if (f->root_state->jump_target != -1) {
 			int max_end_frame = max(0, flat_compute_max_frame(
 					f->flat->timelines, f->flat->nr_timelines) - 1);
@@ -1350,6 +1357,7 @@ bool parts_flat_update(struct parts_flat *f, int passed_time)
 				if (next_frame < f->root_state->current_frame)
 					parts_flat_clear_emitter_births(f->root_state);
 				f->root_state->current_frame = next_frame;
+				jumped = true;
 				flat_preset_script_keys_before(f->root_state,
 						f->flat->timelines, f->flat->nr_timelines,
 						f->root_state->current_frame);
@@ -1357,11 +1365,8 @@ bool parts_flat_update(struct parts_flat *f, int passed_time)
 						f->flat->timelines, f->flat->nr_timelines);
 			}
 			f->root_state->jump_target = -1;
-			struct flat_key_stack key_stack = {
-				.asset = f->asset,
-				.timeline_lib_idx = f->asset ? f->asset->root_timeline_lib_idx : NULL,
-				.flat_instance = f,
-			};
+		}
+		if (stepped_final || jumped) {
 			flat_advance_children(f->flat, f->root_state,
 					f->flat->timelines, f->flat->nr_timelines, &key_stack);
 		}

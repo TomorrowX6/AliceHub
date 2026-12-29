@@ -355,11 +355,15 @@ int main(void) {
     //   frame 5: JUMP 0 (idle loop)
     //   frame 10: label "WIN" (plays animated text 10..15)
     //   frame 15: label "ON", STOP
-    struct flat_script_key skeys[4] = {
+    //   frame 18: JUMP 17 (target-frame JUMP must not double-advance children)
+    //   frame 19: JUMP 0 (target-frame backward JUMP destroys child cleanly)
+    struct flat_script_key skeys[6] = {
         { .frame_index = 0, .is_stop = true, .text = s_off },
         { .frame_index = 5, .has_jump = true, .jump_frame = 0 },
         { .frame_index = 10, .text = s_win },
         { .frame_index = 15, .is_stop = true, .text = s_on },
+        { .frame_index = 18, .has_jump = true, .jump_frame = 17 },
+        { .frame_index = 19, .has_jump = true, .jump_frame = 0 },
     };
     struct flat_key_data_graphic root_child_keys[16];
     memset(root_child_keys, 0, sizeof(root_child_keys));
@@ -369,7 +373,7 @@ int main(void) {
             .type = FLAT_TIMELINE_SCRIPT,
             .begin_frame = 0,
             .frame_count = 21,
-            .script = { .keys = skeys, .count = 4 },
+            .script = { .keys = skeys, .count = 6 },
         },
         {
             // Active on frames 5..20 so we test child creation, sync, destruction, re-entry.
@@ -474,6 +478,28 @@ int main(void) {
     PE_StepPartsFlatFinalFrame(0, 1);
     parts_flat_update(f, 0);
     assert(f->root_state->current_frame == 20);
+
+    // 7b. Seeking directly to a frame carrying a JUMP key (frame 18 -> JUMP 17)
+    //     must advance active children ONCE for the final tick, never twice!
+    PE_JumpFlatLabel(0, s_off, 1);
+    parts_flat_update(f, 0);
+    assert(f->root_state->current_frame == 0 && f->root_state->children[1] == NULL);
+    PE_GoFramePartsFlat(0, 18, 1);
+    parts_flat_update(f, 0);
+    assert(f->root_state->current_frame == 17);
+    assert(f->root_state->children[1] != NULL);
+    // Child active on frames 5..20: stepped through intermediate 5..17 (child 0..12)
+    // plus exactly ONE final advance after JUMP 17 -> child frame 13 (NOT 14!).
+    assert(f->root_state->children[1]->current_frame == 13);
+
+    // 7c. Seeking directly to frame 19 (JUMP 0) destroys child cleanly & stops at 0.
+    PE_JumpFlatLabel(0, s_off, 1);
+    parts_flat_update(f, 0);
+    PE_GoFramePartsFlat(0, 19, 1);
+    parts_flat_update(f, 0);
+    assert(f->root_state->current_frame == 0);
+    assert(f->root_state->stopped == true);
+    assert(f->root_state->children[1] == NULL);
 
     // 8. PE_BackPartsFlatBeginFrame preserves root disabled_layers!
     assert(PE_BackPartsFlatBeginFrame(0, 1));
@@ -668,6 +694,228 @@ int main(void) {{
 }}
 """
         out = compile_and_run(harness, [], [], sanitize=True)
+        self.assertEqual(out.strip(), "OK")
+
+    def test_5_flat_disabled_layers_save_load_roundtrip(self):
+        save_src = (ROOT / "src/parts/save.c").read_text(encoding="utf-8")
+        native_src = (ROOT / "src/parts/save_native.inc").read_text(encoding="utf-8")
+        rsm_src = (ROOT / "src/savedata_pc_rsm.inc").read_text(encoding="utf-8")
+        self.assertIn("#define CURRENT_SAVE_VERSION 43", save_src)
+        self.assertIn("&& state->flat.nr_disabled_layers == 0;", native_src)
+        self.assertIn("if (r.err || version < 12 || version > 43)", rsm_src)
+        self.assertIn("if (r.err || version < 32 || version > 43 || total_size != a->nr_slots)", rsm_src)
+        self.assertIn("if (r->err || nr_disabled < 0 || nr_disabled > 4096 || nr_disabled != 0)", rsm_src)
+
+        extracted = "\n\n".join(
+            extract_function("src/parts/save.c", fn)
+            for fn in (
+                "save_flat_key_graphic",
+                "load_flat_key_graphic",
+                "save_flat_layer_state",
+                "load_flat_layer_state",
+                "apply_flat_disabled_layers",
+                "save_parts_flat",
+                "load_parts_flat",
+            )
+        )
+        harness = f"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <cglm/cglm.h>
+
+#include "parts.h"
+#include "parts_internal.h"
+#include "system4/string.h"
+#include "vm/page.h"
+#include "iarray.h"
+#include "xsystem4.h"
+
+bool game_ixseal = false;
+bool sys4_text_is_gbk = false;
+static struct parts g_src_part;
+static struct parts g_dst_part;
+static struct parts *g_active_part = &g_src_part;
+static struct flat g_asset;
+
+struct parts *parts_get(int no) {{ (void)no; return g_active_part; }}
+struct parts *parts_try_get(int no) {{ (void)no; return g_active_part; }}
+struct parts_flat *parts_get_flat(struct parts *parts, int state) {{
+    parts->states[state].type = PARTS_FLAT;
+    return &parts->states[state].flat;
+}}
+void parts_dirty(struct parts *parts) {{ (void)parts; }}
+
+// Stub parts_flat_load so load_parts_flat attaches our synthetic FLAT asset cleanly
+// without colliding with flat.c's real parts_flat_load symbol.
+static bool test_parts_flat_load(struct parts *parts, struct parts_flat *f, struct string *filename) {{
+    (void)parts;
+    if (f->disabled_layers) {{
+        for (size_t i = 0; i < f->nr_disabled_layers; i++)
+            if (f->disabled_layers[i]) free_string(f->disabled_layers[i]);
+        free(f->disabled_layers);
+    }}
+    if (f->root_state) parts_flat_layer_state_free(f->root_state);
+    if (f->name) free_string(f->name);
+    memset(f, 0, sizeof(*f));
+    if (!filename) return false;
+    f->name = string_dup(filename);
+    f->flat = &g_asset;
+    f->end_frame = 20;
+    f->fps_rate = 1.0f;
+    f->root_state = parts_flat_layer_state_new(g_asset.nr_timelines);
+    return true;
+}}
+
+#define parts_flat_load test_parts_flat_load
+{extracted}
+#undef parts_flat_load
+
+int main(void) {{
+    struct string *s_name = make_string("skill_led.flat", 14);
+    struct string *s_child_lib = make_string("child_tl", 8);
+    struct string *s_child_layer = make_string("SKILL_LED_OFF", 13);
+    struct string *s_root_layer = make_string("ROOT_HIDE", 9);
+
+    struct flat_key_data_graphic child_keys[20];
+    memset(child_keys, 0, sizeof(child_keys));
+    struct flat_timeline child_tl = {{
+        .name = s_child_layer,
+        .library_name = make_string("dummy_cg", 8),
+        .type = FLAT_TIMELINE_GRAPHIC,
+        .begin_frame = 0,
+        .frame_count = 20,
+        .graphic = {{ .count = 20, .keys = child_keys }},
+    }};
+    struct flat_library libs[1] = {{{{
+        .name = s_child_lib,
+        .type = FLAT_LIB_TIMELINE,
+        .timeline = {{ .timelines = &child_tl, .nr_timelines = 1 }},
+    }}}};
+    struct flat_key_data_graphic root_child_keys[16];
+    memset(root_child_keys, 0, sizeof(root_child_keys));
+    struct flat_timeline root_tls[2] = {{
+        {{
+            .name = make_string("child_holder", 12),
+            .library_name = s_child_lib,
+            .type = FLAT_TIMELINE_GRAPHIC,
+            .begin_frame = 5,
+            .frame_count = 16,
+            .graphic = {{ .count = 16, .keys = root_child_keys }},
+        }},
+        {{
+            .name = s_root_layer,
+            .library_name = make_string("missing", 7),
+            .type = FLAT_TIMELINE_GRAPHIC,
+            .begin_frame = 0,
+            .frame_count = 21,
+            .graphic = {{ .count = 0, .keys = NULL }},
+        }},
+    }};
+    g_asset = (struct flat){{
+        .hdr = {{ .fps = 25 }},
+        .nr_timelines = 2,
+        .timelines = root_tls,
+        .nr_libraries = 1,
+        .libraries = libs,
+    }};
+
+    // 1. Disable an unallocated nested child layer + root layer on src_part (at frame 0, child is NULL).
+    g_active_part = &g_src_part;
+    g_src_part.states[0].type = PARTS_FLAT;
+    struct parts_flat *src = &g_src_part.states[0].flat;
+    assert(test_parts_flat_load(&g_src_part, src, s_name));
+    PE_SetFlatEnableLayer(0, s_child_layer, false, 1);
+    PE_SetFlatEnableLayer(0, s_root_layer, false, 1);
+    assert(src->root_state->children[0] == NULL);
+    assert(src->nr_disabled_layers == 2);
+
+    // 2. Serialize via v43 save_parts_flat and deserialize into fresh g_dst_part.
+    struct iarray_writer w;
+    iarray_init_writer(&w, "FLAT");
+    save_parts_flat(&w, src);
+
+    struct page *page = calloc(1, sizeof(*page) + w.size * sizeof(union vm_value));
+    page->nr_vars = w.size;
+    for (size_t i = 0; i < w.size; i++) page->values[i].i = w.data[i];
+    struct iarray_reader r;
+    iarray_init_reader(&r, page, "FLAT");
+    g_active_part = &g_dst_part;
+    g_dst_part.states[0].type = PARTS_FLAT;
+    struct parts_flat *dst = &g_dst_part.states[0].flat;
+    load_parts_flat(&r, &g_dst_part, dst, 43);
+    assert(!r.error);
+    assert(dst->nr_disabled_layers == 2);
+    assert(dst->root_state->disabled_timelines[1] == true);
+    assert(PE_IsFlatEnableLayer(0, s_child_layer, 1) == false);
+    assert(PE_IsFlatEnableLayer(0, s_root_layer, 1) == false);
+
+    // 3. After load, seeking forward allocates children[0] for the first time — disabled_layers MUST apply!
+    PE_GoFramePartsFlat(0, 10, 1);
+    parts_flat_update(dst, 0);
+    assert(dst->root_state->children[0] != NULL);
+    assert(dst->root_state->children[0]->disabled_timelines[0] == true);
+    assert(PE_IsFlatEnableLayer(0, s_child_layer, 1) == false);
+
+    // 4. v42 backwards compatibility: loads cleanly with nr_disabled_layers == 0.
+    struct parts g_v42_part = {{0}};
+    g_v42_part.states[0].type = PARTS_FLAT;
+    struct iarray_reader r42;
+    iarray_init_reader(&r42, page, "FLAT");
+    load_parts_flat(&r42, &g_v42_part, &g_v42_part.states[0].flat, 42);
+    assert(!r42.error);
+    assert(g_v42_part.states[0].flat.nr_disabled_layers == 0);
+
+    // 5. Out-of-range nr_disabled (> 4096) flags reader error cleanly without OOM/crash.
+    struct iarray_writer bad_w;
+    iarray_init_writer(&bad_w, "FLAT");
+    save_parts_flat(&bad_w, &g_v42_part.states[0].flat);
+    // Overwrite final nr_disabled slot (0) with 99999.
+    bad_w.data[bad_w.size - 1] = 99999;
+    struct page *bad_page = calloc(1, sizeof(*bad_page) + bad_w.size * sizeof(union vm_value));
+    bad_page->nr_vars = bad_w.size;
+    for (size_t i = 0; i < bad_w.size; i++) bad_page->values[i].i = bad_w.data[i];
+    struct iarray_reader r_bad;
+    iarray_init_reader(&r_bad, bad_page, "FLAT");
+    struct parts g_bad_part = {{0}};
+    g_bad_part.states[0].type = PARTS_FLAT;
+    load_parts_flat(&r_bad, &g_bad_part, &g_bad_part.states[0].flat, 43);
+    assert(r_bad.error != 0);
+
+    // Cleanup
+    test_parts_flat_load(&g_src_part, src, NULL);
+    test_parts_flat_load(&g_dst_part, dst, NULL);
+    test_parts_flat_load(&g_v42_part, &g_v42_part.states[0].flat, NULL);
+    test_parts_flat_load(&g_bad_part, &g_bad_part.states[0].flat, NULL);
+    free(page);
+    free(bad_page);
+    free(w.data);
+    free(bad_w.data);
+    free_string(s_name);
+    free_string(s_child_lib);
+    free_string(s_child_layer);
+    free_string(s_root_layer);
+    free_string(child_tl.library_name);
+    free_string(root_tls[0].name);
+    free_string(root_tls[1].library_name);
+    puts("OK");
+    return 0;
+}}
+"""
+        out = compile_and_run(
+            harness,
+            [
+                ROOT / "src/parts/flat.c",
+                ROOT / "src/hll/iarray.c",
+                ROOT / "subprojects/libsys4/src/string.c",
+                ROOT / "subprojects/libsys4/src/system.c",
+            ],
+            ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-lm"],
+            sanitize=True,
+        )
         self.assertEqual(out.strip(), "OK")
 
 
