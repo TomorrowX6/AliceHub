@@ -121,7 +121,7 @@ static int measure_amap_text_width(const char *text)
 	float ls_scale = (ls_pct > 0 && ls_pct != 100) ? (float)ls_pct / 100.0f : 1.0f;
 	float cfg_sx = config.text_x_scale > 0.0f ? config.text_x_scale : 1.0f;
 	int space = gfx_get_font_space();
-	float half_w = floorf(eff_size / 2.0f);
+	float half_w = eff_size / 2.0f;
 	float full_w = eff_size;
 	float w = 0.0f;
 	for (const char *p = text; *p; ) {

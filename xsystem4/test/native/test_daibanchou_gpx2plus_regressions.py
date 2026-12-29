@@ -205,6 +205,17 @@ int main(void) {
     assert(g_last_sw == 180);
     free(s_club);
 
+    // 7. Odd font size (19px): half-width advance is 9.5px (not floored to 9px),
+    //    so 20 ASCII chars measure 190px instead of truncating to 180px.
+    Gpx2Plus_SetFontSize(19);
+    Gpx2Plus_SetFontSpace(0);
+    Gpx2Plus_FillAMap(src, 0, 0, 400, 100, 0);
+    struct string *s_odd = mkstr("Student Council Room"); // 20 * 9.5 = 190
+    Gpx2Plus_DrawTextToAMap(src, 0, 0, s_odd);
+    Gpx2Plus_CopyStretchReduceAMap(dst, 0, 0, 140, 19, src, 0, 0, 380, 19);
+    assert(g_last_sw == 190);
+    free(s_odd);
+
     Gpx2Plus_ModuleFini();
     printf("PASS\n");
     return 0;
