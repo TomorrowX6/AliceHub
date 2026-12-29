@@ -1437,6 +1437,7 @@ static void load_message_window(struct iarray_reader *r, struct parts *parts, in
 		m->ruby_line_space = iarray_read(r);
 	}
 	m->enable_word_wrap = version >= 41 ? !!iarray_read(r) : true;
+	m->wrap_explicitly_set = !m->enable_word_wrap;
 	parts_message_window_rebuild_text(parts);
 	load_parts_state(r, parts, &m->key_wait, version, fonts);
 	// Sys43 resumes a loaded message fully visible, without its wait marker.
