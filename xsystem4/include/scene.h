@@ -35,6 +35,7 @@ struct sprite {
 	// matching Windows CGUIController render ordering.
 	int z_sort_y;
 	int z_sort_x;
+	uint64_t z_seq;
 	bool use_pos_z_tiebreak;
 	// If a sprite does not have pixel data, it will not be added to the scene.
 	bool has_pixel;

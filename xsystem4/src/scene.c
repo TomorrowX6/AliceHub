@@ -53,6 +53,7 @@ static inline bool sprite_z_le(const struct sprite *a, const struct sprite *b)
 			return a->z_sort_y < b->z_sort_y;
 		if (a->z_sort_x != b->z_sort_x)
 			return a->z_sort_x < b->z_sort_x;
+		return a->z_seq <= b->z_seq;
 	}
 	return true;
 }

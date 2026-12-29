@@ -1750,6 +1750,7 @@ int main(void) {
     p_desc.sp.z_sort_x = 103;
     p_desc.sp.render = record_render;
     p_desc.z_seq = 1;
+    p_desc.sp.z_seq = 1;
 
     p_frame.no = 2;
     p_frame.sp.id = 2;
@@ -1760,6 +1761,7 @@ int main(void) {
     p_frame.sp.z_sort_x = 27;
     p_frame.sp.render = record_render;
     p_frame.z_seq = 2;
+    p_frame.sp.z_seq = 2;
 
     // Equal Y tiebreak sorts by ascending X (x=27 < x=300).
     p_right.no = 3;
@@ -1771,6 +1773,7 @@ int main(void) {
     p_right.sp.z_sort_x = 300;
     p_right.sp.render = record_render;
     p_right.z_seq = 3;
+    p_right.sp.z_seq = 3;
 
     scene_register_sprite(&p_desc.sp);
     scene_register_sprite(&p_right.sp);
@@ -1802,12 +1805,27 @@ int main(void) {
     int exp2[3] = { 1, 2, 3 };
     assert_render_order(exp2, 3);
 
-    // 3. Moving p_frame to exact same (y=50, x=103) preserves relative order without bogus tail jump.
+    // 3. Moving p_frame to exact same (y=50, x=103) preserves z_seq order (1 before 2).
     p_frame.sp.z_sort_y = 50;
     p_frame.sp.z_sort_x = 103;
     scene_set_sprite_z2(&p_frame.sp, 0, 11);
     int exp3[3] = { 1, 2, 3 };
     assert_render_order(exp3, 3);
+
+    // 3b. Even after moving p_desc past p_frame (y=300) and then back onto p_frame's exact
+    //     coordinates (y=50, x=103), scene_render MUST still tie-break by z_seq (1 before 2)
+    //     so scene draw order never diverges from parts_list_ensure_sorted()!
+    p_desc.sp.z_sort_y = 300;
+    scene_set_sprite_z2(&p_desc.sp, 0, 11);
+    int exp3b[3] = { 2, 3, 1 };
+    assert_render_order(exp3b, 3);
+    p_desc.sp.z_sort_y = 50;
+    scene_set_sprite_z2(&p_desc.sp, 0, 11);
+    assert_render_order(exp3, 3);
+    ctx.z_dirty = true;
+    parts_list_ensure_sorted(&ctx);
+    assert(TAILQ_FIRST(&ctx.list) == &p_desc);
+    assert(TAILQ_NEXT(TAILQ_FIRST(&ctx.list), parts_list_entry) == &p_frame);
 
     scene_unregister_sprite(&p_desc.sp);
     scene_unregister_sprite(&p_frame.sp);
@@ -1870,6 +1888,129 @@ int main(void) {
                     break
         poly_case = fn_obj[fn_obj.index("case S3DE_OBJ_POLYGON:"):fn_obj.index("case S3DE_OBJ_SUB_EMITTER:")]
         self.assertNotIn("blend_type", poly_case)
+
+    def test_9_message_window_wrap_explicitly_set_xpe_v42(self):
+        """XPE v42 persists wrap_explicitly_set independently of enable_word_wrap so an explicit
+        SetEnableMessageWindowTextWrapping(true) survives save/load and v41 saves stay compatible."""
+        save_fn = _extract_fn_by_sig("src/parts/save.c", "static void save_message_window(")
+        load_fn = _extract_fn_by_sig("src/parts/save.c", "static void load_message_window(")
+        save_src = (ROOT / "src/parts/save.c").read_text(encoding="utf-8")
+        self.assertIn("#define CURRENT_SAVE_VERSION 42", save_src)
+
+        harness = (
+            r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "system4.h"
+#include "system4/string.h"
+#include "parts/parts_internal.h"
+#include "vm/page.h"
+#include "iarray.h"
+
+struct numeral_font_map { int source; int target; };
+static int g_rebuild_calls = 0;
+static bool g_rebuild_seen_wrap = false;
+static bool g_rebuild_seen_explicit = false;
+
+void parts_state_reset(struct parts_state *s, enum parts_type type) { memset(s, 0, sizeof(*s)); s->type = type; }
+void parts_message_window_rebuild_text(struct parts *parts) {
+    g_rebuild_calls++;
+    g_rebuild_seen_wrap = parts->message_box->enable_word_wrap;
+    g_rebuild_seen_explicit = parts->message_box->wrap_explicitly_set;
+}
+static void save_parts_state(struct iarray_writer *w, struct parts *p, struct parts_state *s) { (void)p;(void)s; iarray_write(w, 0); }
+static void load_parts_state(struct iarray_reader *r, struct parts *p, struct parts_state *s, int v, const struct numeral_font_map *f) { (void)p;(void)s;(void)v;(void)f; (void)iarray_read(r); }
+struct page *alloc_array(int rank, union vm_value *dims, enum ain_data_type dt, int st, bool init) {
+    (void)rank; (void)dt; (void)st; (void)init;
+    struct page *p = calloc(1, sizeof(*p) + (size_t)dims[0].i * sizeof(union vm_value));
+    p->type = ARRAY_PAGE;
+    p->nr_vars = dims[0].i;
+    return p;
+}
+"""
+            + save_fn
+            + "\n"
+            + load_fn
+            + r"""
+static struct parts_message_window make_mw(bool wrap, bool explicit_flag) {
+    struct parts_message_window mw = {0};
+    mw.cg_name = make_string("", 0);
+    mw.flat_name = make_string("", 0);
+    mw.text = make_string("Hello world", 11);
+    mw.function = make_string("", 0);
+    mw.key_cg_name = make_string("", 0);
+    mw.key_flat_name = make_string("", 0);
+    mw.enable_word_wrap = wrap;
+    mw.wrap_explicitly_set = explicit_flag;
+    return mw;
+}
+
+int main(void) {
+    // 1. v42 preserves (enable_word_wrap=true, wrap_explicitly_set=true)
+    struct parts p_src = {0}, p_dst = {0};
+    struct parts_message_window mw1 = make_mw(true, true);
+    struct iarray_writer w1;
+    iarray_init_writer(&w1, "XPE");
+    save_message_window(&w1, &p_src, &mw1);
+    struct page *pg1 = iarray_to_page(&w1);
+    iarray_free_writer(&w1);
+
+    struct iarray_reader r1;
+    assert(iarray_init_reader(&r1, pg1, "XPE"));
+    g_rebuild_calls = 0;
+    load_message_window(&r1, &p_dst, 42, NULL);
+    assert(!r1.error && iarray_end(&r1));
+    assert(p_dst.message_box->enable_word_wrap == true);
+    assert(p_dst.message_box->wrap_explicitly_set == true);
+    assert(g_rebuild_calls == 1 && g_rebuild_seen_wrap && g_rebuild_seen_explicit);
+
+    // 2. v42 preserves (enable_word_wrap=true, wrap_explicitly_set=false)
+    struct parts p_dst2 = {0};
+    struct parts_message_window mw2 = make_mw(true, false);
+    struct iarray_writer w2;
+    iarray_init_writer(&w2, "XPE");
+    save_message_window(&w2, &p_src, &mw2);
+    struct page *pg2 = iarray_to_page(&w2);
+    iarray_free_writer(&w2);
+
+    struct iarray_reader r2;
+    assert(iarray_init_reader(&r2, pg2, "XPE"));
+    load_message_window(&r2, &p_dst2, 42, NULL);
+    assert(!r2.error && iarray_end(&r2));
+    assert(p_dst2.message_box->enable_word_wrap == true);
+    assert(p_dst2.message_box->wrap_explicitly_set == false);
+
+    // 3. v41 save stream (without wrap_explicitly_set slot) still loads cleanly
+    struct parts p_dst3 = {0};
+    struct page *pg_v41 = calloc(1, sizeof(*pg_v41) + (size_t)(pg1->nr_vars - 1) * sizeof(union vm_value));
+    pg_v41->type = ARRAY_PAGE;
+    pg_v41->nr_vars = pg1->nr_vars - 1;
+    // Drop the second-to-last slot (wrap_explicitly_set, immediately before key_wait=0).
+    for (int i = 0; i < pg1->nr_vars - 2; i++) pg_v41->values[i] = pg1->values[i];
+    pg_v41->values[pg1->nr_vars - 2] = pg1->values[pg1->nr_vars - 1];
+    struct iarray_reader r3;
+    assert(iarray_init_reader(&r3, pg_v41, "XPE"));
+    load_message_window(&r3, &p_dst3, 41, NULL);
+    assert(!r3.error && iarray_end(&r3));
+    assert(p_dst3.message_box->enable_word_wrap == true);
+    assert(p_dst3.message_box->wrap_explicitly_set == false);
+
+    puts("PASS_MW_WRAP_EXPLICIT_V42");
+    return 0;
+}
+"""
+        )
+        out = compile_and_run(
+            harness,
+            [ROOT / "src/hll/iarray.c", *LIBSYS4_CORE],
+            [f"-I{ROOT / 'src/hll'}", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-lm"],
+        )
+        self.assertEqual(out.strip(), "PASS_MW_WRAP_EXPLICIT_V42")
 
 
 if __name__ == "__main__":

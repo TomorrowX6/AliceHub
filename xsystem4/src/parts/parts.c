@@ -160,6 +160,7 @@ static void parts_list_insert(struct parts *parts)
 	parts->sp.z_sort_y = sort_y;
 	parts->sp.z_sort_x = sort_x;
 	parts->z_seq = ++parts_current->next_z_seq;
+	parts->sp.z_seq = parts->z_seq;
 	struct parts *tail = TAILQ_EMPTY(&parts_list) ? NULL : TAILQ_LAST(&parts_list, parts_list_head);
 	TAILQ_INSERT_TAIL(&parts_list, parts, parts_list_entry);
 	if (tail && !parts_current->z_dirty && !parts_list_le(tail, parts))
@@ -198,15 +199,21 @@ void parts_list_resort(struct parts *parts)
 		int old_sy = parts->sp.z_sort_y;
 		int old_sx = parts->sp.z_sort_x;
 		bool old_up = parts->sp.use_pos_z_tiebreak;
+		uint64_t old_seq = parts->z_seq;
+		uint64_t new_seq = z_changed ? parts_current->next_z_seq + 1 : old_seq;
 		parts->sp.z = z;
 		parts->sp.z2 = z2;
 		parts->sp.use_pos_z_tiebreak = use_pos;
 		parts->sp.z_sort_y = sort_y;
 		parts->sp.z_sort_x = sort_x;
+		parts->z_seq = new_seq;
+		parts->sp.z_seq = new_seq;
 		bool ok_prev = !prev || parts_list_le(prev, parts);
 		bool ok_next = !next || parts_list_le(parts, next);
 		if (ok_prev && ok_next &&
 				(parts_current->background || scene_sprite_check_z_order(&parts->sp, z, z2))) {
+			if (z_changed)
+				parts_current->next_z_seq = new_seq;
 			parts_engine_dirty();
 			return;
 		}
@@ -215,12 +222,16 @@ void parts_list_resort(struct parts *parts)
 		parts->sp.use_pos_z_tiebreak = old_up;
 		parts->sp.z_sort_y = old_sy;
 		parts->sp.z_sort_x = old_sx;
+		parts->z_seq = old_seq;
+		parts->sp.z_seq = old_seq;
 	}
 	parts->sp.use_pos_z_tiebreak = use_pos;
 	parts->sp.z_sort_y = sort_y;
 	parts->sp.z_sort_x = sort_x;
-	if (z_changed)
+	if (z_changed) {
 		parts->z_seq = ++parts_current->next_z_seq;
+		parts->sp.z_seq = parts->z_seq;
+	}
 	parts_current->z_dirty = true;
 	if (!parts_current->background) {
 		scene_set_sprite_z2(&parts->sp, z, z2);
