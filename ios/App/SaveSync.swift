@@ -337,7 +337,7 @@ final class SaveSync {
                 guard !isCancelled() else { return .cancelled }
                 let target = try checkedURL(path, under: root)
                 guard canonical(coordinatedURL).pathComponents == canonical(target).pathComponents else { throw Failure.unsafePath }
-                let performWrite: () throws -> WriteResult = {
+                func performWrite() throws -> WriteResult {
                     guard try self.existingBytes(at: coordinatedURL) == expected else { throw Failure.targetChanged }
                     guard sourceStillMatches() else { return .sourceChanged }
                     guard !isCancelled() else { return .cancelled }
@@ -346,7 +346,7 @@ final class SaveSync {
                     return .written
                 }
                 if gateLocalWrite, let cancelHandle {
-                    return try cancelHandle.runWriteIfActive(performWrite) ?? .cancelled
+                    return try cancelHandle.runWriteIfActive { try performWrite() } ?? .cancelled
                 }
                 return try performWrite()
             }
@@ -484,7 +484,7 @@ final class SaveSync {
     @discardableResult func sync(mode: Mode = .twoWay,
                                  isCancelled: () -> Bool = { false },
                                  cancelHandle: SaveSyncCancelHandle? = nil) throws -> Summary {
-        let checkCancelled: () -> Bool = { isCancelled() || (cancelHandle?.isCancelled ?? false) }
+        func checkCancelled() -> Bool { isCancelled() || (cancelHandle?.isCancelled ?? false) }
         var summary = Summary()
         guard !checkCancelled() else { return summary }
         _ = try checkedURL(["Saves", game], under: documents)
@@ -572,7 +572,7 @@ final class SaveSync {
                     backedUp = true
                 }
                 guard try coordinatedWrite(b, path: localPath, under: documents, expected: a?.data,
-                                           isCancelled: checkCancelled,
+                                           isCancelled: { checkCancelled() },
                                            cancelHandle: cancelHandle,
                                            gateLocalWrite: true) == .written else { break }
                 let hash = Self.digest(b.data)
@@ -583,7 +583,7 @@ final class SaveSync {
             } else if let a {
                 let hash = Self.digest(a.data)
                 let result = try coordinatedWrite(a, path: remotePath, under: folder, expected: b?.data,
-                                                  isCancelled: checkCancelled) {
+                                                  isCancelled: { checkCancelled() }) {
                     guard let source = try? checkedURL(localPath, under: documents),
                           let current = stableLocalSnapshot(source) else { return false }
                     return current.data.count == a.data.count && current.modified == a.modified
@@ -623,7 +623,7 @@ final class SaveSync {
                 backedUp = true
             }
             guard !checkCancelled() else { break }
-            let removeRenameSource: () throws -> Bool = {
+            func removeRenameSource() throws -> Bool {
                 guard let current = self.stableLocalSnapshot(source), Self.digest(current.data) == rename.hash,
                       let target = self.stableLocalSnapshot(destination), Self.digest(target.data) == destinationHash else {
                     return false
@@ -633,7 +633,7 @@ final class SaveSync {
             }
             let removed: Bool
             if let cancelHandle {
-                guard let outcome = try cancelHandle.runWriteIfActive(removeRenameSource) else { break }
+                guard let outcome = try cancelHandle.runWriteIfActive({ try removeRenameSource() }) else { break }
                 removed = outcome
             } else {
                 removed = try removeRenameSource()
@@ -2713,7 +2713,7 @@ enum WebDavSaveSync {
         defer { try? fm.removeItem(at: staged) }
         try data.write(to: staged)
         // The game may have saved while GET, backup or staging was in progress.
-        let commit: () throws -> Void = {
+        func commit() throws {
             if let original {
                 guard readStableData(target) == original else { throw SaveSync.Failure.targetChanged }
                 if isCancelled() { throw WebDavError.cancelled }
@@ -2727,7 +2727,7 @@ enum WebDavSaveSync {
             }
         }
         if let cancelHandle {
-            guard (try cancelHandle.runWriteIfActive(commit)) != nil else {
+            guard (try cancelHandle.runWriteIfActive { try commit() }) != nil else {
                 throw WebDavError.cancelled
             }
         } else {
@@ -2776,7 +2776,7 @@ enum WebDavSaveSync {
                      timeout: TimeInterval = 10,
                      cancelHandle: SaveSyncCancelHandle? = nil,
                      isCancelled: () -> Bool = { false }) throws -> SaveSync.Summary {
-        let checkCancelled: () -> Bool = { isCancelled() || (cancelHandle?.isCancelled ?? false) }
+        func checkCancelled() -> Bool { isCancelled() || (cancelHandle?.isCancelled ?? false) }
         guard !checkCancelled(), isSafeSegment(game) else { return SaveSync.Summary() }
         let config = configOverride ?? loadConfig(support: support)
         guard config.isConfigured else { return SaveSync.Summary() }
@@ -2795,7 +2795,7 @@ enum WebDavSaveSync {
             support: support,
             mode: mode,
             cancelHandle: cancelHandle,
-            isCancelled: checkCancelled
+            isCancelled: { checkCancelled() }
         )
     }
 
