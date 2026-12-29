@@ -465,11 +465,28 @@ describe('online.js — Opt-in consent, 173-game catalog matching, All-CG saves,
       matchCatalogGameId({ engine: 'xsystem35', title: 'Rance5D' }, ['R5D_SA.ALD'], catalog),
       'rance5d',
     );
-    // Spin-off exclusion must NOT match parent `rance06` or `evenicle`
+    // Spin-off exclusion must NOT match parent `rance06` or `evenicle` or `daibanchou`
     assert.notEqual(
       matchCatalogGameId({ engine: 'xsystem4', title: 'Rance 6 After' }, ['rance6after.ain', 'rance6.ain'], catalog),
       'rance06',
     );
+    assert.equal(
+      matchCatalogGameId({ engine: 'xsystem4', title: '大番長', codeFile: '大番長.ain' }, [], catalog),
+      'daibanchou',
+    );
+    assert.equal(
+      matchCatalogGameId({ engine: 'xsystem4', title: 'Custom' }, ['戝斣挿.ain'], catalog),
+      'daibanchou',
+    );
+    assert.notEqual(
+      matchCatalogGameId({ engine: 'xsystem4', title: 'Daibanchou Gaiden' }, ['大番長外伝.ain', '大番長.ain'], catalog),
+      'daibanchou',
+    );
+    const daibanchouEntry = catalog.games.find((g) => g.id === 'daibanchou');
+    assert.equal(daibanchouEntry?.hasChinese, true);
+    assert.equal(Boolean(daibanchouEntry?.hasMods), false);
+    assert.equal(Boolean(daibanchouEntry?.isCnPatch), false);
+    assert.equal(Boolean(daibanchouEntry?.hasUncensored), false);
 
     const r10Stores = getOfficialStoresForGame('rance10', catalog, 'zh');
     assert.ok(r10Stores.length >= 3);
