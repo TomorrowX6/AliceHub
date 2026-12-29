@@ -1059,6 +1059,18 @@ int main(int argc, char **argv) {
     assert(g_prop_font->get_glyph(prop_fs, &g_note, 0x3042, FONT_WEIGHT_NORMAL));
     assert(g_note.advance >= 18.f && g_note.rect[FONT_WEIGHT_NORMAL].w >= 18);
 
+    // 2-hop fallback chain (prop -> intermediate Latin -> CJK mono) still resolves CJK glyphs
+    // when the primary font's direct fallback is itself a Latin font with a CJK fallback.
+    struct font *mid_font = ft_font_load(argv[2]);
+    assert(mid_font);
+    ft_font_set_shared_fallback(mid_font, g_mono_font);
+    ft_font_set_shared_fallback(g_prop_font, mid_font);
+    struct glyph g_chain = {0};
+    assert(g_prop_font->get_glyph(prop_fs, &g_chain, 0x3042, FONT_WEIGHT_NORMAL));
+    assert(g_chain.advance >= 18.f && g_chain.rect[FONT_WEIGHT_NORMAL].w >= 18);
+    assert(g_prop_font->size_char(prop_fs, 0x3042) >= 18.f);
+    ft_font_set_shared_fallback(g_prop_font, g_mono_font);
+
     // 3. NewFont with proportional font fits clipped Haruka ENG lines & 3-line Notice box.
     struct page *tm = calloc(1, sizeof(*tm) + 13 * sizeof(union vm_value));
     tm->nr_vars = 13;

@@ -184,9 +184,13 @@ static void ft_font_set_size(struct font_ft *font, unsigned size)
 
 static struct font_ft *ft_font_for_char(struct font_ft *font, uint32_t code)
 {
-	if (font->fallback && !FT_Get_Char_Index(font->font, code)
-			&& FT_Get_Char_Index(font->fallback->font, code))
-		return font->fallback;
+	if (!font->fallback || FT_Get_Char_Index(font->font, code))
+		return font;
+	int depth = 0;
+	for (struct font_ft *fb = font->fallback; fb && depth < 8; fb = fb->fallback, depth++) {
+		if (FT_Get_Char_Index(fb->font, code))
+			return fb;
+	}
 	return font;
 }
 
@@ -200,11 +204,17 @@ static bool ft_font_get_glyph(struct font_size *size, struct glyph *glyph, uint3
 	struct font_ft *font = ft_font_for_char(primary, code);
 	ft_font_set_size(font, size->size);
 	FT_Error err = FT_Load_Char(font->font, code, FT_LOAD_RENDER);
-	if (err && primary->fallback && font != primary->fallback
-			&& FT_Get_Char_Index(primary->fallback->font, code)) {
-		font = primary->fallback;
-		ft_font_set_size(font, size->size);
-		err = FT_Load_Char(font->font, code, FT_LOAD_RENDER);
+	if (err) {
+		int depth = 0;
+		for (struct font_ft *fb = primary->fallback; fb && depth < 8; fb = fb->fallback, depth++) {
+			if (fb == font || !FT_Get_Char_Index(fb->font, code))
+				continue;
+			font = fb;
+			ft_font_set_size(font, size->size);
+			err = FT_Load_Char(font->font, code, FT_LOAD_RENDER);
+			if (!err)
+				break;
+		}
 	}
 	if (err) {
 		WARNING("Failed to load glyph for codepoint 0x%x", code);
@@ -288,13 +298,20 @@ static float ft_font_size_char_kerning(struct font_size *size, uint32_t code,
 
 	FT_Fixed advance = 0;
 	FT_Error err = FT_Get_Advance(font->font, index, FT_LOAD_DEFAULT, &advance);
-	if (err && primary->fallback && font != primary->fallback) {
-		FT_UInt fb_index = FT_Get_Char_Index(primary->fallback->font, code);
-		if (fb_index) {
-			font = primary->fallback;
+	if (err) {
+		int depth = 0;
+		for (struct font_ft *fb = primary->fallback; fb && depth < 8; fb = fb->fallback, depth++) {
+			if (fb == font)
+				continue;
+			FT_UInt fb_index = FT_Get_Char_Index(fb->font, code);
+			if (!fb_index)
+				continue;
+			font = fb;
 			index = fb_index;
 			ft_font_set_size(font, size->size);
 			err = FT_Get_Advance(font->font, index, FT_LOAD_DEFAULT, &advance);
+			if (!err)
+				break;
 		}
 	}
 	if (err)
