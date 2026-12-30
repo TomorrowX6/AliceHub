@@ -99,6 +99,9 @@ void freeGameResource(GameResource *gr);
 #if defined(ALICEHUB_CONTROLS) && defined(ALICEHUB_LINUX)
 #include "hub/controller_runtime.h"
 #endif
+#ifdef ALICEHUB_RUNTIME_MENU
+#include "hub/runtime_menu_engines.h"
+#endif
 
 static char *gameResourceFile = "xsystem35.gr";
 static void    sys35_usage(bool verbose);
@@ -1075,6 +1078,8 @@ void xsystem35_set_ctrl_skip(bool enabled) {
 	}
 #elif defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(ALICEHUB_OHOS)
 	alicehub_bridge_set_ctrl_skip(enabled);
+#elif defined(ALICEHUB_RUNTIME_MENU)
+	switch_menu35_set_ctrl_skip(enabled);
 #else
 	msgskip_activate(enabled);
 #endif
@@ -1084,6 +1089,8 @@ EMSCRIPTEN_KEEPALIVE
 bool xsystem35_get_ctrl_skip(void) {
 #if !defined(__EMSCRIPTEN__) && (defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(ALICEHUB_OHOS))
 	return alicehub_bridge_get_ctrl_skip();
+#elif defined(ALICEHUB_RUNTIME_MENU)
+	return switch_menu35_ctrl_skip();
 #else
 	return msgskip_isActivated();
 #endif

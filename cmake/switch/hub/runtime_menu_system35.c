@@ -2,6 +2,7 @@
 #include "runtime_menu_engines.h"
 #include "model.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,8 @@
 #include "xsystem35_main.h"
 #include "volume.h"
 
-static bool ctrl_skip;
+/* The launcher's mailbox thread sets it too. */
+static atomic_bool ctrl_skip;
 static const int speed_steps[] = {50, 75, 100, 125, 150, 200, 300, 400, 500};
 static const int font_steps[] = {75, 85, 100, 115, 130, 145, 160};
 
@@ -934,6 +936,11 @@ bool switch_menu35_confirm_dialog(SDL_Renderer *renderer, const char *title,
 bool switch_menu35_ctrl_skip(void)
 {
     return ctrl_skip;
+}
+
+void switch_menu35_set_ctrl_skip(bool enabled)
+{
+    ctrl_skip = enabled;
 }
 
 void switch_menu35_release_skip(void)
