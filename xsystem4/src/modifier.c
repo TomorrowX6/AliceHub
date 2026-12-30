@@ -11507,6 +11507,37 @@ static void vm_enforce_r01_locks(int r01_mask)
 	s_r01_applying = false;
 }
 
+/* The chip tray shows 7 chips per page, with a frame around the marker of each of
+ * its pages, 1ST to 5TH. The markers are centred in one row: with more pages they
+ * have no frame, and that of the current page leaves the screen. The game itself
+ * never gets past 23 chips in the hand and 35 in the closet. */
+#define R01_CHIPS_MAX (5 * 7)
+
+static struct page *r01_get_chip_depository(int i, int *out_slot)
+{
+	struct page *deps = s_r01_chipdep_glob >= 0 && vm_globals_ready()
+		? r03_checked_page(heap[0].page->values[s_r01_chipdep_glob].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0) : NULL;
+	int slot = deps && i < deps->nr_vars ? deps->values[i].i : -1;
+	if (out_slot) *out_slot = slot;
+	return r03_checked_page(slot, STRUCT_PAGE, s_r01_chipdep_type, 3);
+}
+
+static int r01_chip_count(int i)
+{
+	struct page *d = r01_get_chip_depository(i, NULL);
+	struct page *a = d ? r03_checked_page(d->values[1].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0) : NULL;
+	return a ? a->nr_vars : 0;
+}
+
+static void r01_max_chip_cap(int p_slot)
+{
+	const int fn[2] = { s_r01_fn_set_max_chip, s_r01_fn_set_max_dep };
+	for (int i = 0; i < 2; i++) {
+		int n = r01_chip_count(i);
+		if (fn[i] >= 0) vm_call_method_1(fn[i], p_slot, n > R01_CHIPS_MAX ? n : R01_CHIPS_MAX);
+	}
+}
+
 static void r01_unlock_all_gallery(void)
 {
 	if (!vm_globals_ready())
@@ -11608,8 +11639,7 @@ static void vm_execute_r01_action(const char *json_str)
 			p = r01_get_player(&p_slot);
 		}
 		if (p && (it = cJSON_GetObjectItem(act, "r01MaxChipCap")) && cJSON_IsTrue(it)) {
-			if (s_r01_fn_set_max_chip >= 0) vm_call_method_1(s_r01_fn_set_max_chip, p_slot, 99);
-			if (s_r01_fn_set_max_dep >= 0) vm_call_method_1(s_r01_fn_set_max_dep, p_slot, 999);
+			r01_max_chip_cap(p_slot);
 			p = r01_get_player(&p_slot);
 		}
 		if (p && (it = cJSON_GetObjectItem(act, "r01HealFull")) && cJSON_IsTrue(it)) {
@@ -11692,9 +11722,8 @@ static void vm_execute_r01_action(const char *json_str)
 						if (match) { raw_copy = strdup(ids->text); break; }
 					}
 					if (!raw_copy) continue;
-					struct page *deps = r03_checked_page(heap[0].page->values[s_r01_chipdep_glob].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0);
-					int d0_slot = (deps && deps->nr_vars >= 1) ? deps->values[0].i : -1;
-					struct page *d0 = r03_checked_page(d0_slot, STRUCT_PAGE, s_r01_chipdep_type, 3);
+					int d0_slot;
+					struct page *d0 = r01_get_chip_depository(0, &d0_slot);
 					if (!d0) { free(raw_copy); break; }
 					struct page *a0 = r03_checked_page(d0->values[1].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0);
 					int cur = 0;
@@ -11708,13 +11737,14 @@ static void vm_execute_r01_action(const char *json_str)
 					int target = cur;
 					cJSON *jc = cJSON_GetObjectItem(ie, "count");
 					cJSON *ja = cJSON_GetObjectItem(ie, "add");
-					if (jc && cJSON_IsNumber(jc)) target = vm_dd_clamp(jc->valueint, 0, 99);
-					else if (ja && cJSON_IsNumber(ja)) target = vm_dd_clamp(cur + ja->valueint, 0, 99);
+					if (jc && cJSON_IsNumber(jc)) target = vm_dd_clamp(jc->valueint, 0, R01_CHIPS_MAX);
+					else if (ja && cJSON_IsNumber(ja)) target = vm_dd_clamp(cur + ja->valueint, 0, R01_CHIPS_MAX);
 					else { free(raw_copy); continue; }
 					if (target > cur) {
 						int need = (a0 ? a0->nr_vars : 0) + (target - cur);
+						if (need > R01_CHIPS_MAX) need = R01_CHIPS_MAX;
 						if (d0->values[2].i < need)
-							d0->values[2].i = need < 99 ? need : 99;
+							d0->values[2].i = need;
 						for (int add_i = 0; add_i < target - cur; add_i++) {
 							int32_t saved_sp = stack_ptr;
 							bool saved_dg = dg_callbegin_pending;
@@ -11729,9 +11759,7 @@ static void vm_execute_r01_action(const char *json_str)
 					} else if (target < cur && a0) {
 						int to_rem = cur - target;
 						for (int j = a0->nr_vars - 1; j >= 0 && to_rem > 0; j--) {
-							deps = r03_checked_page(heap[0].page->values[s_r01_chipdep_glob].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0);
-							d0_slot = (deps && deps->nr_vars >= 1) ? deps->values[0].i : -1;
-							d0 = r03_checked_page(d0_slot, STRUCT_PAGE, s_r01_chipdep_type, 3);
+							d0 = r01_get_chip_depository(0, &d0_slot);
 							a0 = d0 ? r03_checked_page(d0->values[1].i, ARRAY_PAGE, AIN_ARRAY_STRUCT, 0) : NULL;
 							if (!a0 || j >= a0->nr_vars) break;
 							struct page *ci = r03_checked_page(a0->values[j].i, STRUCT_PAGE, s_r01_chipinst_type, 2);
@@ -11832,7 +11860,7 @@ static void vm_r01_populate_live_state_json(cJSON *root)
 			cJSON_AddStringToObject(ji, "category", utype == 0 ? "consumable" : (utype == 1 ? "equip" : "item"));
 			cJSON_AddNumberToObject(ji, "type", utype);
 			cJSON_AddNumberToObject(ji, "count", cnt);
-			cJSON_AddNumberToObject(ji, "maxCount", 99);
+			cJSON_AddNumberToObject(ji, "maxCount", R01_CHIPS_MAX);
 			cJSON_AddBoolToObject(ji, "stackable", true);
 			cJSON_AddItemToArray(j_mod_items, ji);
 			free(id_u);

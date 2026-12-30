@@ -3272,7 +3272,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 10 万", "所持金 +100,000", "Add 100,000 Gold"),
             tr("所持金设为 999999", "所持金 999999", "Set Gold 999,999"),
             tr("恢复满 HP", "HP全回復", "Full Heal HP"),
-            tr("手持与仓库芯片容量拉满 (99 / 999)", "チップ所持枠最大化 (99 / 999)", "Max Chip Capacity (99 / 999)"),
+            tr("手持与仓库芯片容量拉满 (35 / 35)", "チップ所持枠最大化 (35 / 35)", "Max Chip Capacity (35 / 35)"),
             tr("兰斯超强化 · Lv50 上限999 HP999 幸运99", "ランス超強化 · Lv50 HP999 運99", "Super Boost Rance"),
             tr("解锁全 CG / 音乐 / 回想鉴赏", "CG・音楽・回想モード全解放", "Unlock All CG & Gallery")
         )
