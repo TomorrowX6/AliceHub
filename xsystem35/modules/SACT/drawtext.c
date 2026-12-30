@@ -79,7 +79,7 @@ int dt_drawtext_col(SDL_Surface *sf, int x, int y, char *buf, int r, int g, int 
 		return 0;
 	}
 
-	SDL_Rect rect = {x, y, glyph->w, glyph->h};
+	SDL_Rect rect = {x, y - font_cell_overhang(dt_spec), glyph->w, glyph->h};
 	SDL_SetSurfaceBlendMode(glyph,
 		ls_pct < FONT_USER_LETTER_SPACING_DEFAULT ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
 	sdl_BlitSurfaceClipped(glyph, NULL, sf, &rect);

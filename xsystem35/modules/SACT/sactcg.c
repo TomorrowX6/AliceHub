@@ -230,6 +230,16 @@ void scg_create_blend(int wNumDstCG, int wNumBaseCG, int wX, int wY, int wNumBle
 	scg_new(CG_SET, wNumDstCG, sf);
 }
 
+// Cuts a rendered text down to the character cells, which are spec.size high.
+static SDL_Surface *text_cell(SDL_Surface *glyph, FontSpec spec) {
+	SDL_Surface *sf = sdl_CreateSurface(glyph->w, spec.size, SDL_PIXELFORMAT_ARGB8888);
+	SDL_SetSurfaceBlendMode(glyph, SDL_BLENDMODE_NONE);
+	SDL_Rect dst = {0, -font_cell_overhang(spec), glyph->w, glyph->h};
+	SDL_BlitSurface(glyph, NULL, sf, &dst);
+	SDL_DestroySurface(glyph);
+	return sf;
+}
+
 // 指定の文字列のCGを作成
 void scg_create_text(int wNumCG, int wSize, int wR, int wG, int wB, int wText) {
 	SPCG_ASSERT_NO(wNumCG);
@@ -242,12 +252,7 @@ void scg_create_text(int wNumCG, int wSize, int wR, int wG, int wB, int wText) {
 	if (!glyph)
 		return;
 
-	SDL_Surface *sf = sdl_CreateSurface(glyph->w, wSize, SDL_PIXELFORMAT_ARGB8888);
-	SDL_SetSurfaceBlendMode(glyph, SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(glyph, NULL, sf, NULL);
-	SDL_DestroySurface(glyph);
-
-	scg_new(CG_SET, wNumCG, sf);
+	scg_new(CG_SET, wNumCG, text_cell(glyph, spec));
 }
 
 // 数字文字列のCGを作成
@@ -267,12 +272,7 @@ void scg_create_textnum(int wNumCG, int wSize, int wR, int wG, int wB, int wFigs
 	if (!glyph)
 		return;
 
-	SDL_Surface *sf = sdl_CreateSurface(glyph->w, wSize, SDL_PIXELFORMAT_ARGB8888);
-	SDL_SetSurfaceBlendMode(glyph, SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(glyph, NULL, sf, NULL);
-	SDL_DestroySurface(glyph);
-
-	scg_new(CG_SET, wNumCG, sf);
+	scg_new(CG_SET, wNumCG, text_cell(glyph, spec));
 }
 
 // CGを複製
