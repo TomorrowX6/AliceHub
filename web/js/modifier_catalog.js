@@ -2407,9 +2407,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 8,
-        "zh": "宝箱与卡片必掉",
-        "en": "Guaranteed chest and card drops",
-        "ja": "宝箱とカードのドロップ率 100%"
+        "zh": "敌人必掉筹码",
+        "en": "Monsters always drop their chip",
+        "ja": "敵のチップドロップ率 100%"
       },
       {
         "bit": 16,
@@ -2422,7 +2422,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Lock full HP",
       "Enemies 1 HP",
       "Lock infinite gold",
-      "Guaranteed chest and card drops",
+      "Monsters always drop their chip",
       "Prevent status ailments"
     ],
     "actions": [

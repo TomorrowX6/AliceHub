@@ -586,7 +586,7 @@ public static class ModifierGameCatalog
                 new(1 << 0, "锁定我方满 HP", "Lock full HP", "味方の HP を最大に固定"),
                 new(1 << 1, "敌方 1 血秒杀", "Enemies 1 HP", "敵の HP を 1 に固定"),
                 new(1 << 2, "锁定无限所持金", "Lock infinite gold", "所持金を無限に固定"),
-                new(1 << 3, "宝箱与卡片必掉", "Guaranteed chest and card drops", "宝箱とカードのドロップ率 100%"),
+                new(1 << 3, "敌人必掉筹码", "Monsters always drop their chip", "敵のチップドロップ率 100%"),
                 new(1 << 4, "免疫异常状态", "Prevent status ailments", "状態異常無効"),
             ],
             [

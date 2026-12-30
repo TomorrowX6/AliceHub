@@ -16,7 +16,7 @@ LOCKS = {
     },
     "rance01": {
         "R01_FULL_HP": "锁定我方满 HP", "R01_ONE_HIT_KILL": "敌方 1 血秒杀",
-        "R01_INF_GOLD": "锁定无限所持金", "R01_DROP_100": "宝箱与卡片必掉",
+        "R01_INF_GOLD": "锁定无限所持金", "R01_DROP_100": "敌人必掉筹码",
         "R01_NO_DEBUFF": "免疫异常状态",
     },
     "rance02": {

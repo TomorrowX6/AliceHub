@@ -150,7 +150,7 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
     new CatalogCharGroupSpec('generals', '武将属性编辑', 'srCharacters', 'srCharEdit', 'charIdx', 'charIdx', [new CatalogFieldSpec('sLevel', 'sLevel', '个人战等级 LV', '1~999', 1, 999, 10), new CatalogFieldSpec('sLevelMax', 'sLevelMax', '个人战等级上限', '1~999', 1, 999, 10), new CatalogFieldSpec('sHp', 'sHp', '个人战 HP', '0~99999', 0, 99999, 100), new CatalogFieldSpec('sHpMax', 'sHpMax', '个人战最大 HP', '1~99999', 1, 99999, 100), new CatalogFieldSpec('meikyuWaza', 'meikyuWaza', '迷宫技数', '0~6', 0, 6, 1), new CatalogFieldSpec('troops', 'troops', '当前兵力', '0~9999', 0, 9999, 100), new CatalogFieldSpec('troopsMax', 'troopsMax', '兵力上限', '1~9999', 1, 9999, 100), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9', 0, 9, 1), new CatalogFieldSpec('def', 'def', '防御', '0~9', 0, 9, 1), new CatalogFieldSpec('intel', 'intel', '智力', '0~9', 0, 9, 1), new CatalogFieldSpec('spd', 'spd', '速度', '0~9', 0, 9, 1), new CatalogFieldSpec('wazaNow', 'wazaNow', '当前技能次数', '0~6', 0, 6, 1), new CatalogFieldSpec('wazaMax', 'wazaMax', '最大技能次数', '0~6', 0, 6, 1), new CatalogFieldSpec('love', 'love', '好感度', '0~7', 0, 7, 0)], '{"sLevel":99,"sLevelMax":99,"sHp":9999,"sHpMax":9999,"troops":9999,"troopsMax":9999,"atk":9,"def":9,"intel":9,"spd":9,"wazaNow":6,"wazaMax":6,"meikyuWaza":6,"resetAction":true}', 'factionIdx')
   ], false),
   new CatalogGameEntry('rance01', 'system4', [
-    new CatalogLockSpec(1, '锁定我方满 HP'), new CatalogLockSpec(2, '敌方 1 血秒杀'), new CatalogLockSpec(4, '锁定无限所持金'), new CatalogLockSpec(8, '宝箱与卡片必掉'), new CatalogLockSpec(16, '免疫异常状态')
+    new CatalogLockSpec(1, '锁定我方满 HP'), new CatalogLockSpec(2, '敌方 1 血秒杀'), new CatalogLockSpec(4, '锁定无限所持金'), new CatalogLockSpec(8, '敌人必掉筹码'), new CatalogLockSpec(16, '免疫异常状态')
   ], [
   ], [
   ], [
