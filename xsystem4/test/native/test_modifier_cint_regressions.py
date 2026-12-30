@@ -732,7 +732,7 @@ int main(void)
 """, [ROOT / "src/cJSON.c"], ["-lm"])
 
     def test_toushin3_and_bladebriders_battle_sync(self):
-        defines = extract_defines(EXTRA_INC, r"T3_")
+        defines = extract_defines(EXTRA_INC, r"(?:T3|BB)_")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_arr_int_get",
             "ex_arr_int_set",
