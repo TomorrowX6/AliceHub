@@ -2597,11 +2597,11 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         put("sHpMax", 9999)
                         put("troops", 9999)
                         put("troopsMax", 9999)
-                        put("atk", 99)
-                        put("def", 99)
-                        put("intel", 99)
-                        put("spd", 99)
-                        put("love", 99)
+                        put("atk", 9)
+                        put("def", 9)
+                        put("intel", 9)
+                        put("spd", 9)
+                        put("love", 7)
                         put("resetAction", true)
                     }
                     sendDohnaInGameAction(

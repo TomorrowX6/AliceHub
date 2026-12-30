@@ -696,7 +696,7 @@ function numericFormForGame(gameId: string): NumericFormSpec | null {
       new NumericFieldSpec('srAp', 'ap', '当前行动次数 AP', '0~99', 0, 99, 0),
       new NumericFieldSpec('srApMax', 'apMax', '最大行动次数', '1~99', 1, 99, 3),
       new NumericFieldSpec('srSatisfaction', 'satisfaction', '满足度', '0~999', 0, 999, 0),
-      new NumericFieldSpec('srTroopLimit', 'troopLimit', '个人兵数上限', '1~99999', 1, 99999, 0)
+      new NumericFieldSpec('srTroopLimit', 'troopLimit', '个人兵数上限', '1~9999', 1, 9999, 0)
     ]);
   }
   if (isEvenicleId(id)) {

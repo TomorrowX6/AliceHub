@@ -198,7 +198,7 @@ struct ModifierGamePanel {
         .init("intel", "智力"), .init("spd", "速度"), .init("love", "好感度"), .init("wazaNow", "当前技数"),
         .init("wazaMax", "最大技数"), .init("resetAction", "重置行动（1）"),
     ], boost: ["sLevel": 99, "sLevelMax": 99, "sHp": 9999, "sHpMax": 9999,
-               "troops": 9999, "troopsMax": 9999, "atk": 99, "def": 99, "intel": 99, "spd": 99, "love": 99, "resetAction": 1])
+               "troops": 9999, "troopsMax": 9999, "atk": 9, "def": 9, "intel": 9, "spd": 9, "love": 7, "resetAction": 1])
     private static let r02 = ModifierCharacters(prefix: "r02", fields: [level, experience] + hp + [
         .init("sp", "当前 SP"), .init("spMax", "最大 SP"), .init("atk", "攻击"), .init("def", "防御"),
         .init("know", "魔力知性"), .init("hit", "命中"), .init("eva", "回避"), .init("luck", "幸运"),

@@ -7809,6 +7809,12 @@ static void vm_ev_populate_live_state_json(cJSON *root)
 #define SR_G_GOLD_ALT_GBK "\xa1\xf3\xbd\xf0"
 #define SR_G_TROOP_LIMIT  "\x81\x9f\x95\xba\x90\x94\x90\xa7\x8c\xc0"
 #define SR_G_TROOP_LIM_GBK "\xa1\xf4\xb1\xf8\xca\xfd\xd6\xc6\xcf\xde"
+#define SR_G_TROOP_BONUS_SJIS "\x81\x9f\x95\xba\x90\x94\x90\xa7\x8c\xc0\x83\x7b\x81\x5b\x83\x69\x83\x58"  /* ◆兵数制限ボーナス */
+#define SR_G_TROOP_BONUS_GBK  "\xa1\xf4\xb1\xf8\xca\xfd\xd6\xc6\xcf\xde\xa5\xdc\xa9\x60\xa5\xca\xa5\xb9"
+#define SR_G_COUNTRY_SJIS      "\x8d\x91"                                          /* 国 */
+#define SR_G_COUNTRY_GBK       "\xb9\xfa"
+#define SR_G_GAME_FLAG_SJIS    "\x82\x66\x82\x65"                                  /* ＧＦ */
+#define SR_G_GAME_FLAG_GBK     "\xa3\xc7\xa3\xc6"
 #define SR_G_AP           "\x81\x9f\x83R\x83}\x83\x93\x83h\x8e\xc0\x8ds\x90\x94"
 #define SR_G_AP_GBK       "\xa1\xf4\xa5\xb3\xa5\xde\xa5\xf3\xa5\xc9\x8c\x67\xd0\xd0\xca\xfd"
 #define SR_G_AP_MAX       "\x81\x9f\x83R\x83}\x83\x93\x83h\x8e\xc0\x8ds\x90\x94\x8d\xc5\x91\xe5"
@@ -7860,6 +7866,12 @@ static void vm_ev_populate_live_state_json(cJSON *root)
 #define SR_M_CHARA_KOJIN_SJIS    "\x8c\xc2\x90\x6c"                                  /* 個人 */
 #define SR_M_CHARA_KOJIN_GBK     "\x82\x80\xc8\xcb"
 #define SR_MAX_ITEMS           512
+/* The ranges that the scripts keep these values in (ＧＳ基礎値計算, キャラ好感度追加, 満足度加減). */
+#define SR_MAX_TROOPS          9999
+#define SR_MAX_STAT            9
+#define SR_MAX_WAZA            6
+#define SR_MAX_LOVE            7
+#define SR_MAX_SATISFACTION    999
 
 static struct ain *s_sr_inspected_ain = NULL;
 static bool s_sr_compatible = false;
@@ -7870,6 +7882,7 @@ static int s_sr_glob_turn = -1;
 static int s_sr_glob_sat = -1;
 static int s_sr_glob_gold = -1;
 static int s_sr_glob_troop_lim = -1;
+static int s_sr_glob_troop_bonus = -1, s_sr_glob_country = -1, s_sr_glob_game_flag = -1;
 static int s_sr_glob_ap = -1;
 static int s_sr_glob_ap_max = -1;
 static int s_sr_glob_battle = -1;
@@ -8001,6 +8014,9 @@ static void vm_inspect_sr_ain(void)
 	if (s_sr_glob_gold < 0)
 		s_sr_glob_gold = vm_find_global_idx(SR_G_GOLD_ALT, SR_G_GOLD_ALT_GBK);
 	s_sr_glob_troop_lim = vm_find_global_idx(SR_G_TROOP_LIMIT, SR_G_TROOP_LIM_GBK);
+	s_sr_glob_troop_bonus = vm_find_global_idx(SR_G_TROOP_BONUS_SJIS, SR_G_TROOP_BONUS_GBK);
+	s_sr_glob_country = vm_find_global_idx(SR_G_COUNTRY_SJIS, SR_G_COUNTRY_GBK);
+	s_sr_glob_game_flag = vm_find_global_idx(SR_G_GAME_FLAG_SJIS, SR_G_GAME_FLAG_GBK);
 	s_sr_glob_ap = vm_find_global_idx(SR_G_AP, SR_G_AP_GBK);
 	s_sr_glob_ap_max = vm_find_global_idx(SR_G_AP_MAX, SR_G_AP_MAX_GBK);
 	s_sr_glob_battle = vm_find_global_idx("g_sBattle", NULL);
@@ -8499,22 +8515,35 @@ static bool sr_heal_chara_unit(struct page *ch, bool in_battle)
 	return changed;
 }
 
+/*
+ * The game computes a value such as 攻撃 (32) again from its base value (攻撃基礎値, 25)
+ * and the equipment on every turn and after every battle: move the base value too.
+ */
+static void sr_set_derived_stat(struct page *ch, int stat, int base, int32_t v, int32_t max)
+{
+	int32_t old = vm_dd_clamp(ch->values[stat].i, 0, max);
+	v = vm_dd_clamp(v, 0, max);
+	ch->values[base].i = vm_dd_clamp(ch->values[base].i + (v - old), 0, max);
+	ch->values[stat].i = v;
+}
+
 static void sr_boost_chara_unit(struct page *ch, bool in_battle)
 {
 	if (!ch)
 		return;
-	if (ch->values[22].i < 9999) ch->values[22].i = 9999;
+	ch->values[22].i = SR_MAX_TROOPS;
 	ch->values[21].i = ch->values[22].i;
 	if (in_battle) ch->values[23].i = ch->values[22].i;
-	for (int st_m = 32; st_m <= 35; st_m++) {
-		if (ch->values[st_m].i < 99) ch->values[st_m].i = 99;
+	for (int st_m = 0; st_m < 4; st_m++) {
+		ch->values[25 + st_m].i = SR_MAX_STAT;
+		ch->values[32 + st_m].i = SR_MAX_STAT;
 	}
 	if (ch->values[29].i > 0) {
 		ch->values[30].i = ch->values[29].i;
 		if (s_sr_m_chara_meikyu >= 0 && s_sr_m_chara_meikyu < ch->nr_vars)
 			ch->values[s_sr_m_chara_meikyu].i = ch->values[29].i;
 	}
-	if (ch->values[11].i < 99) ch->values[11].i = 99;
+	ch->values[11].i = SR_MAX_LOVE;
 	if (s_sr_m_chara_s_lv_max >= 0 && s_sr_m_chara_s_lv_max < ch->nr_vars &&
 	    ch->values[s_sr_m_chara_s_lv_max].i < 99)
 		ch->values[s_sr_m_chara_s_lv_max].i = 99;
@@ -8661,6 +8690,29 @@ static bool vm_enforce_sr_locks(int sr_mask)
 			hp_changed |= sr_iterate_battle_roster(false, false, true, NULL, NULL);
 	}
 	return hp_changed;
+}
+
+/*
+ * The scripts compute ◆兵数制限 again for every unit that they show, from
+ * 400 + (countries of the player) * (50 to 300, by difficulty) + ◆兵数制限ボーナス,
+ * and then adjust it for the type of the unit. Only the bonus is stored.
+ * Returns the part without the bonus, or -1.
+ */
+static int32_t sr_troop_limit_without_bonus(void)
+{
+	static const int per_country[4] = { 50, 100, 200, 300 };
+	struct page *countries = s_sr_glob_country >= 0 ? vm_get_global_page_idx(s_sr_glob_country) : NULL;
+	struct page *flags = s_sr_glob_game_flag >= 0 ? vm_get_global_page_idx(s_sr_glob_game_flag) : NULL;
+	if (s_sr_glob_troop_bonus < 0 || !countries || countries->type != ARRAY_PAGE || countries->array.rank != 1
+			|| !flags || flags->type != ARRAY_PAGE || flags->nr_vars <= 84)
+		return -1;
+	int pf = sr_detect_player_faction(), owned = 0, level = flags->values[84].i;
+	for (int i = 1; i < 33 && i < countries->nr_vars; i++) {
+		struct page *c = vm_safe_get_page(countries->values[i].i);
+		if (c && c->type == STRUCT_PAGE && c->nr_vars > 1 && c->values[1].i == pf)
+			owned++;
+	}
+	return 400 + owned * per_country[level >= 0 && level < 4 ? level : 0];
 }
 
 static struct page *sr_items_array(void)
@@ -8820,9 +8872,9 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 	bool in_battle = sr_is_in_battle();
 	bool in_solo_battle = in_battle && sr_is_solo_battle();
 	if ((it = cJSON_GetObjectItem(ce, "troopsMax")) && cJSON_IsNumber(it))
-		ch->values[22].i = vm_dd_clamp(it->valueint, 1, 99999);
+		ch->values[22].i = vm_dd_clamp(it->valueint, 1, SR_MAX_TROOPS);
 	if ((it = cJSON_GetObjectItem(ce, "troops")) && cJSON_IsNumber(it)) {
-		int32_t tv = vm_dd_clamp(it->valueint, 0, 99999);
+		int32_t tv = vm_dd_clamp(it->valueint, 0, SR_MAX_TROOPS);
 		if (tv > ch->values[22].i)
 			ch->values[22].i = tv;
 		ch->values[21].i = tv;
@@ -8830,17 +8882,17 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 			ch->values[23].i = tv;
 	}
 	if ((it = cJSON_GetObjectItem(ce, "atk")) && cJSON_IsNumber(it))
-		ch->values[32].i = vm_dd_clamp(it->valueint, 0, 999);
+		sr_set_derived_stat(ch, 32, 25, it->valueint, SR_MAX_STAT);
 	if ((it = cJSON_GetObjectItem(ce, "def")) && cJSON_IsNumber(it))
-		ch->values[33].i = vm_dd_clamp(it->valueint, 0, 999);
+		sr_set_derived_stat(ch, 33, 26, it->valueint, SR_MAX_STAT);
 	if ((it = cJSON_GetObjectItem(ce, "intel")) && cJSON_IsNumber(it))
-		ch->values[34].i = vm_dd_clamp(it->valueint, 0, 999);
+		sr_set_derived_stat(ch, 34, 27, it->valueint, SR_MAX_STAT);
 	if ((it = cJSON_GetObjectItem(ce, "spd")) && cJSON_IsNumber(it))
-		ch->values[35].i = vm_dd_clamp(it->valueint, 0, 999);
+		sr_set_derived_stat(ch, 35, 28, it->valueint, SR_MAX_STAT);
 	if ((it = cJSON_GetObjectItem(ce, "love")) && cJSON_IsNumber(it))
-		ch->values[11].i = vm_dd_clamp(it->valueint, 0, 99999);
+		ch->values[11].i = vm_dd_clamp(it->valueint, 0, SR_MAX_LOVE);
 	if ((it = cJSON_GetObjectItem(ce, "wazaMax")) && cJSON_IsNumber(it))
-		ch->values[29].i = vm_dd_clamp(it->valueint, 0, 99);
+		sr_set_derived_stat(ch, 29, 24, it->valueint, SR_MAX_WAZA);
 	{
 		bool has_meikyu_slot = (s_sr_m_chara_meikyu >= 0 && s_sr_m_chara_meikyu < ch->nr_vars);
 		int32_t old_waza = ch->values[30].i;
@@ -8849,8 +8901,8 @@ static void sr_apply_char_edit(struct page *ch, cJSON *ce)
 		cJSON *jm = has_meikyu_slot ? cJSON_GetObjectItem(ce, "meikyuWaza") : NULL;
 		bool has_waza = jw && cJSON_IsNumber(jw);
 		bool has_meikyu = jm && cJSON_IsNumber(jm);
-		int32_t wn = has_waza ? vm_dd_clamp(jw->valueint, 0, 99) : old_waza;
-		int32_t mw = has_meikyu ? vm_dd_clamp(jm->valueint, 0, 99) : old_meikyu;
+		int32_t wn = has_waza ? vm_dd_clamp(jw->valueint, 0, SR_MAX_WAZA) : old_waza;
+		int32_t mw = has_meikyu ? vm_dd_clamp(jm->valueint, 0, SR_MAX_WAZA) : old_meikyu;
 		if (has_waza)
 			ch->values[30].i = wn;
 		if (has_meikyu)
@@ -8976,9 +9028,14 @@ static void vm_execute_sr_action(const char *json_str)
 	if ((it = cJSON_GetObjectItem(act, "srRefillAp")) && cJSON_IsTrue(it) && s_sr_glob_ap >= 0 && s_sr_glob_ap_max >= 0)
 		heap[0].page->values[s_sr_glob_ap].i = global_get(s_sr_glob_ap_max).i;
 	if ((it = cJSON_GetObjectItem(act, "srSatisfaction")) && cJSON_IsNumber(it) && s_sr_glob_sat >= 0)
-		heap[0].page->values[s_sr_glob_sat].i = vm_dd_clamp(it->valueint, 0, 9999);
-	if ((it = cJSON_GetObjectItem(act, "srTroopLimit")) && cJSON_IsNumber(it) && s_sr_glob_troop_lim >= 0)
-		heap[0].page->values[s_sr_glob_troop_lim].i = vm_dd_clamp(it->valueint, 0, 99999);
+		heap[0].page->values[s_sr_glob_sat].i = vm_dd_clamp(it->valueint, 0, SR_MAX_SATISFACTION);
+	if ((it = cJSON_GetObjectItem(act, "srTroopLimit")) && cJSON_IsNumber(it) && s_sr_glob_troop_lim >= 0) {
+		int32_t limit = vm_dd_clamp(it->valueint, 1, SR_MAX_TROOPS);
+		int32_t base = sr_troop_limit_without_bonus();
+		if (base >= 0)
+			heap[0].page->values[s_sr_glob_troop_bonus].i = limit - base;
+		heap[0].page->values[s_sr_glob_troop_lim].i = limit;
+	}
 
 	if ((it = cJSON_GetObjectItem(act, "srResetAllActions")) && cJSON_IsTrue(it) && row) {
 		for (int c = 1; c < row->nr_vars; c++) {
@@ -9134,7 +9191,12 @@ static void vm_sr_populate_live_state_json(cJSON *root)
 	cJSON_AddNumberToObject(root, "ap", s_sr_glob_ap >= 0 ? global_get(s_sr_glob_ap).i : 0);
 	cJSON_AddNumberToObject(root, "apMax", s_sr_glob_ap_max >= 0 ? global_get(s_sr_glob_ap_max).i : 0);
 	cJSON_AddNumberToObject(root, "satisfaction", s_sr_glob_sat >= 0 ? global_get(s_sr_glob_sat).i : 0);
-	cJSON_AddNumberToObject(root, "troopLimit", s_sr_glob_troop_lim >= 0 ? global_get(s_sr_glob_troop_lim).i : 0);
+	int32_t troop_limit = sr_troop_limit_without_bonus();
+	if (troop_limit >= 0)
+		troop_limit += global_get(s_sr_glob_troop_bonus).i;
+	else
+		troop_limit = s_sr_glob_troop_lim >= 0 ? global_get(s_sr_glob_troop_lim).i : 0;
+	cJSON_AddNumberToObject(root, "troopLimit", vm_dd_clamp(troop_limit, 0, SR_MAX_TROOPS));
 	if (in_battle) {
 		int ec = 0, et = 0;
 		sr_iterate_battle_roster(false, false, false, &ec, &et);

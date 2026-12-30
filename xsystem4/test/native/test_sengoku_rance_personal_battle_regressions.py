@@ -14,7 +14,9 @@ against a lightweight VM/AIN fixture and verifies:
      normal army battles.
   5. Live HUD refresh calls tagBattleLevel@set in solo/dungeon battles and exports
      inSoloBattle + personal-battle character stats in live JSON.
-  6. Cross-platform UI contract parity across Android, iOS/macOS, Windows, Linux Desktop,
+  6. Edited values stay in the ranges that the scripts use, and last: base values and the
+     troop limit bonus are what the game computes the displayed values from.
+  7. Cross-platform UI contract parity across Android, iOS/macOS, Windows, Linux Desktop,
      Web, HarmonyOS NEXT, and Switch/Vita.
 
 Run: python3 -m unittest xsystem4/test/native/test_sengoku_rance_personal_battle_regressions.py
@@ -88,7 +90,7 @@ class SengokuRancePersonalBattleTests(unittest.TestCase):
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_ITEM_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_CHARA_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_FN_"),
-            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_ITEMS"),
+            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_"),
         ])
 
         fn_names = [
@@ -109,12 +111,14 @@ class SengokuRancePersonalBattleTests(unittest.TestCase):
             "static bool sr_is_in_battle(",
             "static int32_t sr_calc_solo_max_hp(",
             "static bool sr_heal_chara_unit(",
+            "static void sr_set_derived_stat(",
             "static void sr_boost_chara_unit(",
             "static void sr_collect_battle_ally_copies(",
             "static struct page *sr_match_battle_ally_copy(",
             "static struct page *sr_find_battle_ally_copy(",
             "static bool sr_iterate_battle_roster(",
             "static bool vm_enforce_sr_locks(",
+            "static int32_t sr_troop_limit_without_bonus(",
             "static struct page *sr_items_array(",
             "static void sr_clean_item_text(",
             "static struct page *sr_get_item_page(",
@@ -296,6 +300,7 @@ static int s_sr_glob_turn = -1;
 static int s_sr_glob_sat = -1;
 static int s_sr_glob_gold = -1;
 static int s_sr_glob_troop_lim = -1;
+static int s_sr_glob_troop_bonus = -1, s_sr_glob_country = -1, s_sr_glob_game_flag = -1;
 static int s_sr_glob_ap = -1;
 static int s_sr_glob_ap_max = -1;
 static int s_sr_glob_battle = -1;
@@ -404,7 +409,7 @@ int main(void) {
         { "tagWidget", 1, widget_members },
     };
 
-    static struct ain_variable globals[12] = {
+    static struct ain_variable globals[15] = {
         { "gs", { AIN_STRUCT, 0, 2 } },
         { SR_G_GOLD, { AIN_LONG_INT, -1, 0 } },
         { SR_G_AP, { AIN_LONG_INT, -1, 0 } },
@@ -417,15 +422,18 @@ int main(void) {
         { SR_G_BATTLE_TYPE_SJIS, { AIN_LONG_INT, -1, 0 } },
         { SR_G_DUNGEON_BATTLE_SJIS, { AIN_LONG_INT, -1, 0 } },
         { SR_G_PII_SJIS, { AIN_LONG_INT, -1, 0 } },
+        { SR_G_TROOP_BONUS_SJIS, { AIN_LONG_INT, -1, 0 } },
+        { SR_G_COUNTRY_SJIS, { AIN_STRUCT, 5, 1 } },
+        { SR_G_GAME_FLAG_SJIS, { AIN_LONG_INT, -1, 1 } },
     };
     static struct ain_function funcs[1] = {
         { "tagBattleBusho@getBushoNo", 0, { AIN_INT, -1, 0 } },
     };
-    static struct ain test_ain = { 12, globals, 6, structs, 1, funcs };
+    static struct ain test_ain = { 15, globals, 6, structs, 1, funcs };
     ain = &test_ain;
 
-    static union vm_value gvals[12];
-    static struct page gpage = { GLOBAL_PAGE, 0, {0}, 12, gvals };
+    static union vm_value gvals[15];
+    static struct page gpage = { GLOBAL_PAGE, 0, {0}, 15, gvals };
     heap[0].page = &gpage;
 
     /* gs[2] = { row0 (battle scratch), row1 (player faction 1) } */
@@ -647,7 +655,50 @@ int main(void) {
     assert(sill_vals[56].i == 99 && sill_vals[57].i == 99);
     assert(sill_vals[55].i == 312 && sill_vals[54].i == 50 + (312 - 72));
 
-    /* 11. inSoloBattle must be false when inBattle is false even if dungeon flag remains set */
+    /* 11. The game keeps 攻撃 to 早さ at 0..9, skill uses at 0..6, affection at 0..7 and troops at
+     *     9999, and computes 攻撃 (32) and 技数 (29) again from 攻撃基礎値 (25) and 技数基礎値 (24)
+     *     every turn. An edit has to respect the range and move the base value along. */
+    for (int i = 0; i < 4; i++)
+        assert(rance_vals[32 + i].i == 9 && rance_vals[25 + i].i == 9 && b_story_vals[32 + i].i == 9);
+    assert(rance_vals[11].i == 7 && rance_vals[22].i == 9999);
+    sill_vals[25].i = 4; sill_vals[32].i = 6; /* +2 from an item */
+    sill_vals[24].i = 3; sill_vals[29].i = 3;
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":2,\"atk\":7,\"spd\":999,"
+            "\"wazaMax\":99,\"wazaNow\":99,\"love\":99,\"troops\":50000}}");
+    assert(sill_vals[32].i == 7 && sill_vals[25].i == 5);
+    assert(sill_vals[35].i == 9 && sill_vals[28].i == 9);
+    assert(sill_vals[29].i == 6 && sill_vals[24].i == 6 && sill_vals[30].i == 6);
+    assert(sill_vals[11].i == 7 && sill_vals[21].i == 9999 && sill_vals[22].i == 9999);
+    sill_vals[25].i = 7; sill_vals[32].i = 99; /* left over from the old "99" */
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":2,\"atk\":8}}");
+    assert(sill_vals[32].i == 8 && sill_vals[25].i == 6);
+    vm_execute_sr_action("{\"srSatisfaction\":9999}");
+    assert(gvals[5].i == 999);
+
+    /* 12. The troop limit is computed again from the countries and the bonus: only the bonus lasts. */
+    static union vm_value flag_vals[100], country_slots[4] = { {0}, {31}, {32}, {33} };
+    static union vm_value country_vals[3][2] = { { {0}, {1} }, { {0}, {4} }, { {0}, {1} } };
+    static struct page flag_p = { ARRAY_PAGE, 0, {1}, 100, flag_vals };
+    static struct page countries_p = { ARRAY_PAGE, 5, {1}, 4, country_slots };
+    static struct page country_p[3];
+    for (int i = 0; i < 3; i++) {
+        country_p[i] = (struct page) { STRUCT_PAGE, 5, {0}, 2, country_vals[i] };
+        heap[31 + i].page = &country_p[i];
+    }
+    heap[29].page = &flag_p;
+    heap[30].page = &countries_p;
+    gvals[13].i = 30;
+    gvals[14].i = 29;
+    vm_execute_sr_action("{\"srTroopLimit\":3000}");
+    assert(gvals[12].i == 3000 - (400 + 2 * 50));
+    flag_vals[84].i = 3; /* the difficulty with 300 per country */
+    gvals[6].i = 1; /* what the last unit made of it */
+    cJSON *live_limit = cJSON_CreateObject();
+    vm_sr_populate_live_state_json(live_limit);
+    assert(cJSON_GetObjectItem(live_limit, "troopLimit")->valueint == 2500 + 400 + 2 * 300);
+    cJSON_Delete(live_limit);
+
+    /* 13. inSoloBattle must be false when inBattle is false even if dungeon flag remains set */
     bt_vals[0].i = 0; /* g_sBattle.m_nEnable = 0 */
     gvals[9].i = 1;
     cJSON *live_oob = cJSON_CreateObject();

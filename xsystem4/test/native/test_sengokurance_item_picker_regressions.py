@@ -77,7 +77,7 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_ITEM_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_CHARA_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_FN_"),
-            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_ITEMS"),
+            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_"),
         ])
 
         fn_names = [
@@ -90,6 +90,7 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             "static bool sr_is_solo_battle(",
             "static int32_t sr_calc_solo_max_hp(",
             "static bool sr_heal_chara_unit(",
+            "static void sr_set_derived_stat(",
             "static void sr_boost_chara_unit(",
             "static void sr_collect_battle_ally_copies(",
             "static struct page *sr_match_battle_ally_copy(",
@@ -231,6 +232,8 @@ static int s_sr_glob_turn = -1;
 static int s_sr_glob_sat = -1;
 static int s_sr_glob_gold = -1;
 static int s_sr_glob_troop_lim = -1;
+static int s_sr_glob_troop_bonus = -1, s_sr_glob_country = -1, s_sr_glob_game_flag = -1;
+static int32_t sr_troop_limit_without_bonus(void) { return -1; }
 static int s_sr_glob_ap = -1;
 static int s_sr_glob_ap_max = -1;
 static int s_sr_glob_battle = -1;
