@@ -454,7 +454,7 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
       new ModifierLockItem(1 << 0, '我方全员满 HP', false),
       new ModifierLockItem(1 << 1, '敌方一击必杀', false),
       new ModifierLockItem(1 << 2, '无限技能使用', false),
-      new ModifierLockItem(1 << 3, '麦格农满值', false),
+      new ModifierLockItem(1 << 3, '马格南计量条全满（任务宝物）', false),
       new ModifierLockItem(1 << 4, '无限金钱', false),
       new ModifierLockItem(1 << 5, '禁止随机遇敌', false)
     ];
@@ -607,7 +607,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
     return [
       new ModifierActionItem('r08_heal', '全员回满 HP', '{"r08HealAllParty":true}'),
       new ModifierActionItem('r08_gold', '金钱 +10 万', '{"r08AddGold":100000}'),
-      new ModifierActionItem('r08_mag', '麦格农补满', '{"r08MagnumMax":true}')
+      new ModifierActionItem('r08_mag', '填满马格南计量条', '{"r08MagnumMax":true}')
     ];
   }
   if (id === 'rance09') {
@@ -802,7 +802,7 @@ function statLabelForKey(key: string): string {
     case 'fame':
       return '声望';
     case 'magnum':
-      return '魔剑蓄力';
+      return '马格南计量条';
     case 'seimaPoint':
       return '圣魔点';
     case 'seimaStone':

@@ -651,9 +651,9 @@ struct ModifierGamePanel {
                 boostAll(r03),
             ], resourceTitle: "所持金", resources: [resource("r03Gold", "金钱", "gold")], characters: r03),
         ModifierGamePanel("rance08", "Rance 08", MODIFIER_LOCK_RANCE08,
-            locks: ["我方满 HP", "敌方一击必杀", "无限技能次数", "魔剑满蓄力", "无限金钱", "禁止随机遇敌"],
+            locks: ["我方满 HP", "敌方一击必杀", "无限技能次数", "马格南计量条全满（任务宝物）", "无限金钱", "禁止随机遇敌"],
             cheats: goldCheats("r08", max: 9999999) + [
-                cheat("全员回血并刷新技能", ["r08HealAllParty": true]), cheat("魔剑满蓄力", ["r08MagnumMax": true]), boostAll(r08),
+                cheat("全员回血并刷新技能", ["r08HealAllParty": true]), cheat("马格南计量条全满（任务宝物）", ["r08MagnumMax": true]), boostAll(r08),
             ], resources: [
                 resource("r08Gold", "金钱", "gold"), resource("r08Fame", "声望", "fame"), resource("r08FameMax", "声望上限", "fameMax"),
             ], characters: r08),

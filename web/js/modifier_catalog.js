@@ -2906,9 +2906,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 8,
-        "zh": "魔剑满蓄力",
-        "en": "Max Magnum charge",
-        "ja": "マグナム力最大"
+        "zh": "马格南计量条全满（任务宝物）",
+        "en": "Full Magnum gauge (quest treasure)",
+        "ja": "マグナムゲージ最大（クエストの宝）"
       },
       {
         "bit": 16,
@@ -2927,7 +2927,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Lock full HP",
       "One-hit kills",
       "Infinite skill uses",
-      "Max Magnum charge",
+      "Full Magnum gauge (quest treasure)",
       "Lock infinite gold",
       "Disable random encounters"
     ],
@@ -2942,9 +2942,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "魔剑蓄力拉满",
-        "en": "Max Magnum Charge",
-        "ja": "マグナム最大",
+        "zh": "填满马格南计量条",
+        "en": "Fill Magnum gauge",
+        "ja": "マグナムゲージを最大に",
         "payload": {
           "r08MagnumMax": true
         },

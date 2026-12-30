@@ -1589,7 +1589,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
                 GameModifierBridge.LOCK_R08_ALLY_FULL_HP to tr("无限体力 · 我方全员满 HP", "味方HP最大維持", "Party Full HP"),
                 GameModifierBridge.LOCK_R08_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
                 GameModifierBridge.LOCK_R08_INF_SKILLS to tr("无限技能 · 使用次数不减", "スキル回数無限", "Infinite Skills"),
-                GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("魔剑蓄力 · 万能威力 MAX", "マグナム力最大", "Magnum Force Max"),
+                GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("马格南计量条全满（任务宝物）", "マグナムゲージ最大（クエストの宝）", "Full Magnum gauge (quest treasure)"),
                 GameModifierBridge.LOCK_R08_INF_GOLD to tr("无限金钱 · 保底 9999999", "所持金無限", "Infinite Gold"),
                 GameModifierBridge.LOCK_R08_NO_ENCOUNT to tr("遇敌率不变 · 禁止随机遇敌", "エンカウント無し", "No Random Encounters")
             )

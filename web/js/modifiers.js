@@ -375,7 +375,7 @@ const MODIFIER_TR = Object.freeze({
   'Lock troops & special': { zh: '锁定兵力与特技', ja: '兵力・特技固定' },
   'Lock unit HP & SP': { zh: '锁定单位 HP 与 SP', ja: 'ユニット HP・SP 固定' },
   'Lock wild & humor': { zh: '锁定野性与幽默', ja: 'ワイルド・ユーモア固定' },
-  'Max Magnum': { zh: '马格南最大', ja: 'マグナム最大' },
+  'Max Magnum': { zh: '马格南计量条全满（任务宝物）', ja: 'マグナムゲージ最大（クエストの宝）' },
   'Max action dice (8)': { zh: '行动骰子最大 (8)', ja: '行動ダイス最大 (8)' },
   'Max affection': { zh: '好感度最大', ja: '好感度最大' },
   'Max affection, zero jealousy': { zh: '好感最大且零嫉妒', ja: '好感度最大・嫉妬ゼロ' },

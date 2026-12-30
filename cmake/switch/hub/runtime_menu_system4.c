@@ -324,7 +324,7 @@ static const Sys4ModTr sys4_mod_tr_table[] = {
     {"Lock party VP", "锁定队伍 VP", "パーティ VP 固定"},
     {"Lock unit HP & SP", "锁定单位 HP 与 SP", "ユニット HP・SP 固定"},
     {"Lock wild & humor", "锁定野性与幽默", "ワイルド・ユーモア固定"},
-    {"Max Magnum", "马格南最大", "マグナム最大"},
+    {"Max Magnum", "马格南计量条全满", "マグナムゲージ最大"},
     {"Max action dice (8)", "行动骰子最大 (8)", "行動ダイス最大 (8)"},
     {"Max affection", "好感度最大", "好感度最大"},
     {"Max affection, zero jealousy", "好感最大且零嫉妒", "好感度最大・嫉妬ゼロ"},

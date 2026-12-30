@@ -684,13 +684,13 @@ public static class ModifierGameCatalog
                 new(1 << 0, "锁定我方满 HP", "Lock full HP", "味方の HP を最大に固定"),
                 new(1 << 1, "敌方一击必杀", "One-hit kills", "敵を一撃で倒す"),
                 new(1 << 2, "无限技能次数", "Infinite skill uses", "スキル使用回数無限"),
-                new(1 << 3, "魔剑满蓄力", "Max Magnum charge", "マグナム力最大"),
+                new(1 << 3, "马格南计量条全满（任务宝物）", "Full Magnum gauge (quest treasure)", "マグナムゲージ最大（クエストの宝）"),
                 new(1 << 4, "锁定无限所持金", "Lock infinite gold", "所持金を無限に固定"),
                 new(1 << 5, "禁止随机遇敌", "Disable random encounters", "ランダムエンカウント無効"),
             ],
             [
                 S4("全员回满 HP", "全員HP全回復", "Full Heal Party", new() { ["r08HealAllParty"] = true }),
-                S4("魔剑蓄力拉满", "マグナム最大", "Max Magnum Charge", new() { ["r08MagnumMax"] = true }),
+                S4("填满马格南计量条", "マグナムゲージを最大に", "Fill Magnum gauge", new() { ["r08MagnumMax"] = true }),
             ],
             Resources:
             [

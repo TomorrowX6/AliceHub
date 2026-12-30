@@ -170,7 +170,7 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
     new CatalogCharGroupSpec('chars', '角色属性编辑', 'r03Characters', 'r03CharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级 Lv', '1~99', 1, 99, 1), new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~99999', 0, 99999, 100), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '1~99999', 1, 99999, 100), new CatalogFieldSpec('exp', 'exp', '经验 EXP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('str', 'str', '力量 STR', '0~999', 0, 999, 10), new CatalogFieldSpec('dex', 'dex', '敏捷 DEX', '0~999', 0, 999, 10), new CatalogFieldSpec('mind', 'mind', '精神 MIND', '0~999', 0, 999, 10)], '{"lv":99,"hp":9999,"hpMax":9999,"str":999,"dex":999,"mind":999}')
   ], false),
   new CatalogGameEntry('rance08', 'system4', [
-    new CatalogLockSpec(1, '锁定我方满 HP'), new CatalogLockSpec(2, '敌方一击必杀'), new CatalogLockSpec(4, '无限技能次数'), new CatalogLockSpec(8, '魔剑满蓄力'), new CatalogLockSpec(16, '锁定无限所持金'), new CatalogLockSpec(32, '禁止随机遇敌')
+    new CatalogLockSpec(1, '锁定我方满 HP'), new CatalogLockSpec(2, '敌方一击必杀'), new CatalogLockSpec(4, '无限技能次数'), new CatalogLockSpec(8, '马格南计量条全满（任务宝物）'), new CatalogLockSpec(16, '锁定无限所持金'), new CatalogLockSpec(32, '禁止随机遇敌')
   ], [
   ], [
   ], [

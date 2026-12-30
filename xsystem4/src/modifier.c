@@ -9454,9 +9454,48 @@ static int s_r08_fn_check_encount = -1;
 static int s_r08_fn_update_encount_bar = -1;
 static int s_r08_fn_encount_bar_set_show = -1;
 
+/*
+ * Ｃ再計算 computes the stats of a character again from constants in the script at
+ * the start of every battle, so an edited one has to be put back. The scripts only
+ * read these members through accessors "Ｃ攻撃力(iic, -1)": replace the value there.
+ * The edits (value + 1, or 0) are kept in unused elements of Ｃ[].ＦＡ, which has 101
+ * and uses the first 71, so that they are part of the saves.
+ */
+#define R08_M_FA 48
+#define R08_FA_EDITS 85
+#define R08_NR_STATS 9
+static const struct { const char *key, *accessor; int member, max; } r08_stats[R08_NR_STATS] = {
+	{ "hpMax", "\x82\x62\x91\xcc\x97\xcd\x8d\xc5\x91\xe5", 20, 999999 }, /* Ｃ体力最大 */
+	{ "spd",   "\x82\x62\x91\x66\x91\x81\x82\xb3",   21, 99999 },  /* Ｃ素早さ */
+	{ "atk",   "\x82\x62\x8d\x55\x8c\x82\x97\xcd",   22, 999999 }, /* Ｃ攻撃力 */
+	{ "def",   "\x82\x62\x96\x68\x8c\xe4\x97\xcd",   23, 999999 }, /* Ｃ防御力 */
+	{ "hit",   "\x82\x62\x96\xbd\x92\x86\x97\xa6",   24, 9999 },   /* Ｃ命中率 */
+	{ "eva",   "\x82\x62\x89\xf1\x94\xf0\x97\xa6",   25, 9999 },   /* Ｃ回避率 */
+	{ "crt",   "\x82\x62\x95\x4b\x8e\x45\x97\xa6",   26, 9999 },   /* Ｃ必殺率 */
+	{ "mag",   "\x82\x62\x96\x82\x96\x40\x97\xcd",   29, 999999 }, /* Ｃ魔法力 */
+	{ "res",   "\x82\x62\x96\x82\x92\xef\x97\xcd",   30, 999999 }, /* Ｃ魔抵力 */
+};
+static int s_r08_fn_stat[R08_NR_STATS], s_r08_fn_recalc = -1;
+
+static int32_t *r08_stat_edits(struct page *c)
+{
+	struct page *fa = c ? r03_checked_page(c->values[R08_M_FA].i, ARRAY_PAGE, AIN_ARRAY_LONG_INT, 101) : NULL;
+	return fa ? &fa->values[R08_FA_EDITS].i : NULL;
+}
+
+static void r08_apply_stat_edit(struct page *c, int stat)
+{
+	int32_t *edits = r08_stat_edits(c);
+	if (edits && edits[stat] > 0)
+		c->values[r08_stats[stat].member].i = edits[stat] - 1;
+}
+
 static void r08_on_ain_init(void)
 {
 	s_r08_compatible = false;
+	s_r08_fn_recalc = -1;
+	for (int i = 0; i < R08_NR_STATS; i++)
+		s_r08_fn_stat[i] = -1;
 	s_r08_applying = false;
 	s_r08_player_glob = -1;
 	s_r08_player_type = -1;
@@ -9481,6 +9520,9 @@ static void r08_on_ain_init(void)
 	s_r08_dm_glob      = ain_get_global(ain, "\x81\x9f\x90\xed\x93\xac\x81\x5e\x82\x63\x82\x6c");
 	s_r08_fn_c_hp      = ain_get_function(ain, "\x82\x62\x91\xcc\x97\xcd");
 	s_r08_fn_c_skill_cnt = ain_get_function(ain, "\x82\x62\x83\x58\x83\x4c\x83\x8b\x8e\x67\x97\x70\x89\xf1\x90\x94");
+	s_r08_fn_recalc    = ain_get_function(ain, "\x82\x62\x8d\xc4\x8c\x76\x8e\x5a"); /* Ｃ再計算 */
+	for (int i = 0; i < R08_NR_STATS && s_r08_fn_recalc >= 0; i++)
+		s_r08_fn_stat[i] = ain_get_function(ain, (char *)r08_stats[i].accessor);
 	s_r08_battle_chara_glob = ain_get_global(ain, "g_sBattleChara");
 	s_r08_battle_chara_type = ain_get_struct(ain, "T_BattleChara");
 	s_r08_fn_update_battle_card = ain_get_function(ain, "T_BattleChara@updateCard");
@@ -9542,6 +9584,23 @@ static struct page *r08_get_pt_array(int glob_idx)
 		return NULL;
 	struct page *p = r03_checked_page(heap[0].page->values[glob_idx].i, ARRAY_PAGE, AIN_ARRAY_INT, 0);
 	return (p && p->array.rank == 1 && p->nr_vars <= 64) ? p : NULL;
+}
+
+/* Called before an accessor of the script runs. Returns false if it is another function. */
+static bool r08_before_stat_accessor(const struct function_call *f)
+{
+	int stat = 0;
+	while (stat < R08_NR_STATS && (f->fno < 0 || f->fno != s_r08_fn_stat[stat]))
+		stat++;
+	if (stat == R08_NR_STATS)
+		return false;
+	struct page *args = r03_checked_page(f->page_slot, LOCAL_PAGE, f->fno, 2);
+	struct page *carr = args && args->values[1].i == -1 ? r08_get_c_array() : NULL;
+	int c_idx = carr ? args->values[0].i : 0;
+	/* Ｃ再計算 reads the unfinished values in between. */
+	if (c_idx > 0 && c_idx < carr->nr_vars && !vm_callstack_has_fno(s_r08_fn_recalc))
+		r08_apply_stat_edit(r03_checked_page(carr->values[c_idx].i, STRUCT_PAGE, s_r08_sc_type, 45), stat);
+	return true;
 }
 
 static bool r08_index_in_pt(int glob_idx, int c_idx)
@@ -10332,6 +10391,8 @@ void modifier_before_method(void)
 	if (s_r08_compatible && !s_r08_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
 		int fno = f->fno;
+		if (r08_before_stat_accessor(f))
+			return;
 		if (fno < 0 || (fno != s_r08_fn_c_hp && fno != s_r08_fn_c_skill_cnt && fno != s_r08_fn_check_encount))
 			return;
 		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, fno, 1);
@@ -10897,9 +10958,10 @@ static int vm_enforce_r08_locks(int r08_mask)
 			heap[0].page->values[s_r08_gold_glob].i = 999999;
 	}
 	if ((r08_mask & LOCK_R08_MAGNUM_MAX) && s_r08_mag_glob >= 0 && s_r08_magmax_glob >= 0) {
+		/* 0 in quests without a Magnum treasure */
 		int mag_max = heap[0].page->values[s_r08_magmax_glob].i;
-		if (mag_max <= 0) mag_max = 100;
-		heap[0].page->values[s_r08_mag_glob].i = mag_max;
+		if (mag_max > 0)
+			heap[0].page->values[s_r08_mag_glob].i = mag_max;
 	}
 	if ((r08_mask & LOCK_R08_NO_ENCOUNT) && s_r08_player_glob >= 0 && s_r08_player_type >= 0) {
 		struct page *pl = r03_checked_page(heap[0].page->values[s_r08_player_glob].i,
@@ -11025,9 +11087,10 @@ static bool vm_execute_r08_action(const char *json_str)
 	if ((it = cJSON_GetObjectItem(act, "r08Fame")) && cJSON_IsNumber(it) && s_r08_fame_glob >= 0)
 		heap[0].page->values[s_r08_fame_glob].i = vm_dd_clamp(it->valueint, 0, 999999);
 	if ((it = cJSON_GetObjectItem(act, "r08MagnumMax")) && cJSON_IsTrue(it) && s_r08_mag_glob >= 0 && s_r08_magmax_glob >= 0) {
+		/* 0 in quests without a Magnum treasure */
 		int mag_max = heap[0].page->values[s_r08_magmax_glob].i;
-		if (mag_max <= 0) mag_max = 100;
-		heap[0].page->values[s_r08_mag_glob].i = mag_max;
+		if (mag_max > 0)
+			heap[0].page->values[s_r08_mag_glob].i = mag_max;
 	}
 	struct page *carr = r08_get_c_array();
 	bool refresh_cards = false;
@@ -11059,26 +11122,20 @@ static bool vm_execute_r08_action(const char *json_str)
 					c->values[12].i = vm_dd_clamp(f->valueint, 1, 9999);
 				if ((f = cJSON_GetObjectItem(ce, "exp")) && cJSON_IsNumber(f))
 					c->values[13].i = vm_dd_clamp(f->valueint, 0, 99999999);
-				if ((f = cJSON_GetObjectItem(ce, "hpMax")) && cJSON_IsNumber(f))
-					c->values[20].i = vm_dd_clamp(f->valueint, 1, 999999);
+				int32_t *edits = r08_stat_edits(c);
+				for (int k = 0; k < R08_NR_STATS; k++) {
+					if (!(f = cJSON_GetObjectItem(ce, r08_stats[k].key)) || !cJSON_IsNumber(f))
+						continue;
+					/* A form sends every field: keep the unchanged ones free to grow. */
+					int32_t *stat = &c->values[r08_stats[k].member].i;
+					if (f->valueint == *stat)
+						continue;
+					*stat = vm_dd_clamp(f->valueint, k == 0 ? 1 : 0, r08_stats[k].max);
+					if (edits)
+						edits[k] = *stat + 1;
+				}
 				if ((f = cJSON_GetObjectItem(ce, "hp")) && cJSON_IsNumber(f))
-					c->values[19].i = vm_dd_clamp(f->valueint, 1, 999999);
-				if ((f = cJSON_GetObjectItem(ce, "spd")) && cJSON_IsNumber(f))
-					c->values[21].i = vm_dd_clamp(f->valueint, 0, 99999);
-				if ((f = cJSON_GetObjectItem(ce, "atk")) && cJSON_IsNumber(f))
-					c->values[22].i = vm_dd_clamp(f->valueint, 0, 999999);
-				if ((f = cJSON_GetObjectItem(ce, "def")) && cJSON_IsNumber(f))
-					c->values[23].i = vm_dd_clamp(f->valueint, 0, 999999);
-				if ((f = cJSON_GetObjectItem(ce, "hit")) && cJSON_IsNumber(f))
-					c->values[24].i = vm_dd_clamp(f->valueint, 0, 9999);
-				if ((f = cJSON_GetObjectItem(ce, "eva")) && cJSON_IsNumber(f))
-					c->values[25].i = vm_dd_clamp(f->valueint, 0, 9999);
-				if ((f = cJSON_GetObjectItem(ce, "crt")) && cJSON_IsNumber(f))
-					c->values[26].i = vm_dd_clamp(f->valueint, 0, 9999);
-				if ((f = cJSON_GetObjectItem(ce, "mag")) && cJSON_IsNumber(f))
-					c->values[29].i = vm_dd_clamp(f->valueint, 0, 999999);
-				if ((f = cJSON_GetObjectItem(ce, "res")) && cJSON_IsNumber(f))
-					c->values[30].i = vm_dd_clamp(f->valueint, 0, 999999);
+					c->values[19].i = vm_dd_clamp(f->valueint, 1, c->values[20].i > 0 ? c->values[20].i : 1);
 				if ((f = cJSON_GetObjectItem(ce, "skillPts")) && cJSON_IsNumber(f))
 					c->values[41].i = vm_dd_clamp(f->valueint, 0, 9999);
 				if ((f = cJSON_GetObjectItem(ce, "fullHeal")) && cJSON_IsTrue(f)) {
@@ -11122,6 +11179,8 @@ static void vm_r08_populate_live_state_json(cJSON *root)
 		if (!r08_is_ally_c(i)) continue;
 		struct page *c = r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r08_sc_type, 45);
 		if (!c || c->values[0].i <= 0) continue;
+		for (int k = 0; k < R08_NR_STATS; k++)
+			r08_apply_stat_edit(c, k);
 		bool in_pt = r08_index_in_pt(s_r08_pta_glob, i);
 		char *name_u = string_index_valid(c->values[4].i) ? mod_sjis2utf_safe(heap[c->values[4].i].s->text, (size_t)heap[c->values[4].i].s->size) : NULL;
 		cJSON *jc = cJSON_CreateObject();

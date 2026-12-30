@@ -2006,9 +2006,9 @@
         },
         {
           "bit": 8,
-          "zh": "魔剑满蓄力",
-          "en": "Max Magnum charge",
-          "ja": "マグナム力最大"
+          "zh": "马格南计量条全满（任务宝物）",
+          "en": "Full Magnum gauge (quest treasure)",
+          "ja": "マグナムゲージ最大（クエストの宝）"
         },
         {
           "bit": 16,
@@ -2038,12 +2038,12 @@
           "highRisk": false
         },
         {
-          "zh": "魔剑蓄力拉满",
-          "en": "Max Magnum Charge",
-          "ja": "マグナム最大",
-          "doneZh": "已执行：魔剑蓄力拉满",
-          "doneEn": "Applied: Max Magnum Charge",
-          "doneJa": "適用しました：マグナム最大",
+          "zh": "填满马格南计量条",
+          "en": "Fill Magnum gauge",
+          "ja": "マグナムゲージを最大に",
+          "doneZh": "已执行：填满马格南计量条",
+          "doneEn": "Applied: Fill Magnum gauge",
+          "doneJa": "適用しました：マグナムゲージを最大に",
           "system4": {
             "r08MagnumMax": true
           },

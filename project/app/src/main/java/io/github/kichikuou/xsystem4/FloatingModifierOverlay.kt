@@ -791,7 +791,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 val mag = j.optInt("magnum", 0)
                 val cnt = j.optInt("r08CharaCount", 0)
                 tr(
-                    "修改器 · 队友${cnt}人 · 金:$gold · 声望:$fame · 魔剑:$mag",
+                    "修改器 · 队友${cnt}人 · 金:$gold · 声望:$fame · 马格南:$mag",
                     "改造 · 仲間${cnt}人 · 金:$gold · 名声:$fame",
                     "Modifier · Party:$cnt · Gold:$gold · Fame:$fame"
                 )
@@ -3776,7 +3776,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             GameModifierBridge.LOCK_R08_ALLY_FULL_HP to tr("无限体力 · 我方全员满 HP", "味方HP最大維持", "Party Full HP"),
             GameModifierBridge.LOCK_R08_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
             GameModifierBridge.LOCK_R08_INF_SKILLS to tr("无限技能 · 使用次数不减", "スキル回数無限", "Infinite Skills"),
-            GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("魔剑蓄力 · 万能威力 MAX", "マグナム力最大", "Magnum Force Max"),
+            GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("马格南计量条全满（任务宝物）", "マグナムゲージ最大（クエストの宝）", "Full Magnum gauge (quest treasure)"),
             GameModifierBridge.LOCK_R08_INF_GOLD to tr("无限金钱 · 保底 9999999", "所持金無限", "Infinite Gold"),
             GameModifierBridge.LOCK_R08_NO_ENCOUNT to tr("遇敌率不变 · 禁止随机遇敌", "エンカウント無し", "No Random Encounters")
         )
@@ -3792,7 +3792,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 10 万", "所持金 +100,000", "Add 100,000 Gold"),
             tr("所持金设为 9999999", "所持金 9999999", "Set Gold 9,999,999"),
             tr("全队回满 HP 并刷新技能次数", "全員HP・スキル回数全回復", "Heal Party & Refresh Skills"),
-            tr("魔剑蓄力设为当前上限 MAX", "マグナム力を最大に設定", "Max Magnum Force"),
+            tr("填满马格南计量条", "マグナムゲージを最大に", "Fill Magnum gauge"),
             tr("已入队全员超强化 · HP9999 Lv99 全能力999", "全員超強化 · HP9999 能力999", "Super Boost All Party")
         )
         dialogBuilder()
@@ -3805,7 +3805,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         sendDohnaInGameAction(JSONObject().put("r08Gold", 9999999), tr("所持金已设为 9999999", "所持金を9999999に設定", "Gold set to 9,999,999"))
                     }
                     3 -> sendDohnaInGameAction(JSONObject().put("r08HealAllParty", true), tr("全队已回满并刷新技能", "全回復・スキル回復を適用", "Party healed & refreshed"))
-                    4 -> sendDohnaInGameAction(JSONObject().put("r08MagnumMax", true), tr("魔剑蓄力已设为最大", "マグナム力を最大にしました", "Magnum Force maxed"))
+                    4 -> sendDohnaInGameAction(JSONObject().put("r08MagnumMax", true), tr("马格南计量条已填满", "マグナムゲージを最大にしました", "Magnum gauge filled"))
                     5 -> confirmHighRiskAction(items[5]) {
                         sendDohnaInGameAction(
                             JSONObject().put(
@@ -3838,7 +3838,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         )
         showDohnaFormDialog(
             title = tr("金钱与声望", "所持金・名声", "Gold & Fame"),
-            summary = tr("当前魔剑：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "マグナム：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "Magnum: ${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}"),
+            summary = tr("马格南计量条：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "マグナム：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "Magnum: ${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}"),
             fields = fields,
             prefillValues = true
         ) { vals ->

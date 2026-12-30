@@ -30,7 +30,7 @@ LOCKS = {
     },
     "rance08": {
         "R08_ALLY_FULL_HP": "锁定我方满 HP", "R08_ONE_HIT_KILL": "敌方一击必杀",
-        "R08_INF_SKILLS": "无限技能次数", "R08_MAGNUM_MAX": "魔剑满蓄力",
+        "R08_INF_SKILLS": "无限技能次数", "R08_MAGNUM_MAX": "马格南计量条全满（任务宝物）",
         "R08_INF_GOLD": "锁定无限所持金", "R08_NO_ENCOUNT": "禁止随机遇敌",
     },
     "rance09": {
