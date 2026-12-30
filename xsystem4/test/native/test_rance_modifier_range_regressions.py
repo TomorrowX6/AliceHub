@@ -190,6 +190,41 @@ int main(void)
 }
 """, [], ["-lpthread"])
 
+    def test_rance03_level_edit_learns_the_skills_on_the_way(self):
+        """Jumping to level 99 skipped the skills of all levels in between, and stood above the limit."""
+        compile_and_run(HEAP + r"""
+static bool s_r03_compatible = true;
+static int s_r03_players_glob = 0, s_r03_player_type = 7, s_r03_fn_open_skill = 50;
+static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
+static int opened[1000], calls;
+static void vm_call_method_1(int fno, int self, int32_t level) { assert(fno == 50 && self == 2); opened[level]++; calls++; }
+""" + functions("static struct page *r03_get_players_array", "static struct page *r03_set_level") + r"""
+int main(void)
+{
+    new_page(0, GLOBAL_PAGE, 0, 1)->values[0].i = 1;
+    struct page *players = new_page(1, ARRAY_PAGE, AIN_ARRAY_STRUCT, 1);
+    players->array.rank = 1; players->array.struct_type = 7;
+    players->values[0].i = 2;
+    struct page *p = new_page(2, STRUCT_PAGE, 7, 31);
+    p->values[12].i = 12; p->values[13].i = 40;
+
+    assert(r03_set_level(0, 28) == p && p->values[12].i == 28 && p->values[13].i == 40);
+    assert(calls == 16 && !opened[12]);
+    for (int i = 13; i <= 28; i++) assert(opened[i] == 1);
+
+    r03_set_level(0, 99);
+    assert(p->values[12].i == 99 && p->values[13].i == 99 && opened[29] == 1 && opened[99] == 1);
+
+    calls = 0;
+    r03_set_level(0, 5);
+    assert(p->values[12].i == 5 && p->values[13].i == 99 && !calls);
+    r03_set_level(0, 100000);
+    assert(p->values[12].i == 999 && p->values[13].i == 999);
+    assert(!r03_set_level(3, 1));
+    return 0;
+}
+""", [])
+
     @staticmethod
     def rance02_statics():
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")

@@ -9409,7 +9409,7 @@ static int s_r03_player_type = -1, s_r03_common_type = -1, s_r03_result_type = -
 static int s_r03_item_type = -1, s_r03_count_type = -1, s_r03_mon_type = -1;
 static int s_r03_players_glob = -1, s_r03_common_glob = -1, s_r03_items_glob = -1;
 static int s_r03_funcs[R03_HOOK_COUNT];
-static int s_r03_fn_add_item = -1, s_r03_fn_erase_item = -1;
+static int s_r03_fn_add_item = -1, s_r03_fn_erase_item = -1, s_r03_fn_open_skill = -1;
 
 static struct page *r03_checked_page(int slot, enum page_type kind, int type, int min_vars)
 {
@@ -10177,6 +10177,7 @@ void modifier_on_ain_init(void)
 	}
 	s_r03_fn_add_item = -1;
 	s_r03_fn_erase_item = -1;
+	s_r03_fn_open_skill = -1;
 	for (int i = 0; i < ain->nr_functions; i++) {
 		const char *fn = ain->functions[i].name;
 		if (!fn) continue;
@@ -10185,6 +10186,8 @@ void modifier_on_ain_init(void)
 				s_r03_fn_add_item = i;
 			else if (!strcmp(fn, "PlayerCommonParam@eraseItem") && s_r03_fn_erase_item < 0)
 				s_r03_fn_erase_item = i;
+			else if (!strcmp(fn, "Player@openSkill") && s_r03_fn_open_skill < 0)
+				s_r03_fn_open_skill = i;
 		}
 	}
 	s_r03_compatible = true;
@@ -10682,6 +10685,32 @@ static void vm_enforce_r03_locks(int r03_mask)
 	common->values[6].i = 0;
 }
 
+/* A level-up learns the skill of exactly that level, so a jump has to visit all levels
+ * in between, or their skills are lost for good. No level lies above the character's
+ * limit, which the items of the game can raise up to 999. */
+static struct page *r03_set_level(int player, int32_t level)
+{
+	struct page *players = r03_get_players_array();
+	struct page *p = players && player < players->nr_vars
+		? r03_checked_page(players->values[player].i, STRUCT_PAGE, s_r03_player_type, 31) : NULL;
+	if (!p)
+		return NULL;
+	level = vm_dd_clamp(level, 1, 999);
+	int32_t from = p->values[12].i;
+	p->values[12].i = level;
+	if (p->values[13].i < level)
+		p->values[13].i = level;
+	for (int32_t lv = from < 0 ? 1 : from + 1; lv <= level && s_r03_fn_open_skill >= 0; lv++) {
+		players = r03_get_players_array();
+		if (!players || player >= players->nr_vars)
+			return NULL;
+		vm_call_method_1(s_r03_fn_open_skill, players->values[player].i, lv);
+	}
+	players = r03_get_players_array();
+	return players && player < players->nr_vars
+		? r03_checked_page(players->values[player].i, STRUCT_PAGE, s_r03_player_type, 31) : NULL;
+}
+
 static void vm_execute_r03_action(const char *json_str)
 {
 	if (!json_str || !json_str[0])
@@ -10757,8 +10786,10 @@ static void vm_execute_r03_action(const char *json_str)
 			cJSON *f;
 			if ((f = cJSON_GetObjectItem(ce, "hpMax")) && cJSON_IsNumber(f))
 				p->values[11].i = vm_dd_clamp(f->valueint, 1, 999999);
-			if ((f = cJSON_GetObjectItem(ce, "lv")) && cJSON_IsNumber(f))
-				p->values[12].i = vm_dd_clamp(f->valueint, 1, 9999);
+			if ((f = cJSON_GetObjectItem(ce, "lv")) && cJSON_IsNumber(f)) {
+				p = r03_set_level(i, f->valueint);
+				if (!p) break;
+			}
 			if ((f = cJSON_GetObjectItem(ce, "str")) && cJSON_IsNumber(f))
 				p->values[16].i = vm_dd_clamp(f->valueint, 0, 99999);
 			if ((f = cJSON_GetObjectItem(ce, "mind")) && cJSON_IsNumber(f))
