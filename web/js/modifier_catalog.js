@@ -2858,34 +2858,22 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "ja": "最大 HP"
           },
           {
-            "key": "atk",
-            "zh": "攻击",
-            "en": "ATK",
-            "ja": "攻撃"
+            "key": "str",
+            "zh": "筋力",
+            "en": "STR",
+            "ja": "筋力"
           },
           {
-            "key": "def",
-            "zh": "防御",
-            "en": "DEF",
-            "ja": "防御"
-          },
-          {
-            "key": "mag",
+            "key": "mind",
             "zh": "魔力",
-            "en": "MAG",
+            "en": "MIND",
             "ja": "魔力"
           },
           {
-            "key": "res",
-            "zh": "魔防",
-            "en": "RES",
-            "ja": "魔防"
-          },
-          {
-            "key": "spd",
-            "zh": "速度",
-            "en": "SPD",
-            "ja": "速度"
+            "key": "dex",
+            "zh": "技量",
+            "en": "DEX",
+            "ja": "技量"
           },
           {
             "key": "exp",

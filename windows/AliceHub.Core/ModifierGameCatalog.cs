@@ -673,7 +673,7 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FAtk, FDef, FMag, FRes, FSpd, FExp]),
+                    [FLv, FHp, FHpMax, F("str", "筋力", "筋力", "STR"), F("mind", "魔力", "魔力", "MIND"), F("dex", "技量", "技量", "DEX"), FExp]),
             ]),
 
         new(
