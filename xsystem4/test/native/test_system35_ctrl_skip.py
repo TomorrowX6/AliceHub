@@ -47,6 +47,37 @@ class CtrlSkipTest(unittest.TestCase):
                            check=True)
             subprocess.run([f"{tmp}/skip"], check=True)
 
+    def test_switch_passes_key_waits_of_the_script(self):
+        """Kichikuou Rance ends its messages with IK, which does not look at Ctrl. Menus use IK too: a click counts."""
+        code = "\n".join([
+            "#include <assert.h>", "#include <stdbool.h>", "#include <limits.h>",
+            "#define TRACE(...) ((void)0)", "#define nact_quit(x) ((void)0)",
+            "enum { KEYWAIT_CANCELABLE = 1, KEYWAIT_SKIPPABLE = 2, KEYWAIT_NONCANCELABLE = 0,",
+            "       REPEAT_RATE_FAST = 60, REPEAT_RATE_SLOW = 600 };",
+            "static struct { bool enabled, activated; } msgskip = { true, false };",
+            "static bool ctrl; static bool switch_menu35_ctrl_skip(void) { return ctrl; }",
+            "static int pressed, repeating, ik_key, sysVar[1] = { 99 };",
+            "static int sl_getc(void) { return 0; }",
+            "static int sys_getInputInfo(void) { return 0; }",
+            "static int sys_getMouseInfo(void *p) { (void)p; return 0; }",
+            "static void sys_key_releasewait(int k, bool b) { (void)k; (void)b; }",
+            "static int waits; static int sys_keywait(int t, int f) { (void)t; (void)f; waits++; return pressed; }",
+            c_function("xsystem35/src/msgskip.c", "msgskip_isSkipping"),
+            re.sub(r"\tcase 2:.*?(?=\n\t}\n)", "", c_function("xsystem35/src/cmdi.c", "commandIK"), flags=re.S),
+            "int main(void) {",
+            "  (void)sys_getMouseInfo;",
+            "  assert(!msgskip_isSkipping());",
+            "  ctrl = true;",
+            "  assert(msgskip_isSkipping());",
+            "  commandIK(); assert(sysVar[0] == 0);",
+            "  pressed = 16; commandIK(); assert(sysVar[0] == 16);",
+            "  return 0;", "}"])
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp, "ik.c")
+            source.write_text(code)
+            subprocess.run(["cc", "-Wall", "-DALICEHUB_RUNTIME_MENU", str(source), "-o", f"{tmp}/ik"], check=True)
+            subprocess.run([f"{tmp}/ik"], check=True)
+
     def test_input_loop_reads_the_menu_switch(self):
         body = c_function("xsystem35/src/event.c", "event_rawkey_down")
         self.assertIn("code == KEY_CTRL && switch_menu35_ctrl_skip()", body)
