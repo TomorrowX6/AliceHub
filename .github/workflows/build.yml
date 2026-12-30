@@ -314,8 +314,8 @@ jobs:
             sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               python3-yaml python3-pil bison flex pkg-config zlib1g-dev libsdl2-dev libglew-dev libegl-dev libgles-dev libgl-dev \
               libgl1-mesa-dri libcglm-dev libfreetype-dev libarchive-dev libcurl4-openssl-dev libssl-dev \
-              libsndfile1-dev libopusfile-dev libturbojpeg0-dev libwebp-dev libpng-dev libffi-dev libcjson-dev \
-              libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev && break
+              libsndfile1-dev libopusfile-dev libturbojpeg0-dev libwebp-dev libpng-dev libjpeg-dev libffi-dev libcjson-dev \
+              openssh-server libssh2-1-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev && break
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 5))
           done

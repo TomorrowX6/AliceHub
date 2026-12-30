@@ -1293,6 +1293,7 @@ int main(int argc, char **argv) {
 
 static bool keep_previous_view = false;
 static bool frame_skip_all_while_msg_skip = true;
+static int chipmunk_sleep_prev_time = 1234;
 static int sact_fini_calls = 0, csm_clear_calls = 0;
 static void sact_ModuleFini(void) {{ sact_fini_calls++; }}
 static void CharSpriteManager_Clear(void) {{ csm_clear_calls++; }}
@@ -1317,6 +1318,7 @@ int main(void) {{
     ChipmunkSpriteEngine_ModuleFini();
     assert(sact_fini_calls == 1 && csm_clear_calls == 1);
     assert(keep_previous_view == true && frame_skip_all_while_msg_skip == false);
+    assert(chipmunk_sleep_prev_time == 0);
     puts("OK");
     return 0;
 }}

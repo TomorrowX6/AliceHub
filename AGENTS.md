@@ -35,7 +35,9 @@ gcc -std=gnu11 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -DUSE_GLES -D_D
   -Ixsystem4/subprojects/libsys4/include $(pkg-config --cflags sdl2 cglm freetype2 zlib) <file.c>
 ```
 
-`xsystem4/test/native/known_failures.txt` lists tests that were already broken when CI started running the whole suite. Any other failure fails CI, and so does a listed test that passes again (delete its line). When you touch code covered by a listed test, repair the test; never add a line for a test your change broke.
+A failing test fails CI. `xsystem4/test/native/known_failures.txt` can exempt one, but it is empty: repair the test, or the code, instead of adding a line.
+
+Harnesses that compile a few engine sources against stubs should link with `LINK_STUBS` from `native_harness.py`. It defines the `game_*` flags and lets symbols that the tested code never calls stay undefined; the loader names the missing one when a test does call it.
 
 HarmonyOS logic in `ohos/entry/src/main/ets/services/` is tested directly from source: `node --test ohos/tests/*.test.mjs` (Node 22.13+).
 

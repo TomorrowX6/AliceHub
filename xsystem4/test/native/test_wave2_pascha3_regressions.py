@@ -124,7 +124,10 @@ int main(void) {
         self.assertIn(r'"\xb7\xdb\xb2\xca\xc1\xe5\xd2\xf4"', src)
 
     def test_vsfile_gamedir_preserves_raw_keys_and_savedir_converts(self):
-        fn_bias = extract_function("src/savedata.c", "save_text_gbk_bias")
+        fn_bias = "\n".join([
+            extract_function("src/savedata.c", "save_is_strict_utf8"),
+            extract_function("src/savedata.c", "save_text_gbk_bias"),
+        ])
         harness = f"""
 #include <assert.h>
 #include <stdbool.h>

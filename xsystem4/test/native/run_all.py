@@ -4,10 +4,9 @@
     python3 xsystem4/test/native/run_all.py                  # everything
     python3 xsystem4/test/native/run_all.py sync cg_decoder  # modules whose name contains a word
 
-Tests listed in known_failures.txt were already broken when CI started running this suite
-(most compile harnesses that no longer match the sources). They do not fail the run, but any
-other failure does, and so does a listed test that passes: delete its line then, so that it
-stays fixed. Never add a line for a test that your change broke.
+A failing test fails the run unless known_failures.txt lists it, and a listed test that passes
+fails it too, so that its line gets deleted. The list is empty: repair the test, or the code,
+instead of adding a line.
 """
 from __future__ import annotations
 

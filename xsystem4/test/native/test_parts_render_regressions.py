@@ -37,6 +37,7 @@ class FontSessionTests(unittest.TestCase):
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #define ALICEHUB_IOS
@@ -47,10 +48,16 @@ class FontSessionTests(unittest.TestCase):
 #define ERROR(...) abort()
 #define GFX_HAS_OPTIONAL_FN(fn) ((fn) != NULL)
 static void gfx_glyph_atlas_fini(void) {}
-static int s_modifier_font_scale_pct = 100;
+static atomic_int s_modifier_font_scale_pct = 100;
 static int s_modifier_letter_spacing_pct = 100;
 static int s_overflow_guard_enabled = 1;
 static int s_modifier_line_spacing_pct = 100;
+static bool s_ai_inject_fonts_env;
+static int ai_session_resets;
+static void ohos_ai_reset_session(void) { ai_session_resets++; }
+static void gfx_set_letter_spacing_pct(int pct) { s_modifier_letter_spacing_pct = pct; }
+static void gfx_set_line_spacing_pct(int pct) { s_modifier_line_spacing_pct = pct; }
+static void gfx_set_overflow_guard_enabled(bool on) { s_overflow_guard_enabled = on; }
 static int draw_text_track[4];
 static int draw_text_track_next;
 static uint32_t s_draw_text_track_gen;
@@ -65,7 +72,8 @@ static struct { int version; } *ain;
 static bool font_initialized, gfx_text_advance_edges, game_rance7_mg;
 static bool user_font_loaded[2], user_font_failed;
 static uint64_t glyph_lru_clock;
-static struct font *font_ttf[2], *font_fnl[MAX_FNL_FONTS];
+static struct font *font_ttf[2], *font_ttf_prop[2], *font_fnl[MAX_FNL_FONTS];
+static bool font_ttf_prop_attempted[2];
 static struct fnl *session_fnl;
 static float fnl_substitute_scales[MAX_FNL_FONTS];
 static unsigned fnl_substitute_count;
@@ -879,6 +887,8 @@ static Uint32 fake_ticks = 0;
 static int bg_calls = 0, fg_calls = 0, restore_calls = 0;
 static int focus_resets;
 static bool s_android_in_background = false;
+static int focus_changes;
+static void mixer_set_window_focus(bool focused) { (void)focused; focus_changes++; }
 static int s_delay_will_bg_handled = 0, s_delay_did_fg_handled = 0;
 static int64_t s_frame_sleep_ns = 0;
 static int on_iter_hook = 0;
