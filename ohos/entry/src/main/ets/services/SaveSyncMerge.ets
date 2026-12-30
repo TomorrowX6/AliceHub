@@ -319,8 +319,7 @@ export class SaveSyncMerge {
     });
     const state: SyncState = { origin: this.origin, files: files };
     try {
-      writeTextFileSync(this.stateFile + '.tmp', JSON.stringify(state));
-      fs.renameSync(this.stateFile + '.tmp', this.stateFile);
+      writeTextFileSync(this.stateFile, JSON.stringify(state));
     } catch (err) {
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'Could not save sync state: %{public}s', errorMessage(err as Object));
     }
