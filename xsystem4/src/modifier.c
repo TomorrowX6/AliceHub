@@ -11883,13 +11883,17 @@ static void vm_r01_populate_live_state_json(cJSON *root)
  * Rance 02 (Rebellious Maidens Kai) Live State / Actions / Frame Locks
  * ========================================================================= */
 
+/* The title screen clears the party. In two of the six stages it goes on without Rance,
+ * so his record alone does not tell whether a game is running. */
 static bool r02_is_in_game(struct page *cd)
 {
-	if (!cd || cd->nr_vars < 2)
-		return false;
-	struct page *c1 = r03_checked_page(cd->values[1].i, STRUCT_PAGE, s_r02_chara_type, 15);
-	struct page *hp = c1 ? r03_checked_page(c1->values[5].i, ARRAY_PAGE, AIN_ARRAY_INT, 0) : NULL;
-	return c1 && c1->values[4].i && hp && hp->nr_vars >= 3 && hp->values[2].i > 0;
+	for (int i = 1; cd && i <= 6 && i < cd->nr_vars; i++) {
+		struct page *c = r03_checked_page(cd->values[i].i, STRUCT_PAGE, s_r02_chara_type, 15);
+		struct page *hp = c ? r03_checked_page(c->values[5].i, ARRAY_PAGE, AIN_ARRAY_INT, 0) : NULL;
+		if (c && c->values[4].i && hp && hp->nr_vars >= 3 && hp->values[2].i > 0)
+			return true;
+	}
+	return false;
 }
 
 static void r02_refresh_hud(void)

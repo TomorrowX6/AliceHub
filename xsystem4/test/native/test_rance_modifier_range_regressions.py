@@ -129,6 +129,15 @@ int main(void)
     assert(vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
     assert(heap[21].page->values[1].i == 60 && heap[32].page->values[1].i == 40);
     assert(!vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
+
+    /* Some stages are played without Rance; on the title screen nobody is there. */
+    heap[11].page->values[4].i = 0;
+    heap[22].page->values[1].i = 1;
+    assert(vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP) && heap[22].page->values[1].i == 60);
+    heap[12].page->values[4].i = 0;
+    g->values[2].i = 0;
+    vm_enforce_r02_locks(LOCK_R02_INF_ITEMS);
+    assert(g->values[2].i == 0);
     return 0;
 }
 """, [])
