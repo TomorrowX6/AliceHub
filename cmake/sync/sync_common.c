@@ -16,6 +16,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/time.h>
 #include <unistd.h>
 #endif
@@ -697,8 +699,32 @@ bool alice_sync_normalize_remote_path(const char *raw, char *out, size_t out_cap
 
 /* ---------------- Cross-platform TCP helpers ---------------- */
 
+#ifndef _WIN32
+/* The transports write through several libraries (OpenSSL, mbedTLS, libssh2,
+   libsmb2, libnfs), and not all of them suppress SIGPIPE. Its default action
+   would kill the whole app when a server drops an idle connection, so ignore
+   the signal unless the host already installed a handler; writes then fail
+   with EPIPE and surface as normal sync errors. */
+static void ignore_default_sigpipe(void)
+{
+    struct sigaction current;
+    if (sigaction(SIGPIPE, NULL, &current) != 0 ||
+        (current.sa_flags & SA_SIGINFO) || current.sa_handler != SIG_DFL)
+        return;
+    struct sigaction ignore;
+    memset(&ignore, 0, sizeof(ignore));
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    (void)sigaction(SIGPIPE, &ignore, NULL);
+}
+#endif
+
 bool alice_sync_net_init(void)
 {
+#ifndef _WIN32
+    static pthread_once_t sigpipe_once = PTHREAD_ONCE_INIT;
+    (void)pthread_once(&sigpipe_once, ignore_default_sigpipe);
+#endif
 #ifdef _WIN32
     static bool initialized = false;
     if (!initialized) {
@@ -1233,6 +1259,63 @@ AliceSyncResult alice_sync_download(AliceSyncSession *sess,
                               cancel_fn, cancel_ctx, err, err_cap);
 }
 
+static void discard_remote_file(AliceSyncSession *sess, const char *rel_path)
+{
+    char ignore[64];
+    if (sess->vt->delete_file)
+        (void)sess->vt->delete_file(sess, rel_path, NULL, NULL, ignore, sizeof(ignore));
+}
+
+/* Build <parent>/.alicehub-<rand><suffix>. The leading dot keeps leftovers of an
+   interrupted transfer out of every client's save listing. */
+static bool sibling_temp_path(const char *parent, const char *suffix, char out[ALICE_SYNC_REL_SIZE])
+{
+    char rnd[17];
+    alice_sync_random_hex(rnd);
+    int n = snprintf(out, ALICE_SYNC_REL_SIZE, "%s%s.alicehub-%s%s",
+                     parent, parent[0] ? "/" : "", rnd, suffix);
+    return n > 0 && (size_t)n < ALICE_SYNC_REL_SIZE;
+}
+
+/* Publish the staged upload over rel_path. Servers that cannot rename onto an
+   existing file (IIS FTP, SFTP v3, SMB) need the old save out of the way first;
+   move it aside rather than deleting it, so that a failure at any point leaves
+   either the old or the new save on the server. This runs to completion even if
+   the sync is cancelled: stopping halfway is what would lose the save, and every
+   step is bounded by the socket timeout. */
+static AliceSyncResult publish_staged_file(AliceSyncSession *sess,
+                                           const char *stage,
+                                           const char *parent,
+                                           const char *rel_path,
+                                           char *err,
+                                           size_t err_cap)
+{
+    AliceSyncResult rc = sess->vt->rename_file(sess, stage, rel_path, NULL, NULL, err, err_cap);
+    if (rc == ALICE_SYNC_OK)
+        return rc;
+
+    /* Only a regular file in the way is worth retrying. Otherwise the server is
+       gone or refuses the rename for another reason, so keep the first error. */
+    AliceSyncEntry existing;
+    char backup[ALICE_SYNC_REL_SIZE];
+    char step_err[ALICE_SYNC_ERR_SIZE] = {0};
+    memset(&existing, 0, sizeof(existing));
+    if (sess->vt->stat_file(sess, rel_path, &existing, NULL, NULL, step_err, sizeof(step_err)) != ALICE_SYNC_OK ||
+        existing.is_dir ||
+        !sibling_temp_path(parent, ".bak", backup) ||
+        sess->vt->rename_file(sess, rel_path, backup, NULL, NULL, step_err, sizeof(step_err)) != ALICE_SYNC_OK)
+        return rc;
+
+    AliceSyncResult retry = sess->vt->rename_file(sess, stage, rel_path, NULL, NULL, err, err_cap);
+    if (retry == ALICE_SYNC_OK) {
+        discard_remote_file(sess, backup);
+        return retry;
+    }
+    if (sess->vt->rename_file(sess, backup, rel_path, NULL, NULL, step_err, sizeof(step_err)) != ALICE_SYNC_OK)
+        alice_sync_set_err(err, err_cap, "Upload failed; the previous save is kept on the server as %s", backup);
+    return retry;
+}
+
 AliceSyncResult alice_sync_upload(AliceSyncSession *sess,
                                   const char *rel_path,
                                   const unsigned char *data,
@@ -1284,7 +1367,7 @@ AliceSyncResult alice_sync_upload(AliceSyncSession *sess,
         }
     }
 
-    /* Build sibling temporary staging path: <parent>/.alicehub-<rand>.part */
+    /* Stage next to the target: <parent>/.alicehub-<rand>.part */
     char parent[ALICE_SYNC_REL_SIZE] = {0};
     const char *slash = strrchr(rel_path, '/');
     if (slash) {
@@ -1300,32 +1383,21 @@ AliceSyncResult alice_sync_upload(AliceSyncSession *sess,
             return drc;
     }
 
-    char rnd[17];
-    alice_sync_random_hex(rnd);
     char stage[ALICE_SYNC_REL_SIZE];
-    int n = parent[0]
-        ? snprintf(stage, sizeof(stage), "%s/.alicehub-%s.part", parent, rnd)
-        : snprintf(stage, sizeof(stage), ".alicehub-%s.part", rnd);
-    if (n < 0 || (size_t)n >= sizeof(stage)) {
+    if (!sibling_temp_path(parent, ".part", stage)) {
         alice_sync_set_err(err, err_cap, "Remote staging path too long");
         return ALICE_SYNC_ERR_INVALID;
     }
 
     AliceSyncResult rc = sess->vt->write_raw(sess, stage, data, len, cancel_fn, cancel_ctx, err, err_cap);
-    if (rc != ALICE_SYNC_OK) {
-        if (sess->vt->delete_file) {
-            char ignore[64];
-            sess->vt->delete_file(sess, stage, NULL, NULL, ignore, sizeof(ignore));
-        }
-        return rc;
+    if (rc == ALICE_SYNC_OK && alice_sync_is_cancelled(cancel_fn, cancel_ctx)) {
+        alice_sync_set_err(err, err_cap, "Sync cancelled");
+        rc = ALICE_SYNC_ERR_CANCELLED;
     }
-
-    rc = sess->vt->rename_file(sess, stage, rel_path, cancel_fn, cancel_ctx, err, err_cap);
+    if (rc == ALICE_SYNC_OK)
+        rc = publish_staged_file(sess, stage, parent, rel_path, err, err_cap);
     if (rc != ALICE_SYNC_OK) {
-        if (sess->vt->delete_file) {
-            char ignore[64];
-            sess->vt->delete_file(sess, stage, NULL, NULL, ignore, sizeof(ignore));
-        }
+        discard_remote_file(sess, stage);
         return rc;
     }
 

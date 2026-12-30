@@ -257,6 +257,10 @@ internal class NativeSyncTransport(
     private val handleRef = AtomicLong(0L)
     private val cancelled = AtomicBoolean(false)
 
+    // cancel() runs on another thread and must not reach a handle that close() has freed.
+    // Not `this`: requireSession() holds that monitor while it connects.
+    private val handleLock = Any()
+
     private fun requireSession(): Long {
         if (cancelled.get()) throw IOException("Sync cancelled")
         val existing = handleRef.get()
@@ -312,14 +316,16 @@ internal class NativeSyncTransport(
 
     override fun cancel() {
         cancelled.set(true)
-        val h = handleRef.get()
-        if (h != 0L) {
-            NativeSyncClient.cancelSession(h)
+        synchronized(handleLock) {
+            val h = handleRef.get()
+            if (h != 0L) {
+                NativeSyncClient.cancelSession(h)
+            }
         }
     }
 
     override fun close() {
-        val h = handleRef.getAndSet(0L)
+        val h = synchronized(handleLock) { handleRef.getAndSet(0L) }
         if (h != 0L) {
             NativeSyncClient.closeSession(h)
         }

@@ -422,20 +422,13 @@ static AliceSyncResult sftp_rename_file(AliceSyncSession *sess,
         return ALICE_SYNC_ERR_INVALID;
     }
 
+    /* SFTP v3 (including OpenSSH sftp-server) refuses to rename onto an existing
+       file; alice_sync_upload() handles that without dropping the old save. */
     int rc = libssh2_sftp_rename_ex(
         impl->sftp,
         oldp, (unsigned int)strlen(oldp),
         newp, (unsigned int)strlen(newp),
         LIBSSH2_SFTP_RENAME_OVERWRITE | LIBSSH2_SFTP_RENAME_ATOMIC | LIBSSH2_SFTP_RENAME_NATIVE);
-    if (rc != 0) {
-        /* SFTP v3 (including OpenSSH sftp-server) fails rename if destination exists. */
-        (void)libssh2_sftp_unlink(impl->sftp, newp);
-        rc = libssh2_sftp_rename_ex(
-            impl->sftp,
-            oldp, (unsigned int)strlen(oldp),
-            newp, (unsigned int)strlen(newp),
-            LIBSSH2_SFTP_RENAME_OVERWRITE | LIBSSH2_SFTP_RENAME_ATOMIC | LIBSSH2_SFTP_RENAME_NATIVE);
-    }
     if (rc != 0)
         return sftp_map_err(impl, "rename", err, err_cap);
     return ALICE_SYNC_OK;
