@@ -1308,6 +1308,7 @@ static AliceSyncResult publish_staged_file(AliceSyncSession *sess,
 
     AliceSyncResult retry = sess->vt->rename_file(sess, stage, rel_path, NULL, NULL, err, err_cap);
     if (retry == ALICE_SYNC_OK) {
+        alice_sync_set_err(err, err_cap, "");
         discard_remote_file(sess, backup);
         return retry;
     }
