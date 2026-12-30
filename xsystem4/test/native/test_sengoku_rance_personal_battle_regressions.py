@@ -708,6 +708,20 @@ int main(void) {
     assert(cJSON_IsFalse(cJSON_GetObjectItem(live_oob, "inSoloBattle")));
     cJSON_Delete(live_oob);
 
+    /* 14. Between two battles of a dungeon (◆迷宮戦闘 = 1) the copies are still the ones that come
+     *     back from it: an edit has to reach them. Later they are old data. */
+    gvals[9].i = 0;
+    gvals[10].i = 1;
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":1,\"atk\":3,\"sHp\":100}}");
+    assert(rance_vals[32].i == 3 && rance_vals[54].i == 100);
+    assert(b_rance_vals[32].i == 3 && b_rance_vals[54].i == 100);
+    b_rance_vals[54].i = 1;
+    vm_execute_sr_action("{\"srHealAllTroops\":true}");
+    assert(b_rance_vals[54].i == b_rance_vals[55].i);
+    gvals[10].i = 0;
+    vm_execute_sr_action("{\"srCharEdit\":{\"factionIdx\":1,\"charIdx\":1,\"atk\":4}}");
+    assert(rance_vals[32].i == 4 && b_rance_vals[32].i == 3);
+
     puts("PERSONAL_BATTLE_OK");
     return 0;
 }

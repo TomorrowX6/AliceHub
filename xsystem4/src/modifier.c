@@ -8583,10 +8583,15 @@ struct sr_battle_ally_cache {
 	int count;
 };
 
+/*
+ * The units of the player fight as copies in gs[0], which replace the originals afterwards.
+ * An expedition into a dungeon (◆迷宮戦闘) keeps the same copies between its battles.
+ */
 static void sr_collect_battle_ally_copies(bool in_battle, struct sr_battle_ally_cache *cache)
 {
 	cache->count = 0;
-	if (!in_battle)
+	bool in_dungeon = s_sr_glob_dungeon_battle >= 0 && global_get(s_sr_glob_dungeon_battle).i == 1;
+	if (!in_battle && !in_dungeon)
 		return;
 	struct page *row0 = sr_faction_char_array(0);
 	if (!row0)
