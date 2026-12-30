@@ -153,28 +153,28 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
       },
       {
         "bit": 2,
-        "zh": "无限迷宫行动",
-        "en": "Infinite Actions",
-        "ja": "迷宮行動回数無限"
+        "zh": "无限迷宫时间",
+        "en": "Infinite Dungeon Time",
+        "ja": "迷宮の時間無限"
       },
       {
         "bit": 4,
-        "zh": "道具满耐久",
-        "en": "Max Durability",
-        "ja": "持ち物耐久最大"
+        "zh": "武器防具满耐久",
+        "en": "Max Equipment Durability",
+        "ja": "武器・防具の耐久最大"
       },
       {
         "bit": 8,
-        "zh": "金块与经验玉满额",
-        "en": "Max Gold & EXP Orbs",
-        "ja": "金塊・超経験玉99"
+        "zh": "背包常备金块与超经验玉",
+        "en": "Keep Gold Bar & Super EXP Orb",
+        "ja": "金塊・超経験玉を常備"
       }
     ],
     "locks": [
       "Party Full HP",
-      "Infinite Actions",
-      "Max Durability",
-      "Max Gold & EXP Orbs"
+      "Infinite Dungeon Time",
+      "Max Equipment Durability",
+      "Keep Gold Bar & Super EXP Orb"
     ],
     "actions": [
       {
@@ -192,9 +192,9 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
         "confirm": true
       },
       {
-        "zh": "金块与经验玉补满 99",
-        "en": "99 Gold Bars & EXP Orbs",
-        "ja": "金塊・経験玉99",
+        "zh": "获得金块与超经验玉",
+        "en": "Get Gold Bar & Super EXP Orb",
+        "ja": "金塊・超経験玉を入手",
         "payload": "r5d_gold_exp",
         "confirm": true
       },
@@ -206,9 +206,9 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
         "confirm": true
       },
       {
-        "zh": "道具耐久度补满 99",
-        "en": "Max Item Durability",
-        "ja": "持ち物耐久99",
+        "zh": "武器防具耐久度补满 99",
+        "en": "Equipment Durability = 99",
+        "ja": "武器・防具の耐久99",
         "payload": "r5d_durability",
         "confirm": true
       }

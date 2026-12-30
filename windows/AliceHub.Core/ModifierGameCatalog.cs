@@ -1336,18 +1336,18 @@ public static class ModifierGameCatalog
             GameEngine.System35,
             [
                 L(0, "全员满 HP", "全員HP最大", "Party Full HP"),
-                L(1, "无限迷宫行动", "迷宮行動回数無限", "Infinite Actions"),
-                L(2, "道具满耐久", "持ち物耐久最大", "Max Durability"),
-                L(3, "金块与经验玉满额", "金塊・超経験玉99", "Max Gold & EXP Orbs"),
+                L(1, "无限迷宫时间", "迷宮の時間無限", "Infinite Dungeon Time"),
+                L(2, "武器防具满耐久", "武器・防具の耐久最大", "Max Equipment Durability"),
+                L(3, "背包常备金块与超经验玉", "金塊・超経験玉を常備", "Keep Gold Bar & Super EXP Orb"),
             ],
             [
                 Str("全员回满 HP", "全員HP全回復", "Full Heal Party", "r5d_heal"),
                 Str("全员能力大幅强化", "全員ステータス強化", "Boost All Stats", "r5d_stats_boost", highRisk: true),
-                Str("金块与经验玉补满 99", "金塊・経験玉99", "99 Gold Bars & EXP Orbs", "r5d_gold_exp", highRisk: true),
+                Str("获得金块与超经验玉", "金塊・超経験玉を入手", "Get Gold Bar & Super EXP Orb", "r5d_gold_exp", highRisk: true),
                 Str("全女主好感度 100", "ヒロイン愛P最大", "Max Heroine Affection", "r5d_love_max", highRisk: true),
-                Str("道具耐久度补满 99", "持ち物耐久99", "Max Item Durability", "r5d_durability", highRisk: true),
+                Str("武器防具耐久度补满 99", "武器・防具の耐久99", "Equipment Durability = 99", "r5d_durability", highRisk: true),
             ],
-            SummaryFields: [F("hp", "HP", "HP", "HP"), F("ap", "行动", "行", "AP")]),
+            SummaryFields: [F("hp", "HP", "HP", "HP"), F("ap", "时间", "時", "Time")]),
 
         new(
             "tsumamigui",

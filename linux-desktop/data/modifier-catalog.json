@@ -9732,21 +9732,21 @@
         },
         {
           "bit": 2,
-          "zh": "无限迷宫行动",
-          "en": "Infinite Actions",
-          "ja": "迷宮行動回数無限"
+          "zh": "无限迷宫时间",
+          "en": "Infinite Dungeon Time",
+          "ja": "迷宮の時間無限"
         },
         {
           "bit": 4,
-          "zh": "道具满耐久",
-          "en": "Max Durability",
-          "ja": "持ち物耐久最大"
+          "zh": "武器防具满耐久",
+          "en": "Max Equipment Durability",
+          "ja": "武器・防具の耐久最大"
         },
         {
           "bit": 8,
-          "zh": "金块与经验玉满额",
-          "en": "Max Gold & EXP Orbs",
-          "ja": "金塊・超経験玉99"
+          "zh": "背包常备金块与超经验玉",
+          "en": "Keep Gold Bar & Super EXP Orb",
+          "ja": "金塊・超経験玉を常備"
         }
       ],
       "actions": [
@@ -9773,12 +9773,12 @@
           "highRisk": true
         },
         {
-          "zh": "金块与经验玉补满 99",
-          "en": "99 Gold Bars & EXP Orbs",
-          "ja": "金塊・経験玉99",
-          "doneZh": "已执行：金块与经验玉补满 99",
-          "doneEn": "Applied: 99 Gold Bars & EXP Orbs",
-          "doneJa": "適用しました：金塊・経験玉99",
+          "zh": "获得金块与超经验玉",
+          "en": "Get Gold Bar & Super EXP Orb",
+          "ja": "金塊・超経験玉を入手",
+          "doneZh": "已执行：获得金块与超经验玉",
+          "doneEn": "Applied: Get Gold Bar & Super EXP Orb",
+          "doneJa": "適用しました：金塊・超経験玉を入手",
           "system4": null,
           "system35": "r5d_gold_exp",
           "highRisk": true
@@ -9795,12 +9795,12 @@
           "highRisk": true
         },
         {
-          "zh": "道具耐久度补满 99",
-          "en": "Max Item Durability",
-          "ja": "持ち物耐久99",
-          "doneZh": "已执行：道具耐久度补满 99",
-          "doneEn": "Applied: Max Item Durability",
-          "doneJa": "適用しました：持ち物耐久99",
+          "zh": "武器防具耐久度补满 99",
+          "en": "Equipment Durability = 99",
+          "ja": "武器・防具の耐久99",
+          "doneZh": "已执行：武器防具耐久度补满 99",
+          "doneEn": "Applied: Equipment Durability = 99",
+          "doneJa": "適用しました：武器・防具の耐久99",
           "system4": null,
           "system35": "r5d_durability",
           "highRisk": true
@@ -9819,9 +9819,9 @@
         },
         {
           "key": "ap",
-          "zh": "行动",
-          "en": "AP",
-          "ja": "行"
+          "zh": "时间",
+          "en": "Time",
+          "ja": "時"
         }
       ]
     },

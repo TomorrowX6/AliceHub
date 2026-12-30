@@ -458,9 +458,9 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   ], [
   ], false),
   new CatalogGameEntry('rance5d', 'system35', [
-    new CatalogLockSpec(1, '全员满 HP'), new CatalogLockSpec(2, '无限迷宫行动'), new CatalogLockSpec(4, '道具满耐久'), new CatalogLockSpec(8, '金块与经验玉满额')
+    new CatalogLockSpec(1, '全员满 HP'), new CatalogLockSpec(2, '无限迷宫时间'), new CatalogLockSpec(4, '武器防具满耐久'), new CatalogLockSpec(8, '背包常备金块与超经验玉')
   ], [
-    new CatalogActionSpec('rance5d_a0', '全员回满 HP', 'r5d_heal', false), new CatalogActionSpec('rance5d_a1', '全员能力大幅强化', 'r5d_stats_boost', true), new CatalogActionSpec('rance5d_a2', '金块与经验玉补满 99', 'r5d_gold_exp', true), new CatalogActionSpec('rance5d_a3', '全女主好感度 100', 'r5d_love_max', true), new CatalogActionSpec('rance5d_a4', '道具耐久度补满 99', 'r5d_durability', true)
+    new CatalogActionSpec('rance5d_a0', '全员回满 HP', 'r5d_heal', false), new CatalogActionSpec('rance5d_a1', '全员能力大幅强化', 'r5d_stats_boost', true), new CatalogActionSpec('rance5d_a2', '获得金块与超经验玉', 'r5d_gold_exp', true), new CatalogActionSpec('rance5d_a3', '全女主好感度 100', 'r5d_love_max', true), new CatalogActionSpec('rance5d_a4', '武器防具耐久度补满 99', 'r5d_durability', true)
   ], [
   ], [
   ], false),

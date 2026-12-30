@@ -61,6 +61,32 @@ enum s35_mod_game {
 	S35_GAME_OUDOUYUUSHA,
 };
 
+/* Variables of Rance 5D. The stats of a character exist three times: 0 is the
+ * growth per level, 1 the value at the current level, 2 the value with the
+ * equipment. Characters 1..6 are the heroes, 11..28 the captured monsters. */
+enum r5d_var {
+	R5D_TIME, R5D_CUR_HP, R5D_LVA, R5D_LVB,
+	R5D_HP0, R5D_ATK0, R5D_DEF0, R5D_MAG0, R5D_RES0, R5D_EVA0,
+	R5D_HP1, R5D_ATK1, R5D_DEF1, R5D_MAG1, R5D_RES1, R5D_EVA1,
+	R5D_HP2, R5D_ATK2, R5D_DEF2, R5D_MAG2, R5D_RES2, R5D_EVA2,
+	R5D_ITEM, R5D_ITEM_COUNT, R5D_ITEM_KIND, R5D_ITEM_DUR, R5D_WEAPON_DUR, R5D_ARMOR_DUR,
+	R5D_LOVE, R5D_LOVE_LAST = R5D_LOVE + 3,
+	R5D_BTL_HP, R5D_BTL_HPMAX, R5D_BTL_POS, R5D_POS_HP,
+	R5D_VAR_COUNT
+};
+/* The second name is the one of a translated variable table, where it differs. */
+static const char *const r5d_var_names[R5D_VAR_COUNT][2] = {
+	{"☆ＴＩＭＥ"}, {"☆現体力", "☆现体力"}, {"☆ＬＶＡ"}, {"☆ＬＶＢ"},
+	{"☆体力０"}, {"☆攻撃力０", "☆攻击力０"}, {"☆防御力０"}, {"☆魔法力０"}, {"☆魔抵力０"}, {"☆回避力０"},
+	{"☆体力１"}, {"☆攻撃力１", "☆攻击力１"}, {"☆防御力１"}, {"☆魔法力１"}, {"☆魔抵力１"}, {"☆回避力１"},
+	{"☆体力２"}, {"☆攻撃力２", "☆攻击力２"}, {"☆防御力２"}, {"☆魔法力２"}, {"☆魔抵力２"}, {"☆回避力２"},
+	{"☆持ち物", "☆持有物"}, {"☆持ち物数", "☆持有物数"}, {"☆持ち物／種類", "☆持有物／种类"},
+	{"☆持ち物／耐久度", "☆持有物／耐久度"}, {"☆装備Ａ／耐久度", "☆装备Ａ／耐久度"}, {"☆装備Ｂ／耐久度", "☆装备Ｂ／耐久度"},
+	{"☆海苔子／愛Ｐ", "☆海苔子／爱Ｐ"}, {"☆あてな／愛Ｐ", "☆あてな／爱Ｐ"},
+	{"☆リズナ／愛Ｐ", "☆リズナ／爱Ｐ"}, {"☆コパンドン／愛Ｐ", "☆コパンドン／爱Ｐ"},
+	{"B_HP"}, {"B_MHP"}, {"B_POS"}, {"POS_HP"},
+};
+
 static pthread_mutex_t live_state_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t live_state_cond = PTHREAD_COND_INITIALIZER;
 static char *live_state_json;
@@ -124,10 +150,8 @@ static struct {
 	int da_gold, da_debt, da_debt_monthly, da_subsidy;
 	int da_hp, da_hp_max, da_loyalty, da_unit_ctrl, da_unit_cnt, da_unit_max;
 	int da_security, da_popular, da_item_equip, da_sit;
-	/* Rance 5D */
-	int r5d_cur_hp, r5d_hp0, r5d_atk0, r5d_def0, r5d_mag0, r5d_res0, r5d_eva0;
-	int r5d_actions, r5d_goldbar, r5d_exporb, r5d_durability;
-	int r5d_love_vars[4];
+	/* Rance 5D (indices of names in r5d_var_names) */
+	int r5d_v[R5D_VAR_COUNT];
 	/* Tsumamigui */
 	int tm1_stamina, tm1_kanae, tm1_chiho, tm1_aibu, tm1_paizuri, tm1_fera, tm1_honban, tm1_lv, tm1_exp;
 	/* Kichikuou Rance */
@@ -448,10 +472,7 @@ static void reset_cache_indices_locked(void) {
 	esc_cache.da_hp = esc_cache.da_hp_max = esc_cache.da_loyalty = esc_cache.da_unit_ctrl = -1;
 	esc_cache.da_unit_cnt = esc_cache.da_unit_max = -1;
 	esc_cache.da_security = esc_cache.da_popular = esc_cache.da_item_equip = esc_cache.da_sit = -1;
-	esc_cache.r5d_cur_hp = esc_cache.r5d_hp0 = esc_cache.r5d_atk0 = esc_cache.r5d_def0 = -1;
-	esc_cache.r5d_mag0 = esc_cache.r5d_res0 = esc_cache.r5d_eva0 = -1;
-	esc_cache.r5d_actions = esc_cache.r5d_goldbar = esc_cache.r5d_exporb = esc_cache.r5d_durability = -1;
-	for (int i = 0; i < 4; i++) esc_cache.r5d_love_vars[i] = -1;
+	for (int i = 0; i < R5D_VAR_COUNT; i++) esc_cache.r5d_v[i] = -1;
 	esc_cache.tm1_stamina = esc_cache.tm1_kanae = esc_cache.tm1_chiho = -1;
 	esc_cache.tm1_aibu = esc_cache.tm1_paizuri = esc_cache.tm1_fera = esc_cache.tm1_honban = -1;
 	esc_cache.tm1_lv = esc_cache.tm1_exp = -1;
@@ -664,22 +685,16 @@ static void refresh_escalayer_cache_locked(void) {
 		}
 
 		/* 3. Rance 5D (probe 3 signature vars first) */
-		esc_cache.r5d_cur_hp = find_var_multi_cached(&tc, "\x81\x99\x8c\xbb\x91\xcc\x97\xcd", "☆現体力", "☆现体力");
-		esc_cache.r5d_actions = esc_cache.r5d_cur_hp >= 0 ? find_var_multi_cached(&tc, "\x81\x99\x96\xc0\x8b\x7b\x8d\x73\x93\xae\x89\xf1\x90\x94", "☆迷宮行動回数", "☆迷宫行动回数") : -1;
-		esc_cache.r5d_goldbar = esc_cache.r5d_actions >= 0 ? find_var_multi_cached(&tc, "\x81\x99\x82\x6a\x8b\xe0\x89\xf2", "☆Ｋ金塊", "☆Ｋ金块") : -1;
-		if (esc_cache.r5d_cur_hp >= 0 && esc_cache.r5d_actions >= 0 && esc_cache.r5d_goldbar >= 0) {
-			esc_cache.r5d_hp0 = find_var_names_cached(&tc, "\x81\x99\x91\xcc\x97\xcd\x82\x4f", "☆体力０");
-			esc_cache.r5d_atk0 = find_var_multi_cached(&tc, "\x81\x99\x8d\x55\x8c\x82\x97\xcd\x82\x4f", "☆攻撃力０", "☆攻击力０");
-			esc_cache.r5d_def0 = find_var_names_cached(&tc, "\x81\x99\x96\x68\x8c\xe4\x97\xcd\x82\x4f", "☆防御力０");
-			esc_cache.r5d_mag0 = find_var_names_cached(&tc, "\x81\x99\x96\x82\x96\x40\x97\xcd\x82\x4f", "☆魔法力０");
-			esc_cache.r5d_res0 = find_var_names_cached(&tc, "\x81\x99\x96\x82\x92\xef\x97\xcd\x82\x4f", "☆魔抵力０");
-			esc_cache.r5d_eva0 = find_var_names_cached(&tc, "\x81\x99\x89\xf1\x94\xf0\x97\xcd\x82\x4f", "☆回避力０");
-			esc_cache.r5d_exporb = find_var_multi_cached(&tc, "\x81\x99\x82\x6a\x92\xb4\x8c\x6f\x8c\xb1\x8b\xca", "☆Ｋ超経験玉", "☆Ｋ超经验玉");
-			esc_cache.r5d_durability = find_var_multi_cached(&tc, "\x81\x99\x8e\x9d\x82\xbf\x95\xa8\x81\x5e\x91\xcf\x8b\x76\x93\x78", "☆持ち物／耐久度", "☆持有物／耐久度");
-			esc_cache.r5d_love_vars[0] = find_var_multi_cached(&tc, "\x81\x99\x8a\x43\x91\xdb\x8e\x71\x81\x5e\x88\xa4\x82\x6f", "☆海苔子／愛Ｐ", "☆海苔子／爱Ｐ");
-			esc_cache.r5d_love_vars[1] = find_var_multi_cached(&tc, "\x81\x99\x82\xa0\x82\xc4\x82\xc8\x81\x5e\x88\xa4\x82\x6f", "☆あてな／愛Ｐ", "☆あてな／爱Ｐ");
-			esc_cache.r5d_love_vars[2] = find_var_multi_cached(&tc, "\x81\x99\x83\x8a\x83\x59\x83\x69\x81\x5e\x88\xa4\x82\x6f", "☆リズナ／愛Ｐ", "☆リズナ／爱Ｐ");
-			esc_cache.r5d_love_vars[3] = find_var_multi_cached(&tc, "\x81\x99\x83\x52\x83\x70\x83\x93\x83\x68\x83\x93\x81\x5e\x88\xa4\x82\x6f", "☆コパンドン／愛Ｐ", "☆コパンドン／爱Ｐ");
+		static const int r5d_signature[] = { R5D_CUR_HP, R5D_TIME, R5D_ITEM_COUNT };
+		bool is_r5d = true;
+		for (size_t i = 0; i < sizeof(r5d_signature) / sizeof(r5d_signature[0]) && is_r5d; i++) {
+			int v = r5d_signature[i];
+			esc_cache.r5d_v[v] = find_var_multi_cached(&tc, NULL, r5d_var_names[v][0], r5d_var_names[v][1]);
+			is_r5d = esc_cache.r5d_v[v] >= 0;
+		}
+		if (is_r5d) {
+			for (int i = 0; i < R5D_VAR_COUNT; i++)
+				esc_cache.r5d_v[i] = find_var_multi_cached(&tc, NULL, r5d_var_names[i][0], r5d_var_names[i][1]);
 			esc_cache.game = S35_GAME_RANCE5D;
 			var_table_cache_free(&tc);
 			goto done;
@@ -894,55 +909,6 @@ static int esc_count_unlocked(int var) {
 		return cnt;
 	}
 	return sysVar[var];
-}
-
-static int s35_read_first(int var) {
-	if (!esc_valid_var(var))
-		return 0;
-	struct VarRef ref;
-	if (v_ref_indexed(var, 0, &ref) && ref.page > 0 && ref.page < 256 && varPage[ref.page].value)
-		return varPage[ref.page].value[ref.index];
-	return sysVar[var];
-}
-
-static void s35_set_var_min_all(int var, vmvar_t min_val, bool nonzero_only) {
-	if (!esc_valid_var(var))
-		return;
-	struct VarRef ref;
-	if (v_ref_indexed(var, 0, &ref) && ref.page > 0 && ref.page < 256 && varPage[ref.page].value) {
-		int len = v_boundSliceSize(&ref);
-		if (len > 512) len = 512;
-		for (int i = ref.index; i < ref.index + len; i++) {
-			vmvar_t cur = varPage[ref.page].value[i];
-			if ((!nonzero_only || cur > 0) && cur < min_val)
-				varPage[ref.page].value[i] = min_val;
-		}
-	} else {
-		if ((!nonzero_only || sysVar[var] > 0) && sysVar[var] < min_val)
-			sysVar[var] = min_val;
-	}
-}
-
-static void s35_copy_array_or_scalar(int dst_var, int src_var) {
-	if (!esc_valid_var(dst_var) || !esc_valid_var(src_var))
-		return;
-	struct VarRef rd, rs;
-	if (v_ref_indexed(dst_var, 0, &rd) && rd.page > 0 && rd.page < 256 && varPage[rd.page].value &&
-	    v_ref_indexed(src_var, 0, &rs) && rs.page > 0 && rs.page < 256 && varPage[rs.page].value) {
-		int len = v_boundSliceSize(&rd);
-		int slen = v_boundSliceSize(&rs);
-		if (slen < len) len = slen;
-		if (len > 512) len = 512;
-		for (int i = 0; i < len; i++) {
-			vmvar_t mv = varPage[rs.page].value[rs.index + i];
-			if (mv > 0 && varPage[rd.page].value[rd.index + i] < mv)
-				varPage[rd.page].value[rd.index + i] = mv;
-		}
-	} else {
-		vmvar_t mv = sysVar[src_var];
-		if (mv > 0 && sysVar[dst_var] < mv)
-			sysVar[dst_var] = mv;
-	}
 }
 
 /*
@@ -1244,6 +1210,115 @@ static void kr_reset_actions_locked(void) {
 	}
 }
 
+static vmvar_t r5d_get(enum r5d_var v, int i) {
+	return esc_valid_var(esc_cache.r5d_v[v]) ? s35_arr_get(esc_cache.r5d_v[v], i) : 0;
+}
+
+static void r5d_set(enum r5d_var v, int i, vmvar_t val) {
+	if (esc_valid_var(esc_cache.r5d_v[v]))
+		s35_arr_set(esc_cache.r5d_v[v], i, val);
+}
+
+static vmvar_t *r5d_scalar(enum r5d_var v) {
+	static vmvar_t none;
+	return esc_valid_var(esc_cache.r5d_v[v]) ? &sysVar[esc_cache.r5d_v[v]] : (none = 0, &none);
+}
+
+#define R5D_HEROES 6
+#define R5D_CHARACTERS 28
+#define R5D_ITEM_SLOTS 23
+
+static void r5d_heal_party(void) {
+	for (int i = 1; i <= R5D_CHARACTERS; i++) {
+		vmvar_t max = r5d_get(R5D_HP2, i);
+		if (r5d_get(R5D_CUR_HP, i) < max)
+			r5d_set(R5D_CUR_HP, i, max);
+	}
+	/* A battle works on copies: slots 1..3 are the party, 4..6 the enemies. The
+	 * HP by position decides who still stands. */
+	for (int i = 1; i <= 3; i++) {
+		vmvar_t hp = r5d_get(R5D_BTL_HP, i), max = r5d_get(R5D_BTL_HPMAX, i), pos = r5d_get(R5D_BTL_POS, i);
+		if (hp == 0 || hp >= max || pos < 1 || pos > 3)
+			continue;
+		r5d_set(R5D_BTL_HP, i, max);
+		r5d_set(R5D_POS_HP, pos, max);
+	}
+}
+
+/* The hourglass (at most 110) ends a chapter when it runs out. 0: no chapter. */
+static void r5d_fill_time(void) {
+	vmvar_t *time = r5d_scalar(R5D_TIME);
+	if (*time > 0 && *time < 99)
+		*time = 99;
+}
+
+static void r5d_fix_equipment(void) {
+	for (int i = 1; i <= R5D_ITEM_SLOTS; i++) {
+		if (r5d_get(R5D_ITEM, i) && r5d_get(R5D_ITEM_KIND, i) > 9 && r5d_get(R5D_ITEM_DUR, i))
+			r5d_set(R5D_ITEM_DUR, i, 99);
+	}
+	for (int i = 1; i <= R5D_HEROES; i++) {
+		if (r5d_get(R5D_WEAPON_DUR, i))
+			r5d_set(R5D_WEAPON_DUR, i, 99);
+		if (r5d_get(R5D_ARMOR_DUR, i))
+			r5d_set(R5D_ARMOR_DUR, i, 99);
+	}
+}
+
+/* Adds an item that has no attributes to the bag, unless one is there. */
+static void r5d_give_item(vmvar_t item, vmvar_t kind) {
+	int slot = 0;
+	for (int i = R5D_ITEM_SLOTS; i >= 1; i--) {
+		vmvar_t owned = r5d_get(R5D_ITEM, i);
+		if (owned == item)
+			return;
+		if (owned == 0)
+			slot = i;
+	}
+	/* Leave room for the items that the script is about to add. */
+	vmvar_t *count = r5d_scalar(R5D_ITEM_COUNT);
+	if (slot == 0 || *count > R5D_ITEM_SLOTS - 3 || r5d_get(R5D_HP2, 1) == 0)
+		return;
+	r5d_set(R5D_ITEM_DUR, slot, 0);
+	r5d_set(R5D_ITEM_KIND, slot, kind);
+	r5d_set(R5D_ITEM, slot, item);
+	++*count;
+}
+
+static void r5d_gold_and_exp(void) {
+	r5d_give_item(3070, 9); /* gold bar: 100 points at the end */
+	r5d_give_item(3150, 2); /* super EXP orb */
+}
+
+/* Raises a stat's base value, and the values that the script derives from it. */
+static void r5d_raise_stat(int i, int stat, vmvar_t base, vmvar_t captured) {
+	enum r5d_var v0 = R5D_HP0 + stat, v1 = R5D_HP1 + stat, v2 = R5D_HP2 + stat;
+	vmvar_t cur = r5d_get(v0, i), target = i <= R5D_HEROES ? base : captured;
+	if (cur >= target)
+		return;
+	int gain = target - cur;
+	if (i <= R5D_HEROES && v0 != R5D_EVA0) {
+		vmvar_t lva = r5d_get(R5D_LVA, i), lvb = r5d_get(R5D_LVB, i);
+		gain *= lva > lvb ? lva : lvb;
+	}
+	r5d_set(v0, i, target);
+	r5d_set(v1, i, clamp_u16(r5d_get(v1, i) + gain));
+	r5d_set(v2, i, clamp_u16(r5d_get(v2, i) + gain));
+}
+
+static void r5d_boost_stats(void) {
+	/* HP and stats are shown with three digits. */
+	static const vmvar_t base[]     = {  10,  15,  10,  15,  10, 5 };
+	static const vmvar_t captured[] = { 999, 500, 200, 500, 200, 5 };
+	for (int i = 1; i <= R5D_CHARACTERS; i++) {
+		if (r5d_get(R5D_HP2, i) == 0)
+			continue;
+		for (int stat = 0; stat < 6; stat++)
+			r5d_raise_stat(i, stat, base[stat], captured[stat]);
+	}
+	r5d_heal_party();
+}
+
 static void r04_heal_party(void) {
 	for (int i = 1; i <= 13; i++) {
 		vmvar_t mhp = s35_arr_get(129, i);
@@ -1450,24 +1525,16 @@ static void apply_single_action_locked(const char *spec) {
 
 	if (esc_cache.game == S35_GAME_RANCE5D) {
 		if (strcmp(spec, "r5d_heal") == 0) {
-			s35_copy_array_or_scalar(esc_cache.r5d_cur_hp, esc_cache.r5d_hp0);
+			r5d_heal_party();
 		} else if (strcmp(spec, "r5d_stats_boost") == 0) {
-			s35_set_var_min_all(esc_cache.r5d_hp0, 9999, true);
-			s35_copy_array_or_scalar(esc_cache.r5d_cur_hp, esc_cache.r5d_hp0);
-			s35_set_var_min_all(esc_cache.r5d_atk0, 999, true);
-			s35_set_var_min_all(esc_cache.r5d_def0, 999, true);
-			s35_set_var_min_all(esc_cache.r5d_mag0, 999, true);
-			s35_set_var_min_all(esc_cache.r5d_res0, 999, true);
-			s35_set_var_min_all(esc_cache.r5d_eva0, 99, true);
+			r5d_boost_stats();
 		} else if (strcmp(spec, "r5d_gold_exp") == 0) {
-			if (esc_valid_var(esc_cache.r5d_goldbar)) sysVar[esc_cache.r5d_goldbar] = 99;
-			if (esc_valid_var(esc_cache.r5d_exporb)) sysVar[esc_cache.r5d_exporb] = 99;
+			r5d_gold_and_exp();
 		} else if (strcmp(spec, "r5d_love_max") == 0) {
-			for (int i = 0; i < 4; i++)
-				if (esc_valid_var(esc_cache.r5d_love_vars[i]))
-					sysVar[esc_cache.r5d_love_vars[i]] = 100;
+			for (int v = R5D_LOVE; v <= R5D_LOVE_LAST; v++)
+				*r5d_scalar(v) = 100;
 		} else if (strcmp(spec, "r5d_durability") == 0) {
-			s35_set_var_min_all(esc_cache.r5d_durability, 99, true);
+			r5d_fix_equipment();
 		}
 		return;
 	}
@@ -1911,17 +1978,13 @@ static void apply_escalayer_locks_locked(int locks) {
 			da_max_loyalty_and_popular();
 	} else if (esc_cache.game == S35_GAME_RANCE5D) {
 		if (locks & (1 << 0))
-			s35_copy_array_or_scalar(esc_cache.r5d_cur_hp, esc_cache.r5d_hp0);
-		if ((locks & (1 << 1)) && esc_valid_var(esc_cache.r5d_actions) && sysVar[esc_cache.r5d_actions] < 99)
-			sysVar[esc_cache.r5d_actions] = 99;
+			r5d_heal_party();
+		if (locks & (1 << 1))
+			r5d_fill_time();
 		if (locks & (1 << 2))
-			s35_set_var_min_all(esc_cache.r5d_durability, 99, true);
-		if (locks & (1 << 3)) {
-			if (esc_valid_var(esc_cache.r5d_goldbar) && sysVar[esc_cache.r5d_goldbar] < 99)
-				sysVar[esc_cache.r5d_goldbar] = 99;
-			if (esc_valid_var(esc_cache.r5d_exporb) && sysVar[esc_cache.r5d_exporb] < 99)
-				sysVar[esc_cache.r5d_exporb] = 99;
-		}
+			r5d_fix_equipment();
+		if (locks & (1 << 3))
+			r5d_gold_and_exp();
 	} else if (esc_cache.game == S35_GAME_TSUMAMIGUI) {
 		if ((locks & (1 << 0)) && esc_valid_var(esc_cache.tm1_stamina) && sysVar[esc_cache.tm1_stamina] < 999)
 			sysVar[esc_cache.tm1_stamina] = 999;
@@ -2084,11 +2147,16 @@ static void update_live_state_sdl_thread(int locks, uint32_t req_seq, bool force
 		if (hp_pg && hp_pg->size > 1 && da_ally_count() > 0)
 			cJSON_AddNumberToObject(root, "hp", hp_pg->value[1]);
 	} else if (esc_cache.game == S35_GAME_RANCE5D) {
-		if (esc_valid_var(esc_cache.r5d_cur_hp)) cJSON_AddNumberToObject(root, "hp", s35_read_first(esc_cache.r5d_cur_hp));
-		if (esc_valid_var(esc_cache.r5d_hp0)) cJSON_AddNumberToObject(root, "hpMax", s35_read_first(esc_cache.r5d_hp0));
-		if (esc_valid_var(esc_cache.r5d_actions)) cJSON_AddNumberToObject(root, "ap", sysVar[esc_cache.r5d_actions]);
-		if (esc_valid_var(esc_cache.r5d_goldbar)) cJSON_AddNumberToObject(root, "gold", sysVar[esc_cache.r5d_goldbar]);
-		if (esc_valid_var(esc_cache.r5d_exporb)) cJSON_AddNumberToObject(root, "expOrb", sysVar[esc_cache.r5d_exporb]);
+		int gold = 0, orbs = 0;
+		for (int i = 1; i <= R5D_ITEM_SLOTS; i++) {
+			gold += r5d_get(R5D_ITEM, i) == 3070;
+			orbs += r5d_get(R5D_ITEM, i) == 3150;
+		}
+		cJSON_AddNumberToObject(root, "hp", r5d_get(R5D_CUR_HP, 1));
+		cJSON_AddNumberToObject(root, "hpMax", r5d_get(R5D_HP2, 1));
+		cJSON_AddNumberToObject(root, "ap", *r5d_scalar(R5D_TIME));
+		cJSON_AddNumberToObject(root, "gold", gold);
+		cJSON_AddNumberToObject(root, "expOrb", orbs);
 	} else if (esc_cache.game == S35_GAME_TSUMAMIGUI) {
 		if (esc_valid_var(esc_cache.tm1_stamina)) cJSON_AddNumberToObject(root, "stamina", sysVar[esc_cache.tm1_stamina]);
 		if (esc_valid_var(esc_cache.tm1_lv)) cJSON_AddNumberToObject(root, "lv", sysVar[esc_cache.tm1_lv]);

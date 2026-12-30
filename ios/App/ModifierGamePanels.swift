@@ -825,13 +825,13 @@ struct ModifierGamePanel {
         ),
         System35ModifierPanel(
             game: ModifierGame(id: "rance5d", name: "Rance 5D", lockGame: nil,
-                locks: locks(["我方满 HP", "无限行动次数", "道具满耐久", "金块与经验玉满额"]),
+                locks: locks(["我方满 HP", "无限迷宫时间", "武器防具满耐久", "背包常备金块与超经验玉"]),
                 cheats: [], supportsCheatCodes: false),
-            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("ap", "行动次数"), ("gold", "金块"), ("expOrb", "经验玉")],
+            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("ap", "剩余时间"), ("gold", "金块"), ("expOrb", "超经验玉")],
             actions: [
                 .init("恢复满 HP", "r5d_heal"), .init("全能力强化", "r5d_stats_boost", highRisk: true),
-                .init("补满金块与经验玉", "r5d_gold_exp", highRisk: true), .init("女主好感度全满", "r5d_love_max", highRisk: true),
-                .init("补满道具耐久", "r5d_durability", highRisk: true),
+                .init("获得金块与超经验玉", "r5d_gold_exp", highRisk: true), .init("女主好感度全满", "r5d_love_max", highRisk: true),
+                .init("补满武器防具耐久", "r5d_durability", highRisk: true),
             ]
         ),
         System35ModifierPanel(
