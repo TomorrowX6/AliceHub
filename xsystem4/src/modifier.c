@@ -11895,6 +11895,18 @@ static void r02_refresh_hud(void)
 		vm_call_hud_setter(s_r02_fn_disp_stat, -1, 1, 0);
 }
 
+/* The light and the rope are not consumed: they are 0 until the story hands them over,
+ * and the scripts ask for exactly 1 before they offer them. Older versions set both to 9,
+ * which took them out of the menus and let the player go on without them. */
+static void r02_repair_tools(void)
+{
+	const int globs[] = { s_r02_item_light, s_r02_item_rope };
+	for (size_t i = 0; i < sizeof(globs) / sizeof(globs[0]); i++) {
+		if (globs[i] >= 0 && heap[0].page->values[globs[i]].i > 1)
+			heap[0].page->values[globs[i]].i = 1;
+	}
+}
+
 static bool vm_enforce_r02_locks(int r02_mask)
 {
 	if (!s_r02_compatible || s_r02_applying || !vm_globals_ready())
@@ -11913,10 +11925,7 @@ static bool vm_enforce_r02_locks(int r02_mask)
 			if (item_globs[k] >= 0 && heap[0].page->values[item_globs[k]].i < 99)
 				heap[0].page->values[item_globs[k]].i = 99;
 		}
-		if (s_r02_item_light >= 0 && heap[0].page->values[s_r02_item_light].i < 9)
-			heap[0].page->values[s_r02_item_light].i = 9;
-		if (s_r02_item_rope >= 0 && heap[0].page->values[s_r02_item_rope].i < 9)
-			heap[0].page->values[s_r02_item_rope].i = 9;
+		r02_repair_tools();
 	}
 	if ((r02_mask & LOCK_R02_NO_ENCOUNT) && !s_r02_encount_trigger_once) {
 		struct page *frg = r02_get_frg_page();
@@ -12089,8 +12098,7 @@ static bool vm_execute_r02_action(const char *json_str)
 			if (s_r02_item_tree >= 0) heap[0].page->values[s_r02_item_tree].i = 99;
 			if (s_r02_item_potion >= 0) heap[0].page->values[s_r02_item_potion].i = 99;
 			if (s_r02_item_candy >= 0) heap[0].page->values[s_r02_item_candy].i = 99;
-			if (s_r02_item_light >= 0) heap[0].page->values[s_r02_item_light].i = 9;
-			if (s_r02_item_rope >= 0) heap[0].page->values[s_r02_item_rope].i = 9;
+			r02_repair_tools();
 		}
 		if ((it = cJSON_GetObjectItem(act, "r02HealAll")) && cJSON_IsTrue(it)) {
 			refresh_hud = true;

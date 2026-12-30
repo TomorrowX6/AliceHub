@@ -26,7 +26,7 @@ HEAP = r"""
 enum { GLOBAL_PAGE, LOCAL_PAGE, STRUCT_PAGE, ARRAY_PAGE };
 enum { AIN_ARRAY_INT = 14, AIN_ARRAY_STRUCT = 17 };
 union vm_value { int32_t i; float f; };
-struct page { int type; int index; int nr_vars; union vm_value values[128]; };
+struct page { int type; int index; int nr_vars; struct { int rank, struct_type; } array; union vm_value values[128]; };
 static struct { struct page *page; } heap[64];
 static bool vm_globals_ready(void) { return true; }
 
@@ -86,6 +86,48 @@ int main(void)
     heap[5].page->nr_vars = 50;
     r01_max_chip_cap(9);
     assert(heap[2].page->values[2].i == 35 && heap[3].page->values[2].i == 50);
+    return 0;
+}
+""", [])
+
+    def test_rance02_item_lock_leaves_the_light_and_the_rope_alone(self):
+        """Both are 0 or 1; the scripts offer them only at 1, and the lock wrote 9."""
+        compile_and_run(HEAP + r"""
+static bool s_r02_compatible = true, s_r02_applying, s_r02_encount_trigger_once;
+static int s_r02_chara_type = 7, s_r02_held_frg1, s_r02_encount_accum;
+static int s_r02_cd_glob = 0, s_r02_gold_glob = 1, s_r02_item_world = 2, s_r02_item_tree = 3;
+static int s_r02_item_potion = 4, s_r02_item_candy = 5, s_r02_item_light = 6, s_r02_item_rope = 7, s_r02_frg_glob = 8;
+""" + extract_defines(MODIFIER_C, "LOCK_R02_") + "\n" + functions(
+            "static struct page *r02_get_cd_array", "static struct page *r02_get_frg_page", "static bool r02_is_in_game",
+            "static void r02_repair_tools", "static bool vm_enforce_r02_locks") + r"""
+int main(void)
+{
+    struct page *g = new_page(0, GLOBAL_PAGE, 0, 9);
+    struct page *cd = new_page(1, ARRAY_PAGE, AIN_ARRAY_STRUCT, 7);
+    cd->array.rank = 1; cd->array.struct_type = 7;
+    g->values[0].i = 1;
+    for (int i = 1; i <= 2; i++) {          /* Rance and Sill */
+        cd->values[i].i = 10 + i;
+        struct page *c = new_page(10 + i, STRUCT_PAGE, 7, 15);
+        c->values[4].i = 1;
+        c->values[5].i = 20 + i; c->values[6].i = 30 + i;
+        struct page *hp = new_page(20 + i, ARRAY_PAGE, AIN_ARRAY_INT, 3), *st = new_page(30 + i, ARRAY_PAGE, AIN_ARRAY_INT, 3);
+        hp->values[1].i = 3; hp->values[2].i = 60;
+        st->values[1].i = 4; st->values[2].i = 40;
+    }
+
+    vm_enforce_r02_locks(LOCK_R02_INF_ITEMS);
+    for (int i = 2; i <= 5; i++) assert(g->values[i].i == 99);
+    assert(g->values[6].i == 0 && g->values[7].i == 0);
+
+    /* Bought in the meantime, or spoiled by an older version. */
+    g->values[6].i = 1; g->values[7].i = 9;
+    vm_enforce_r02_locks(LOCK_R02_INF_ITEMS);
+    assert(g->values[6].i == 1 && g->values[7].i == 1);
+
+    assert(vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
+    assert(heap[21].page->values[1].i == 60 && heap[32].page->values[1].i == 40);
+    assert(!vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
     return 0;
 }
 """, [])
