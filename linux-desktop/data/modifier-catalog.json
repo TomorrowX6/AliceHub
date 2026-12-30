@@ -1793,15 +1793,33 @@
             },
             {
               "key": "def",
-              "zh": "防御",
-              "en": "DEF",
-              "ja": "防御"
+              "zh": "耐久力",
+              "en": "Endurance",
+              "ja": "耐久力"
             },
             {
-              "key": "spd",
-              "zh": "速度",
-              "en": "SPD",
-              "ja": "速度"
+              "key": "know",
+              "zh": "知识",
+              "en": "Knowledge",
+              "ja": "知識"
+            },
+            {
+              "key": "hit",
+              "zh": "命中",
+              "en": "HIT",
+              "ja": "命中"
+            },
+            {
+              "key": "eva",
+              "zh": "回避",
+              "en": "EVA",
+              "ja": "回避"
+            },
+            {
+              "key": "luck",
+              "zh": "幸运",
+              "en": "Luck",
+              "ja": "運"
             },
             {
               "key": "exp",

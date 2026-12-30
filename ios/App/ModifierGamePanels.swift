@@ -200,7 +200,7 @@ struct ModifierGamePanel {
     ], boost: ["sLevel": 99, "sLevelMax": 99, "sHp": 9999, "sHpMax": 9999,
                "troops": 9999, "troopsMax": 9999, "atk": 9, "def": 9, "intel": 9, "spd": 9, "love": 7, "resetAction": 1])
     private static let r02 = ModifierCharacters(prefix: "r02", fields: [level, experience] + hp + [
-        .init("sp", "当前 SP"), .init("spMax", "最大 SP"), .init("atk", "攻击"), .init("def", "防御"),
+        .init("sp", "当前 SP"), .init("spMax", "最大 SP"), .init("atk", "攻击"), .init("def", "耐久力"),
         .init("know", "魔力知性"), .init("hit", "命中"), .init("eva", "回避"), .init("luck", "幸运"),
     ], boost: ["lv": 50, "hp": 999, "hpMax": 999, "sp": 200, "spMax": 200, "atk": 500, "def": 500, "know": 500,
                "hit": 200, "eva": 100, "luck": 99, "fullHeal": true])

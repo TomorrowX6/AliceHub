@@ -3359,7 +3359,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             GameModifierBridge.LOCK_R02_ALLY_FULL_HP_SP to tr("我方全员满 HP / 满 SP", "味方HP・SP最大維持", "Party Full HP & SP"),
             GameModifierBridge.LOCK_R02_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
             GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
-            GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全99/世界药9)", "消耗アイテム補充維持", "Infinite Consumable Items"),
+            GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全 99)", "消耗アイテム補充維持", "Infinite Consumable Items"),
             GameModifierBridge.LOCK_R02_NO_ENCOUNT to tr("禁止随机遇敌", "ランダムエンカウント無効", "Disable Random Encounters")
         )
         showBitmaskLocksDialog(
@@ -3549,7 +3549,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("sp", tr("当前 SP", "現在 SP", "SP"), c?.optInt("sp", 20) ?: 200),
             Triple("spMax", tr("最大 SP", "最大 SP", "Max SP"), c?.optInt("spMax", 20) ?: 200),
             Triple("atk", tr("攻击力 ATK", "攻撃力 ATK", "ATK"), c?.optInt("atk", 10) ?: 500),
-            Triple("def", tr("防御力 DEF", "防御力 DEF", "DEF"), c?.optInt("def", 10) ?: 500),
+            Triple("def", tr("耐久力（每次休息恢复的 SP）", "耐久力（休憩時のSP回復量）", "Endurance (SP per rest)"), c?.optInt("def", 10) ?: 500),
             Triple("know", tr("魔力知性 Know", "魔力・知識", "Know"), c?.optInt("know", 10) ?: 500),
             Triple("hit", tr("命中 Hit", "命中", "Hit"), c?.optInt("hit", 10) ?: 200),
             Triple("eva", tr("回避 Eva", "回避", "Eva"), c?.optInt("eva", 10) ?: 100),

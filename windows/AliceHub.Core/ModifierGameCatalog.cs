@@ -644,7 +644,7 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FSp, FSpMax, FAtk, FDef, FSpd, FExp]),
+                    [FLv, FHp, FHpMax, FSp, FSpMax, FAtk, F("def", "耐久力", "耐久力", "Endurance"), F("know", "知识", "知識", "Knowledge"), FHit, FEva, F("luck", "幸运", "運", "Luck"), FExp]),
             ]),
 
         new(
