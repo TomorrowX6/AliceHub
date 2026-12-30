@@ -213,6 +213,7 @@ class WorkflowValidationTests(unittest.TestCase):
         jobs = self.build_doc["jobs"]
         expected_jobs = {
             "android",
+            "android-tests",
             "native-tests",
             "switch",
             "psvita",
