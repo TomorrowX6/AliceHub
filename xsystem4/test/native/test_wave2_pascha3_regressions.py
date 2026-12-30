@@ -126,6 +126,7 @@ int main(void) {
     def test_vsfile_gamedir_preserves_raw_keys_and_savedir_converts(self):
         fn_bias = "\n".join([
             extract_function("src/savedata.c", "save_is_strict_utf8"),
+            extract_function("src/savedata.c", "save_text_looks_like_utf8_cjk"),
             extract_function("src/savedata.c", "save_text_gbk_bias"),
         ])
         harness = f"""
@@ -156,6 +157,11 @@ static bool cjk_is_ascii_only(const char *s) {{
 }}
 
 {fn_bias}
+
+struct string *save_decode_utf8_vm_string(const char *raw, size_t len) {{
+    (void)raw; (void)len;
+    return make_string("<UTF8>", 6);
+}}
 
 struct string *save_decode_vm_string(const char *raw, size_t len, bool src_is_gbk) {{
     (void)raw;
