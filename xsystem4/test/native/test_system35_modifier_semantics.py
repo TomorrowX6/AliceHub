@@ -291,5 +291,55 @@ class Rance5DTest(System35ModifierTest):
         self.assertEqual(r["☆現体力", self.CAPTIVE], 999)
 
 
+class Toushin1Test(System35ModifierTest):
+    HP, HP_MAX, VT, VT_MAX, GOLD, REGISTERED, ENEMY, IN_BATTLE, ENEMY_HP = 26, 27, 28, 29, 30, 90, 163, 200, 202
+
+    def battle(self, enemy, registered):
+        g = Game()
+        g.lines.append("sco TOUSHINSA.ALD")
+        for var, value in {self.HP: 7, self.HP_MAX: 20, self.VT: 60, self.VT_MAX: 100, self.IN_BATTLE: 1,
+                           self.ENEMY_HP: 100, self.ENEMY: enemy, self.REGISTERED: registered}.items():
+            g[var] = value
+        return g
+
+    def check(self, g, expected):
+        for var in (self.HP, self.VT, self.ENEMY_HP):
+            g.read(var)
+        self.assertEqual(list(g.run().values()), expected)
+
+    def test_locks_in_battle(self):
+        g = self.battle(enemy=1, registered=2)  # Custom again, in the tournament
+        g.lock(3)
+        self.check(g, [20, 100, 1])
+
+    def test_prologue_can_be_lost(self):
+        for spec in ("t1_heal", "t1_enemy_onehit", "t1_stats_boost", None):
+            with self.subTest(spec):
+                g = self.battle(enemy=1, registered=0)
+                g.act(spec) if spec else g.lock(3)
+                self.check(g, [7, 60, 100])
+
+
+class Toushin2Test(System35ModifierTest):
+    ENEMY_HP, ENEMY_HP_MAX, HELPERS, LAST_BOSS = 552, 599, (41, 42, 43), 741
+
+    def battle(self, last_boss):
+        g = Game()
+        g.lines.append("sco tt2SA.ALD")
+        g[171], g[172] = 10, 50
+        g[self.ENEMY_HP] = g[self.ENEMY_HP_MAX] = 3000
+        g[self.LAST_BOSS] = last_boss
+        for var in self.HELPERS:
+            g[var] = 2000 if last_boss else 3
+        g.lock(2)
+        for var in (self.ENEMY_HP, *self.HELPERS):
+            g.read(var)
+        return list(g.run().values())
+
+    def test_enemy_hp(self):
+        self.assertEqual(self.battle(last_boss=1), [1, 1, 1, 1])
+        self.assertEqual(self.battle(last_boss=0), [1, 3, 3, 3], "general flags of the scripts")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1339,13 +1339,33 @@ static void r04_enemy_onehit(void) {
 	}
 }
 
+/* The fight against Custom in the prologue has to be lost: winning it returns to
+ * the title screen, and it does not end while the HP stay full. */
+static bool t1_scripted_defeat(void) {
+	return sysVar[200] > 0 && sysVar[163] == 1 && sysVar[90] == 0;
+}
+
+static void t1_heal(void) {
+	if (t1_scripted_defeat())
+		return;
+	if (sysVar[27] > 0 && sysVar[26] < sysVar[27]) sysVar[26] = sysVar[27];
+	if (sysVar[29] > 0 && sysVar[28] < sysVar[29]) sysVar[28] = sysVar[29];
+}
+
+static void t1_enemy_onehit(void) {
+	if (!t1_scripted_defeat() && sysVar[200] > 0 && sysVar[202] > 1)
+		sysVar[202] = 1;
+}
+
 static void t2_enemy_onehit(void) {
 	vmvar_t emax = sysVar[599];
 	if (emax == 0)
 		return;
 	if (sysVar[552] > 1 && sysVar[552] <= emax)
 		sysVar[552] = 1;
-	if (sysVar[552] > 0) {
+	/* The three helpers of the last boss. The scripts use the same variables as
+	 * general flags outside of that fight. */
+	if (sysVar[552] > 0 && sysVar[741] == 1) {
 		for (int k = 41; k <= 43; k++) {
 			if (sysVar[k] > 1 && sysVar[k] <= emax)
 				sysVar[k] = 1;
@@ -1681,10 +1701,9 @@ static void apply_single_action_locked(const char *spec) {
 		} else if (strcmp(spec, "t1_gold_max") == 0 || strcmp(spec, "tt1_gold_max") == 0) {
 			sysVar[30] = 60000;
 		} else if (strcmp(spec, "t1_heal") == 0 || strcmp(spec, "tt1_heal") == 0) {
-			if (sysVar[27] > 0 && sysVar[26] < sysVar[27]) sysVar[26] = sysVar[27];
-			if (sysVar[29] > 0 && sysVar[28] < sysVar[29]) sysVar[28] = sysVar[29];
+			t1_heal();
 		} else if (strcmp(spec, "t1_enemy_onehit") == 0 || strcmp(spec, "tt1_enemy_onehit") == 0) {
-			if (sysVar[200] > 0 && sysVar[202] > 1) sysVar[202] = 1;
+			t1_enemy_onehit();
 		} else if (strncmp(spec, "t1_exp_add=", 11) == 0 || strncmp(spec, "tt1_exp_add=", 12) == 0) {
 			int delta = atoi(spec + (spec[1] == 't' ? 12 : 11));
 			sysVar[40] = clamp_u16((int)sysVar[40] + delta);
@@ -1692,6 +1711,8 @@ static void apply_single_action_locked(const char *spec) {
 		} else if (strcmp(spec, "t1_items_max") == 0 || strcmp(spec, "tt1_items_max") == 0) {
 			sysVar[92] = sysVar[93] = sysVar[94] = sysVar[95] = sysVar[144] = 99;
 		} else if (strcmp(spec, "t1_stats_boost") == 0 || strcmp(spec, "tt1_stats_boost") == 0) {
+			if (t1_scripted_defeat())
+				return;
 			if (sysVar[27] < 999) sysVar[27] = 999;
 			if (sysVar[26] < sysVar[27]) sysVar[26] = sysVar[27];
 			if (sysVar[29] < 999) sysVar[29] = 999;
@@ -2032,12 +2053,10 @@ static void apply_escalayer_locks_locked(int locks) {
 			s35_arr_set(esc_cache.tm2_chr_arr, 87, 0);
 		}
 	} else if (esc_cache.game == S35_GAME_TOUSHIN1) {
-		if (locks & (1 << 0)) {
-			if (sysVar[27] > 0 && sysVar[26] < sysVar[27]) sysVar[26] = sysVar[27];
-			if (sysVar[29] > 0 && sysVar[28] < sysVar[29]) sysVar[28] = sysVar[29];
-		}
-		if ((locks & (1 << 1)) && sysVar[200] > 0 && sysVar[202] > 1)
-			sysVar[202] = 1;
+		if (locks & (1 << 0))
+			t1_heal();
+		if (locks & (1 << 1))
+			t1_enemy_onehit();
 		if ((locks & (1 << 2)) && sysVar[27] > 0 && sysVar[30] < 50000)
 			sysVar[30] = 50000;
 	} else if (esc_cache.game == S35_GAME_TOUSHIN2) {
