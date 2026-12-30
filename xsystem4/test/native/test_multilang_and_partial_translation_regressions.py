@@ -235,6 +235,16 @@ int main(void) {
     free(config.game_name);
     ain_free(bilingual);
 
+    // 7b. The speaker of a backlog entry: GBK brackets around a CP932 name, without a space.
+    //     GBK 【 + CP932 "ランス" + GBK "】「开始」".
+    char *name_disp = cjk_mixed_display_to_gbk("\xa1\xbe\x83\x89\x83\x93\x83\x58\xa1\xbf\xa1\xb8\xbf\xaa\xca\xbc\xa1\xb9", true);
+    assert(name_disp != NULL);
+    assert(!strcmp(name_disp, "\xa1\xbe\xa5\xe9\xa5\xf3\xa5\xb9\xa1\xbf\xa1\xb8\xbf\xaa\xca\xbc\xa1\xb9"));
+    free(name_disp);
+    //     Traditional characters from the same area of the table stay GBK ("定價億元", "準備儀式").
+    assert(!cjk_mixed_display_to_gbk("\xb6\xa8\x83\x72\x83\x7c\xd4\xaa", true));
+    assert(!cjk_mixed_display_to_gbk("\x9c\xca\x82\xe4\x83\x78\xca\xbd", true));
+
     // 8. Partially translated AIN whose untranslated CP932 lines mix half-width
     //    katakana with full-width kana (e.g. "ｴﾗｰです": B4 D7 B0 82 C5 82 B7)
     //    MUST preserve the full-width kana evidence and enable mixed mode!
