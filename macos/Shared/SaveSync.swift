@@ -2220,6 +2220,8 @@ final class NativeSyncTransport: RemoteSaveTransport {
         }
         guard let opened else {
             let msg = String(cString: err).trimmingCharacters(in: .whitespacesAndNewlines)
+            // A key fingerprint could contain the words looked for below.
+            if msg.hasPrefix("Server key changed") { throw WebDavError.network(msg) }
             if msg.lowercased().contains("auth") || msg.contains("530") || msg.lowercased().contains("password") {
                 throw WebDavError.authenticationFailed(401)
             }
@@ -2583,6 +2585,11 @@ enum WebDavSaveSync {
         if config.syncProtocol == .webdav {
             return try WebDavClient(config: config, timeout: timeout)
         }
+#if ALICEHUB_HAS_SYNC_TRANSPORT
+        let knownHosts = supportRoot().appendingPathComponent("sync_known_hosts")
+        try? FileManager.default.createDirectory(at: supportRoot(), withIntermediateDirectories: true)
+        alice_sync_set_known_hosts_file(knownHosts.path)
+#endif
         return try NativeSyncTransport(config: config, timeout: timeout)
     }
 

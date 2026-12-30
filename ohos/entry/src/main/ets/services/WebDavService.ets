@@ -363,6 +363,7 @@ export class WebDavService {
         throw new Error('请填写有效的 ' + syncProtocolLabel(proto) + ' 服务器地址');
       }
       const remoteRoot: string = '/' + normalizeWebDavRemotePath(settings.webDavRemotePath);
+      this.setKnownHostsFile();
       const res: NativeSyncResult = await alicehub.syncTestConnection(
         proto,
         baseUrl,
@@ -455,6 +456,11 @@ export class WebDavService {
     return files;
   }
 
+  /** SFTP servers must keep the SSH host key they had the first time. */
+  private setKnownHostsFile(): void {
+    alicehub.syncSetKnownHostsFile(joinPath(GameStorageService.getInstance().getFilesDir(), 'sync_known_hosts'));
+  }
+
   private async syncGameSavesNative(
     settings: GlobalSettings,
     safeKey: string,
@@ -469,6 +475,7 @@ export class WebDavService {
     if (onProgress !== undefined) {
       onProgress({ message: '正在连接 ' + protoName + ' 并检查远程目录…', completedBytes: 0, totalBytes: 0, percent: 10 });
     }
+    this.setKnownHostsFile();
     const opened: NativeSyncOpenResult = await alicehub.syncOpenSession(
       proto,
       normalizeWebDavUrl(settings.webDavUrl),

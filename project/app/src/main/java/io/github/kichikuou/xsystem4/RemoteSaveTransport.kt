@@ -1,6 +1,7 @@
 package io.github.kichikuou.xsystem4
 
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -51,6 +52,10 @@ internal object NativeSyncClient {
     @Volatile
     private var loadError: Throwable? = null
 
+    /** Remembers the SSH host keys of SFTP servers. Set before the library is first used. */
+    @Volatile
+    var knownHostsFile: File? = null
+
     fun isAvailable(): Boolean {
         ensureLoaded()
         return loaded
@@ -63,6 +68,7 @@ internal object NativeSyncClient {
             loadAttempted = true
             try {
                 System.loadLibrary("sync_jni")
+                knownHostsFile?.let { nativeSetKnownHostsFile(it.path) }
                 loaded = true
             } catch (t: Throwable) {
                 loaded = false
@@ -199,6 +205,7 @@ internal object NativeSyncClient {
         return Pair(metaTag, mtime)
     }
 
+    @JvmStatic private external fun nativeSetKnownHostsFile(path: String)
     @JvmStatic private external fun nativeIsProtocolSupported(protocol: Int): Boolean
     @JvmStatic private external fun nativeNormalizeUrl(protocol: Int, rawUrl: String): String?
     @JvmStatic private external fun nativeTestConnection(

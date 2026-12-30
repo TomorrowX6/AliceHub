@@ -171,6 +171,15 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeNormalizeUrl(
     return new_jstring(env, norm);
 }
 
+JNIEXPORT void JNICALL
+Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeSetKnownHostsFile(JNIEnv *env, jclass clazz, jstring path)
+{
+    (void)clazz;
+    char file[4096];
+    copy_jstring(env, path, file, sizeof(file));
+    alice_sync_set_known_hosts_file(file);
+}
+
 JNIEXPORT jstring JNICALL
 Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeTestConnection(
     JNIEnv *env, jclass clazz,

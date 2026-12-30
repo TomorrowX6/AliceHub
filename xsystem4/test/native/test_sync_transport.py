@@ -672,6 +672,7 @@ int main(int argc, char **argv) {
             f"-I{SYNC_DIR}", f"-I{HUB_DIR}", f"-I{XS4_DIR}/include", f"-I{XS4_DIR}/src",
             str(harness_src),
             str(SYNC_DIR / "sync_common.c"),
+            str(SYNC_DIR / "sync_hostkey.c"),
             str(SYNC_DIR / "sync_ftp.c"),
             str(HUB_DIR / "webdav_sync.c"),
             str(XS4_DIR / "src/cJSON.c"),
@@ -932,7 +933,8 @@ class SyncJniTests(unittest.TestCase):
             subprocess.run(
                 ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-DALICEHUB_SYNC_HAS_FTP=1",
                  f"-I{SYNC_DIR}", f"-I{java_home / 'include'}", f"-I{java_home / 'include/linux'}",
-                 str(REPO_ROOT / "sync_jni/sync_jni.c"), str(SYNC_DIR / "sync_common.c"), str(SYNC_DIR / "sync_ftp.c"),
+                 str(REPO_ROOT / "sync_jni/sync_jni.c"), str(SYNC_DIR / "sync_common.c"),
+                 str(SYNC_DIR / "sync_hostkey.c"), str(SYNC_DIR / "sync_ftp.c"),
                  "-lpthread", "-o", str(library)],
                 check=True,
             )

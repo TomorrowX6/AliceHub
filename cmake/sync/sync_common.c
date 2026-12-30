@@ -937,6 +937,7 @@ alice_socket_t alice_sync_tcp_connect(const char *host, int port, int timeout_ms
 /* ---------------- Public Session & High-Level Operations ---------------- */
 
 static AliceSyncSession *session_open_ex(const AliceSyncEndpoint *ep,
+                                         bool user_test,
                                          AliceSyncCancelFn cancel_fn,
                                          void *cancel_ctx,
                                          AliceSyncResult *out_rc,
@@ -975,6 +976,7 @@ static AliceSyncSession *session_open_ex(const AliceSyncEndpoint *ep,
     }
     sess->protocol = ep->protocol;
     sess->endpoint = *ep;
+    sess->user_test = user_test;
     sess->timeout_ms = ep->timeout_ms > 0 ? ep->timeout_ms : ALICE_SYNC_DEFAULT_TIMEOUT_MS;
     if (!alice_sync_parse_url(ep->protocol, ep->server_url, &sess->parsed)) {
         alice_sync_set_err(err, err_cap, "Invalid %s server URL", alice_sync_protocol_name(ep->protocol));
@@ -1032,7 +1034,7 @@ AliceSyncSession *alice_sync_session_open(const AliceSyncEndpoint *ep,
                                           char *err,
                                           size_t err_cap)
 {
-    return session_open_ex(ep, cancel_fn, cancel_ctx, NULL, err, err_cap);
+    return session_open_ex(ep, false, cancel_fn, cancel_ctx, NULL, err, err_cap);
 }
 
 AliceSyncSession *alice_sync_session_open_params(AliceSyncProtocol protocol,
@@ -1055,7 +1057,7 @@ AliceSyncSession *alice_sync_session_open_params(AliceSyncProtocol protocol,
                              remote_path, smb_domain, ssh_private_key,
                              tls_insecure, timeout_ms);
     AliceSyncResult rc = ALICE_SYNC_ERR_IO;
-    AliceSyncSession *sess = session_open_ex(&ep, cancel_fn, cancel_ctx, &rc, err, err_cap);
+    AliceSyncSession *sess = session_open_ex(&ep, false, cancel_fn, cancel_ctx, &rc, err, err_cap);
     memset(&ep, 0, sizeof(ep));
     if (out_rc) *out_rc = (int)rc;
     return sess;
@@ -1080,7 +1082,7 @@ AliceSyncResult alice_sync_test(const AliceSyncEndpoint *ep,
 {
     alice_sync_set_err(err, err_cap, "");
     AliceSyncResult open_rc = ALICE_SYNC_ERR_IO;
-    AliceSyncSession *sess = session_open_ex(ep, cancel_fn, cancel_ctx, &open_rc, err, err_cap);
+    AliceSyncSession *sess = session_open_ex(ep, true, cancel_fn, cancel_ctx, &open_rc, err, err_cap);
     if (!sess)
         return open_rc;
 

@@ -24,6 +24,7 @@
 
 #define WEBDAV_CONFIG_FILE "webdav_sync.json"
 #define WEBDAV_STATE_DIR "webdav_sync_state"
+#define SYNC_KNOWN_HOSTS_FILE "sync_known_hosts"
 #define WEBDAV_MAX_SCAN_DEPTH 16
 #define WEBDAV_MAX_PROPFIND_BYTES (4u * 1024u * 1024u)
 #define WEBDAV_MAX_FILE_BYTES (64u * 1024u * 1024u)
@@ -539,11 +540,24 @@ static unsigned char *read_file_all(const char *path, size_t *out_len)
     return buf;
 }
 
+/* SFTP servers must keep the SSH host key they had the first time. */
+static void use_known_hosts(const char *root)
+{
+#ifdef ALICEHUB_HAS_SYNC_TRANSPORT
+    char path[WEBDAV_PATH_BUF];
+    if ((size_t)snprintf(path, sizeof(path), "%s/%s", root, SYNC_KNOWN_HOSTS_FILE) < sizeof(path))
+        alice_sync_set_known_hosts_file(path);
+#else
+    (void)root;
+#endif
+}
+
 bool hub_webdav_config_load(const char *root, HubWebDavConfig *cfg)
 {
     hub_webdav_config_defaults(cfg);
     if (!root || !*root)
         return false;
+    use_known_hosts(root); /* also for a connection test, which does not get the root */
     char path[WEBDAV_PATH_BUF];
     if ((size_t)snprintf(path, sizeof(path), "%s/%s", root, WEBDAV_CONFIG_FILE) >= sizeof(path))
         return false;
@@ -3081,6 +3095,7 @@ bool hub_webdav_sync_dir(const char *root,
         set_error(summary->error, "WebDAV is not configured");
         return false;
     }
+    use_known_hosts(root);
     if (!hub_socket_acquire()) {
         set_error(summary->error, "Network is unavailable");
         return false;
@@ -3139,6 +3154,7 @@ bool hub_webdav_sync_all(const char *root,
         set_error(summary->error, "WebDAV is not configured");
         return false;
     }
+    use_known_hosts(root);
     if (!hub_socket_acquire()) {
         set_error(summary->error, "Network is unavailable");
         return false;
@@ -3690,6 +3706,7 @@ bool hub_webdav_resolve_conflict(const char *root,
         set_error(error, "Sync cancelled");
         return false;
     }
+    use_known_hosts(root);
     bool configured = hub_webdav_config_is_configured(cfg);
     if (resolution == HUB_WEBDAV_KEEP_LOCAL && !configured) {
         set_error(error, "WebDAV is not configured");
