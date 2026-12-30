@@ -248,6 +248,7 @@ scene becomes active, for example:
 ```
 xcrun simctl launch booted io.github.alicehub -autolaunch dohnadohna
 python3 ios/Tests/test_viewport.py
+python3 ios/Tests/test_launch_runloop.py
 bash ios/Tests/run-library-checks.sh
 ```
 

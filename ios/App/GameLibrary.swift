@@ -2100,7 +2100,11 @@ final class GameLibrary: ObservableObject {
             SaveSyncSession.begin(game: saveName, onSyncStateChange: { [weak self] syncing in
                 self?.launchSyncing = syncing
             }) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+                // The engine runs its whole session inside this callback and SDL pumps UIKit from a
+                // nested run loop. Enter from a run loop timer, never from a main queue block: the main
+                // queue is not reentrant, so it would stay blocked until the game quits and UIKit
+                // transitions, MainActor tasks and the in-game menu would stop responding.
+                Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { _ in
                     let previousDirectory = open(".", O_RDONLY)
                     let previousStdout = dup(STDOUT_FILENO)
                     let previousStderr = dup(STDERR_FILENO)
