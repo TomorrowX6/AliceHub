@@ -1125,9 +1125,35 @@ static void ex_db_action(cJSON *act)
 /* =========================================================================
  * 4. Daiteikoku (daiteikoku)
  * ========================================================================= */
+
+/* Admiral.state_: 0 serves the player, 1 an enemy nation, 2 is a captive, 3 has
+ * left the game. Unused entries have -1. */
+#define DT_ADMIRAL_OWN 0
+
+/*
+ * Star.peace_ goes from 0 to 8, and to 9 once the empire is japanized. It selects
+ * the icon of the star: any other value has no picture. Versions that locked it
+ * at 100 left such values in saves, so these are always repaired.
+ */
+static void ex_dt_fix_peace(struct page *ctx, bool fill_own)
+{
+	int my_nat = vm_get_field_int(ctx, "myNation", NULL, 0);
+	int full = vm_get_field_int(ctx, "japanize", NULL, 0) ? 9 : 8;
+	struct page *stars = vm_get_field_page(ctx, "star", NULL);
+	for (int i = 0; i < vm_dd_array_len(stars); i++) {
+		struct page *st = vm_safe_get_page(vm_dd_array_elem_slot(stars, i));
+		if (!st) continue;
+		int peace = vm_get_field_int(st, "peace_", NULL, 0);
+		bool own = vm_get_field_int(st, "manageNationIndex_", NULL, -1) == my_nat;
+		if (peace > 9 || (fill_own && own && peace < full))
+			vm_set_field_int(st, "peace_", NULL, own ? full : 8);
+	}
+}
+
 static void ex_dt_populate(cJSON *root)
 {
 	struct page *ctx = vm_get_global_page("context", NULL);
+	if (ctx) ex_dt_fix_peace(ctx, false);
 	struct page *adms = vm_get_field_page(ctx, "admiral", NULL);
 	int an = vm_dd_array_len(adms);
 	cJSON_AddBoolToObject(root, "inGame", ctx != NULL && an > 0);
@@ -1140,7 +1166,7 @@ static void ex_dt_populate(cJSON *root)
 	int added = 0;
 	for (int i = 0; i < an && added < 60; i++) {
 		struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(adms, i));
-		if (!a || vm_get_field_int(a, "state_", NULL, 0) != 1) continue;
+		if (!a || vm_get_field_int(a, "state_", NULL, -1) != DT_ADMIRAL_OWN) continue;
 		char *nm = vm_dd_get_field_utf8(a, "name_", NULL);
 		if (!nm[0]) { free(nm); continue; }
 		cJSON *jc = cJSON_CreateObject();
@@ -1172,7 +1198,7 @@ static void ex_dt_locks(int mask)
 		struct page *adms = vm_get_field_page(ctx, "admiral", NULL);
 		for (int i = 0; i < vm_dd_array_len(adms); i++) {
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(adms, i));
-			if (!a || vm_get_field_int(a, "state_", NULL, 0) != 1) continue;
+			if (!a || vm_get_field_int(a, "state_", NULL, -1) != DT_ADMIRAL_OWN) continue;
 			if (mask & (1 << 2)) {
 				int mhp = vm_get_field_int(a, "maxHp_", NULL, 0);
 				if (mhp > 0) vm_set_field_int(a, "hp_", NULL, mhp);
@@ -1181,17 +1207,17 @@ static void ex_dt_locks(int mask)
 				vm_set_field_int(a, "movedCount_", NULL, 0);
 		}
 	}
-	if (mask & (1 << 4)) {
-		int my_nat = vm_get_field_int(ctx, "myNation", NULL, 0);
-		struct page *stars = vm_get_field_page(ctx, "star", NULL);
-		for (int i = 0; i < vm_dd_array_len(stars); i++) {
-			struct page *st = vm_safe_get_page(vm_dd_array_elem_slot(stars, i));
-			if (st && vm_get_field_int(st, "manageNationIndex_", NULL, -1) == my_nat) {
-				if (vm_get_field_int(st, "peace_", NULL, 0) < 100)
-					vm_set_field_int(st, "peace_", NULL, 100);
-			}
-		}
-	}
+	ex_dt_fix_peace(ctx, mask & (1 << 4));
+}
+
+/* Called when the script has applied the damage of an attack. It looks for destroyed
+ * fleets, and may end the battle, before the frame does. */
+static void ex_dt_on_battle_damage(void)
+{
+	pthread_mutex_lock(&g_mod_mutex);
+	int mask = ex_get_lock_mask_locked("daiteikoku");
+	pthread_mutex_unlock(&g_mod_mutex);
+	if (mask & (1 << 2)) ex_dt_locks(1 << 2);
 }
 
 static void ex_dt_action(cJSON *act)
@@ -1219,13 +1245,15 @@ static void ex_dt_action(cJSON *act)
 	if (ce && cJSON_IsObject(ce)) {
 		struct page *adms = vm_get_field_page(ctx, "admiral", NULL);
 		int32_t target = -1;
+		/* The level picture and the experience formula stop at the maximum, 10. */
+		int max_level = vm_dd_clamp(vm_get_field_int(ctx, "admiralMaxLevel", NULL, 10), 1, 99);
 		ex_json_int(ce, "target", &target);
 		for (int i = 0; i < vm_dd_array_len(adms); i++) {
 			if (target >= 0 && i != target) continue;
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(adms, i));
-			if (!a || (target < 0 && vm_get_field_int(a, "state_", NULL, 0) != 1)) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(a, "level_", NULL, vm_dd_clamp(v, 1, 99));
-			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(a, "exp_", NULL, vm_dd_clamp(v, 0, 999999));
+			if (!a || (target < 0 && vm_get_field_int(a, "state_", NULL, -1) != DT_ADMIRAL_OWN)) continue;
+			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(a, "level_", NULL, vm_dd_clamp(v, 1, max_level));
+			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(a, "exp_", NULL, vm_dd_clamp(v, 0, 999)); /* 1000 is a level */
 			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(a, "maxHp_", NULL, vm_dd_clamp(v, 1, 99999));
 			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(a, "hp_", NULL, vm_dd_clamp(v, 0, 99999));
 			if (ex_json_int(ce, "scout", &v)) vm_set_field_int(a, "scout_", NULL, vm_dd_clamp(v, 0, 9999));

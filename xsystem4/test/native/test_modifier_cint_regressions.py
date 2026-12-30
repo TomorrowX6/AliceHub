@@ -908,6 +908,7 @@ int main(void)
     def test_fullheal_max_gt_0_guards_okusama_gold_and_pascha3_skip(self):
         defines = (
             extract_defines(EXTRA_INC, r"SB_") + "\n"
+            + extract_defines(EXTRA_INC, r"DT_") + "\n"
             + extract_defines(EXTRA_INC, r"EX_KEY_")
         )
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
