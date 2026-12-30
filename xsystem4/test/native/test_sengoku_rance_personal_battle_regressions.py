@@ -108,13 +108,13 @@ class SengokuRancePersonalBattleTests(unittest.TestCase):
             "static bool sr_has_active_roster_unit(",
             "static bool sr_is_in_battle(",
             "static int32_t sr_calc_solo_max_hp(",
-            "static void sr_heal_chara_unit(",
+            "static bool sr_heal_chara_unit(",
             "static void sr_boost_chara_unit(",
             "static void sr_collect_battle_ally_copies(",
             "static struct page *sr_match_battle_ally_copy(",
             "static struct page *sr_find_battle_ally_copy(",
-            "static void sr_iterate_battle_roster(",
-            "static void vm_enforce_sr_locks(",
+            "static bool sr_iterate_battle_roster(",
+            "static bool vm_enforce_sr_locks(",
             "static struct page *sr_items_array(",
             "static void sr_clean_item_text(",
             "static struct page *sr_get_item_page(",
@@ -537,19 +537,23 @@ int main(void) {
     assert(s_sr_compatible);
     assert(s_sr_m_chara_s_hp == 54 && s_sr_m_chara_s_lv == 56 && s_sr_m_chara_meikyu == 31);
 
-    /* 1. Army battle: ONE_HIT_KILL drops enemy battleTroops (23) to 1, leaves enemy Ｓ体力 (54) intact */
-    vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL);
-    assert(b_boss_vals[23].i == 1);
+    /* 1. Army battle: ONE_HIT_KILL drops the enemy's troops (兵数, 21) to 1. 兵数合戦 (23) is only the
+     *    number a healer can restore, and Ｓ体力 (54) is for personal battles: leave both alone.
+     *    The display is out of date after the first pass only. */
+    assert(vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL));
+    assert(b_boss_vals[21].i == 1);
+    assert(b_boss_vals[23].i == 500);
     assert(b_boss_vals[54].i == 9999);
+    assert(!vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL));
     sr_refresh_battle_level(true);
     assert(hud_lv_calls == 0); /* not solo battle -> skips tagBattleLevel@set */
 
     /* 2. Switch to personal battle (◆戦闘タイプ = 1): ONE_HIT_KILL & srBattle1HpEnemies drop enemy Ｓ体力 to 1 */
     gvals[9].i = 1;
-    b_boss_vals[23].i = 500;
+    b_boss_vals[21].i = 500;
     vm_execute_sr_action("{\"srBattle1HpEnemies\":true}");
     assert(b_boss_vals[54].i == 1);
-    assert(b_boss_vals[23].i == 500);
+    assert(b_boss_vals[21].i == 500);
 
     /* 3. HUD HP & level refresh both run in solo battle */
     sr_refresh_battle_hp(true);
@@ -616,11 +620,11 @@ int main(void) {
     gvals[9].i = 0;
     gvals[10].i = 0;
     b_boss_vals[68].i = 1;
-    b_boss_vals[23].i = 800;
+    b_boss_vals[21].i = 800;
     b_boss_vals[54].i = 6666;
     vm_enforce_sr_locks(LOCK_SR_ONE_HIT_KILL);
     assert(b_boss_vals[54].i == 1);
-    assert(b_boss_vals[23].i == 800);
+    assert(b_boss_vals[21].i == 800);
     b_boss_vals[68].i = 0;
 
     /* 10. Full-form UI submit in solo battle:

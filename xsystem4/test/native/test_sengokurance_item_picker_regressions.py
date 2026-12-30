@@ -89,7 +89,7 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             "static struct page *sr_get_chara_page(",
             "static bool sr_is_solo_battle(",
             "static int32_t sr_calc_solo_max_hp(",
-            "static void sr_heal_chara_unit(",
+            "static bool sr_heal_chara_unit(",
             "static void sr_boost_chara_unit(",
             "static void sr_collect_battle_ally_copies(",
             "static struct page *sr_match_battle_ally_copy(",
@@ -213,8 +213,9 @@ static bool sr_unlock_gallery(void) { return false; }
 static bool sr_save_global_data(void) { return false; }
 static int sr_detect_player_faction(void) { return 1; }
 static bool sr_is_in_battle(void) { return false; }
-static void sr_iterate_battle_roster(bool a, bool h, bool d, int *c, int *t) {
+static bool sr_iterate_battle_roster(bool a, bool h, bool d, int *c, int *t) {
     (void)a; (void)h; (void)d; if (c) *c = 0; if (t) *t = 0;
+    return false;
 }
 
 '''

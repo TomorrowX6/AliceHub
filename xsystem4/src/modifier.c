@@ -8462,14 +8462,22 @@ static int32_t sr_calc_solo_max_hp(struct page *ch)
 	return (int32_t)hp;
 }
 
-static void sr_heal_chara_unit(struct page *ch, bool in_battle)
+/*
+ * 兵数 (21) is what a unit has, also in a battle. 兵数合戦 (23) is only the number
+ * that a healer can bring it back to during that battle.
+ * Returns true if the troops or the personal HP changed.
+ */
+static bool sr_heal_chara_unit(struct page *ch, bool in_battle)
 {
 	if (!ch)
-		return;
+		return false;
+	bool changed = false;
 	int32_t mx = ch->values[22].i;
 	if (mx > 0) {
-		if (ch->values[21].i < mx)
+		if (ch->values[21].i < mx) {
 			ch->values[21].i = mx;
+			changed = true;
+		}
 		if (in_battle && ch->values[23].i < mx)
 			ch->values[23].i = mx;
 	}
@@ -8483,9 +8491,12 @@ static void sr_heal_chara_unit(struct page *ch, bool in_battle)
 	if (s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars &&
 	    s_sr_m_chara_s_hp_max >= 0 && s_sr_m_chara_s_hp_max < ch->nr_vars) {
 		int32_t s_mx = ch->values[s_sr_m_chara_s_hp_max].i;
-		if (s_mx > 0 && ch->values[s_sr_m_chara_s_hp].i < s_mx)
+		if (s_mx > 0 && ch->values[s_sr_m_chara_s_hp].i < s_mx) {
 			ch->values[s_sr_m_chara_s_hp].i = s_mx;
+			changed = true;
+		}
 	}
+	return changed;
 }
 
 static void sr_boost_chara_unit(struct page *ch, bool in_battle)
@@ -8565,12 +8576,14 @@ static struct page *sr_find_battle_ally_copy(int pf, int char_idx, struct page *
 	return sr_match_battle_ally_copy(&cache, pf, char_idx, src_ch);
 }
 
-static void sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_enemies,
+/* Returns true if the troops or the personal HP of a unit changed. */
+static bool sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_enemies,
 		int *out_cnt, int *out_total_troops)
 {
 	struct page *arr = sr_battle_widgets(allies);
 	if (!arr)
-		return;
+		return false;
+	bool changed = false;
 	bool solo = sr_is_solo_battle();
 	int cnt = 0, total = 0;
 	for (int i = 0; i < arr->nr_vars; i++) {
@@ -8588,36 +8601,33 @@ static void sr_iterate_battle_roster(bool allies, bool heal_allies, bool drain_e
 			continue;
 		bool unit_solo_hp = solo || (s_sr_m_chara_kojin >= 0 && s_sr_m_chara_kojin < ch->nr_vars &&
 				ch->values[s_sr_m_chara_kojin].i != 0);
+		int hp_idx = (unit_solo_hp && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars)
+			? s_sr_m_chara_s_hp : 21;
 		if (heal_allies)
-			sr_heal_chara_unit(ch, true);
-		if (drain_enemies) {
-			if (unit_solo_hp && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars) {
-				if (ch->values[s_sr_m_chara_s_hp].i > 1)
-					ch->values[s_sr_m_chara_s_hp].i = 1;
-			} else if (ch->values[23].i > 1) {
-				ch->values[23].i = 1;
-			}
+			changed |= sr_heal_chara_unit(ch, true);
+		if (drain_enemies && ch->values[hp_idx].i > 1) {
+			ch->values[hp_idx].i = 1;
+			changed = true;
 		}
 		cnt++;
-		if (unit_solo_hp && s_sr_m_chara_s_hp >= 0 && s_sr_m_chara_s_hp < ch->nr_vars)
-			total += ch->values[s_sr_m_chara_s_hp].i;
-		else
-			total += ch->values[23].i;
+		total += ch->values[hp_idx].i;
 	}
 	if (out_cnt) *out_cnt = cnt;
 	if (out_total_troops) *out_total_troops = total;
+	return changed;
 }
 
-static void vm_enforce_sr_locks(int sr_mask)
+/* Returns true if the HP display of the battle is out of date. */
+static bool vm_enforce_sr_locks(int sr_mask)
 {
 	vm_inspect_sr_ain();
 	if (!s_sr_compatible || !sr_mask)
-		return;
+		return false;
 	int turn = s_sr_glob_turn >= 0 ? global_get(s_sr_glob_turn).i : 0;
 	int pf = sr_detect_player_faction();
 	struct page *row = sr_faction_char_array(pf);
 	if (turn <= 0 && !row)
-		return;
+		return false;
 
 	if ((sr_mask & LOCK_SR_INF_GOLD) && s_sr_glob_gold >= 0) {
 		if (global_get(s_sr_glob_gold).i < 999999)
@@ -8643,12 +8653,14 @@ static void vm_enforce_sr_locks(int sr_mask)
 				ch->values[8].i = 0;
 		}
 	}
+	bool hp_changed = false;
 	if (sr_is_in_battle()) {
 		if (sr_mask & LOCK_SR_ALLY_FULL_HP)
-			sr_iterate_battle_roster(true, true, false, NULL, NULL);
+			hp_changed |= sr_iterate_battle_roster(true, true, false, NULL, NULL);
 		if (sr_mask & LOCK_SR_ONE_HIT_KILL)
-			sr_iterate_battle_roster(false, false, true, NULL, NULL);
+			hp_changed |= sr_iterate_battle_roster(false, false, true, NULL, NULL);
 	}
+	return hp_changed;
 }
 
 static struct page *sr_items_array(void)
@@ -12442,6 +12454,7 @@ void modifier_on_frame(void)
 
 	if (!game_rance10) {
 		bool action_applied = false;
+		bool refresh_sr_battle_hp = false;
 		bool refresh_r02_hud = false;
 		int refresh_r08_hud = 0;
 		int refresh_r09_hud = 0;
@@ -12530,7 +12543,7 @@ void modifier_on_frame(void)
 		} else if (vm_is_evenicle_family() && ev_lock_mask != 0) {
 			vm_enforce_evenicle_locks(ev_lock_mask);
 		} else if (game_sengokurance && sr_lock_mask != 0) {
-			vm_enforce_sr_locks(sr_lock_mask);
+			refresh_sr_battle_hp = vm_enforce_sr_locks(sr_lock_mask);
 		} else if (game_rance01 && r01_lock_mask != 0) {
 			vm_enforce_r01_locks(r01_lock_mask);
 		} else if (game_rance02 && r02_lock_mask != 0) {
@@ -12544,8 +12557,9 @@ void modifier_on_frame(void)
 		} else if (ex_is_active_extra_game()) {
 			vm_ex_enforce_locks(s_mod_snap.ex_lock_mask);
 		}
-		if (game_sengokurance && (action_applied || (sr_lock_mask & (LOCK_SR_INF_GOLD | LOCK_SR_MAX_SAT))))
-			sr_refresh_hud(action_applied);
+		if (game_sengokurance && (action_applied || refresh_sr_battle_hp
+				|| (sr_lock_mask & (LOCK_SR_INF_GOLD | LOCK_SR_MAX_SAT))))
+			sr_refresh_hud(action_applied || refresh_sr_battle_hp);
 		if (refresh_r02_hud) {
 			s_r02_applying = true;
 			r02_refresh_hud();
