@@ -1274,8 +1274,13 @@ static struct pol_mesh *fake_pol_meshes[1] = { &fake_pol_mesh };
 static struct pol fake_pol = { .nr_materials = 1, .materials = &fake_pol_mat_group, .nr_meshes = 1, .meshes = fake_pol_meshes };
 static struct pol *load_pol_with_opr(struct archive *a, const char *p) { (void)a; return strcmp(p, "HERO") == 0 ? &fake_pol : NULL; }
 static void pol_free(struct pol *p) { (void)p; }
-static void load_model_materials_from_pol(struct model *m, struct pol *p, void *amt, struct archive *a, const char *path, enum RE_plugin_version v, const int *o, bool r) {
-    (void)p; (void)amt; (void)a; (void)path; (void)v; (void)o; (void)r;
+struct material_map { void *pairs; int nr_pairs; };
+static void material_map_init(struct material_map *map, struct pol *p) { (void)p; map->pairs = NULL; map->nr_pairs = 1; }
+static int material_map_get(struct material_map *map, struct pol *p, struct pol_mesh *m, uint32_t j) { (void)map; (void)p; (void)m; (void)j; return 0; }
+static bool mesh_is_drawn(struct pol *p, struct pol_mesh *m) { return m && m->material < p->nr_materials; }
+static uint32_t mesh_nr_material_groups(struct pol *p, struct pol_mesh *m) { (void)p; (void)m; return 1; }
+static void load_model_materials_from_pol(struct model *m, struct material_map *map, void *amt, struct archive *a, const char *path, enum RE_plugin_version v, bool r) {
+    (void)map; (void)amt; (void)a; (void)path; (void)v; (void)r;
     pol_mat_reloads++;
     m->materials[0].color_maps = xmalloc(sizeof(GLuint));
     m->materials[0].nr_color_maps = 1;
