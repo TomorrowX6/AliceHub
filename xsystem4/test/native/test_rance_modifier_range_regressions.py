@@ -98,12 +98,13 @@ static bool s_r02_compatible = true, s_r02_applying, s_r02_encount_trigger_once;
 static int s_r02_chara_type = 7, s_r02_held_frg1, s_r02_encount_accum;
 static int s_r02_cd_glob = 0, s_r02_gold_glob = 1, s_r02_item_world = 2, s_r02_item_tree = 3;
 static int s_r02_item_potion = 4, s_r02_item_candy = 5, s_r02_item_light = 6, s_r02_item_rope = 7, s_r02_frg_glob = 8;
+static int s_r02_stage_glob = 9, s_r02_gold2_glob = 10;
 """ + extract_defines(MODIFIER_C, "LOCK_R02_") + "\n" + functions(
             "static struct page *r02_get_cd_array", "static struct page *r02_get_frg_page", "static bool r02_is_in_game",
-            "static void r02_repair_tools", "static bool vm_enforce_r02_locks") + r"""
+            "static void r02_repair_tools", "static int32_t *r02_purse", "static bool vm_enforce_r02_locks") + r"""
 int main(void)
 {
-    struct page *g = new_page(0, GLOBAL_PAGE, 0, 9);
+    struct page *g = new_page(0, GLOBAL_PAGE, 0, 11);
     struct page *cd = new_page(1, ARRAY_PAGE, AIN_ARRAY_STRUCT, 7);
     cd->array.rank = 1; cd->array.struct_type = 7;
     g->values[0].i = 1;
@@ -129,6 +130,13 @@ int main(void)
     assert(vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
     assert(heap[21].page->values[1].i == 60 && heap[32].page->values[1].i == 40);
     assert(!vm_enforce_r02_locks(LOCK_R02_ALLY_FULL_HP_SP));
+
+    /* Stages 3 and 5 have a purse of their own. */
+    vm_enforce_r02_locks(LOCK_R02_INF_GOLD);
+    assert(g->values[1].i == 999999 && g->values[10].i == 0);
+    g->values[1].i = 5; g->values[9].i = 3;
+    vm_enforce_r02_locks(LOCK_R02_INF_GOLD);
+    assert(g->values[1].i == 5 && g->values[10].i == 999999);
 
     /* Some stages are played without Rance; on the title screen nobody is there. */
     heap[11].page->values[4].i = 0;

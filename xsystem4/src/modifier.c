@@ -9869,7 +9869,8 @@ static void r01_clear_all_bad_conditions(int p_slot, struct page *p)
 static bool s_r02_compatible = false;
 static bool s_r02_applying = false;
 static int s_r02_chara_type = -1, s_r02_enemy_type = -1, s_r02_cgdoc_type = -1, s_r02_cgitem_type = -1;
-static int s_r02_cd_glob = -1, s_r02_gold_glob = -1, s_r02_karma_glob = -1;
+static int s_r02_cd_glob = -1, s_r02_gold_glob = -1, s_r02_gold2_glob = -1, s_r02_karma_glob = -1;
+static int s_r02_stage_glob = -1;
 static int s_r02_item_world = -1, s_r02_item_tree = -1, s_r02_item_potion = -1;
 static int s_r02_item_candy = -1, s_r02_item_light = -1, s_r02_item_rope = -1;
 static int s_r02_battle_glob = -1, s_r02_cgdoc_glob = -1;
@@ -9901,6 +9902,8 @@ static void r02_on_ain_init(void)
 	s_r02_cgitem_type = -1;
 	s_r02_cd_glob = -1;
 	s_r02_gold_glob = -1;
+	s_r02_gold2_glob = -1;
+	s_r02_stage_glob = -1;
 	s_r02_karma_glob = -1;
 	s_r02_item_world = -1;
 	s_r02_item_tree = -1;
@@ -9940,6 +9943,8 @@ static void r02_on_ain_init(void)
 	s_r02_cgitem_type = ain_get_struct(ain, "_CCgModeDocumentItem");
 	s_r02_cd_glob     = ain_get_global(ain, "CD");
 	s_r02_gold_glob   = ain_get_global(ain, "GOLD");
+	s_r02_gold2_glob  = ain_get_global(ain, "GOLD2");
+	s_r02_stage_glob  = ain_get_global(ain, "STAGE");
 	s_r02_karma_glob  = r02_find_global("\xb6\xd9\xcf", "\xa5\xab\xa5\xeb\xa5\xde");
 	s_r02_item_world  = r02_find_global("\x90\xa2\x90\x46\x8a\xe0", "\xca\xc0\xc9\xab\xb0\xa9");
 	s_r02_item_tree   = r02_find_global("\x8b\x41\x82\xe8\x96\xd8", "\x8e\xa2\xa4\xea\xc4\xbe");
@@ -11919,6 +11924,14 @@ static void r02_repair_tools(void)
 	}
 }
 
+/* The party that goes on without Rance in stages 3 and 5 has its own purse. */
+static int32_t *r02_purse(void)
+{
+	union vm_value *g = heap[0].page->values;
+	int stage = s_r02_stage_glob >= 0 ? g[s_r02_stage_glob].i : 0;
+	return &g[(stage == 3 || stage == 5) && s_r02_gold2_glob >= 0 ? s_r02_gold2_glob : s_r02_gold_glob].i;
+}
+
 static bool vm_enforce_r02_locks(int r02_mask)
 {
 	if (!s_r02_compatible || s_r02_applying || !vm_globals_ready())
@@ -11927,10 +11940,8 @@ static bool vm_enforce_r02_locks(int r02_mask)
 	if (!r02_is_in_game(cd))
 		return false;
 	bool refresh_hud = false;
-	if ((r02_mask & LOCK_R02_INF_GOLD) && s_r02_gold_glob >= 0) {
-		if (heap[0].page->values[s_r02_gold_glob].i < 999999)
-			heap[0].page->values[s_r02_gold_glob].i = 999999;
-	}
+	if ((r02_mask & LOCK_R02_INF_GOLD) && *r02_purse() < 999999)
+		*r02_purse() = 999999;
 	if (r02_mask & LOCK_R02_INF_ITEMS) {
 		int item_globs[] = { s_r02_item_world, s_r02_item_tree, s_r02_item_potion, s_r02_item_candy };
 		for (size_t k = 0; k < sizeof(item_globs) / sizeof(item_globs[0]); k++) {
@@ -12097,12 +12108,10 @@ static bool vm_execute_r02_action(const char *json_str)
 			s_r02_encount_accum = 100;
 			s_r02_encount_trigger_once = true;
 		}
-		if ((it = cJSON_GetObjectItem(act, "r02AddGold")) && cJSON_IsNumber(it) && s_r02_gold_glob >= 0) {
-			int32_t cur = heap[0].page->values[s_r02_gold_glob].i;
-			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp_double((double)cur + it->valuedouble, 0, 99999999);
-		}
-		if ((it = cJSON_GetObjectItem(act, "r02Gold")) && cJSON_IsNumber(it) && s_r02_gold_glob >= 0)
-			heap[0].page->values[s_r02_gold_glob].i = vm_dd_clamp_double(it->valuedouble, 0, 99999999);
+		if ((it = cJSON_GetObjectItem(act, "r02AddGold")) && cJSON_IsNumber(it))
+			*r02_purse() = vm_dd_clamp_double((double)*r02_purse() + it->valuedouble, 0, 99999999);
+		if ((it = cJSON_GetObjectItem(act, "r02Gold")) && cJSON_IsNumber(it))
+			*r02_purse() = vm_dd_clamp_double(it->valuedouble, 0, 99999999);
 		if ((it = cJSON_GetObjectItem(act, "r02Karma")) && cJSON_IsNumber(it) && s_r02_karma_glob >= 0)
 			heap[0].page->values[s_r02_karma_glob].i = vm_dd_clamp(it->valueint, -9999, 9999);
 		if ((it = cJSON_GetObjectItem(act, "r02SupplyItems")) && cJSON_IsTrue(it)) {
@@ -12195,7 +12204,7 @@ static void vm_r02_populate_live_state_json(cJSON *root)
 	cJSON_AddBoolToObject(root, "inGame", true);
 	struct page *frg = r02_get_frg_page();
 	cJSON_AddNumberToObject(root, "encountStep", frg ? frg->values[1].i : -1);
-	cJSON_AddNumberToObject(root, "gold", s_r02_gold_glob >= 0 ? heap[0].page->values[s_r02_gold_glob].i : 0);
+	cJSON_AddNumberToObject(root, "gold", *r02_purse());
 	cJSON_AddNumberToObject(root, "karma", s_r02_karma_glob >= 0 ? heap[0].page->values[s_r02_karma_glob].i : 0);
 	cJSON_AddNumberToObject(root, "worldDrug", s_r02_item_world >= 0 ? heap[0].page->values[s_r02_item_world].i : 0);
 	cJSON_AddNumberToObject(root, "returnTree", s_r02_item_tree >= 0 ? heap[0].page->values[s_r02_item_tree].i : 0);
