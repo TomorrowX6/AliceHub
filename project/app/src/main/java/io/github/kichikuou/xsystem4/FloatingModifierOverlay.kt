@@ -2280,7 +2280,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 100 万", "所持金 +1,000,000", "Add 1,000,000 Gold"),
             tr("所持金拉满 99999999", "所持金カンスト 99999999", "Max Gold 99,999,999"),
             tr("出战角色全员满 HP 与满 5 BP", "出撃キャラ全員HP・BP全回復", "Full Heal & BP 5 Party"),
-            tr("出战角色技能点全部补满 999", "出撃キャラ スキルP 999", "Set Party Skill Points to 999"),
+            tr("出战角色技能点全部补满 99", "出撃キャラ スキルP 99", "Set Party Skill Points to 99"),
             tr("出战角色一键暴走强化 9999 HP 与 999 四维", "出撃キャラ最強強化 HP9999・能力999", "Super Boost Active Party"),
             tr("立即触发下次移动遇敌", "次の移動で即エンカウント", "Trigger Instant Encounter"),
             tr("清空当前遇敌危险度至安全状态", "エンカウント危険度を安全に戻す", "Clear Encounter Gauge")
@@ -2310,7 +2310,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     4 -> confirmHighRiskAction(items[4]) {
                         sendDohnaInGameAction(
                             JSONObject().put("evCheatPartySkillP999", true),
-                            tr("出战角色技能点已设为 999", "スキルPを999にしました", "Party SkillP set to 999")
+                            tr("出战角色技能点已设为 99", "スキルPを99にしました", "Party SkillP set to 99")
                         )
                     }
                     5 -> confirmHighRiskAction(items[5]) {

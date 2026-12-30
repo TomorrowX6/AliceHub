@@ -541,8 +541,10 @@ int main(void)
 """, [ROOT / "src/cJSON.c"], ["-lm"])
 
     def test_evenicle2_gbk_cn_fallbacks(self):
-        defines = extract_defines(MODIFIER_C, r"EV_F_") + "\n" + extract_defines(EXTRA_INC, r"EV2_F_")
-        funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
+        defines = extract_defines(MODIFIER_C, r"EV_(?:F|MAX)_") + "\n" + extract_defines(EXTRA_INC, r"EV2_F_")
+        funcs = "\n\n".join(extract_function(MODIFIER_C, fn) for fn in (
+            "vm_ev_level_growth", "vm_ev_set_stat_with_base", "vm_ev_fill_hp"))
+        funcs += "\n\n" + "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_get_ref_int_at",
             "ex_set_ref_int_at",
             "ex_json_int",
@@ -688,18 +690,8 @@ static char *vm_dd_get_field_utf8(struct page *p, const char *n1, const char *n2
     return strdup("");
 }
 
-static void vm_ev_set_stat_with_base(struct page *st, const char *eff_f1, const char *eff_f2,
-        const char *base_f1, const char *base_f2, int32_t target, int32_t min_v, int32_t max_v)
-{
-    int32_t clamped = vm_dd_clamp(target, min_v, max_v);
-    int32_t cur = vm_get_field_int(st, eff_f1, eff_f2, 0);
-    int32_t delta = clamped - cur;
-    vm_set_field_int(st, eff_f1, eff_f2, clamped);
-    if ((base_f1 || base_f2) && delta != 0) {
-        int32_t bcur = vm_get_field_int(st, base_f1, base_f2, 0);
-        vm_set_field_int(st, base_f1, base_f2, vm_dd_clamp(bcur + delta, min_v, max_v));
-    }
-}
+static int32_t vm_ev_full_hp(struct page *st, int32_t chara_no) { assert(chara_no == 1); return vm_get_field_int(st, EV_F_MAX_HP_CN, NULL, 0); }
+static bool vm_ev_game_loop_running(void) { return true; }
 
 """ + funcs + r"""
 
@@ -726,7 +718,8 @@ int main(void)
     cJSON *act = cJSON_Parse("{\"exCharEdit\":{\"target\":1,\"lv\":20,\"hpMax\":200,\"atk\":50,\"skillP\":77,\"bp\":4}}");
     ex_ev2_action(act);
     cJSON_Delete(act);
-    assert(f_lv == 20 && f_mhp == 200 && f_bhp == 180 && f_atk == 50 && f_batk == 45 && f_sp == 77 && f_bp == 4);
+    /* Levels up to 20 multiply the base values by 5.09. */
+    assert(f_lv == 20 && f_mhp == 200 && f_bhp == 80 + 20 && f_atk == 50 && f_batk == 15 + 6 && f_sp == 77 && f_bp == 4);
     return 0;
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])

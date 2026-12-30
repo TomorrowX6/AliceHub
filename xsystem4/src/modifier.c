@@ -243,6 +243,17 @@ extern uint64_t main_ex_get_generation(void);
 #define EV_F_BASE_MAG_CN   "\xbb\xf9\xb5" "A\xc4\xa7\xb7\xa8\xc1\xa6"
 #define EV_F_BASE_SPD_CN   "\xbb\xf9\xb5" "A\xcb\xd8\xd4\xe7\xa4\xb5"
 #define EV_CN_TITLE_FN     "\xa5\xbf\xa5\xa4\xa5\xc8\xa5\xeb\xbb\xad\xc3\xe6"
+/* "final status: max HP": the maximum with the bonuses of skills and equipment */
+#define EV_FN_FINAL_MAX_HP    "\x81\x95\x8d\xc5\x8fI\x83X\x83" "e\x81[\x83^\x83X\x8e\xe6\x93\xbe\x81Q\x8d\xc5\x91\xe5\x82g\x82o"
+#define EV_FN_FINAL_MAX_HP_CN "\xa3\xa6\xd7\xee\xbdK\xa5\xb9\xa5\xc6\xa9`\xa5\xbf\xa5\xb9\xc8\xa1\xb5\xc3\xa3\xdf\xd7\xee\xb4\xf3\xa3\xc8\xa3\xd0"
+
+/* The ranges that the setters of Evenicle 1 and 2 enforce */
+#define EV_MAX_LV      99
+#define EV_MAX_HPMAX   9999
+#define EV_MAX_STAT    9999
+#define EV_MAX_SPD     999
+#define EV_MAX_EXP     9999999
+#define EV_MAX_SKILL_P 99
 
 /* GBK byte sequences for MOD streamer-mode detection & in-game dialog */
 #define GBK_STREAMER_PASSPHRASE "\xb9\xe0\xd7\xa2\x45\x69\x6e\x73\xb3\xc2\xd0\xbb\xd0\xbb\xdf\xf7"
@@ -7235,6 +7246,27 @@ static bool vm_ev_is_on_title_screen(void)
 	return false;
 }
 
+/*
+ * Whether the game's main loop runs, in Evenicle 1 and 2. The money lock has
+ * to wait for it: "enough money" is an event condition that the preparation of
+ * a new game checks too. The event then replaced the prologue, and the loading
+ * screen that it should have closed stayed forever.
+ */
+static bool vm_ev_game_loop_running(void)
+{
+	static struct ain *inspected;
+	static int fno = -1;
+	if (inspected != ain) {
+		inspected = ain;
+		fno = ain_get_function(ain, "CGame@Run");
+	}
+	for (int i = 0; fno >= 0 && i < call_stack_ptr; i++) {
+		if (call_stack[i].fno == fno)
+			return true;
+	}
+	return false;
+}
+
 static struct page *vm_ev_get_status_param_at(struct page *status_arr, int idx)
 {
 	struct page *ref = vm_safe_get_page(vm_dd_array_elem_slot(status_arr, idx));
@@ -7337,8 +7369,33 @@ static void vm_ev_set_money(int32_t val)
 	}
 }
 
+/*
+ * A level-up computes HP, attack and magic from their base value anew, with a
+ * factor per level. Return the product of these factors, by which a change of
+ * the base value is multiplied. Defense and speed only grow by additions.
+ */
+static double vm_ev_level_growth(struct page *st, bool hp)
+{
+	int32_t lv = vm_dd_clamp(vm_get_field_int(st, EV_F_LV_CN, EV_F_LV, 1), 1, EV_MAX_LV);
+	double growth = 1.0;
+	for (int i = 2; i <= lv; i++) {
+		if (i <= 10)
+			growth *= 1.10;
+		else if (i <= 20)
+			growth *= 1.08;
+		else if (i <= 40)
+			growth *= 1.05;
+		else if (i <= 50)
+			growth *= hp ? 1.03 : 1.05;
+		else
+			growth *= hp ? 1.01 : 1.03;
+	}
+	return growth;
+}
+
 static void vm_ev_set_stat_with_base(struct page *st, const char *eff_f1, const char *eff_f2,
-		const char *base_f1, const char *base_f2, int32_t target, int32_t min_v, int32_t max_v)
+		const char *base_f1, const char *base_f2, int32_t target, int32_t min_v, int32_t max_v,
+		double growth)
 {
 	if (!st) return;
 	int32_t clamped = vm_dd_clamp(target, min_v, max_v);
@@ -7347,8 +7404,60 @@ static void vm_ev_set_stat_with_base(struct page *st, const char *eff_f1, const 
 	vm_set_field_int(st, eff_f1, eff_f2, clamped);
 	if ((base_f1 || base_f2) && delta != 0) {
 		int32_t bcur = vm_get_field_int(st, base_f1, base_f2, 0);
-		int32_t bnext = vm_dd_clamp(bcur + delta, min_v, max_v);
-		vm_set_field_int(st, base_f1, base_f2, bnext);
+		int32_t bdelta = (int32_t)(delta / growth + (delta < 0 ? -0.5 : 0.5));
+		vm_set_field_int(st, base_f1, base_f2, vm_dd_clamp(bcur + bdelta, min_v, max_v));
+	}
+}
+
+/*
+ * The HP of a healthy character: skills and equipment raise it above the
+ * maximum in the status, so ask the function that the game heals with.
+ */
+static int32_t vm_ev_full_hp(struct page *st, int32_t chara_no)
+{
+	static struct ain *inspected;
+	static int fno = -1;
+	if (inspected != ain) {
+		inspected = ain;
+		fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP);
+		if (fno < 0)
+			fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP_CN);
+		if (fno >= 0 && ain->functions[fno].nr_args != 1)
+			fno = -1;
+	}
+	int32_t hp = 0;
+	if (fno >= 0 && call_stack_ptr > 0) {
+		bool saved_dg = dg_callbegin_pending;
+		dg_callbegin_pending = false;
+		stack_push(chara_no);
+		vm_call(fno, -1);
+		hp = stack_pop().i;
+		dg_callbegin_pending = saved_dg;
+	}
+	return hp > 0 ? hp : vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 0);
+}
+
+static void vm_ev_fill_hp(struct page *st, int32_t chara_no)
+{
+	int32_t hp = vm_ev_full_hp(st, chara_no);
+	if (hp > 0 && vm_get_field_int(st, EV_F_HP_CN, EV_F_HP, 0) != hp)
+		vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, hp);
+}
+
+/* Outside of battle nothing redraws level, HP and BP in the party menu after an edit. */
+static void vm_ev_refresh_party_plates(void)
+{
+	struct page *bt = s_ev_glob_battle >= 0 ? vm_get_global_page_idx(s_ev_glob_battle) : NULL;
+	struct page *pm = s_ev_glob_party_menu >= 0 ? vm_get_global_page_idx(s_ev_glob_party_menu) : NULL;
+	int fno = ain_get_function(ain, "T_CharaPlate@UpdateDisp");
+	if (!pm || fno < 0 || ain->functions[fno].nr_args || call_stack_ptr <= 0 ||
+	    !vm_get_field_int(pm, "m_bIsShow", NULL, 0) || (bt && vm_get_field_int(bt, "m_bIsBattle", NULL, 0)))
+		return;
+	struct page *plates = vm_get_field_page(pm, "m_aptCharaPlate", NULL);
+	struct page *party = vm_get_field_page(pm, "m_anCharaList", NULL);
+	for (int i = 0; i < vm_dd_array_len(plates) && i < vm_dd_array_len(party); i++) {
+		if (party->values[i].i > 0)
+			vm_dd_call_void_0(fno, vm_dd_array_elem_slot(plates, i));
 	}
 }
 
@@ -7379,41 +7488,39 @@ static void vm_ev_apply_enemy_1hp(struct page *bt)
 	}
 }
 
-static void vm_ev_apply_char_edit(struct page *st, cJSON *ce)
+static void vm_ev_apply_char_edit(struct page *st, int32_t chara_no, cJSON *ce)
 {
 	if (!st || !ce) return;
 	cJSON *it;
 	if ((it = cJSON_GetObjectItem(ce, "lv")) && cJSON_IsNumber(it))
-		vm_set_field_int(st, EV_F_LV_CN, EV_F_LV, vm_dd_clamp(it->valueint, 1, 999));
+		vm_set_field_int(st, EV_F_LV_CN, EV_F_LV, vm_dd_clamp(it->valueint, 1, EV_MAX_LV));
 	if ((it = cJSON_GetObjectItem(ce, "hpMax")) && cJSON_IsNumber(it)) {
-		int32_t old_max = vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 1);
-		int32_t new_max = vm_dd_clamp(it->valueint, 1, 999999);
-		vm_ev_set_stat_with_base(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, EV_F_BASE_HP_CN, EV_F_BASE_HP, new_max, 1, 999999);
-		int32_t cur_hp = vm_get_field_int(st, EV_F_HP_CN, EV_F_HP, new_max);
-		if (new_max > old_max && cur_hp >= old_max)
-			vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, new_max);
-		else if (cur_hp > new_max)
-			vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, new_max);
+		int32_t old_full = vm_ev_full_hp(st, chara_no);
+		vm_ev_set_stat_with_base(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, EV_F_BASE_HP_CN, EV_F_BASE_HP, it->valueint, 1, EV_MAX_HPMAX, vm_ev_level_growth(st, true));
+		/* Who was in full health stays so. */
+		int32_t cur_hp = vm_get_field_int(st, EV_F_HP_CN, EV_F_HP, 0);
+		if (cur_hp >= old_full || cur_hp > vm_ev_full_hp(st, chara_no))
+			vm_ev_fill_hp(st, chara_no);
 	}
 	if ((it = cJSON_GetObjectItem(ce, "hp")) && cJSON_IsNumber(it)) {
-		int32_t max_hp = vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 999999);
+		int32_t max_hp = vm_ev_full_hp(st, chara_no);
 		if (max_hp < 1) max_hp = 1;
 		vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, vm_dd_clamp(it->valueint, 0, max_hp));
 	}
 	if ((it = cJSON_GetObjectItem(ce, "atk")) && cJSON_IsNumber(it))
-		vm_ev_set_stat_with_base(st, EV_F_ATK_CN, EV_F_ATK, EV_F_BASE_ATK_CN, EV_F_BASE_ATK, it->valueint, 0, 99999);
+		vm_ev_set_stat_with_base(st, EV_F_ATK_CN, EV_F_ATK, EV_F_BASE_ATK_CN, EV_F_BASE_ATK, it->valueint, 0, EV_MAX_STAT, vm_ev_level_growth(st, false));
 	if ((it = cJSON_GetObjectItem(ce, "mag")) && cJSON_IsNumber(it))
-		vm_ev_set_stat_with_base(st, EV_F_MAG_CN, EV_F_MAG, EV_F_BASE_MAG_CN, EV_F_BASE_MAG, it->valueint, 0, 99999);
+		vm_ev_set_stat_with_base(st, EV_F_MAG_CN, EV_F_MAG, EV_F_BASE_MAG_CN, EV_F_BASE_MAG, it->valueint, 0, EV_MAX_STAT, vm_ev_level_growth(st, false));
 	if ((it = cJSON_GetObjectItem(ce, "def")) && cJSON_IsNumber(it))
-		vm_ev_set_stat_with_base(st, EV_F_DEF_CN, EV_F_DEF, EV_F_BASE_DEF_CN, EV_F_BASE_DEF, it->valueint, 0, 99999);
+		vm_ev_set_stat_with_base(st, EV_F_DEF_CN, EV_F_DEF, EV_F_BASE_DEF_CN, EV_F_BASE_DEF, it->valueint, 0, EV_MAX_STAT, 1.0);
 	if ((it = cJSON_GetObjectItem(ce, "spd")) && cJSON_IsNumber(it))
-		vm_ev_set_stat_with_base(st, EV_F_SPD_CN, EV_F_SPD, EV_F_BASE_SPD_CN, EV_F_BASE_SPD, it->valueint, 0, 99999);
+		vm_ev_set_stat_with_base(st, EV_F_SPD_CN, EV_F_SPD, EV_F_BASE_SPD_CN, EV_F_BASE_SPD, it->valueint, 0, EV_MAX_SPD, 1.0);
 	if ((it = cJSON_GetObjectItem(ce, "skillP")) && cJSON_IsNumber(it))
-		vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, vm_dd_clamp(it->valueint, 0, 99999));
+		vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, vm_dd_clamp(it->valueint, 0, EV_MAX_SKILL_P));
 	if ((it = cJSON_GetObjectItem(ce, "bp")) && cJSON_IsNumber(it))
 		vm_set_field_int(st, EV_F_BP_CN, EV_F_BP, vm_dd_clamp(it->valueint, 0, 5));
 	if ((it = cJSON_GetObjectItem(ce, "exp")) && cJSON_IsNumber(it))
-		vm_set_field_int(st, EV_F_EXP_CN, EV_F_EXP, vm_dd_clamp(it->valueint, 0, 99999999));
+		vm_set_field_int(st, EV_F_EXP_CN, EV_F_EXP, vm_dd_clamp(it->valueint, 0, EV_MAX_EXP));
 }
 
 static void vm_enforce_evenicle_locks(int ev_mask)
@@ -7428,7 +7535,7 @@ static void vm_enforce_evenicle_locks(int ev_mask)
 		return;
 
 	if (ev_mask & LOCK_EV_INFINITE_MONEY) {
-		if (vm_ev_get_money() < 9999999)
+		if (vm_ev_get_money() < 9999999 && vm_ev_game_loop_running())
 			vm_ev_set_money(9999999);
 	}
 
@@ -7456,13 +7563,11 @@ static void vm_enforce_evenicle_locks(int ev_mask)
 				continue;
 			if (!vm_get_field_int(st, "bIsUse", NULL, 0) || vm_get_field_int(st, EV_F_LV_CN, EV_F_LV, 0) <= 0)
 				continue;
-			if (lock_hp) {
-				int32_t mhp = vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 0);
-				if (mhp > 0 && vm_get_field_int(st, EV_F_HP_CN, EV_F_HP, 0) != mhp)
-					vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, mhp);
-			}
-			if (lock_sp && vm_get_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 0) < 99)
-				vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 99);
+			if (lock_hp)
+				vm_ev_fill_hp(st, cno);
+			/* Also end the 999 that "all skill points" used to write: the game has two digits. */
+			if (lock_sp && vm_get_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 0) != EV_MAX_SKILL_P)
+				vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, EV_MAX_SKILL_P);
 			if (lock_bp && vm_get_field_int(st, EV_F_BP_CN, EV_F_BP, 0) < 5)
 				vm_set_field_int(st, EV_F_BP_CN, EV_F_BP, 5);
 		}
@@ -7521,8 +7626,7 @@ static void vm_execute_evenicle_action(const char *json_str)
 				continue;
 			if (!vm_get_field_int(st, "bIsUse", NULL, 0) || vm_get_field_int(st, EV_F_LV_CN, EV_F_LV, 0) <= 0)
 				continue;
-			int32_t mhp = vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 0);
-			if (mhp > 0) vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, mhp);
+			vm_ev_fill_hp(st, cno);
 			vm_set_field_int(st, EV_F_BP_CN, EV_F_BP, 5);
 		}
 	}
@@ -7562,8 +7666,7 @@ static void vm_execute_evenicle_action(const char *json_str)
 			int32_t cno = st ? vm_get_field_int(st, "charaNo", NULL, i) : 0;
 			if (!st || cno <= 0 || !vm_ev_is_in_active_party(cno, st))
 				continue;
-			int32_t mhp = vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 0);
-			if (mhp > 0) vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, mhp);
+			vm_ev_fill_hp(st, cno);
 			vm_set_field_int(st, EV_F_BP_CN, EV_F_BP, 5);
 		}
 	}
@@ -7574,8 +7677,7 @@ static void vm_execute_evenicle_action(const char *json_str)
 			int32_t cno = st ? vm_get_field_int(st, "charaNo", NULL, i) : 0;
 			if (!st || cno <= 0 || !vm_ev_is_in_active_party(cno, st))
 				continue;
-			if (vm_get_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 0) < 999)
-				vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 999);
+			vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, EV_MAX_SKILL_P);
 		}
 	}
 	if ((it = cJSON_GetObjectItem(act, "evCheatPartyBoost")) && cJSON_IsTrue(it)) {
@@ -7585,19 +7687,17 @@ static void vm_execute_evenicle_action(const char *json_str)
 			int32_t cno = st ? vm_get_field_int(st, "charaNo", NULL, i) : 0;
 			if (!st || cno <= 0 || !vm_ev_is_in_active_party(cno, st))
 				continue;
-			if (vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 0) < 9999)
-				vm_ev_set_stat_with_base(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, EV_F_BASE_HP_CN, EV_F_BASE_HP, 9999, 1, 999999);
-			vm_set_field_int(st, EV_F_HP_CN, EV_F_HP, vm_get_field_int(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, 9999));
+			vm_ev_set_stat_with_base(st, EV_F_MAX_HP_CN, EV_F_MAX_HP, EV_F_BASE_HP_CN, EV_F_BASE_HP, EV_MAX_HPMAX, 1, EV_MAX_HPMAX, vm_ev_level_growth(st, true));
+			vm_ev_fill_hp(st, cno);
 			if (vm_get_field_int(st, EV_F_ATK_CN, EV_F_ATK, 0) < 999)
-				vm_ev_set_stat_with_base(st, EV_F_ATK_CN, EV_F_ATK, EV_F_BASE_ATK_CN, EV_F_BASE_ATK, 999, 0, 99999);
+				vm_ev_set_stat_with_base(st, EV_F_ATK_CN, EV_F_ATK, EV_F_BASE_ATK_CN, EV_F_BASE_ATK, 999, 0, EV_MAX_STAT, vm_ev_level_growth(st, false));
 			if (vm_get_field_int(st, EV_F_MAG_CN, EV_F_MAG, 0) < 999)
-				vm_ev_set_stat_with_base(st, EV_F_MAG_CN, EV_F_MAG, EV_F_BASE_MAG_CN, EV_F_BASE_MAG, 999, 0, 99999);
+				vm_ev_set_stat_with_base(st, EV_F_MAG_CN, EV_F_MAG, EV_F_BASE_MAG_CN, EV_F_BASE_MAG, 999, 0, EV_MAX_STAT, vm_ev_level_growth(st, false));
 			if (vm_get_field_int(st, EV_F_DEF_CN, EV_F_DEF, 0) < 999)
-				vm_ev_set_stat_with_base(st, EV_F_DEF_CN, EV_F_DEF, EV_F_BASE_DEF_CN, EV_F_BASE_DEF, 999, 0, 99999);
+				vm_ev_set_stat_with_base(st, EV_F_DEF_CN, EV_F_DEF, EV_F_BASE_DEF_CN, EV_F_BASE_DEF, 999, 0, EV_MAX_STAT, 1.0);
 			if (vm_get_field_int(st, EV_F_SPD_CN, EV_F_SPD, 0) < 999)
-				vm_ev_set_stat_with_base(st, EV_F_SPD_CN, EV_F_SPD, EV_F_BASE_SPD_CN, EV_F_BASE_SPD, 999, 0, 99999);
-			if (vm_get_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 0) < 999)
-				vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, 999);
+				vm_ev_set_stat_with_base(st, EV_F_SPD_CN, EV_F_SPD, EV_F_BASE_SPD_CN, EV_F_BASE_SPD, 999, 0, EV_MAX_SPD, 1.0);
+			vm_set_field_int(st, EV_F_SKILL_P_CN, EV_F_SKILL_P, EV_MAX_SKILL_P);
 			vm_set_field_int(st, EV_F_BP_CN, EV_F_BP, 5);
 		}
 	}
@@ -7640,7 +7740,8 @@ static void vm_execute_evenicle_action(const char *json_str)
 		int target = (jt && cJSON_IsNumber(jt)) ? jt->valueint : -1;
 		int sn = vm_dd_array_len(status_arr);
 		if (target >= 0 && target < sn) {
-			vm_ev_apply_char_edit(vm_ev_get_status_param_at(status_arr, target), ce);
+			struct page *st = vm_ev_get_status_param_at(status_arr, target);
+			vm_ev_apply_char_edit(st, st ? vm_get_field_int(st, "charaNo", NULL, target) : 0, ce);
 		} else if (target == -1 || target == -2) {
 			struct page *cdata_arr = s_ev_glob_chara >= 0 ? vm_get_global_page_idx(s_ev_glob_chara) : NULL;
 			for (int i = 0; i < sn; i++) {
@@ -7649,10 +7750,11 @@ static void vm_execute_evenicle_action(const char *json_str)
 				if (!st || !vm_ev_is_playable_chara(cdata_arr, cno, st) || vm_get_field_int(st, EV_F_LV_CN, EV_F_LV, 0) <= 0) continue;
 				if (target == -1 && !vm_ev_is_in_active_party(cno, st))
 					continue;
-				vm_ev_apply_char_edit(st, ce);
+				vm_ev_apply_char_edit(st, cno, ce);
 			}
 		}
 	}
+	vm_ev_refresh_party_plates();
 
 	cJSON_Delete(act);
 }

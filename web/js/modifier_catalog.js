@@ -1653,9 +1653,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },
@@ -1839,9 +1839,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },
@@ -2025,9 +2025,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },

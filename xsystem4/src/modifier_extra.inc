@@ -963,10 +963,8 @@ static void ex_ev2_locks(int mask)
 			}
 			struct page *mainp = vm_get_field_page(st, "m_clMain", NULL);
 			if (!mainp || vm_get_field_int(mainp, EV_F_LV, EV_F_LV_CN, 0) <= 0) continue;
-			if (mask & (1 << 1)) {
-				int mhp = vm_get_field_int(mainp, EV_F_MAX_HP, EV_F_MAX_HP_CN, 0);
-				if (mhp > 0) vm_set_field_int(mainp, EV_F_HP, EV_F_HP_CN, mhp);
-			}
+			if (mask & (1 << 1))
+				vm_ev_fill_hp(mainp, cno);
 			if (mask & (1 << 2)) {
 				struct page *subp = vm_get_field_page(st, "m_clSub", NULL);
 				if (subp && vm_get_field_int(subp, EV2_F_SKILL_P, EV2_F_SKILL_P_CN, 0) < 99)
@@ -998,7 +996,7 @@ static void ex_ev2_locks(int mask)
 	}
 	if (mask & (1 << 5)) {
 		int32_t money = 0;
-		if (ex_ev2_get_money(&money) && money < 9999999)
+		if (ex_ev2_get_money(&money) && money < 9999999 && vm_ev_game_loop_running())
 			ex_ev2_set_money(9999999);
 	}
 }
@@ -1039,8 +1037,8 @@ static void ex_ev2_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *st = ex_ev2_status_at(sarr, i);
 			if (!st || !vm_get_field_int(st, "m_IsUse", NULL, 0)) continue;
+			int32_t cno = vm_get_field_int(st, "m_CharaNo", NULL, i);
 			if (target < 0) {
-				int32_t cno = vm_get_field_int(st, "m_CharaNo", NULL, i);
 				if (cno >= 0 && cno < ilen) {
 					struct page *info = vm_safe_get_page(vm_dd_array_elem_slot(ilist, cno));
 					if (info && (vm_get_field_int(info, EV_F_CHARA_ID, EV_F_CHARA_ID_CN, 0) > 0 ||
@@ -1052,19 +1050,18 @@ static void ex_ev2_action(cJSON *act)
 			struct page *subp = vm_get_field_page(st, "m_clSub", NULL);
 			struct page *batp = vm_get_field_page(st, "m_clBattle", NULL);
 			if (!mainp || vm_get_field_int(mainp, EV_F_LV, EV_F_LV_CN, 0) <= 0) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(mainp, EV_F_LV, EV_F_LV_CN, vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "hpMax", &v)) vm_ev_set_stat_with_base(mainp, EV_F_MAX_HP, EV_F_MAX_HP_CN, EV_F_BASE_HP, EV_F_BASE_HP_CN, v, 1, 999999);
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(mainp, EV_F_HP, EV_F_HP_CN, vm_dd_clamp(v, 0, 999999));
-			if (ex_json_int(ce, "atk", &v)) vm_ev_set_stat_with_base(mainp, EV_F_ATK, EV_F_ATK_CN, EV_F_BASE_ATK, EV_F_BASE_ATK_CN, v, 0, 99999);
-			if (ex_json_int(ce, "mag", &v)) vm_ev_set_stat_with_base(mainp, EV_F_MAG, EV_F_MAG_CN, EV_F_BASE_MAG, EV_F_BASE_MAG_CN, v, 0, 99999);
-			if (ex_json_int(ce, "def", &v)) vm_ev_set_stat_with_base(mainp, EV_F_DEF, EV_F_DEF_CN, EV_F_BASE_DEF, EV_F_BASE_DEF_CN, v, 0, 99999);
-			if (ex_json_int(ce, "spd", &v)) vm_ev_set_stat_with_base(mainp, EV_F_SPD, EV_F_SPD_CN, EV_F_BASE_SPD, EV_F_BASE_SPD_CN, v, 0, 99999);
-			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(mainp, EV_F_EXP, EV_F_EXP_CN, vm_dd_clamp(v, 0, 99999999));
-			if (ex_json_int(ce, "skillP", &v) && subp) vm_set_field_int(subp, EV2_F_SKILL_P, EV2_F_SKILL_P_CN, vm_dd_clamp(v, 0, 9999));
+			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(mainp, EV_F_LV, EV_F_LV_CN, vm_dd_clamp(v, 1, EV_MAX_LV));
+			if (ex_json_int(ce, "hpMax", &v)) vm_ev_set_stat_with_base(mainp, EV_F_MAX_HP, EV_F_MAX_HP_CN, EV_F_BASE_HP, EV_F_BASE_HP_CN, v, 1, EV_MAX_HPMAX, vm_ev_level_growth(mainp, true));
+			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(mainp, EV_F_HP, EV_F_HP_CN, vm_dd_clamp(v, 0, vm_ev_full_hp(mainp, cno)));
+			if (ex_json_int(ce, "atk", &v)) vm_ev_set_stat_with_base(mainp, EV_F_ATK, EV_F_ATK_CN, EV_F_BASE_ATK, EV_F_BASE_ATK_CN, v, 0, EV_MAX_STAT, vm_ev_level_growth(mainp, false));
+			if (ex_json_int(ce, "mag", &v)) vm_ev_set_stat_with_base(mainp, EV_F_MAG, EV_F_MAG_CN, EV_F_BASE_MAG, EV_F_BASE_MAG_CN, v, 0, EV_MAX_STAT, vm_ev_level_growth(mainp, false));
+			if (ex_json_int(ce, "def", &v)) vm_ev_set_stat_with_base(mainp, EV_F_DEF, EV_F_DEF_CN, EV_F_BASE_DEF, EV_F_BASE_DEF_CN, v, 0, EV_MAX_STAT, 1.0);
+			if (ex_json_int(ce, "spd", &v)) vm_ev_set_stat_with_base(mainp, EV_F_SPD, EV_F_SPD_CN, EV_F_BASE_SPD, EV_F_BASE_SPD_CN, v, 0, EV_MAX_SPD, 1.0);
+			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(mainp, EV_F_EXP, EV_F_EXP_CN, vm_dd_clamp(v, 0, EV_MAX_EXP));
+			if (ex_json_int(ce, "skillP", &v) && subp) vm_set_field_int(subp, EV2_F_SKILL_P, EV2_F_SKILL_P_CN, vm_dd_clamp(v, 0, EV_MAX_SKILL_P));
 			if (ex_json_int(ce, "bp", &v) && batp) vm_set_field_int(batp, EV2_F_BP, EV2_F_BP_CN, vm_dd_clamp(v, 0, 5));
 			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal"))) {
-				int mhp = vm_get_field_int(mainp, EV_F_MAX_HP, EV_F_MAX_HP_CN, 0);
-				if (mhp > 0) vm_set_field_int(mainp, EV_F_HP, EV_F_HP_CN, mhp);
+				vm_ev_fill_hp(mainp, cno);
 				if (batp) vm_set_field_int(batp, EV2_F_BP, EV2_F_BP_CN, 5);
 			}
 		}

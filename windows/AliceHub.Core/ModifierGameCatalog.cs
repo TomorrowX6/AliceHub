@@ -169,7 +169,7 @@ public static class ModifierGameCatalog
             new Dictionary<string, object?> { ["evCheatMaxMoney"] = true }, HighRisk: true),
         new("出战角色全员满 HP 与满 5 BP", "Full heal party HP & BP", "出撃キャラ全員の HP・BP を最大回復", "出战角色已回满 HP 与 BP", "Party HP & BP restored", "出撃キャラの HP・BP を回復しました",
             new Dictionary<string, object?> { ["evCheatPartyFullHeal"] = true }),
-        new("全员技能点 999", "Party SkillP 999", "全員スキルP 999", "技能点已设为 999", "SkillP set to 999", "スキルPを999にしました",
+        new("全员技能点 99", "Party SkillP 99", "全員スキルP 99", "技能点已设为 99", "SkillP set to 99", "スキルPを99にしました",
             new Dictionary<string, object?> { ["evCheatPartySkillP999"] = true }, HighRisk: true),
         new("清空当前遇敌危险度至安全状态", "Clear encounter danger", "エンカウント危険度をリセット", "遇敌危险度已重置", "Encounter danger cleared", "エンカウント危険度をリセットしました",
             new Dictionary<string, object?> { ["evCheatClearEncounter"] = true }),

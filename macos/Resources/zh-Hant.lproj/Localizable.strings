@@ -410,10 +410,10 @@
 	<string>出戰角色全員滿 HP 與滿 5 BP</string>
 	<key>出战角色已回满 HP 与 BP</key>
 	<string>出戰角色已回滿 HP 與 BP</string>
-	<key>出战角色技能点全部补满 999</key>
-	<string>出戰角色技能點全部補滿 999</string>
-	<key>出战角色技能点已设为 999</key>
-	<string>出戰角色技能點已設為 999</string>
+	<key>出战角色技能点全部补满 99</key>
+	<string>出戰角色技能點全部補滿 99</string>
+	<key>出战角色技能点已设为 99</key>
+	<string>出戰角色技能點已設為 99</string>
 	<key>击杀当前敌人</key>
 	<string>擊殺當前敵人</string>
 	<key>分享报告</key>

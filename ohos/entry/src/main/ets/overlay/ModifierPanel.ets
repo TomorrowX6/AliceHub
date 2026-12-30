@@ -561,7 +561,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
       new ModifierActionItem('ev_heal', '全员回满 HP', '{"evCheatPartyFullHeal":true,"evBattleHealAllies":true}'),
       new ModifierActionItem('ev_1hp', '敌方 HP 设为 1', '{"evBattle1HpEnemies":true}'),
       new ModifierActionItem('ev_gold', '金钱 +10 万', '{"evCheatAddMoney":100000}'),
-      new ModifierActionItem('ev_sp', '技能点补满 999', '{"evCheatPartySkillP999":true}', true)
+      new ModifierActionItem('ev_sp', '技能点补满 99', '{"evCheatPartySkillP999":true}', true)
     ];
   }
   if (isEvenicle2Id(id)) {
