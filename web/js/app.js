@@ -3114,6 +3114,7 @@ async function handleWebDavSyncSlot(slot) {
     const res = await syncSaveFilesWithWebDav({
       settings,
       gameName: slot.gameId || slot.saveKey,
+      saveKey: slot.saveKey,
       localFiles,
       onWriteLocal: async (relPath, bytes, ts) => {
         await writeSaveSlotFile(slot.saveKey, relPath, bytes, ts);

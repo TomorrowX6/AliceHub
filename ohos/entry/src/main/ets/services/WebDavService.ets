@@ -555,8 +555,9 @@ export class WebDavService {
     // Outside the save folder, so that restoring a save backup does not restore the state with it.
     const stateFile: string =
       joinPath(joinPath(GameStorageService.getInstance().getFilesDir(), 'save-sync-state'), safeKey + '.json');
+    // The save folder is part of it: installations that share a key must not share what was synced.
     const origin: string = settings.syncProtocol + '|' + normalizeWebDavUrl(settings.webDavUrl) + '|' +
-      settings.webDavUsername.trim() + '|' + normalizeWebDavRemotePath(settings.webDavRemotePath);
+      settings.webDavUsername.trim() + '|' + normalizeWebDavRemotePath(settings.webDavRemotePath) + '|' + saveDir;
     const merge: SaveSyncMerge = new SaveSyncMerge(saveDir, remote, stateFile, origin);
     let total: number = 0;
     const summary: WebDavSyncSummary = await merge.run(remoteList, (rel: string, index: number, count: number) => {

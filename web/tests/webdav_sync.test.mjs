@@ -27,13 +27,14 @@ function setup() {
     if (name === env.failPutOf) return { ok: false, status: 507 };
     return { ok: true, status: 201 };
   };
-  env.sync = async () => {
+  env.sync = async (slot = { saveKey: 'xsystem4/rance10', files: local }) => {
     const puts = [];
     const summary = await syncSaveFilesWithWebDav({
       settings: { url: 'https://dav.example.com/dav', remotePath: '/Saves' },
       gameName: 'rance10',
-      localFiles: [...local].map(([relPath, { text, modified }]) => ({ relPath, bytes: enc(text), timestampMs: modified })),
-      onWriteLocal: async (rel, bytes, ts) => local.set(rel, { text: dec(bytes), modified: ts }),
+      saveKey: slot.saveKey,
+      localFiles: [...slot.files].map(([relPath, { text, modified }]) => ({ relPath, bytes: enc(text), timestampMs: modified })),
+      onWriteLocal: async (rel, bytes, ts) => slot.files.set(rel, { text: dec(bytes), modified: ts }),
       fetchFn: async (url, init) => {
         const resp = await fetchFn(url, init);
         if (init.method === 'PUT' && resp.ok) {
@@ -102,6 +103,18 @@ test('the first sync of two different saves keeps both, of two equal ones transf
   env.remote.set('other.asd', { text: 'remote', modified: T0 });
   assert.deepEqual(await env.sync(), { pushed: 1, pulled: 0, skipped: 1, conflicts: 1, puts: ['other.asd'] });
   assert.ok(Object.values(texts(env.local)).includes('remote'));
+});
+
+test('a second save slot of the same game does not overwrite the progress synced from the first', async () => {
+  const env = setup();
+  env.local.set('a.asd', { text: 'first slot', modified: T0 });
+  await env.sync();
+  const files = new Map([['a.asd', { text: 'older slot', modified: T0 - 60 * MINUTE }]]);
+  const second = { saveKey: 'xsystem4/.launch-entries/rance10/0123', files };
+  assert.equal((await env.sync(second)).conflicts, 1);
+  assert.equal(env.remote.get('a.asd').text, 'first slot');
+  assert.deepEqual(Object.values(texts(files)).sort(), ['first slot', 'older slot']);
+  assert.deepEqual(await env.sync(), { pushed: 0, pulled: 0, skipped: 1, conflicts: 0, puts: [] });
 });
 
 test('files that other clients keep to themselves are not synced', async () => {

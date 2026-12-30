@@ -256,6 +256,7 @@ function loadBaselines(storage) {
 export async function syncSaveFilesWithWebDav({
   settings: rawSettings,
   gameName,
+  saveKey = '', // the local slot: several slots of one game share the remote folder
   localFiles, // Array<{ relPath, bytes: Uint8Array, timestampMs: number }>
   onWriteLocal, // async (relPath, bytes, timestampMs) => void
   fetchFn = globalThis.fetch,
@@ -276,7 +277,7 @@ export async function syncSaveFilesWithWebDav({
     .filter((rel) => !isIgnoredSavePath(rel))
     .sort();
 
-  const baselineKey = `${settings.url}|${settings.username}|${remoteGameRel}`;
+  const baselineKey = `${settings.url}|${settings.username}|${remoteGameRel}|${saveKey}`;
   const baselines = new Map(Object.entries(loadBaselines(storage)[baselineKey] || {}));
   const summary = { pushed: 0, pulled: 0, skipped: 0, conflicts: 0 };
 
