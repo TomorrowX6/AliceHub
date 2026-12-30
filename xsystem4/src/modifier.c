@@ -9883,6 +9883,14 @@ static int s_r02_held_frg1 = 0;
 static bool s_r02_encount_trigger_once = false;
 static bool s_r02_encount_force_rnd = false;
 
+/* The globals of the VM do not exist yet when the .ain has just been loaded, and
+ * vm_find_global_idx() finds nothing before that. */
+static int r02_find_global(const char *sjis, const char *gbk)
+{
+	int i = ain_get_global(ain, sjis);
+	return i >= 0 ? i : ain_get_global(ain, gbk);
+}
+
 static void r02_on_ain_init(void)
 {
 	s_r02_compatible = false;
@@ -9932,14 +9940,14 @@ static void r02_on_ain_init(void)
 	s_r02_cgitem_type = ain_get_struct(ain, "_CCgModeDocumentItem");
 	s_r02_cd_glob     = ain_get_global(ain, "CD");
 	s_r02_gold_glob   = ain_get_global(ain, "GOLD");
-	s_r02_karma_glob  = vm_find_global_idx("\xb6\xd9\xcf", "\xa5\xab\xa5\xeb\xa5\xde");
-	s_r02_item_world  = vm_find_global_idx("\x90\xa2\x90\x46\x8a\xe0", "\xca\xc0\xc9\xab\xb0\xa9");
-	s_r02_item_tree   = vm_find_global_idx("\x8b\x41\x82\xe8\x96\xd8", "\x8e\xa2\xa4\xea\xc4\xbe");
-	s_r02_item_potion = vm_find_global_idx("\x8c\xb3\x8b\x43\x96\xf2", "\xd4\xaa\x9a\xdd\xcb\x61");
-	s_r02_item_candy  = vm_find_global_idx("\x82\xa8\x89\xd9\x8e\x71", "\xa4\xaa\xc7\x91\xd7\xd3");
-	s_r02_item_light  = vm_find_global_idx("\xd7\xb2\xc4", "\xa5\xe9\xa5\xa4\xa5\xc8");
-	s_r02_item_rope   = vm_find_global_idx("\xdb\xb0\xcc\xdf", "\xa5\xed\xa9\x60\xa5\xd7");
-	s_r02_battle_glob = vm_find_global_idx("\x90\xed\x93\xac\x92\x86", "\x91\xe9\xea\x4c\xd6\xd0");
+	s_r02_karma_glob  = r02_find_global("\xb6\xd9\xcf", "\xa5\xab\xa5\xeb\xa5\xde");
+	s_r02_item_world  = r02_find_global("\x90\xa2\x90\x46\x8a\xe0", "\xca\xc0\xc9\xab\xb0\xa9");
+	s_r02_item_tree   = r02_find_global("\x8b\x41\x82\xe8\x96\xd8", "\x8e\xa2\xa4\xea\xc4\xbe");
+	s_r02_item_potion = r02_find_global("\x8c\xb3\x8b\x43\x96\xf2", "\xd4\xaa\x9a\xdd\xcb\x61");
+	s_r02_item_candy  = r02_find_global("\x82\xa8\x89\xd9\x8e\x71", "\xa4\xaa\xc7\x91\xd7\xd3");
+	s_r02_item_light  = r02_find_global("\xd7\xb2\xc4", "\xa5\xe9\xa5\xa4\xa5\xc8");
+	s_r02_item_rope   = r02_find_global("\xdb\xb0\xcc\xdf", "\xa5\xed\xa9\x60\xa5\xd7");
+	s_r02_battle_glob = r02_find_global("\x90\xed\x93\xac\x92\x86", "\x91\xe9\xea\x4c\xd6\xd0");
 	s_r02_cgdoc_glob  = ain_get_global(ain, "_g_CgModeDocument");
 	s_r02_frg_glob    = ain_get_global(ain, "FRG");
 	s_r02_rnd_glob    = ain_get_global(ain, "RND");
@@ -9955,7 +9963,7 @@ static void r02_on_ain_init(void)
 	s_r02_fn_disp_stat = vm_find_hud_setter("\x94\x5c\x97\xcd\x92\x6c\x95\x5c\x8e\xa6");
 	if (s_r02_fn_disp_stat < 0)
 		s_r02_fn_disp_stat = vm_find_hud_setter("\xc4\xdc\xc1\xa6\x82\x8e\xb1\xed\xca\xbe");
-	s_r02_stat_sprites_glob = vm_find_global_idx("sp\x82\x6d", "sp\xa3\xce");
+	s_r02_stat_sprites_glob = r02_find_global("sp\x82\x6d", "sp\xa3\xce");
 	s_r02_fn_reg_cg    = ain_get_function(ain, "\x82\x62\x82\x66\x83\x82\x81[\x83\x68\x93\x6f\x98\x5e");
 	if (s_r02_fn_reg_cg < 0)
 		s_r02_fn_reg_cg = ain_get_function(ain, "\xa3\xc3\xa3\xc7\xa5\xe2\xa9\x60\xa5\xc9\xb5\xc7\xe5\x68");

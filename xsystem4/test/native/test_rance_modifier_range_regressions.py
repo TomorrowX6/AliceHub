@@ -4,6 +4,7 @@
 Runs the real functions of modifier.c on heap pages laid out as in the games' .ain files.
 """
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -11,7 +12,7 @@ NATIVE = Path(__file__).resolve().parent
 if str(NATIVE) not in sys.path:
     sys.path.insert(0, str(NATIVE))
 
-from test_evenicle2_regressions import compile_and_run
+from test_evenicle2_regressions import compile_and_run, ROOT
 from test_modifier_cint_regressions import MODIFIER_C, extract_defines
 from test_vm_reign_regressions import extract_function
 
@@ -131,6 +132,51 @@ int main(void)
     return 0;
 }
 """, [])
+
+    def test_rance02_finds_its_globals_before_the_vm_starts(self):
+        """The lookup ran on the empty heap: items, karma and the redraw of the HP never worked."""
+        compile_and_run(r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+
+struct ain_struct { const char *name; int nr_members; };
+struct ain_global { const char *name; };
+struct ain { struct ain_struct *structures; int nr_structures; struct ain_global *globals; int nr_globals; };
+static struct ain_struct structs[] = { { "\x83\x4c\x83\x83\x83\x89\x83\x66\x81[\x83\x5e", 15 },
+                                       { "\x93\x47\x83\x66\x81[\x83\x5e", 16 } };
+/* CD, GOLD, karma, world drug, return tree, potion, candy, light, rope, in battle, HP sprites */
+static struct ain_global globals[] = { { "CD" }, { "GOLD" }, { "\xb6\xd9\xcf" }, { "\x90\xa2\x90\x46\x8a\xe0" },
+    { "\x8b\x41\x82\xe8\x96\xd8" }, { "\x8c\xb3\x8b\x43\x96\xf2" }, { "\x82\xa8\x89\xd9\x8e\x71" }, { "\xd7\xb2\xc4" },
+    { "\xdb\xb0\xcc\xdf" }, { "\x90\xed\x93\xac\x92\x86" }, { "sp\x82\x6d" } };
+static struct ain the_ain = { structs, 2, globals, 11 }, *ain = &the_ain;
+static bool game_rance02 = true;
+static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int g_r02_encount_rate;
+
+static int ain_get_struct(struct ain *a, const char *n) { for (int i = 0; i < a->nr_structures; i++) if (!strcmp(a->structures[i].name, n)) return i; return -1; }
+static int ain_get_global(struct ain *a, const char *n) { for (int i = 0; i < a->nr_globals; i++) if (!strcmp(a->globals[i].name, n)) return i; return -1; }
+static int ain_get_function(struct ain *a, const char *n) { (void)a; (void)n; return -1; }
+static int vm_find_hud_setter(const char *n) { (void)n; return -1; }
+/* The engine's own lookup needs the page of the globals, which is allocated later. */
+static inline int vm_find_global_idx(const char *a, const char *b) { (void)a; (void)b; return -1; }
+""" + self.rance02_statics() + functions("static int r02_find_global", "static void r02_on_ain_init") + r"""
+int main(void)
+{
+    r02_on_ain_init();
+    assert(s_r02_compatible && s_r02_cd_glob == 0 && s_r02_gold_glob == 1 && s_r02_karma_glob == 2);
+    assert(s_r02_item_world == 3 && s_r02_item_tree == 4 && s_r02_item_potion == 5 && s_r02_item_candy == 6);
+    assert(s_r02_item_light == 7 && s_r02_item_rope == 8 && s_r02_battle_glob == 9 && s_r02_stat_sprites_glob == 10);
+    return 0;
+}
+""", [], ["-lpthread"])
+
+    @staticmethod
+    def rance02_statics():
+        source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
+        return "\n".join(re.findall(r"^static (?:int|bool) s_r02_.*;$", source, re.M)) + "\n"
 
 
 if __name__ == "__main__":
