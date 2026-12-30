@@ -759,7 +759,7 @@ public static class ModifierGameCatalog
                 L(1, "我方满 HP 与行动力", "味方HP・活動力最大", "Party Full HP & AP"),
                 L(2, "敌方 1 HP 秒杀", "敵全員HP1", "Enemy 1 HP"),
                 L(3, "无限消耗品", "消費アイテム無限", "Infinite Items"),
-                L(4, "最高开运值", "開運最大", "Max Luck"),
+                L(4, "开运状态常驻（经验 +20%）", "開運状態を維持（EXP +20%）", "Luck Effect Always On (EXP +20%)"),
             ],
             [
                 S4("金钱 +10 万", "所持金 +10万", "Gold +100K", new() { ["addGold"] = 100_000 }),
@@ -769,7 +769,7 @@ public static class ModifierGameCatalog
                 S4("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", new() { ["cheat"] = "maxItems" }, highRisk: true),
                 Boost(Rance06Boost),
             ],
-            Resources: [FGold, F("luck", "开运值", "開運", "Luck")],
+            Resources: [FGold, F("luck", "开运状态 (0/1)", "開運状態 (0/1)", "Luck Effect (0/1)")],
             CharFields: [FLv, FLvMax, FHp, FHpMax, FAp, FApMax, FExp, FAtk, FDef, FMag, FRes, FHit, FEva],
             CharBoost: Rance06Boost,
             SummaryFields: [F("gold", "金", "金", "Gold"), F("luck", "运", "運", "Luck")]),

@@ -373,14 +373,14 @@ struct ModifierGamePanel {
 
     static let extraPanels: [ModifierGamePanel] = [
         ModifierGamePanel("rance06", "Rance 06",
-            locks: ["无限金钱", "我方满 HP 与行动力", "敌方 1 HP", "无限消耗品", "最高幸运"],
+            locks: ["无限金钱", "我方满 HP 与行动力", "敌方 1 HP", "无限消耗品", "开运状态常驻（经验 +20%）"],
             cheats: exGoldCheats() + [
                 cheat("恢复满 HP", ["cheat": "fullHeal"]),
                 cheat("敌方 HP 设为 1", ["cheat": "enemy1Hp"]),
                 cheat("补满消耗品", ["cheat": "maxItems"], highRisk: true),
                 boostAll(exR06),
             ],
-            resources: [ModifierField("gold", "金钱"), ModifierField("luck", "幸运")], characters: exR06),
+            resources: [ModifierField("gold", "金钱"), ModifierField("luck", "开运状态 (0/1)")], characters: exR06),
         evenicle2Panel("evenicle2", "Evenicle 2"),
         evenicle2Panel("evenicle2rance", "Evenicle 2 Rance"),
         ModifierGamePanel("daibanchou", "大番长",

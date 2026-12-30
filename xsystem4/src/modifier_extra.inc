@@ -409,7 +409,7 @@ static bool ex_json_cheat_is(cJSON *act, const char *name)
  * 1. Rance 06 (rance06)
  * ========================================================================= */
 #define R06_G_GOLD      "\x81\x9e\x82\x66\x82\x6e\x82\x6b\x82\x63" /* ◇ＧＯＬＤ */
-#define R06_G_LUCK      "\x81\x9f\x90\xed\x93\xac\x81\x5e\x8a\x4a\x89\x5e" /* ◆戦闘／開運 */
+#define R06_G_LUCK      "\x81\x9f\x90\xed\x93\xac\x81\x5e\x8a\x4a\x89\x5e" /* ◆戦闘／開運: 1 while the skill 開運 is active, else 0 */
 #define R06_G_PARTY_MY  "\x96\xa1\x95\xfb\x83\x70\x81\x5b\x83\x65\x83\x42" /* 味方パーティ */
 #define R06_G_PARTY_EN  "\x93\x47\x83\x70\x81\x5b\x83\x65\x83\x42" /* 敵パーティ */
 #define R06_F_NAME      "\x96\xbc\x91\x4f" /* 名前 */
@@ -426,6 +426,15 @@ static bool ex_json_cheat_is(cJSON *act, const char *name)
 #define R06_F_MDEF      "\x96\x82\x96\x40\x96\x68\x8c\xe4\x97\xcd" /* 魔法防御力 */
 #define R06_F_HIT       "\x95\xa8\x97\x9d\x96\xbd\x92\x86\x97\xcd" /* 物理命中力 */
 #define R06_F_EVA       "\x95\xa8\x97\x9d\x89\xf1\x94\xf0\x97\xcd" /* 物理回避力 */
+#define R06_F_HP_BASE   "\x91\xcc\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 体力基礎値 */
+#define R06_F_AP_BASE   "\x8a\x88\x93\xae\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 活動力基礎値 */
+#define R06_F_PATK_BASE "\x8d\x55\x8c\x82\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 攻撃力基礎値 */
+#define R06_F_PDEF_BASE "\x96\x68\x8c\xe4\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 防御力基礎値 */
+#define R06_F_MATK_BASE "\x96\x82\x96\x40\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 魔法力基礎値 */
+#define R06_F_MDEF_BASE "\x96\x82\x92\xef\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 魔抵力基礎値 */
+#define R06_F_HIT_BASE  "\x96\xbd\x92\x86\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 命中力基礎値 */
+#define R06_F_EVA_BASE  "\x89\xf1\x94\xf0\x97\xcd\x8a\xee\x91\x62\x92\x6c" /* 回避力基礎値 */
+#define R06_FN_RECALC   "\x82\x73\x40\x83\x4c\x83\x83\x83\x89\x81\x5e\x83\x58\x83\x65\x81\x5b\x83\x5e\x83\x58\x8d\xc4\x8c\x76\x8e\x5a\x92\x50\x93\xc6" /* Ｔ@キャラ／ステータス再計算単独 */
 #define R06_F_ITEM_CNT  "\x8c\xc2\x90\x94" /* 個数 */
 #define R06_F_ITEM_TYPE "\x8e\xed\x97\xde" /* 種類 */
 #define R06_ENEMY_SLOT_BASE 51
@@ -478,6 +487,81 @@ static int ex_r06_heal_corrupted_items(void)
 	return healed;
 }
 
+/*
+ * After every battle, and on many other occasions, the game computes the stats of
+ * a character again from base values, the level and the equipment. An edit only
+ * lasts if it changes the base value.
+ */
+enum { R06_HP, R06_PATK, R06_MATK, R06_NR_GROWING, R06_AP = R06_NR_GROWING, R06_PDEF, R06_MDEF, R06_EVA, R06_NR_STATS };
+static const struct { const char *key, *stat, *base; int max; } r06_stats[R06_NR_STATS] = {
+	/* These grow with the level by a factor that depends on the edition. */
+	[R06_HP]   = { "hpMax", R06_F_HP_MAX, R06_F_HP_BASE,   99999 },
+	[R06_PATK] = { "atk",   R06_F_PATK,   R06_F_PATK_BASE, 99999 },
+	[R06_MATK] = { "mag",   R06_F_MATK,   R06_F_MATK_BASE, 99999 },
+	/* These are the base value plus the equipment. */
+	[R06_AP]   = { "apMax", R06_F_AP_MAX, R06_F_AP_BASE,   999 },
+	[R06_PDEF] = { "def",   R06_F_PDEF,   R06_F_PDEF_BASE, 99999 },
+	[R06_MDEF] = { "res",   R06_F_MDEF,   R06_F_MDEF_BASE, 99999 },
+	[R06_EVA]  = { "eva",   R06_F_EVA,    R06_F_EVA_BASE,  999 },
+};
+
+static bool ex_r06_recalc(int chr)
+{
+	int fno = ain_get_function(ain, R06_FN_RECALC);
+	int glob = vm_find_global_idx("T", NULL);
+	if (fno < 0 || glob < 0 || ain->functions[fno].nr_args != 1 || vm_callstack_has_fno(fno))
+		return false;
+	int slot = global_get(glob).i;
+	if (!vm_safe_get_page(slot))
+		return false;
+	vm_dd_call_void_1i(fno, slot, chr);
+	return true;
+}
+
+/* want[]: the new values, or -1 */
+static void ex_r06_set_stats(struct page *c, int chr, const int32_t *want)
+{
+	if (!ex_r06_recalc(chr)) {
+		for (int i = 0; i < R06_NR_STATS; i++) {
+			if (want[i] >= 0)
+				vm_set_field_int(c, r06_stats[i].stat, NULL, want[i]);
+		}
+		return;
+	}
+	/* Let the game compute the growing stats for two base values: they are linear in it. */
+	int32_t at[2][R06_NR_GROWING], old_base[R06_NR_GROWING];
+	int probe = 1000;
+	for (int i = 0; i < R06_NR_GROWING; i++)
+		old_base[i] = vm_get_field_int(c, r06_stats[i].base, NULL, 0);
+	for (bool capped = true; capped && probe > 1;) {
+		probe /= 10;
+		capped = false;
+		for (int k = 0; k < 2; k++) {
+			for (int i = 0; i < R06_NR_GROWING; i++)
+				vm_set_field_int(c, r06_stats[i].base, NULL, k * probe);
+			ex_r06_recalc(chr);
+			for (int i = 0; i < R06_NR_GROWING; i++) {
+				at[k][i] = vm_get_field_int(c, r06_stats[i].stat, NULL, 0);
+				capped |= at[k][i] >= 99999;
+			}
+		}
+	}
+	for (int i = 0; i < R06_NR_GROWING; i++) {
+		int32_t base = old_base[i];
+		int64_t step = at[1][i] - at[0][i];
+		if (want[i] >= 0 && step > 0)
+			base = (int32_t)(((int64_t)(want[i] - at[0][i]) * probe + step / 2) / step);
+		vm_set_field_int(c, r06_stats[i].base, NULL, base > (i == R06_HP ? 1 : 0) ? base : (i == R06_HP ? 1 : 0));
+	}
+	for (int i = R06_NR_GROWING; i < R06_NR_STATS; i++) {
+		int32_t base = vm_get_field_int(c, r06_stats[i].base, NULL, 0);
+		if (want[i] >= 0)
+			vm_set_field_int(c, r06_stats[i].base, NULL,
+				base + want[i] - vm_get_field_int(c, r06_stats[i].stat, NULL, 0));
+	}
+	ex_r06_recalc(chr);
+}
+
 static void ex_r06_populate(cJSON *root)
 {
 	struct page *gc = vm_get_global_page("gc", NULL);
@@ -518,7 +602,9 @@ static void ex_r06_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "def", vm_get_field_int(c, R06_F_PDEF, NULL, 0));
 		cJSON_AddNumberToObject(jc, "mag", vm_get_field_int(c, R06_F_MATK, NULL, 0));
 		cJSON_AddNumberToObject(jc, "res", vm_get_field_int(c, R06_F_MDEF, NULL, 0));
-		cJSON_AddNumberToObject(jc, "hit", vm_get_field_int(c, R06_F_HIT, NULL, 0));
+		/* Only the part from the equipment is in 物理命中力. */
+		cJSON_AddNumberToObject(jc, "hit", vm_get_field_int(c, R06_F_HIT, NULL, 0)
+			+ vm_get_field_int(c, R06_F_HIT_BASE, NULL, 0));
 		cJSON_AddNumberToObject(jc, "eva", vm_get_field_int(c, R06_F_EVA, NULL, 0));
 		cJSON_AddItemToArray(chars, jc);
 		added++;
@@ -570,8 +656,9 @@ static void ex_r06_locks(int mask)
 				cnt_v->i = 99;
 		}
 	}
-	if ((mask & (1 << 4)) && ex_get_global_int(R06_G_LUCK, NULL, 0) < 999)
-		ex_set_global_int(R06_G_LUCK, NULL, 999);
+	/* The scripts test it for 0 and for 1: any other value loses the bonus and the treasures. */
+	if ((mask & (1 << 4)) && ex_get_global_int(R06_G_LUCK, NULL, 1) != 1)
+		ex_set_global_int(R06_G_LUCK, NULL, 1);
 }
 
 static void ex_r06_action(cJSON *act)
@@ -583,7 +670,7 @@ static void ex_r06_action(cJSON *act)
 		int _c = _s < 0 ? 0 : (_s > 99999999 ? 99999999 : (int)_s);
 		ex_set_global_int(R06_G_GOLD, NULL, _c);
 	}
-	if (ex_json_int(act, "luck", &v)) ex_set_global_int(R06_G_LUCK, NULL, vm_dd_clamp(v, 0, 9999));
+	if (ex_json_int(act, "luck", &v)) ex_set_global_int(R06_G_LUCK, NULL, vm_dd_clamp(v, 0, 1));
 
 	struct page *gc = vm_get_global_page("gc", NULL);
 	int n = vm_dd_array_len(gc);
@@ -621,17 +708,23 @@ static void ex_r06_action(cJSON *act)
 			if (target < 0 && vm_get_field_int(c, R06_F_LV, NULL, 0) <= 0) continue;
 			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(c, R06_F_LV, NULL, vm_dd_clamp(v, 1, 999));
 			if (ex_json_int(ce, "lvMax", &v)) vm_set_field_int(c, R06_F_LV_MAX, NULL, vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(c, R06_F_HP_MAX, NULL, vm_dd_clamp(v, 1, 999999));
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, R06_F_HP, NULL, vm_dd_clamp(v, 0, 999999));
-			if (ex_json_int(ce, "apMax", &v)) vm_set_field_int(c, R06_F_AP_MAX, NULL, vm_dd_clamp(v, 1, 999));
+			int32_t want[R06_NR_STATS];
+			bool stats_changed = cJSON_HasObjectItem(ce, "lv");
+			for (int k = 0; k < R06_NR_STATS; k++) {
+				want[k] = -1;
+				if (ex_json_int(ce, r06_stats[k].key, &v)
+						&& v != vm_get_field_int(c, r06_stats[k].stat, NULL, 0)) {
+					want[k] = vm_dd_clamp(v, k == R06_HP || k == R06_AP ? 1 : 0, r06_stats[k].max);
+					stats_changed = true;
+				}
+			}
+			if (stats_changed) ex_r06_set_stats(c, i, want);
+			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, R06_F_HP, NULL,
+				vm_dd_clamp(v, 0, vm_get_field_int(c, R06_F_HP_MAX, NULL, 1)));
 			if (ex_json_int(ce, "ap", &v)) vm_set_field_int(c, R06_F_AP, NULL, vm_dd_clamp(v, 0, 999));
 			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(c, R06_F_EXP, NULL, vm_dd_clamp(v, 0, 99999999));
-			if (ex_json_int(ce, "atk", &v)) vm_set_field_int(c, R06_F_PATK, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "def", &v)) vm_set_field_int(c, R06_F_PDEF, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "mag", &v)) vm_set_field_int(c, R06_F_MATK, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "res", &v)) vm_set_field_int(c, R06_F_MDEF, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "hit", &v)) vm_set_field_int(c, R06_F_HIT, NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "eva", &v)) vm_set_field_int(c, R06_F_EVA, NULL, vm_dd_clamp(v, 0, 999));
+			if (ex_json_int(ce, "hit", &v)) vm_set_field_int(c, R06_F_HIT_BASE, NULL,
+				vm_dd_clamp(v, 0, 999) - vm_get_field_int(c, R06_F_HIT, NULL, 0));
 			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal"))) {
 				int mhp = vm_get_field_int(c, R06_F_HP_MAX, NULL, 0);
 				int map = vm_get_field_int(c, R06_F_AP_MAX, NULL, 0);

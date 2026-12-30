@@ -3255,9 +3255,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 16,
-        "zh": "最高开运值",
-        "en": "Max Luck",
-        "ja": "開運最大"
+        "zh": "开运状态常驻（经验 +20%）",
+        "en": "Luck Effect Always On (EXP +20%)",
+        "ja": "開運状態を維持（EXP +20%）"
       }
     ],
     "locks": [
@@ -3265,7 +3265,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Party Full HP & AP",
       "Enemy 1 HP",
       "Infinite Items",
-      "Max Luck"
+      "Luck Effect Always On (EXP +20%)"
     ],
     "actions": [
       {
@@ -3351,9 +3351,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "key": "luck",
         "actionKey": "luck",
         "stateKey": "luck",
-        "zh": "开运值",
-        "en": "Luck",
-        "ja": "開運"
+        "zh": "开运状态 (0/1)",
+        "en": "Luck Effect (0/1)",
+        "ja": "開運状態 (0/1)"
       }
     ],
     "charGroups": [

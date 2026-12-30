@@ -190,11 +190,11 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   ], [
   ], false),
   new CatalogGameEntry('rance06', 'system4', [
-    new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '我方满 HP 与行动力'), new CatalogLockSpec(4, '敌方 1 HP 秒杀'), new CatalogLockSpec(8, '无限消耗品'), new CatalogLockSpec(16, '最高开运值')
+    new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '我方满 HP 与行动力'), new CatalogLockSpec(4, '敌方 1 HP 秒杀'), new CatalogLockSpec(8, '无限消耗品'), new CatalogLockSpec(16, '开运状态常驻（经验 +20%）')
   ], [
     new CatalogActionSpec('rance06_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('rance06_a1', '金钱设为 9999999', '{"gold":9999999}', true), new CatalogActionSpec('rance06_a2', '全员回满 HP 与行动力', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('rance06_a3', '敌方 HP 设为 1', '{"cheat":"enemy1Hp"}', false), new CatalogActionSpec('rance06_a4', '持有道具补满 99', '{"cheat":"maxItems"}', true), new CatalogActionSpec('rance06_a5', '全员一键强化', '{"exCharEdit":{"target":-1,"lv":99,"lvMax":99,"hp":9999,"hpMax":9999,"ap":99,"apMax":99,"atk":999,"def":999,"mag":999,"res":999,"hit":200,"eva":100,"fullHeal":true}}', true)
   ], [
-    new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('luck', 'luck', '开运值', '0~99999999', 0, 99999999, 0)
+    new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('luck', 'luck', '开运状态', '0~1', 0, 1, 0)
   ], [
     new CatalogCharGroupSpec('chars', '角色属性编辑', 'characters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('lvMax', 'lvMax', '等级上限', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('ap', 'ap', '行动点', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('apMax', 'apMax', '行动上限', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('exp', 'exp', '经验', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mag', 'mag', '魔力', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('res', 'res', '魔防', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hit', 'hit', '命中', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('eva', 'eva', '回避', '0~9999999', 0, 9999999, 0)], '{"lv":99,"lvMax":99,"hp":9999,"hpMax":9999,"ap":99,"apMax":99,"atk":999,"def":999,"mag":999,"res":999,"hit":200,"eva":100,"fullHeal":true}')
   ], false),

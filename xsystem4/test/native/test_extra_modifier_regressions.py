@@ -6,6 +6,12 @@ from test_evenicle2_regressions import ROOT, compile_and_run
 from test_vm_reign_regressions import extract_function
 
 
+def r06_stat_table():
+    source = (ROOT / "src/modifier_extra.inc").read_text(encoding="utf-8")
+    start = source.index("enum { R06_HP,")
+    return source[start:source.index("static bool ex_r06_recalc(", start)]
+
+
 class ExtraModifierChecks(unittest.TestCase):
     def test_okusama_ntr_marker_is_case_insensitive(self):
         compile_and_run(r"""
@@ -33,6 +39,7 @@ int main(void)
         functions = "\n".join(extract_function(source, fn) for fn in (
             "ex_json_int", "ex_json_cheat_is", "ex_r06_is_consumable", "ex_r06_action", "ex_gz_action"
         ))
+        functions = r06_stat_table() + functions
         compile_and_run(r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -68,6 +75,7 @@ static int ex_get_global_int(const char *name, const char *alternate, int def) {
 static void ex_set_global_int(const char *name, const char *alternate, int val) {}
 static int vm_dd_clamp(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
 static void ex_r06_locks(int mask) {}
+static void ex_r06_set_stats(struct page *c, int chr, const int32_t *want) {}
 static void ex_gz_locks(int mask, bool oneshot) { (void)mask; (void)oneshot; }
 """ + functions + r"""
 static void send(void (*fn)(cJSON *), const char *json)
@@ -518,6 +526,9 @@ int main(void)
             "ex_r06_is_consumable", "ex_r06_is_stackable_event_item",
             "ex_r06_heal_corrupted_items", "ex_r06_locks", "ex_r06_action",
         ))
+        functions = r06_stat_table() + r"""
+static void ex_r06_set_stats(struct page *c, int chr, const int32_t *want) { (void)c; (void)chr; (void)want; }
+""" + functions
         on_loaded_fn = extract_function("src/modifier.c", "modifier_on_globals_loaded")
         self.assertIn("game_rance6 && vm_globals_ready()", on_loaded_fn)
         self.assertIn("ex_r06_heal_corrupted_items()", on_loaded_fn)

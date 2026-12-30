@@ -446,7 +446,7 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
       new ModifierLockItem(1 << 1, '我方满 HP 与行动力', false),
       new ModifierLockItem(1 << 2, '敌方 1 HP 秒杀', false),
       new ModifierLockItem(1 << 3, '无限消耗品', false),
-      new ModifierLockItem(1 << 4, '最高开运值', false)
+      new ModifierLockItem(1 << 4, '开运状态常驻（经验 +20%）', false)
     ];
   }
   if (id === 'rance08') {

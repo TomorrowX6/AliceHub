@@ -224,9 +224,9 @@ object GenericModifierRegistry {
                     lock(1, "我方满 HP 与行动力", "味方HP・活動力最大", "Party Full HP & AP"),
                     lock(2, "敌方 1 HP 秒杀", "敵全員HP1", "Enemy 1 HP"),
                     lock(3, "无限消耗品", "消費アイテム無限", "Infinite Items"),
-                    lock(4, "最高开运值", "開運最大", "Max Luck")
+                    lock(4, "开运状态常驻（经验 +20%）", "開運状態を維持（EXP +20%）", "Luck Effect Always On (EXP +20%)")
                 ),
-                resources = listOf(fGold, field("luck", "开运值", "開運", "Luck")),
+                resources = listOf(fGold, field("luck", "开运状态 (0/1)", "開運状態 (0/1)", "Luck Effect (0/1)")),
                 cheats = listOf(
                     cheat("金钱 +10 万", "所持金 +10万", "Gold +100K", "addGold" to 100_000),
                     cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
