@@ -3186,8 +3186,13 @@ enum WebDavSaveSync {
                             remoteData: Data, remoteHash: String, etag: String?, lastMod: String?) throws {
             if mode == .twoWay {
                 let pair = [localHash, remoteHash]
-                if base?.conflict != pair, let conflictURL = uniqueConflictURL(root: localDir, relPath: relPath) {
-                    try install(remoteData, at: conflictURL)
+                // One copy per remote version is enough, however often the local save changes meanwhile.
+                let existing = base?.conflict?.last == remoteHash
+                    ? findConflictCopies(root: localDir, relPath: relPath, recordedConflictRel: base?.conflictFile)
+                        .first { readStableData($0).map(sha256Hex) == remoteHash }
+                    : nil
+                if base?.conflict != pair, let conflictURL = existing ?? uniqueConflictURL(root: localDir, relPath: relPath) {
+                    if existing == nil { try install(remoteData, at: conflictURL) }
                     let parentRel = (relPath as NSString).deletingLastPathComponent
                     let conflictRel = parentRel.isEmpty ? conflictURL.lastPathComponent : "\(parentRel)/\(conflictURL.lastPathComponent)"
                     records[relPath] = FileRecord(hash: base?.hash ?? "", etag: etag, lastModified: lastMod, size: Int64(remoteData.count), conflict: pair, conflictFile: conflictRel)
