@@ -1375,6 +1375,10 @@ static int get_group_index(const char *name)
 		if (save_symbols_equal(ain->global_group_names[i], name))
 			return i;
 	}
+	// The Chinese editions of Rance 02 and Waidonyo translate the name of the settings
+	// in the script, "系统共通数据", but not in the table of groups, "システム共通データ".
+	if (!strcmp(name, "\xcf\xb5\xcd\xb3\xb9\xb2\xcd\xa8\xca\xfd\xbe\xdd"))
+		return get_group_index("\x83\x56\x83\x58\x83\x65\x83\x80\x8b\xa4\x92\xca\x83\x66\x81\x5b\x83\x5e");
 	return -1;
 }
 
