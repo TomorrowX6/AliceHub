@@ -31,8 +31,8 @@ void main() {
         float scale = max(arrive ? progress : 1.0 - progress, 0.0001);
 
         vec2 d = (tex_coord - 0.5) * resolution;
-        float c = cos(angle), s = sin(angle);
-        d = vec2(c * d.x + s * d.y, c * d.y - s * d.x) / scale;
+        float c = cos(angle), sn = sin(angle);
+        d = vec2(c * d.x + sn * d.y, c * d.y - sn * d.x) / scale;
         vec2 uv = d / resolution + 0.5;
 
         vec3 old_col = texture(old, tex_coord).rgb;

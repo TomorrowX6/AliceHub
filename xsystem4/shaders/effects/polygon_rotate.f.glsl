@@ -44,9 +44,9 @@ void main() {
 
         vec3 col = vec3(0.0);
         if (x1 > x0 && p.x >= x0 && p.x <= x1) {
-                float t = (p.x - x0) / (x1 - x0);
-                float inv_z = mix(inv_z0, inv_z1, t);
-                vec2 uv = vec2(t * inv_z1 / inv_z, (p.y - 0.5) / (inv_z * DISTANCE) + 0.5);
+                float ratio = (p.x - x0) / (x1 - x0);
+                float inv_z = mix(inv_z0, inv_z1, ratio);
+                vec2 uv = vec2(ratio * inv_z1 / inv_z, (p.y - 0.5) / (inv_z * DISTANCE) + 0.5);
                 if (uv.y >= 0.0 && uv.y <= 1.0) {
                         if (horizontal)
                                 uv = uv.yx;

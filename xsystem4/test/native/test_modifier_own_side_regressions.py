@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Daiteikoku modifier: the real locks and actions on records laid out as in the game's .ain."""
+"""Modifiers of games that keep both sides in one table must only help the player's.
+
+Runs the real locks and actions on records laid out as in the games' .ain files.
+"""
 from pathlib import Path
 import sys
 import unittest
@@ -12,7 +15,7 @@ from test_evenicle2_regressions import compile_and_run, ROOT
 from test_modifier_cint_regressions import EXTRA_INC, MODIFIER_C, extract_defines
 from test_vm_reign_regressions import extract_function
 
-HARNESS = r"""
+COMMON = r"""
 #include <assert.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -30,17 +33,11 @@ struct page {
     const char *text;
 };
 
-static struct page star[6], admiral[5], ship[1], atk[1];
-static struct page stars = { .len = 6, .elem = star }, admirals = { .len = 5, .elem = admiral };
-static struct page ships = { .len = 1, .elem = ship };
-static struct page context = {
-    .f = { {"myNation", 2}, {"resource", 5}, {"technology", 5}, {"turn", 1}, {"japanize", 0}, {"admiralMaxLevel", 10} },
-    .sub = { {"star", &stars}, {"admiral", &admirals}, {"ship", &ships} },
-};
-
 static struct page *slots[16];
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
-static struct page *vm_get_global_page(const char *n, const char *n2) { (void)n2; return !strcmp(n, "context") ? &context : NULL; }
+static struct page globals;
+static struct page *vm_get_field_page(struct page *p, const char *n, const char *n2);
+static struct page *vm_get_global_page(const char *n, const char *n2) { return vm_get_field_page(&globals, n, n2); }
 static struct page *vm_get_field_page(struct page *p, const char *n, const char *n2)
 {
     (void)n2;
@@ -77,8 +74,22 @@ static void vm_set_field_int(struct page *p, const char *n, const char *n2, int3
     *f = v;
 }
 static char *vm_dd_get_field_utf8(struct page *p, const char *n, const char *n2) { (void)n; (void)n2; return strdup(p->text); }
+static int32_t ex_get_global_int(const char *n, const char *n2, int32_t def) { return vm_get_field_int(&globals, n, n2, def); }
+static bool ex_set_global_int(const char *n, const char *n2, int32_t v) { vm_set_field_int(&globals, n, n2, v); return true; }
 static int32_t ex_arr_int_get(struct page *p, int i, int32_t def) { return p ? p->f[i].v : def; }
 static bool ex_arr_int_set(struct page *p, int i, int32_t v) { if (p) p->f[i].v = v; return p != NULL; }
+
+#define GET(p, name) (*field(&(p), name))
+"""
+
+DAITEIKOKU = r"""
+static struct page star[6], admiral[5], ship[1], atk[1];
+static struct page stars = { .len = 6, .elem = star }, admirals = { .len = 5, .elem = admiral };
+static struct page ships = { .len = 1, .elem = ship };
+static struct page context = {
+    .f = { {"myNation", 2}, {"resource", 5}, {"technology", 5}, {"turn", 1}, {"japanize", 0}, {"admiralMaxLevel", 10} },
+    .sub = { {"star", &stars}, {"admiral", &admirals}, {"ship", &ships} },
+};
 
 static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int lock_mask;
@@ -100,7 +111,6 @@ static void reset(int japanize)
             .sub = { {"atk_", atk} }, .text = i == 0 ? "ours" : "other",
         };
 }
-#define GET(p, name) (*field(&(p), name))
 
 static void send(const char *json)
 {
@@ -112,6 +122,7 @@ static void send(const char *json)
 
 int main(void)
 {
+    globals.sub[0].name = "context"; globals.sub[0].p = &context;
     atk[0].len = 1;
 
     /* The HP and move locks help our admirals and nobody else. */
@@ -170,12 +181,103 @@ int main(void)
 """
 
 
-class DaiteikokuModifierTests(unittest.TestCase):
-    def test_locks_and_actions(self):
-        funcs = extract_defines(EXTRA_INC, "DT_") + "\n\n" + "\n\n".join(extract_function(EXTRA_INC, name) for name in (
-            "ex_json_int", "ex_json_cheat_is", "ex_dt_fix_peace", "ex_dt_populate", "ex_dt_locks",
-            "ex_dt_on_battle_damage", "ex_dt_action"))
-        compile_and_run(HARNESS.replace("FUNCS", funcs), [ROOT / "src/cJSON.c"], ["-lm", "-lpthread"])
+SANBIKI = r"""
+static struct page chr[104], place, item[1];
+static struct page chrs = { .len = 104, .elem = chr }, items = { .len = 1, .elem = item };
+
+FUNCS
+
+static void reset(void)
+{
+    for (int i = 0; i < 104; i++)
+        chr[i] = (struct page){ .f = { {SB_F_HP_CN, 10}, {SB_F_HPMAX_CN, i ? 90 : 0}, {SB_F_ATK_CN, 5}, {SB_F_CATK_CN, 5} }, .text = "x" };
+    /* The third hero is replaced by 101, 20 is hired and 40 an enemy on the field. */
+    place = (struct page){ .f = { {"", 1}, {"", 2}, {"", 101}, {"", 0}, {"", 40}, {"", 41} } };
+}
+
+static bool own(int i) { return (i >= 1 && i <= 3) || i == 20 || i == 101; }
+
+int main(void)
+{
+    globals = (struct page){
+        .f = { {SB_G_GOLD_CN, 0}, {SB_G_LUCK_CN, 0}, {SB_G_BAD_CN, 0}, {SB_G_MERC_CN, 20} },
+        .sub = { {SB_G_CHR_CN, &chrs}, {SB_G_PLACE_CN, &place}, {SB_G_ITEM_CN, &items} },
+    };
+    reset();
+    ex_sb_locks(1 << 1);
+    for (int i = 0; i < 104; i++)
+        assert(GET(chr[i], SB_F_HP_CN) == (own(i) ? 90 : 10));
+
+    reset();
+    cJSON *act = cJSON_Parse("{\"exCharEdit\":{\"target\":-1,\"atk\":999}}");
+    ex_sb_action(act);
+    cJSON_Delete(act);
+    for (int i = 0; i < 104; i++)
+        assert(GET(chr[i], SB_F_ATK_CN) == (own(i) ? 999 : 5));
+
+    cJSON *root = cJSON_CreateObject();
+    ex_sb_populate(root);
+    cJSON *list = cJSON_GetObjectItem(root, "exCharacters"), *c;
+    assert(cJSON_GetArraySize(list) == 5);
+    cJSON_ArrayForEach(c, list) assert(own(cJSON_GetObjectItem(c, "index")->valueint));
+    cJSON_Delete(root);
+    return 0;
+}
+"""
+
+HARUURARE = r"""
+static struct page members, enable;
+
+FUNCS
+
+static struct page context;
+static void reset(int level, int point)
+{
+    context = (struct page){
+        .f = { {"money", 5}, {"creditLevel", level}, {"creditPoint", point}, {"jounou", 1} },
+        .sub = { {"member", &members}, {"itemEnableBuy", &enable} },
+    };
+}
+
+int main(void)
+{
+    globals.sub[0].name = "g_gameContext"; globals.sub[0].p = &context;
+
+    /* The credit has icons from -3 to 3. */
+    reset(-2, 1);
+    ex_hu_locks(1 << 2);
+    assert(GET(context, "creditLevel") == 3 && GET(context, "creditPoint") == 1);
+    ex_hu_action(cJSON_Parse("{\"credit\":99999}"));
+    assert(GET(context, "creditLevel") == 3 && GET(context, "creditPoint") == 1);
+
+    /* What the lock used to write is repaired without it, valid values stay. */
+    reset(10, 9999);
+    ex_hu_locks(1 << 0);
+    assert(GET(context, "creditLevel") == 3 && GET(context, "creditPoint") == 0);
+    reset(-3, -1);
+    ex_hu_locks(1 << 0);
+    assert(GET(context, "creditLevel") == -3 && GET(context, "creditPoint") == -1);
+    return 0;
+}
+"""
+
+
+def run_harness(harness, prefix, functions):
+    funcs = extract_defines(EXTRA_INC, prefix) + "\n\n" + "\n\n".join(
+        extract_function(EXTRA_INC, name) for name in ("ex_json_int", "ex_json_cheat_is", *functions))
+    compile_and_run(COMMON + harness.replace("FUNCS", funcs), [ROOT / "src/cJSON.c"], ["-lm", "-lpthread"])
+
+
+class ModifierOwnSideTests(unittest.TestCase):
+    def test_daiteikoku(self):
+        run_harness(DAITEIKOKU, "DT_", ("ex_dt_fix_peace", "ex_dt_populate", "ex_dt_locks",
+                                        "ex_dt_on_battle_damage", "ex_dt_action"))
+
+    def test_sanbiki(self):
+        run_harness(SANBIKI, "SB_", ("ex_sb_is_own", "ex_sb_populate", "ex_sb_locks", "ex_sb_action"))
+
+    def test_haruurare_credit(self):
+        run_harness(HARUURARE, "HU_", ("ex_hu_fix_credit", "ex_hu_locks", "ex_hu_action"))
 
     def test_battle_damage_hook(self):
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")

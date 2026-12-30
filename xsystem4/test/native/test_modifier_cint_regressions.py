@@ -925,6 +925,7 @@ int main(void)
             "ex_dt_action",
             "ex_yk_action",
             "ex_wd_action",
+            "ex_sb_is_own",
             "ex_sb_action",
             "ex_ok_action",
             "ex_p3_locks",

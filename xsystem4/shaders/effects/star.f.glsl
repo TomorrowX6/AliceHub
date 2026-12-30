@@ -41,8 +41,8 @@ void main() {
         bool hexagram = mod(param, 2.0) > 0.5;
         float radius = max(resolution.x, resolution.y) * (shrink ? 1.0 - progress : progress);
         vec2 d = (tex_coord - 0.5) * resolution;
-        float c = cos(PI * progress), s = sin(PI * progress);
-        d = vec2(c * d.x + s * d.y, c * d.y - s * d.x);
+        float c = cos(PI * progress), sn = sin(PI * progress);
+        d = vec2(c * d.x + sn * d.y, c * d.y - sn * d.x);
 
         bool inside;
         if (hexagram)

@@ -29,9 +29,9 @@ void main() {
         // Average the current frame with those just before it.
         vec3 sum = vec3(0.0);
         for (int i = 0; i < NR_TRAILS; i++) {
-                float t = progress - float(i) * TRAIL_INTERVAL;
+                float moment = progress - float(i) * TRAIL_INTERVAL;
                 // visible part of the new scene (1..0.1..1)
-                float scale = t < 0.0 ? 1.0 : 0.1 + 0.9 * abs(1.0 - 2.0 * t);
+                float scale = moment < 0.0 ? 1.0 : 0.1 + 0.9 * abs(1.0 - 2.0 * moment);
                 sum += texture(tex, (tex_coord - 0.5) * scale + 0.5).rgb;
         }
         frag_color = vec4(sum / float(NR_TRAILS), 1.0);
