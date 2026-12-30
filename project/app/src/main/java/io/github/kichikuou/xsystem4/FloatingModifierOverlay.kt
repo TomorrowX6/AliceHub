@@ -3256,7 +3256,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val lockDefs = listOf(
             GameModifierBridge.LOCK_R01_FULL_HP to tr("满血锁血 · 保持最大 HP", "HP最大維持", "Keep Full HP"),
             GameModifierBridge.LOCK_R01_ONE_HIT_KILL to tr("战斗秒杀 · 敌人 1 血", "敵HP1・一撃撃破", "One-Hit Kill"),
-            GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
+            GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
             GameModifierBridge.LOCK_R01_DROP_100 to tr("敌人必掉筹码", "敵のチップドロップ率100%", "Monsters Always Drop Their Chip"),
             GameModifierBridge.LOCK_R01_NO_DEBUFF to tr("免疫异常状态", "状態異常無効", "Immunity to Debuffs")
         )
@@ -3358,7 +3358,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val lockDefs = listOf(
             GameModifierBridge.LOCK_R02_ALLY_FULL_HP_SP to tr("我方全员满 HP / 满 SP", "味方HP・SP最大維持", "Party Full HP & SP"),
             GameModifierBridge.LOCK_R02_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
-            GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
+            GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
             GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全99/世界药9)", "消耗アイテム補充維持", "Infinite Consumable Items"),
             GameModifierBridge.LOCK_R02_NO_ENCOUNT to tr("禁止随机遇敌", "ランダムエンカウント無効", "Disable Random Encounters")
         )
