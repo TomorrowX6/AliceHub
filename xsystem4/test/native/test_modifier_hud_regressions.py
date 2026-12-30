@@ -79,6 +79,10 @@ static int s_r08_encount_bar_glob = 2, s_r08_encount_bar_type = 31;
 static int s_r08_fn_update_encount_bar = 32, s_r08_fn_encount_bar_set_show = 33;
 static int s_r09_party_glob = 23, s_r09_party_card_type = 24, s_r09_fn_update_party_card = 25;
 static int s_r09_system_bar_delegate = 26, s_r09_fn_update_system_bar = 27;
+static int s_sr_glob_chiiki = 40, s_sr_glob_ap = 41, s_sr_glob_ap_max = 42, s_sr_fn_set_chiiki_action = 43;
+static struct page chiiki, action_icons;
+static int live_ap, live_ap_max, shown_ap, shown_ap_max;
+static bool icons_visible;
 static bool dg_callbegin_pending, already_on_stack;
 static int pushed[2], count, calls, function, receiver, live_gold, shown_gold;
 static bool widget_initialized, busho_visible, busho_destroyed;
@@ -120,17 +124,19 @@ static void vm_call(int fno, int slot) {
 static struct page *vm_get_global_page_idx(int idx) {
     if (idx == 20 || idx == 23) return &card_owner;
     if (idx == 26) return &delegate;
+    if (idx == 40) return &chiiki;
     return idx == 1 ? &sprites : idx == 4 ? &battle_widgets : 0;
 }
 static struct sact_sprite *sact_try_get_sprite(int id) { return id == 7 ? &hp : 0; }
 static bool sprite_get_show(struct sact_sprite *sprite) { return sprite->visible; }
 static value *vm_get_struct_member(struct page *page, const char *name, const char *unused) {
-    static value slot = {8};
+    static value slot = {8}, icons_slot = {44};
+    if (page == &chiiki && !strcmp(name, "m_sAction")) return &icons_slot;
     return (page == &widget && !strcmp(name, "m_sGold"))
         || (page == &busho && !strcmp(name, "m_sHp")) ? &slot : 0;
 }
 static struct page *vm_safe_get_page(int slot) {
-    return slot == 8 ? &widget : slot == 9 ? &busho : 0;
+    return slot == 8 ? &widget : slot == 9 ? &busho : slot == 44 ? &action_icons : 0;
 }
 static struct page *vm_get_field_page(struct page *page, const char *name, const char *unused) {
     if (page == &busho && !strcmp(name, "m_sBushoNo")) return &busho_id;
@@ -148,6 +154,8 @@ static int vm_get_field_int(struct page *page, const char *name, const char *unu
         if (!strcmp(name, "m_nNo") || !strcmp(name, "m_nUnitNo")) return unit_number;
         if (!strcmp(name, "m_nMax")) return 355;
     }
+    if (page == &action_icons)
+        return !strcmp(name, "m_bShow") ? icons_visible : !strcmp(name, "m_nCount") ? shown_ap : shown_ap_max;
     if (page == &busho_id) return !strcmp(name, "m_nCharaNo") ? 2003 : 0;
     if (page == &busho) {
         if (!strcmp(name, "m_bBattle")) return 1;
@@ -158,7 +166,11 @@ static int vm_get_field_int(struct page *page, const char *name, const char *unu
     if (!strcmp(name, "m_bShow")) return widget_initialized;
     return !strcmp(name, "m_bActive") ? widget_initialized : shown_gold;
 }
-static value global_get(int idx) { assert(idx == 6); return (value){live_gold}; }
+static value global_get(int idx) {
+    assert(idx == 6 || idx == 41 || idx == 42);
+    return (value){idx == 41 ? live_ap : idx == 42 ? live_ap_max : live_gold};
+}
+static int vm_dd_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int vm_dd_call_int_0(int fno, int slot, int fallback) {
     if (fno == 22) {
         assert(slot == 10);
@@ -247,6 +259,23 @@ int main(void) {
     shown_gold = live_gold;
     sr_refresh_number(&widget, "m_sGold", 6);
     assert(calls == 2);
+
+    /* The action icons are redrawn when a lock gives the action back, with room for 8 of them. */
+    live_ap = live_ap_max = 2;
+    shown_ap = 1, shown_ap_max = 2;
+    sr_refresh_action_icons();
+    assert(calls == 2);
+    icons_visible = true;
+    sr_refresh_action_icons();
+    assert(calls == 3 && function == 43 && receiver == 44 && pushed[0] == 2 && pushed[1] == 2);
+    shown_ap = 2;
+    sr_refresh_action_icons();
+    assert(calls == 3);
+    live_ap = live_ap_max = 99;
+    shown_ap = shown_ap_max = 8;
+    sr_refresh_action_icons();
+    assert(calls == 3);
+    calls = 2;
 
     sr_refresh_battle_hp(true);
     assert(calls == 2);
@@ -343,7 +372,7 @@ class ModifierHudTests(unittest.TestCase):
         functions = "\n".join(
             extract_function("src/modifier.c", name)
             for name in (
-                "vm_call_hud_setter", "r02_refresh_hud", "sr_refresh_number",
+                "vm_call_hud_setter", "r02_refresh_hud", "sr_refresh_number", "sr_refresh_action_icons",
                 "sr_battle_widgets", "sr_is_active_busho", "sr_get_busho_index",
                 "sr_refresh_battle_hp",
                 "r08_refresh_battle_cards", "r09_refresh_party_cards", "r09_refresh_system_bar",

@@ -7889,12 +7889,13 @@ static int s_sr_glob_battle = -1;
 static int s_sr_glob_battle_type = -1;
 static int s_sr_glob_dungeon_battle = -1;
 static int s_sr_glob_pii = -1;
-static int s_sr_glob_system_bar = -1, s_sr_glob_battle_place = -1;
+static int s_sr_glob_system_bar = -1, s_sr_glob_battle_place = -1, s_sr_glob_chiiki = -1;
 static int s_sr_glob_gm = -1, s_sr_glob_gsave = -1;
 static int s_sr_glob_cg_mode = -1, s_sr_glob_music_mode = -1;
 static int s_sr_glob_prolog = -1, s_sr_glob_end_flag = -1;
 static int s_sr_glob_global_data = -1;
 static int s_sr_fn_set_number = -1, s_sr_fn_set_battle_hp = -1, s_sr_fn_set_battle_level = -1, s_sr_fn_get_busho_no = -1;
+static int s_sr_fn_set_chiiki_action = -1;
 static int s_sr_fn_save_global = -1, s_sr_fn_global_data_save = -1, s_sr_fn_clear_flag = -1;
 static int s_sr_st_chara = -1;
 static int s_sr_st_seiryoku = -1;
@@ -8025,6 +8026,7 @@ static void vm_inspect_sr_ain(void)
 	s_sr_glob_pii = vm_find_global_idx(SR_G_PII_SJIS, SR_G_PII_GBK);
 	s_sr_glob_system_bar = vm_find_global_idx("g_sSystemBar", NULL);
 	s_sr_glob_battle_place = vm_find_global_idx("g_sPlace", NULL);
+	s_sr_glob_chiiki = vm_find_global_idx("g_sChiiki", NULL);
 	s_sr_glob_gm = vm_find_global_idx(SR_G_GM_SJIS, SR_G_GM_GBK);
 	s_sr_glob_gsave = vm_find_global_idx(SR_G_GSAVE_SJIS, SR_G_GSAVE_GBK);
 	s_sr_glob_cg_mode = vm_find_global_idx("g_anCgMode", NULL);
@@ -8035,6 +8037,7 @@ static void vm_inspect_sr_ain(void)
 	s_sr_fn_set_number = vm_find_hud_setter("tagNumber@setValue");
 	s_sr_fn_set_battle_hp = vm_find_hud_setter("tagBattleHp@set");
 	s_sr_fn_set_battle_level = vm_find_hud_setter("tagBattleLevel@set");
+	s_sr_fn_set_chiiki_action = vm_find_hud_setter("tagChiikiAction@set");
 	s_sr_fn_get_busho_no = ain_get_function(ain, "tagBattleBusho@getBushoNo");
 	if (s_sr_fn_get_busho_no >= 0) {
 		const struct ain_function *f = &ain->functions[s_sr_fn_get_busho_no];
@@ -8304,6 +8307,22 @@ static void sr_refresh_number(struct page *bar, const char *field, int global)
 		vm_call_hud_setter(s_sr_fn_set_number, widget->i, value, 0);
 }
 
+/* The icons for the remaining actions on the map: the game only draws them after a command. */
+static void sr_refresh_action_icons(void)
+{
+	if (s_sr_glob_chiiki < 0 || s_sr_glob_ap < 0 || s_sr_glob_ap_max < 0)
+		return;
+	union vm_value *widget = vm_get_struct_member(vm_get_global_page_idx(s_sr_glob_chiiki), "m_sAction", NULL);
+	struct page *icons = widget ? vm_safe_get_page(widget->i) : NULL;
+	if (!vm_get_field_int(icons, "m_bShow", NULL, 0))
+		return;
+	/* The same limits as in tagChiikiAction@set, which has room for 8 icons. */
+	int max = vm_dd_clamp(global_get(s_sr_glob_ap_max).i, 0, 8);
+	int count = vm_dd_clamp(global_get(s_sr_glob_ap).i, 0, max);
+	if (count != vm_get_field_int(icons, "m_nCount", NULL, -1) || max != vm_get_field_int(icons, "m_nMax", NULL, -1))
+		vm_call_hud_setter(s_sr_fn_set_chiiki_action, widget->i, count, max);
+}
+
 static struct page *sr_battle_widgets(bool allies)
 {
 	struct page *place = vm_get_global_page_idx(s_sr_glob_battle_place);
@@ -8427,6 +8446,7 @@ static void sr_refresh_hud(bool refresh_battle_hp)
 	struct page *bar = vm_get_global_page_idx(s_sr_glob_system_bar);
 	sr_refresh_number(bar, "m_sGold", s_sr_glob_gold);
 	sr_refresh_number(bar, "m_sManzoku", s_sr_glob_sat);
+	sr_refresh_action_icons();
 	if (refresh_battle_hp && sr_is_in_battle()) {
 		sr_refresh_battle_hp(true);
 		sr_refresh_battle_hp(false);
@@ -12620,7 +12640,7 @@ void modifier_on_frame(void)
 			vm_ex_enforce_locks(s_mod_snap.ex_lock_mask);
 		}
 		if (game_sengokurance && (action_applied || refresh_sr_battle_hp
-				|| (sr_lock_mask & (LOCK_SR_INF_GOLD | LOCK_SR_MAX_SAT))))
+				|| (sr_lock_mask & (LOCK_SR_INF_GOLD | LOCK_SR_INF_AP | LOCK_SR_MAX_SAT))))
 			sr_refresh_hud(action_applied || refresh_sr_battle_hp);
 		if (refresh_r02_hud) {
 			s_r02_applying = true;
