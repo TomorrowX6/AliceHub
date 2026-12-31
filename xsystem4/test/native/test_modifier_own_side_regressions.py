@@ -373,6 +373,44 @@ int main(void)
 """
 
 
+TSUMASHIBORI = r"""
+FUNCS
+
+static void send(const char *json)
+{
+    cJSON *act = cJSON_Parse(json);
+    assert(act);
+    ex_ts_action(act);
+    cJSON_Delete(act);
+}
+
+int main(void)
+{
+    /* ITEM_DATA.nCOUNT is the stock of the shop, ITEM_PLAYER our bag. nTYPE 2 is equipment. */
+    static struct page item[5], hero;
+    for (int i = 0; i < 5; i++)
+        item[i] = (struct page){ .f = { {"nCOUNT", 3}, {"nTYPE", i < 2 ? 1 : i} } };
+    static struct page data = { .len = 5, .elem = item };
+    static struct page own = { .len = 5, .f = { {"0", 2}, {"1", 0}, {"2", 1}, {"3", 1}, {"4", 1} } };
+    hero = (struct page){ .f = { {TS_F_HP, 5}, {TS_F_HPMAX, 80}, {TS_F_SP, 5}, {TS_F_SPMAX, 60}, {TS_F_GOLD, 0}, {TS_F_LV, 1}, {TS_F_EXP, 0} } };
+    globals.sub[0].name = "ITEM_DATA"; globals.sub[0].p = &data;
+    globals.sub[1].name = "ITEM_PLAYER"; globals.sub[1].p = &own;
+    globals.sub[2].name = TS_G_HERO; globals.sub[2].p = &hero;
+
+    send("{\"cheat\":\"maxItems\"}");
+    static const int bag[5] = { 9, 0, 1, 9, 1 };
+    for (int i = 0; i < 5; i++)
+        assert(own.f[i].v == bag[i] && GET(item[i], "nCOUNT") == 3);
+
+    send("{\"hp\":500}");
+    assert(GET(hero, TS_F_HP) == 80);
+    send("{\"hp\":5000,\"hpMax\":5000,\"sp\":70,\"spMax\":5000}");
+    assert(GET(hero, TS_F_HPMAX) == 999 && GET(hero, TS_F_HP) == 999 && GET(hero, TS_F_SPMAX) == 999 && GET(hero, TS_F_SP) == 70);
+    return 0;
+}
+"""
+
+
 def run_harness(harness, prefix, functions):
     funcs = extract_defines(EXTRA_INC, prefix) + "\n\n" + "\n\n".join(
         extract_function(EXTRA_INC, name) for name in ("ex_json_int", "ex_json_cheat_is", *functions))
@@ -388,6 +426,9 @@ class ModifierOwnSideTests(unittest.TestCase):
         run_harness(DAIBANCHOU, "DB_|R06_F_NAME", ("ex_db_get_gold", "ex_db_set_gold", "ex_db_player_servants",
                     "ex_running_object", "ex_db_battle", "ex_db_refill", "ex_db_refill_battle", "ex_db_before_method",
                     "ex_db_battle_copies", "ex_db_locks", "ex_db_edit", "ex_db_action"))
+
+    def test_tsumashibori(self):
+        run_harness(TSUMASHIBORI, "TS_", ("ex_ts_locks", "ex_ts_action"))
 
     def test_sanbiki(self):
         run_harness(SANBIKI, "SB_", ("ex_sb_is_own", "ex_sb_populate", "ex_sb_locks", "ex_sb_action"))

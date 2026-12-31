@@ -315,7 +315,7 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   new CatalogGameEntry('tsumashibori', 'system4', [
     new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '满体力与精力'), new CatalogLockSpec(4, '女主满好感零嫉妒'), new CatalogLockSpec(8, '情敌精力清零'), new CatalogLockSpec(16, '无限消耗品')
   ], [
-    new CatalogActionSpec('tsumashibori_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('tsumashibori_a1', '金钱设为 9999999', '{"gold":9999999}', true), new CatalogActionSpec('tsumashibori_a2', '回满体力精力与好感', '{"cheat":"fullHeal"}', true), new CatalogActionSpec('tsumashibori_a3', '情敌精力与好感清零', '{"cheat":"weakenEnemy"}', false), new CatalogActionSpec('tsumashibori_a4', '持有道具补满 99', '{"cheat":"maxItems"}', true)
+    new CatalogActionSpec('tsumashibori_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('tsumashibori_a1', '金钱设为 9999999', '{"gold":9999999}', true), new CatalogActionSpec('tsumashibori_a2', '回满体力精力与好感', '{"cheat":"fullHeal"}', true), new CatalogActionSpec('tsumashibori_a3', '情敌精力与好感清零', '{"cheat":"weakenEnemy"}', false), new CatalogActionSpec('tsumashibori_a4', '持有道具补满 9', '{"cheat":"maxItems"}', true)
   ], [
     new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('sp', 'sp', '当前 SP', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('spMax', 'spMax', '最大 SP', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('lv', 'lv', '等级', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('exp', 'exp', '经验', '0~99999999', 0, 99999999, 0)
   ], [

@@ -528,7 +528,7 @@ object GenericModifierRegistry {
                 cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
                 cheat("回满体力精力与好感", "体力・精力・愛情回復", "Full Heal & Love", "cheat" to "fullHeal", highRisk = true),
                 cheat("情敌精力与好感清零", "ライバル無力化", "Weaken Rivals", "cheat" to "weakenEnemy"),
-                cheat("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", "cheat" to "maxItems", highRisk = true)
+                cheat("持有道具补满 9", "所持アイテム9補充", "Refill Held Items to 9", "cheat" to "maxItems", highRisk = true)
             ),
             summaryFields = listOf("gold" to t("金", "金", "Gold"), "hp" to t("体力", "体力", "HP"))
         ),

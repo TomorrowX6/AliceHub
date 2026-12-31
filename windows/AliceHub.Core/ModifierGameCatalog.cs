@@ -1024,7 +1024,7 @@ public static class ModifierGameCatalog
                 S4("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", new() { ["gold"] = 9_999_999 }, highRisk: true),
                 S4("回满体力精力与好感", "体力・精力・愛情回復", "Full Heal & Love", new() { ["cheat"] = "fullHeal" }, highRisk: true),
                 S4("情敌精力与好感清零", "ライバル無力化", "Weaken Rivals", new() { ["cheat"] = "weakenEnemy" }),
-                S4("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", new() { ["cheat"] = "maxItems" }, highRisk: true),
+                S4("持有道具补满 9", "所持アイテム9補充", "Refill Held Items to 9", new() { ["cheat"] = "maxItems" }, highRisk: true),
             ],
             Resources: [FGold, FHp, FHpMax, FSp, FSpMax, FLv, FExp],
             SummaryFields: [F("gold", "金", "金", "Gold"), F("hp", "体力", "体力", "HP")]),

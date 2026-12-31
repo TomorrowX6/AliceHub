@@ -2722,6 +2722,8 @@ static void ex_oy_action(cJSON *act)
 #define TS_F_AFFE   "m_n\x88\xa4\x8f\xee\x92\x6c"
 #define TS_F_AMAX   "m_n\x88\xa4\x8f\xee\x92\x6cMAX"
 #define TS_F_LOVE   "m_n\x8d\x44\x8a\xb4\x93\x78"
+#define TS_MAX_ITEMS 9
+#define TS_MAX_STAT 999 /* 主人公@体力MAX加算 */
 #define TS_F_JEAL   "m_n\x8e\xb9\x93\x69\x90\x53"
 
 static void ex_ts_populate(cJSON *root)
@@ -2771,12 +2773,16 @@ static void ex_ts_locks(int mask)
 		}
 	}
 	if (mask & (1 << 4)) {
-		struct page *items = vm_get_global_page("ITEM_DATA", NULL);
-		for (int i = 0; i < vm_dd_array_len(items); i++) {
-			struct page *it = vm_safe_get_page(vm_dd_array_elem_slot(items, i));
-			if (it && vm_get_field_int(it, "nCOUNT", NULL, 0) > 0 &&
-			    vm_get_field_int(it, "nCOUNT", NULL, 0) < 99)
-				vm_set_field_int(it, "nCOUNT", NULL, 99);
+		/* ITEM_DATA[].nCOUNT is what the shop has left. ITEM_PLAYER[] is what we have:
+		 * at most 9, and only types 1 and 3 can be used up (2 is equipment). */
+		struct page *data = vm_get_global_page("ITEM_DATA", NULL);
+		struct page *own = vm_get_global_page("ITEM_PLAYER", NULL);
+		for (int i = 0; i < vm_dd_array_len(data) && i < vm_dd_array_len(own); i++) {
+			struct page *it = vm_safe_get_page(vm_dd_array_elem_slot(data, i));
+			int type = vm_get_field_int(it, "nTYPE", NULL, 0);
+			int count = ex_arr_int_get(own, i, 0);
+			if ((type == 1 || type == 3) && count > 0 && count < TS_MAX_ITEMS)
+				ex_arr_int_set(own, i, TS_MAX_ITEMS);
 		}
 	}
 }
@@ -2792,10 +2798,12 @@ static void ex_ts_action(cJSON *act)
 		int _c = _s < 0 ? 0 : (_s > 99999999 ? 99999999 : (int)_s);
 		vm_set_field_int(hero, TS_F_GOLD, NULL, _c);
 	}
-	if (ex_json_int(act, "hp", &v)) vm_set_field_int(hero, TS_F_HP, NULL, vm_dd_clamp(v, 0, 99999));
-	if (ex_json_int(act, "hpMax", &v)) vm_set_field_int(hero, TS_F_HPMAX, NULL, vm_dd_clamp(v, 1, 99999));
-	if (ex_json_int(act, "sp", &v)) vm_set_field_int(hero, TS_F_SP, NULL, vm_dd_clamp(v, 0, 99999));
-	if (ex_json_int(act, "spMax", &v)) vm_set_field_int(hero, TS_F_SPMAX, NULL, vm_dd_clamp(v, 1, 99999));
+	if (ex_json_int(act, "hpMax", &v)) vm_set_field_int(hero, TS_F_HPMAX, NULL, vm_dd_clamp(v, 1, TS_MAX_STAT));
+	if (ex_json_int(act, "hp", &v)) vm_set_field_int(hero, TS_F_HP, NULL,
+		vm_dd_clamp(v, 0, vm_get_field_int(hero, TS_F_HPMAX, NULL, TS_MAX_STAT)));
+	if (ex_json_int(act, "spMax", &v)) vm_set_field_int(hero, TS_F_SPMAX, NULL, vm_dd_clamp(v, 1, TS_MAX_STAT));
+	if (ex_json_int(act, "sp", &v)) vm_set_field_int(hero, TS_F_SP, NULL,
+		vm_dd_clamp(v, 0, vm_get_field_int(hero, TS_F_SPMAX, NULL, TS_MAX_STAT)));
 	if (ex_json_int(act, "lv", &v)) vm_set_field_int(hero, TS_F_LV, NULL, vm_dd_clamp(v, 1, 50)); /* the game's maximum */
 	if (ex_json_int(act, "exp", &v)) vm_set_field_int(hero, TS_F_EXP, NULL, vm_dd_clamp(v, 0, 9999999));
 	if (ex_json_cheat_is(act, "fullHeal")) ex_ts_locks((1 << 1) | (1 << 2));

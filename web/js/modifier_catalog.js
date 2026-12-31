@@ -5668,9 +5668,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "持有道具补满 99",
-        "en": "Refill Held Items to 99",
-        "ja": "所持アイテム99補充",
+        "zh": "持有道具补满 9",
+        "en": "Refill Held Items to 9",
+        "ja": "所持アイテム9補充",
         "payload": {
           "cheat": "maxItems"
         },

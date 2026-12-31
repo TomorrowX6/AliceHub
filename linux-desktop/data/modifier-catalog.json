@@ -5887,12 +5887,12 @@
           "highRisk": false
         },
         {
-          "zh": "持有道具补满 99",
-          "en": "Refill Held Items to 99",
-          "ja": "所持アイテム99補充",
-          "doneZh": "已执行：持有道具补满 99",
-          "doneEn": "Applied: Refill Held Items to 99",
-          "doneJa": "適用しました：所持アイテム99補充",
+          "zh": "持有道具补满 9",
+          "en": "Refill Held Items to 9",
+          "ja": "所持アイテム9補充",
+          "doneZh": "已执行：持有道具补满 9",
+          "doneEn": "Applied: Refill Held Items to 9",
+          "doneJa": "適用しました：所持アイテム9補充",
           "system4": {
             "cheat": "maxItems"
           },
