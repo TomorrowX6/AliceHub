@@ -3035,6 +3035,17 @@ static void ex_ok_action(cJSON *act)
 /* The ranges that the scripts keep these values in (☆ＰＰ変動, ☆リビドー上限変動). */
 #define ER_MAX_PEACE  100
 #define ER_MAX_LIBIDO 9
+/* The scripts test the love level (1 to 5). A level is full at 30 to 150 points, and
+ * the last one has 999 and does not move any more. */
+#define ER_MAX_LOVE       999
+#define ER_MAX_LOVE_LEVEL 5
+
+static void ex_er_set_love(struct page *gp, int32_t v)
+{
+	if (v >= ER_MAX_LOVE && ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
+		ex_field_cint_write(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL, EX_KEY_ESCALAYER_REBOOT);
+	ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, ER_MAX_LOVE), EX_KEY_ESCALAYER_REBOOT);
+}
 
 static void ex_er_populate(cJSON *root)
 {
@@ -3068,8 +3079,9 @@ static void ex_er_locks(int mask)
 		/* older versions wrote 99999 */
 		if (ex_field_cint_read(gp, "m_nPeacePoint", 0) != ER_MAX_PEACE)
 			ex_field_cint_write(gp, "m_nPeacePoint", ER_MAX_PEACE, EX_KEY_ESCALAYER_REBOOT);
-		if (ex_field_cint_read(gp, "m_nLove", 0) < 999)
-			ex_field_cint_write(gp, "m_nLove", 999, EX_KEY_ESCALAYER_REBOOT);
+		if (ex_field_cint_read(gp, "m_nLove", 0) < ER_MAX_LOVE
+				|| ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
+			ex_er_set_love(gp, ER_MAX_LOVE);
 	}
 	if (mask & (1 << 2)) {
 		struct page *boost = vm_get_field_page(gp, "m_bBoost", NULL);
@@ -3092,7 +3104,7 @@ static void ex_er_action(cJSON *act)
 	int32_t v;
 	if (ex_json_int(act, "peace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
 	if (ex_json_int(act, "addPeace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(ex_field_cint_read(gp, "m_nPeacePoint", 0) + v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "love", &v)) ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, 999), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "love", &v)) ex_er_set_love(gp, v);
 	if (ex_json_int(act, "libido", &v)) ex_field_cint_write(gp, "m_nLibido", vm_dd_clamp(v, 0,
 		vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", ER_MAX_LIBIDO), 0, ER_MAX_LIBIDO)), EX_KEY_ESCALAYER_REBOOT);
 	if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);

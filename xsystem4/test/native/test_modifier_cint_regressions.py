@@ -265,6 +265,7 @@ int main(void)
             "ex_field_cint_write",
             "ex_json_int",
             "ex_json_cheat_is",
+            "ex_er_set_love",
             "ex_er_locks",
             "ex_er_action",
             "ex_ix_write_fac",
@@ -293,7 +294,7 @@ static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)nam
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
 
 static struct page g_gp, g_cp, g_hp, g_arr, g_h0, g_fac;
-static struct page c_peace, c_love, c_libido, c_libido_lim, c_energy, c_energy_lim;
+static struct page c_peace, c_love, c_love_level, c_libido, c_libido_lim, c_energy, c_energy_lim;
 static struct page c_shield, c_atk, c_def, c_spd, c_boost;
 static struct page c_plate, c_ix_hp, c_ix_hpmax, c_ix_atk, c_ix_def, c_ix_spd;
 static struct page c_h_energy, c_h_love, c_h_pollute;
@@ -321,6 +322,7 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
     if (p == &g_gp) {
         if (!strcmp(n1, "m_nPeacePoint")) return &c_peace;
         if (!strcmp(n1, "m_nLove")) return &c_love;
+        if (!strcmp(n1, "m_nLoveLevel")) return &c_love_level;
         if (!strcmp(n1, "m_nLibido")) return &c_libido;
         if (!strcmp(n1, "m_nLibidoLimit")) return &c_libido_lim;
         if (!strcmp(n1, "m_nEnergy")) return &c_energy;
@@ -411,8 +413,12 @@ int main(void)
 
     /* Escalayer Reboot: the peace goes from 0 to 100, the libido up to a limit of at most 9. */
     init_cint(&c_peace, 50); init_cint(&c_love, 5); init_cint(&c_libido, 1); init_cint(&c_libido_lim, 4);
+    init_cint(&c_love_level, 2);
+    send(ex_er_action, "{\"love\":20}");
+    assert(c_love.values[0].i == 20 && c_love_level.values[0].i == 2);
     ex_er_locks((1 << 0) | (1 << 1));
     assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    assert(c_love_level.values[0].i == 5); /* the level is what the scripts ask for */
     init_cint(&c_peace, 99999); /* from an older version */
     ex_er_locks(1 << 1);
     assert(c_peace.values[0].i == 100);
