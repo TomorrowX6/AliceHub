@@ -200,7 +200,7 @@ public class GenericModifierRegistryTest {
         expectedHighRisk.put(GameCatalog.ID_DORAPEKO, setOf("全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_HARUURARE, setOf("金钱设为 9999999", "上缴额度清零", "解锁全部商品购买", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_OYAKORANKAN, Collections.<String>emptySet());
-        expectedHighRisk.put(GameCatalog.ID_TSUMASHIBORI, setOf("金钱设为 9999999", "回满体力精力与好感", "持有道具补满 99"));
+        expectedHighRisk.put(GameCatalog.ID_TSUMASHIBORI, setOf("金钱设为 9999999", "回满体力精力与好感", "持有道具补满 9"));
         expectedHighRisk.put(GameCatalog.ID_OKUSAMAJUN, setOf("金钱设为 9999999", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_OKUSAMANTR, setOf("金钱设为 9999999", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_ESCALAYER_REBOOT, setOf("全属性一键强化"));
