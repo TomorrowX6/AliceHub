@@ -219,7 +219,7 @@ public class GenericModifierRegistryTest {
         expectedHighRisk.put(GameCatalog.ID_DAIAKUJI, setOf(
                 "资金设为 60000", "债务清零", "全员体力强化 999", "满忠诚与店铺人气", "区域治安最佳", "解锁全部特殊道具"));
         expectedHighRisk.put(GameCatalog.ID_RANCE5D, setOf(
-                "全员能力大幅强化", "金块与经验玉补满 99", "全女主好感度 100", "道具耐久度补满 99"));
+                "全员能力大幅强化", "获得金块与超经验玉", "全女主好感度 100", "武器防具耐久度补满 99"));
         expectedHighRisk.put(GameCatalog.ID_TSUMAMIGUI, setOf("耐久力设为 999", "全技巧等级设为 10", "女主等级设为 10"));
         expectedHighRisk.put(GameCatalog.ID_KICHIKUOU, setOf("资金拉满 60000"));
         expectedHighRisk.put(GameCatalog.ID_KAERUNYO, setOf("金钱拉满 60000", "捕获绳与命中羽补满 99"));
