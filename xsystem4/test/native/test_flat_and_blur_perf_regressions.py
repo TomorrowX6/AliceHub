@@ -209,7 +209,7 @@ int main(void) {{
     // Benchmark 10,000 evaluations vs original 1024-step loop.
     struct timespec t0, t1, t2;
     volatile float sink = 0.0f;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t0);
     for (int rep = 0; rep < 10; rep++) {{
         for (int i = 0; i < 1000; i++) {{
             vec2 o;
@@ -217,7 +217,7 @@ int main(void) {{
             sink += o[0] + o[1];
         }}
     }}
-    clock_gettime(CLOCK_MONOTONIC, &t1);
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t1);
     for (int rep = 0; rep < 10; rep++) {{
         for (int i = 0; i < 1000; i++) {{
             vec2 o;
@@ -225,7 +225,7 @@ int main(void) {{
             sink += o[0] + o[1];
         }}
     }}
-    clock_gettime(CLOCK_MONOTONIC, &t2);
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t2);
     double ref_ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6;
     double fast_ms = (t2.tv_sec - t1.tv_sec) * 1e3 + (t2.tv_nsec - t1.tv_nsec) * 1e-6;
     double speedup = ref_ms / (fast_ms > 1e-6 ? fast_ms : 1e-6);

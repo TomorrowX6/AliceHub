@@ -336,7 +336,8 @@ int main(void) {
         clamp = extract_function("src/modifier.c", "vm_dd_clamp")
         clamp_double = extract_function("src/modifier.c", "vm_dd_clamp_double")
         fn_on_enc = extract_function("src/modifier.c", "r02_on_rand_encount")
-        fn_locks = extract_function("src/modifier.c", "vm_enforce_r02_locks")
+        fn_locks = "\n".join(extract_function("src/modifier.c", name) for name in
+                             ("r02_repair_tools", "r02_purse", "vm_enforce_r02_locks"))
         fn_action = extract_function("src/modifier.c", "vm_execute_r02_action")
         fn_live = extract_function("src/modifier.c", "vm_r02_populate_live_state_json")
         fn_before = extract_function("src/modifier.c", "modifier_before_method")
@@ -379,9 +380,8 @@ enum {
     LOCK_R02_NO_ENCOUNT      = 1 << 4,
 };
 enum { STRUCT_PAGE = 1, ARRAY_PAGE = 2, AIN_ARRAY_INT = 3 };
-struct page { int type; int nr_vars; struct { int rank; } array; union { int i; } values[16]; };
+struct page { int type; int nr_vars; struct { int rank; } array; union vm_value { int i; } values[16]; };
 struct function_call { int fno; };
-union vm_value { int i; };
 
 static struct page g_globals = { ARRAY_PAGE, 16, {1}, {{0}} };
 static struct page g_cd = { ARRAY_PAGE, 2, {1}, {{0}, {1}} };
@@ -404,7 +404,8 @@ static int g_r02_lock_mask = 0, g_live_lock_mask = 0, g_r02_encount_rate = 100;
 static int s_r02_encount_accum = 0, s_r02_held_frg1 = 0;
 static bool s_r02_encount_trigger_once = false, s_r02_encount_force_rnd = false;
 static int s_r02_chara_type = 10;
-static int s_r02_gold_glob = -1, s_r02_karma_glob = -1, s_r02_battle_glob = -1;
+static int s_r02_gold_glob = 15, s_r02_gold2_glob = -1, s_r02_stage_glob = -1;
+static int s_r02_karma_glob = -1, s_r02_battle_glob = -1;
 static int s_r02_rnd_glob = 5, s_r02_fn_rand_encount = 2543, s_r02_fn_y4 = 2673;
 static int s_r02_item_world = -1, s_r02_item_tree = -1, s_r02_item_potion = -1;
 static int s_r02_item_candy = -1, s_r02_item_light = -1, s_r02_item_rope = -1;

@@ -18,7 +18,7 @@ R02_ACTION_HARNESS = r"""
 #include "cJSON.h"
 
 enum { STRUCT_PAGE, ARRAY_PAGE, AIN_ARRAY_INT };
-struct page { int nr_vars; union { int i; } values[15]; };
+struct page { int nr_vars; union vm_value { int i; } values[15]; };
 static struct page characters = { 2, {{0}, {1}} }, character = { 15, {{0}, {1}, {0}, {0}, {1}} };
 static struct page frg_arr = { 4, {{0}, {5}, {0}, {0}} };
 static struct { struct page *page; } heap[] = {{0}};
@@ -27,7 +27,7 @@ static bool s_r02_compatible = true, s_r02_applying, g_has_r02_lock_mask_init;
 static int g_r02_lock_mask, g_live_lock_mask, s_r02_chara_type;
 static int g_r02_encount_rate = 100, s_r02_encount_accum = 0, s_r02_held_frg1 = 0;
 static bool s_r02_encount_trigger_once = false, s_r02_encount_force_rnd = false;
-static int s_r02_gold_glob = -1, s_r02_karma_glob = -1;
+static int s_r02_gold_glob = -1, s_r02_gold2_glob = -1, s_r02_stage_glob = -1, s_r02_karma_glob = -1;
 static int s_r02_item_world = -1, s_r02_item_tree = -1, s_r02_item_potion = -1;
 static int s_r02_item_candy = -1, s_r02_item_light = -1, s_r02_item_rope = -1;
 static bool vm_globals_ready(void) { return true; }
@@ -362,7 +362,7 @@ class ModifierHudTests(unittest.TestCase):
             source = Path(tmp) / "r02_action.c"
             binary = Path(tmp) / "r02_action"
             functions = "\n".join(extract_function("src/modifier.c", name) for name in
-                                  ("vm_dd_clamp_double", "vm_execute_r02_action"))
+                                  ("vm_dd_clamp_double", "r02_repair_tools", "r02_purse", "vm_execute_r02_action"))
             source.write_text(R02_ACTION_HARNESS % functions, encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-pthread", "-I", str(root / "include"),
                             str(source), str(root / "src" / "cJSON.c"), "-lm", "-o", str(binary)], check=True)
