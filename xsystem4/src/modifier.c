@@ -51,6 +51,22 @@
 #define GBK_DIFFICULTY    "\xa1\xf4\xc4\xd1\xb6\xc8"
 #define SJIS_DIFFICULTY   "\x81\x9f\x93\xef\x88\xd5\x93\x78"
 
+/*
+ * PlayerCommonParam limits food tickets, friend points and honor to 3. Three
+ * honors are exchanged for a party rank as soon as they are there.
+ */
+#define R10_MAX_FOOD_TICKET  3
+#define R10_MAX_FRIEND_POINT 3
+#define R10_MAX_HONOR        2
+
+/* Limit a number in a request to the range that the game knows. */
+static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
+{
+	cJSON *it = cJSON_GetObjectItem(root, key);
+	if (it && cJSON_IsNumber(it))
+		cJSON_SetNumberValue(it, it->valuedouble < min_v ? min_v : it->valuedouble > max_v ? max_v : it->valueint);
+}
+
 #ifndef MODIFIER_OFFLINE_ONLY
 #include <stdatomic.h>
 #include "system4/mt19937int.h"
@@ -131,14 +147,6 @@ static int s_last_observed_summary_mode = -1;
 #define LOCK_MAX_RESOURCES      (1 << 9)
 #define LOCK_TREASURE_100       (1 << 10)
 #define LOCK_DISABLE_STREAMER_MODE (1 << 11)
-
-/*
- * PlayerCommonParam limits food tickets, friend points and honor to 3. Three
- * honors are exchanged for a party rank as soon as they are there.
- */
-#define R10_MAX_FOOD_TICKET  3
-#define R10_MAX_FRIEND_POINT 3
-#define R10_MAX_HONOR        2
 
 /* Lock bitmask flags (Dohna Dohna) */
 #define LOCK_DD_ALLY_MAX_HP       (1 << 0)
@@ -309,14 +317,6 @@ static void ex_load_locks_from_json_locked(cJSON *root);
 static bool ex_locks_differ_from_json(cJSON *root, const int *snap_masks, const bool *snap_init);
 static void ex_save_locks_to_json(cJSON *root, const int *snap_masks, const bool *snap_init);
 static void ex_reset_locks_locked(void);
-/* Limit a number in a request to the range that the game knows. */
-static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
-{
-	cJSON *it = cJSON_GetObjectItem(root, key);
-	if (it && cJSON_IsNumber(it))
-		cJSON_SetNumberValue(it, it->valuedouble < min_v ? min_v : it->valuedouble > max_v ? max_v : it->valueint);
-}
-
 static inline bool vm_is_evenicle_family(void)
 {
 	return game_evenicle || game_evenicle_rance || game_evenicle_gaiden;
