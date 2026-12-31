@@ -136,7 +136,7 @@ static struct {
 	/* Daiakuji */
 	int da_gold, da_debt, da_debt_monthly, da_subsidy;
 	int da_hp, da_hp_max, da_loyalty, da_unit_ctrl, da_unit_cnt, da_unit_max;
-	int da_security, da_popular, da_item_equip, da_sit;
+	int da_security, da_popular, da_item_equip, da_sit, da_prologue;
 	/* Rance 5D (indices of names in r5d_var_names) */
 	int r5d_v[R5D_VAR_COUNT];
 	/* Tsumamigui */
@@ -459,6 +459,7 @@ static void reset_cache_indices_locked(void) {
 	esc_cache.da_hp = esc_cache.da_hp_max = esc_cache.da_loyalty = esc_cache.da_unit_ctrl = -1;
 	esc_cache.da_unit_cnt = esc_cache.da_unit_max = -1;
 	esc_cache.da_security = esc_cache.da_popular = esc_cache.da_item_equip = esc_cache.da_sit = -1;
+	esc_cache.da_prologue = -1;
 	for (int i = 0; i < R5D_VAR_COUNT; i++) esc_cache.r5d_v[i] = -1;
 	esc_cache.tm1_stamina = esc_cache.tm1_kanae = esc_cache.tm1_chiho = -1;
 	esc_cache.tm1_aibu = esc_cache.tm1_paizuri = esc_cache.tm1_fera = esc_cache.tm1_honban = -1;
@@ -677,6 +678,7 @@ static void refresh_escalayer_cache_locked(void) {
 			esc_cache.da_popular = find_var_names_cached(&tc, "\x81\x99\x83\x4d\x83\x83\x83\x8b\x83\x6f\x81\x5b\x83\x4b\x81\x5b\x90\x6c\x8b\x43", "☆ギャルバーガー人気");
 			esc_cache.da_item_equip = find_var_multi_cached(&tc, "I\x91\x95\x94\xf5", "I装備", "I装备");
 			esc_cache.da_sit = find_var_names_cached(&tc, "SIT", "SIT");
+			esc_cache.da_prologue = find_var_names_cached(&tc, NULL, "プロローグ");
 			esc_cache.game = S35_GAME_DAIAKUJI;
 			if (nact->ain.varnum >= 447)
 				da_apply_fixed_indices_locked();
@@ -1005,7 +1007,9 @@ static void da_boost_ally_hp(bool raise_max) {
 	struct VarPage *hp_pg = da_bound_page(esc_cache.da_hp);
 	struct VarPage *hp_max_pg = da_bound_page(esc_cache.da_hp_max);
 	struct VarPage *ctrl_pg = da_bound_page(esc_cache.da_unit_ctrl);
-	if (!hp_pg)
+	/* The fight of the prologue, one against six, ends when Akuji is beaten. */
+	bool prologue = esc_valid_var(esc_cache.da_prologue) && sysVar[esc_cache.da_prologue] == 1;
+	if (!hp_pg || prologue)
 		return;
 	int cnt = da_ally_count();
 	for (int i = 1; i <= cnt && i < hp_pg->size; i++) {

@@ -291,6 +291,34 @@ class Rance5DTest(System35ModifierTest):
         self.assertEqual(r["☆現体力", self.CAPTIVE], 999)
 
 
+class DaiakujiTest(System35ModifierTest):
+    def heal(self, prologue, act=None):
+        g = Game()
+        for page in (54, 55, 64, 74, 75):
+            g.page(page, 471)
+        g.var("GOLD", 238)
+        g.var("☆借金", 334)
+        g.var("プロローグ", 296)
+        for name, index, page in (("G部下数", 155, 54), ("G部下最大数", 156, 55), ("B制御", 160, 64),
+                                  ("B体力", 170, 74), ("B最大体力", 171, 75)):
+            g.var(name, index, page=page)
+        g["G部下数", 1], g["G部下最大数", 1] = 1, 60
+        for unit, hp in ((1, 12), (61, 40)):  # Akuji and an enemy
+            g["B制御", unit], g["B体力", unit], g["B最大体力", unit] = 1, hp, 65
+        g["プロローグ"] = prologue
+        g.act(act) if act else g.lock(4)
+        g.read("B体力", 1), g.read("B体力", 61)
+        return list(g.run().values())
+
+    def test_high_hp(self):
+        self.assertEqual(self.heal(prologue=0), [65, 40])
+        self.assertEqual(self.heal(prologue=0, act="da_hp_boost"), [999, 40])
+
+    def test_prologue_fight_can_end(self):
+        self.assertEqual(self.heal(prologue=1), [12, 40])
+        self.assertEqual(self.heal(prologue=1, act="da_hp_boost"), [12, 40])
+
+
 class Toushin1Test(System35ModifierTest):
     HP, HP_MAX, VT, VT_MAX, GOLD, REGISTERED, ENEMY, IN_BATTLE, ENEMY_HP = 26, 27, 28, 29, 30, 90, 163, 200, 202
 
