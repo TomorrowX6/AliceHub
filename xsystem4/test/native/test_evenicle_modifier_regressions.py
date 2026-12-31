@@ -27,7 +27,7 @@ static int ain_get_function(struct ain *a, const char *name)
 static struct { int fno; } call_stack[4];
 static int call_stack_ptr;
 static bool dg_callbegin_pending;
-static union vm_value { int32_t i; float f; } stack[4];
+static union vm_value { int32_t i; float f; void *ref; } stack[4];
 static int stack_ptr;
 static void stack_push(int32_t v) { stack[stack_ptr++].i = v; }
 static union vm_value stack_pop(void) { return stack[--stack_ptr]; }

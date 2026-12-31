@@ -41,7 +41,7 @@ static int vm_dd_get_field_slot(struct page *p, const char *n, const char *n2) {
 static const int s_glob_party = 0, s_glob_pcp = 1, s_glob_battle_ctx = 2, s_glob_enemy = 3;
 static struct page *in_battle;
 static struct page *vm_get_global_page_idx(int i) { return i == 0 ? &party : i == 1 ? &pcp : i == 2 ? in_battle : in_battle ? &enemy : NULL; }
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 static union vm_value global_get(int i) { return (union vm_value){ .i = i == 0 ? S_PARTY : S_PCP }; }
 static union vm_value *vm_get_struct_member(struct page *p, const char *n, const char *n2) { (void)p; (void)n; (void)n2; return NULL; }
 static void vm_inspect_mod_streamer_ain(void) {}
