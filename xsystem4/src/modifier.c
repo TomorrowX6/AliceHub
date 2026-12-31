@@ -9569,17 +9569,17 @@ static const struct { const char *key, *accessor; int member, max; } r08_stats[R
 };
 static int s_r08_fn_stat[R08_NR_STATS], s_r08_fn_recalc = -1;
 
-static int32_t *r08_stat_edits(struct page *c)
+static union vm_value *r08_stat_edits(struct page *c)
 {
 	struct page *fa = c ? r03_checked_page(c->values[R08_M_FA].i, ARRAY_PAGE, AIN_ARRAY_LONG_INT, 101) : NULL;
-	return fa ? &fa->values[R08_FA_EDITS].i : NULL;
+	return fa ? &fa->values[R08_FA_EDITS] : NULL;
 }
 
 static void r08_apply_stat_edit(struct page *c, int stat)
 {
-	int32_t *edits = r08_stat_edits(c);
-	if (edits && edits[stat] > 0)
-		c->values[r08_stats[stat].member].i = edits[stat] - 1;
+	union vm_value *edits = r08_stat_edits(c);
+	if (edits && edits[stat].i > 0)
+		c->values[r08_stats[stat].member].i = edits[stat].i - 1;
 }
 
 static void r08_on_ain_init(void)
@@ -11258,7 +11258,7 @@ static bool vm_execute_r08_action(const char *json_str)
 					c->values[12].i = vm_dd_clamp(f->valueint, 1, 9999);
 				if ((f = cJSON_GetObjectItem(ce, "exp")) && cJSON_IsNumber(f))
 					c->values[13].i = vm_dd_clamp(f->valueint, 0, 99999999);
-				int32_t *edits = r08_stat_edits(c);
+				union vm_value *edits = r08_stat_edits(c);
 				for (int k = 0; k < R08_NR_STATS; k++) {
 					if (!(f = cJSON_GetObjectItem(ce, r08_stats[k].key)) || !cJSON_IsNumber(f))
 						continue;
@@ -11268,7 +11268,7 @@ static bool vm_execute_r08_action(const char *json_str)
 						continue;
 					*stat = vm_dd_clamp(f->valueint, k == 0 ? 1 : 0, r08_stats[k].max);
 					if (edits)
-						edits[k] = *stat + 1;
+						edits[k].i = *stat + 1;
 				}
 				if ((f = cJSON_GetObjectItem(ce, "hp")) && cJSON_IsNumber(f))
 					c->values[19].i = vm_dd_clamp(f->valueint, 1, c->values[20].i > 0 ? c->values[20].i : 1);

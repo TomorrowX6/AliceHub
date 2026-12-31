@@ -26,7 +26,7 @@ HARNESS = r"""
 
 enum page_type { GLOBAL_PAGE, LOCAL_PAGE, STRUCT_PAGE, ARRAY_PAGE };
 enum { AIN_ARRAY_INT = 14, AIN_ARRAY_STRUCT = 17, AIN_ARRAY_LONG_INT = 58 };
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 struct page { enum page_type type; int index, nr_vars; struct { int rank, struct_type; } array; union vm_value values[120]; };
 struct function_call { int fno, page_slot; };
 static struct { struct page *page; } heap[8];
@@ -126,7 +126,7 @@ class Rance08ModifierTests(unittest.TestCase):
     def test_edited_stats_outlive_the_calculation(self):
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
         start = source.index("#define R08_M_FA 48")
-        table = source[start:source.index("static int32_t *r08_stat_edits(", start)]
+        table = source[start:source.index("static union vm_value *r08_stat_edits(", start)]
         functions = table + "\n".join(extract_function(MODIFIER_C, fn) for fn in (
             "r08_stat_edits", "r08_apply_stat_edit", "r08_get_c_array", "r08_before_stat_accessor",
             "vm_execute_r08_action"))
