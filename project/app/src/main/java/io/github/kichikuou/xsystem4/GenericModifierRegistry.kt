@@ -274,7 +274,7 @@ object GenericModifierRegistry {
             )
         },
         run {
-            val boost = mapOf("lv" to 99, "hp" to 9999, "hpMax" to 9999, "atk" to 999, "scout" to 999, "fullHeal" to true)
+            val boost = mapOf("lv" to 10, "hp" to 9999, "hpMax" to 9999, "atk" to 999, "scout" to 999, "direction" to 999, "fullHeal" to true)
             GenericModifierSpec(
                 id = GameCatalog.ID_DAITEIKOKU,
                 name = t("大帝国", "大帝国", "Daiteikoku"),
@@ -297,7 +297,10 @@ object GenericModifierRegistry {
                     cheat("解锁全部战舰并补满 99", "全艦船解放・99補充", "Unlock All Ships x99", "cheat" to "unlockShips", highRisk = true),
                     boostCheat(boost)
                 ),
-                charFields = listOf(fLv, fExp, fHp, fHpMax, fAtk, field("scout", "索敌", "索敵", "Scout")),
+                charFields = listOf(
+                    fLv, fExp, fHp, fHpMax, fAtk, field("scout", "索敌", "索敵", "Scout"),
+                    field("direction", "指挥值", "指揮値", "Command")
+                ),
                 charBoost = boost,
                 summaryFields = listOf("resource" to t("资源", "資源", "Res"), "technology" to t("技术", "技術", "Tech"))
             )

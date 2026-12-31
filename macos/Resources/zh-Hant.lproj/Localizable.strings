@@ -1874,6 +1874,8 @@
 	<string>系列：%@</string>
 	<key>索敌</key>
 	<string>索敵</string>
+	<key>指挥值</key>
+	<string>指揮值</string>
 	<key>累计经验</key>
 	<string>累計經驗</string>
 	<key>组合安装</key>

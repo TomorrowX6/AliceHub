@@ -1408,6 +1408,28 @@ static void ex_dt_fix_peace(struct page *ctx, bool fill_own)
 	}
 }
 
+/* A fleet has one value for each of the four attack phases, and many ships only have one
+ * that is not 0. */
+static int32_t ex_dt_max_atk(struct page *atk)
+{
+	int32_t max = 0;
+	for (int k = 0; k < vm_dd_array_len(atk); k++) {
+		int32_t v = ex_arr_int_get(atk, k, 0);
+		if (v > max) max = v;
+	}
+	return max;
+}
+
+/* The level counts for the values of the fleet, which the script calculates here. */
+static void ex_dt_set_level(int slot, int32_t level)
+{
+	int fno = ain_get_function(ain, "Admiral@setLevel");
+	if (fno >= 0)
+		vm_dd_call_void_1i(fno, slot, level);
+	else
+		vm_set_field_int(vm_safe_get_page(slot), "level_", NULL, level);
+}
+
 static void ex_dt_populate(cJSON *root)
 {
 	struct page *ctx = vm_get_global_page("context", NULL);
@@ -1437,7 +1459,8 @@ static void ex_dt_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(a, "maxHp_", NULL, 0));
 		cJSON_AddNumberToObject(jc, "scout", vm_get_field_int(a, "scout_", NULL, 0));
 		struct page *atk = vm_get_field_page(a, "atk_", NULL);
-		cJSON_AddNumberToObject(jc, "atk", ex_arr_int_get(atk, 0, 0));
+		cJSON_AddNumberToObject(jc, "atk", ex_dt_max_atk(atk));
+		cJSON_AddNumberToObject(jc, "direction", vm_get_field_int(a, "direction_", NULL, 0));
 		cJSON_AddItemToArray(chars, jc);
 		added++;
 	}
@@ -1515,12 +1538,26 @@ static void ex_dt_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(adms, i));
 			if (!a || (target < 0 && vm_get_field_int(a, "state_", NULL, -1) != DT_ADMIRAL_OWN)) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(a, "level_", NULL, vm_dd_clamp(v, 1, max_level));
+			/* The editors send back all values that they show, also the unchanged ones. */
+			int32_t old_level = vm_get_field_int(a, "level_", NULL, 0);
+			int32_t old_hp = vm_get_field_int(a, "hp_", NULL, 0);
+			int32_t old_hp_max = vm_get_field_int(a, "maxHp_", NULL, 0);
+			int32_t old_scout = vm_get_field_int(a, "scout_", NULL, 0);
+			int32_t old_atk = ex_dt_max_atk(vm_get_field_page(a, "atk_", NULL));
+			if (ex_json_int(ce, "lv", &v) && v != old_level) {
+				int slot = vm_dd_array_elem_slot(adms, i);
+				ex_dt_set_level(slot, vm_dd_clamp(v, 0, max_level));
+				adms = vm_get_field_page(ctx, "admiral", NULL);
+				a = vm_safe_get_page(slot);
+				if (!a) break;
+			}
+			/* The command value limits the ships of a fleet; the script ends it at 999. */
+			if (ex_json_int(ce, "direction", &v)) vm_set_field_int(a, "direction_", NULL, vm_dd_clamp(v, 0, 999));
 			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(a, "exp_", NULL, vm_dd_clamp(v, 0, 999)); /* 1000 is a level */
-			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(a, "maxHp_", NULL, vm_dd_clamp(v, 1, 99999));
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(a, "hp_", NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "scout", &v)) vm_set_field_int(a, "scout_", NULL, vm_dd_clamp(v, 0, 9999));
-			if (ex_json_int(ce, "atk", &v)) {
+			if (ex_json_int(ce, "hpMax", &v) && v != old_hp_max) vm_set_field_int(a, "maxHp_", NULL, vm_dd_clamp(v, 1, 99999));
+			if (ex_json_int(ce, "hp", &v) && v != old_hp) vm_set_field_int(a, "hp_", NULL, vm_dd_clamp(v, 0, 99999));
+			if (ex_json_int(ce, "scout", &v) && v != old_scout) vm_set_field_int(a, "scout_", NULL, vm_dd_clamp(v, 0, 9999));
+			if (ex_json_int(ce, "atk", &v) && v != old_atk) {
 				struct page *atk = vm_get_field_page(a, "atk_", NULL);
 				for (int k = 0; k < vm_dd_array_len(atk); k++)
 					ex_arr_int_set(atk, k, vm_dd_clamp(v, 0, 9999));

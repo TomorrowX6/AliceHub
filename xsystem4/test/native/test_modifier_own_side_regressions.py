@@ -95,6 +95,20 @@ static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int lock_mask;
 static int ex_get_lock_mask_locked(const char *id) { assert(!strcmp(id, "daiteikoku")); return lock_mask; }
 
+/* Admiral@setLevel, which calculates the values of the fleet anew. */
+static struct ain *ain;
+static int ain_get_function(struct ain *a, const char *n) { (void)a; return strcmp(n, "Admiral@setLevel") ? -1 : 77; }
+static int level_calls;
+static void vm_dd_call_void_1i(int fno, int slot, int32_t level)
+{
+    assert(fno == 77);
+    struct page *a = vm_safe_get_page(slot);
+    vm_set_field_int(a, "level_", NULL, level);
+    vm_set_field_int(a, "maxHp_", NULL, 90 + level);
+    if (atk[0].len == 4) atk[0].f[2].v = 100 + level;
+    level_calls++;
+}
+
 FUNCS
 
 static void reset(int japanize)
@@ -107,7 +121,7 @@ static void reset(int japanize)
     static const int state[5] = { 0, 1, 2, 3, -1 };
     for (int i = 0; i < 5; i++)
         admiral[i] = (struct page){
-            .f = { {"state_", state[i]}, {"hp_", 10}, {"maxHp_", 90}, {"movedCount_", 1}, {"level_", 2}, {"exp_", 7}, {"scout_", 1} },
+            .f = { {"state_", state[i]}, {"hp_", 10}, {"maxHp_", 90}, {"movedCount_", 1}, {"level_", 2}, {"exp_", 7}, {"scout_", 1}, {"direction_", 40} },
             .sub = { {"atk_", atk} }, .text = i == 0 ? "ours" : "other",
         };
 }
@@ -160,12 +174,31 @@ int main(void)
     /* Editing everyone means everyone on our side; levels end at 10. */
     reset(0);
     send("{\"exCharEdit\":{\"target\":-1,\"lv\":99,\"exp\":5000,\"fullHeal\":true}}");
-    assert(GET(admiral[0], "level_") == 10 && GET(admiral[0], "exp_") == 999 && GET(admiral[0], "hp_") == 90);
+    assert(GET(admiral[0], "level_") == 10 && GET(admiral[0], "exp_") == 999
+           && GET(admiral[0], "hp_") == GET(admiral[0], "maxHp_"));
     for (int i = 1; i < 5; i++)
         assert(GET(admiral[i], "level_") == 2 && GET(admiral[i], "hp_") == 10);
     reset(0);
     send("{\"cheat\":\"fullHeal\"}");
     assert(GET(admiral[0], "hp_") == 90 && GET(admiral[1], "hp_") == 10);
+
+    /* The editors send back every value that they show. Only the changed ones count: a fleet
+     * whose first attack value is 0 lost the others when anything was edited. */
+    reset(0);
+    atk[0] = (struct page){ .len = 4 };
+    atk[0].f[2].v = 60;
+    cJSON *root = cJSON_CreateObject();
+    ex_dt_populate(root);
+    cJSON *shown = cJSON_GetArrayItem(cJSON_GetObjectItem(root, "exCharacters"), 0);
+    assert(cJSON_GetObjectItem(shown, "atk")->valueint == 60 && cJSON_GetObjectItem(shown, "direction")->valueint == 40);
+    cJSON_Delete(root);
+    level_calls = 0;
+    send("{\"exCharEdit\":{\"target\":0,\"lv\":2,\"exp\":7,\"hp\":10,\"hpMax\":90,\"atk\":60,\"scout\":1,\"direction\":2000}}");
+    assert(!level_calls && atk[0].f[0].v == 0 && atk[0].f[2].v == 60 && GET(admiral[0], "direction_") == 999);
+    send("{\"exCharEdit\":{\"target\":0,\"lv\":3,\"exp\":7,\"hp\":10,\"hpMax\":90,\"atk\":60,\"scout\":1}}");
+    assert(level_calls == 1 && GET(admiral[0], "maxHp_") == 93 && atk[0].f[0].v == 0 && atk[0].f[2].v == 103);
+    send("{\"exCharEdit\":{\"target\":0,\"lv\":0,\"atk\":500}}");
+    assert(GET(admiral[0], "level_") == 0 && atk[0].f[0].v == 500 && atk[0].f[3].v == 500);
 
     /* Unlocked ships are developed ones: buildable, off the development list, and with a turn,
      * without which the equipment lists leave them out. Unused entries stay unused. */
@@ -431,7 +464,7 @@ def run_harness(harness, prefix, functions):
 
 class ModifierOwnSideTests(unittest.TestCase):
     def test_daiteikoku(self):
-        run_harness(DAITEIKOKU, "DT_", ("ex_dt_fix_peace", "ex_dt_populate", "ex_dt_locks",
+        run_harness(DAITEIKOKU, "DT_", ("ex_dt_fix_peace", "ex_dt_max_atk", "ex_dt_set_level", "ex_dt_populate", "ex_dt_locks",
                                         "ex_dt_on_battle_damage", "ex_dt_action"))
 
     def test_daibanchou(self):

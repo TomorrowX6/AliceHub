@@ -4159,11 +4159,12 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
+            "lv": 10,
             "hp": 9999,
             "hpMax": 9999,
             "atk": 999,
             "scout": 999,
+            "direction": 999,
             "fullHeal": true
           }
         },
@@ -4233,6 +4234,12 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "zh": "索敌",
             "en": "Scout",
             "ja": "索敵"
+          },
+          {
+            "key": "direction",
+            "zh": "指挥值",
+            "en": "Command",
+            "ja": "指揮値"
           }
         ]
       }

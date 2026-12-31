@@ -301,7 +301,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> DaiteikokuBoost = new()
     {
-        ["lv"] = 99, ["hp"] = 9999, ["hpMax"] = 9999, ["atk"] = 999, ["scout"] = 999, ["fullHeal"] = true,
+        ["lv"] = 10, ["hp"] = 9999, ["hpMax"] = 9999, ["atk"] = 999, ["scout"] = 999, ["direction"] = 999, ["fullHeal"] = true,
     };
 
     private static readonly Dictionary<string, object?> GalzooBoost = new()
@@ -821,7 +821,7 @@ public static class ModifierGameCatalog
                 Boost(DaiteikokuBoost),
             ],
             Resources: [F("resource", "资源", "資源", "Resource"), F("technology", "技术", "技術", "Technology")],
-            CharFields: [FLv, FExp, FHp, FHpMax, FAtk, F("scout", "索敌", "索敵", "Scout")],
+            CharFields: [FLv, FExp, FHp, FHpMax, FAtk, F("scout", "索敌", "索敵", "Scout"), F("direction", "指挥值", "指揮値", "Command")],
             CharBoost: DaiteikokuBoost,
             SummaryFields: [F("resource", "资源", "資源", "Res"), F("technology", "技术", "技術", "Tech")]),
 

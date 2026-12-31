@@ -979,6 +979,8 @@ int main(void)
             "ex_db_locks",
             "ex_db_edit",
             "ex_db_action",
+            "ex_dt_max_atk",
+            "ex_dt_set_level",
             "ex_dt_action",
             "ex_yk_action",
             "ex_wd_action",

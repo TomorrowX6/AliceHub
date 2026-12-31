@@ -246,8 +246,8 @@ struct ModifierGamePanel {
                "atk": 999, "hit": 200, "eva": 200, "love": 100, "fullHeal": true])
 
     private static let exDt = ModifierCharacters(prefix: "ex", fields: [level, experience] + hp + [
-        .init("atk", "攻击"), .init("scout", "索敌"),
-    ], boost: ["lv": 99, "hp": 9999, "hpMax": 9999, "atk": 999, "scout": 999, "fullHeal": true])
+        .init("atk", "攻击"), .init("scout", "索敌"), .init("direction", "指挥值"),
+    ], boost: ["lv": 10, "hp": 9999, "hpMax": 9999, "atk": 999, "scout": 999, "direction": 999, "fullHeal": true])
 
     private static let exGz = ModifierCharacters(prefix: "ex", fields: [
         level, .init("hp", "当前 HP"), .init("atk", "攻击"), .init("def", "防御"),
