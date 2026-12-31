@@ -551,7 +551,7 @@ object GenericModifierRegistry {
             ),
             cheats = listOf(
                 cheat("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", "peace" to 100),
-                cheat("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", "cheat" to "fullHeal"),
+                cheat("回满能量与性欲", "エネルギー・リビドー全快", "Full Energy & Libido", "cheat" to "fullHeal"),
                 cheat("全属性一键强化", "全ステータス強化", "Boost All Stats", "cheat" to "boostAll", highRisk = true)
             ),
             summaryFields = listOf("peace" to t("和平", "P", "Peace"), "energy" to t("能量", "EN", "EN"))

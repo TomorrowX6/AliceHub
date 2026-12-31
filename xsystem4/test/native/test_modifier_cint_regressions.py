@@ -267,6 +267,7 @@ int main(void)
             "ex_json_cheat_is",
             "ex_er_full_energy",
             "ex_er_set_love",
+            "ex_er_update_boost",
             "ex_er_locks",
             "ex_er_action",
             "ex_ix_write_fac",
@@ -293,6 +294,13 @@ struct ain { int dummy; };
 static struct ain *ain = NULL;
 static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
+
+static struct page g_menu;
+/* The call stack: a menu, the ending with the super form, or something else */
+static const char *running = "";
+static struct page *ex_running_object(char *method) { return !strcmp(method, running) ? &g_menu : NULL; }
+static int ain_get_function(struct ain *a, char *name) { (void)a; (void)name; return 7; }
+static bool vm_callstack_has_fno(int fno) { return fno == 7 && !strcmp(running, "ending"); }
 
 /* ■シールド取得(INT_MIN): the shield of the current level, 40 times as much when boosted */
 static int32_t shield_limit;
@@ -401,11 +409,31 @@ int main(void)
     init_cint(&c_ix_atk, 10); init_cint(&c_ix_def, 10); init_cint(&c_ix_spd, 10);
     init_cint(&c_h_energy, 10); init_cint(&c_h_love, 10); init_cint(&c_h_pollute, 10);
 
-    /* Escalayer Reboot: m_bBoost lock guard prevents redundant writes once true. */
-    ex_er_locks(1 << 2);
+    /* Escalayer Reboot: the boost is on in battles, but not in the screens that lead to the page
+     * for strengthening, which it disables. Without the lock it is taken back, except in its ending. */
+    ex_er_update_boost(&g_gp, true);
     assert(cbool_write_calls == 1 && c_boost.values[0].i == 1);
-    ex_er_locks(1 << 2);
+    ex_er_update_boost(&g_gp, true);
     assert(cbool_write_calls == 1);
+    static const char *const menus[] = { "C_MAIN_MENU@Run", "C_SELECT_ENEMY@Run", "C_CUSTOMIZE@Run" };
+    for (int i = 0; i < 3; i++) {
+        running = menus[i];
+        ex_er_update_boost(&g_gp, true);
+        assert(c_boost.values[0].i == 0);
+        running = "";
+        ex_er_update_boost(&g_gp, true);
+        assert(c_boost.values[0].i == 1);
+    }
+    running = "ending";
+    ex_er_update_boost(&g_gp, false);
+    assert(c_boost.values[0].i == 1);
+    running = "";
+    ex_er_update_boost(&g_gp, false);
+    assert(c_boost.values[0].i == 0);
+    cbool_write_calls = 0;
+    ex_er_locks(1 << 2);
+    send(ex_er_action, "{\"cheat\":\"fullHeal\"}");
+    assert(cbool_write_calls == 0);
 
     /* Escalayer Reboot: customize lock sets to 10 (not 9999/999) and pattern == 0. */
     ex_er_locks(1 << 3);

@@ -3024,6 +3024,7 @@ static void ex_ok_action(cJSON *act)
 #define ER_MAX_LOVE       999
 #define ER_MAX_LOVE_LEVEL 5
 
+#define ER_FN_ENDING "\x8a\xc7\x97\x9d\x81\x5e\x82\x64\x82\x63\x81\x5e\x8a\xae\x8f\x9f" /* 管理／ＥＤ／完勝 */
 #define ER_FN_SHIELD "\x81\xa1\x83\x56\x81\x5b\x83\x8b\x83\x68\x8e\xe6\x93\xbe" /* ■シールド取得 */
 
 /*
@@ -3071,6 +3072,29 @@ static void ex_er_populate(cJSON *root)
 	cJSON_AddNumberToObject(root, "spd", ex_field_cint_read(cp, "m_nSpeed", 0));
 }
 
+/*
+ * The boost is the super form of one ending. It multiplies the HP, but also blocks the
+ * page for strengthening the stats, and the script only takes it back in that ending.
+ * So take it back in the screens that lead there, and when the lock is off: older
+ * versions left it in the saves.
+ */
+static void ex_er_update_boost(struct page *gp, bool locked)
+{
+	static char *const menus[] = { "C_MAIN_MENU@Run", "C_SELECT_ENEMY@Run", "C_CUSTOMIZE@Run" };
+	struct page *boost = vm_get_field_page(gp, "m_bBoost", NULL);
+	if (!boost || boost->type != STRUCT_PAGE || boost->nr_vars < 1)
+		return;
+	bool on = locked;
+	for (int i = 0; on && i < 3; i++)
+		on = !ex_running_object(menus[i]);
+	if ((boost->values[0].i != 0) == on)
+		return;
+	int ending = ain_get_function(ain, ER_FN_ENDING);
+	if (ending >= 0 && vm_callstack_has_fno(ending))
+		return;
+	ex_cbool_write(boost, on, EX_KEY_ESCALAYER_REBOOT);
+}
+
 static void ex_er_locks(int mask)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
@@ -3091,11 +3115,6 @@ static void ex_er_locks(int mask)
 		if (ex_field_cint_read(gp, "m_nLove", 0) < ER_MAX_LOVE
 				|| ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
 			ex_er_set_love(gp, ER_MAX_LOVE);
-	}
-	if (mask & (1 << 2)) {
-		struct page *boost = vm_get_field_page(gp, "m_bBoost", NULL);
-		if (boost && boost->type == STRUCT_PAGE && boost->nr_vars >= 1 && boost->values[0].i == 0)
-			ex_cbool_write(boost, true, EX_KEY_ESCALAYER_REBOOT);
 	}
 	if ((mask & (1 << 3)) && cp) {
 		if (ex_field_cint_read(cp, "m_nShield", 0) < 10) ex_field_cint_write(cp, "m_nShield", 10, EX_KEY_ESCALAYER_REBOOT);
@@ -3123,8 +3142,8 @@ static void ex_er_action(cJSON *act)
 		if (ex_json_int(act, "def", &v)) ex_field_cint_write(cp, "m_nDefense", vm_dd_clamp(v, 1, 10), EX_KEY_ESCALAYER_REBOOT);
 		if (ex_json_int(act, "spd", &v)) ex_field_cint_write(cp, "m_nSpeed", vm_dd_clamp(v, 1, 10), EX_KEY_ESCALAYER_REBOOT);
 	}
-	if (ex_json_cheat_is(act, "fullHeal")) ex_er_locks((1 << 0) | (1 << 2));
-	if (ex_json_cheat_is(act, "boostAll")) ex_er_locks(0x0F);
+	if (ex_json_cheat_is(act, "fullHeal")) ex_er_locks(1 << 0);
+	if (ex_json_cheat_is(act, "boostAll")) ex_er_locks((1 << 0) | (1 << 1) | (1 << 3));
 }
 
 /* =========================================================================
@@ -5259,6 +5278,8 @@ static void vm_ex_enforce_locks(int mask)
 		ex_yk_locks(mask, false);
 		return;
 	}
+	if (game_escalayer_reboot)
+		ex_er_update_boost(vm_get_global_page("g_cGameParam", NULL), mask & (1 << 2));
 	if (mask == 0)
 		return;
 

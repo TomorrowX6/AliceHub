@@ -1042,7 +1042,7 @@ public static class ModifierGameCatalog
             ],
             [
                 S4("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", new() { ["peace"] = 100 }),
-                S4("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", new() { ["cheat"] = "fullHeal" }),
+                S4("回满能量与性欲", "エネルギー・リビドー全快", "Full Energy & Libido", new() { ["cheat"] = "fullHeal" }),
                 S4("全属性一键强化", "全ステータス強化", "Boost All Stats", new() { ["cheat"] = "boostAll" }, highRisk: true),
             ],
             Resources:

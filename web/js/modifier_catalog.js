@@ -6239,9 +6239,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "回满能量并开启 Boost",
-        "en": "Full Energy & Boost",
-        "ja": "エネルギー全快・ブースト",
+        "zh": "回满能量与性欲",
+        "en": "Full Energy & Libido",
+        "ja": "エネルギー・リビドー全快",
         "payload": {
           "cheat": "fullHeal"
         },
@@ -8389,9 +8389,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "回满能量并开启 Boost",
-        "en": "Full Energy & Boost",
-        "ja": "エネルギー全快・ブースト",
+        "zh": "回满能量与性欲",
+        "en": "Full Energy & Libido",
+        "ja": "エネルギー・リビドー全快",
         "payload": {
           "cheat": "fullHeal"
         },
