@@ -1583,10 +1583,7 @@ int main(void) {
         self.assertIn("smask_reset();", sact_reset_block)
         self.assertIn("sblog_reset();", sact_reset_block)
 
-    def test_android_jni_input_modal_midi_and_bridge_under_asan(self):
-        """Wave-2 [S3-1, S3-3, S3-5, S3-16]: Android JNI UTF-8->UTF-16 NewString, exception/NULL/local-ref guards, MIDI I/O verification, bridge OOM clearing & ctrl_skip_applied sync."""
-        sdl_cflags = _pkg_flags("sdl2", "--cflags")
-        mock_jni_h = r"""
+    MOCK_JNI_H = r"""
 #ifndef MOCK_JNI_H
 #define MOCK_JNI_H
 #include <stdint.h>
@@ -1653,8 +1650,117 @@ struct JNINativeInterface_ {
 };
 #endif
 """
+
+    def test_android_swapped_confirm_does_not_also_send_sdl_cancel(self):
+        from native_harness import LINK_STUBS
+
+        harness = r"""
+#include <assert.h>
+#include <jni.h>
+#include "sdl_compat.h"
+#include "event.h"
+#include "nact.h"
+#include "input.h"
+#include "scheduler.h"
+#include "hacks.h"
+
+extern void Java_io_github_kichikuou_xsystem4_GamepadBridge_nativeSetAndroidControllerKey(
+    JNIEnv *, jclass, jint, jint, jboolean);
+extern void xsystem35_set_gamepad_config_json(const char *);
+
+NACTINFO storage, *nact = &storage;
+enum gameId game_id = GAME_UNKNOWN;
+void gfx_getViewSize(int *w, int *h) { *w = 640; *h = 480; }
+SDL_Window *gfx_getWindow(void) { return NULL; }
+bool modal_handle_event(SDL_Event *e) { return false; }
+void escalayer_modifier_tick(void) {}
+void gfx_convertEventCoordinates(SDL_Event *e) {}
+void gfx_servicePendingScreenshot(void) {}
+void scheduler_on_event(enum scheduler_event e) {}
+bool sys_is_quit_requested(void) { return false; }
+
+static void pad_key(int code, bool pressed) {
+    Java_io_github_kichikuou_xsystem4_GamepadBridge_nativeSetAndroidControllerKey(
+        NULL, NULL, 7, code, pressed);
+}
+
+static void sdl_button(int button, bool pressed) {
+    SDL_Event e = { .jbutton = { .which = 1, .button = button,
+        .type = pressed ? SDL_JOYBUTTONDOWN : SDL_JOYBUTTONUP,
+        .state = pressed ? SDL_PRESSED : SDL_RELEASED } };
+    event_handle_event(&e);
+}
+
+int main(void) {
+    xsystem35_set_gamepad_config_json("{\"physical\":{\"enabled\":true,\"swapAbXy\":true}}");
+    // An SDL-only device still works before the Android bridge takes over.
+    sdl_button(1, true);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    sdl_button(1, false);
+
+    // B mapped to left click. The raw SDL B would add SYS35KEY_SPC (right click).
+    pad_key(97, true);
+    sdl_button(1, true);
+    assert(event_get_input_info() == SYS35KEY_RET);
+    pad_key(97, false);
+    assert(event_get_input_info() == 0);
+    sdl_button(1, false);
+
+    // Buttons only supplied by SDL still work alongside mapped buttons.
+    sdl_button(2, true);
+    assert(event_get_input_info() == SYS35KEY_ESC);
+    sdl_button(2, false);
+
+    // A is now the intentional right click.
+    pad_key(96, true);
+    sdl_button(0, true);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    pad_key(96, false);
+    sdl_button(0, false);
+    assert(event_get_input_info() == 0);
+
+    // An explicit joypad mapping survives a raw button release.
+    xsystem35_set_gamepad_config_json("{\"physical\":{\"enabled\":true,\"swapAbXy\":false,"
+        "\"bindings\":{\"0\":{\"type\":5,\"code\":5}}}}");
+    pad_key(96, true);
+    sdl_button(0, true);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    sdl_button(1, false);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    sdl_button(0, false);
+    pad_key(-1, false);
+    assert(event_get_input_info() == 0);
+    sdl_button(1, true);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    sdl_button(1, false);
+
+    pad_key(97, true);
+    pad_key(97, false);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    xsystem35_set_gamepad_config_json("{\"physical\":{\"enabled\":false}}");
+    sdl_button(1, true);
+    assert(event_get_input_info() == SYS35KEY_SPC);
+    sdl_button(1, false);
+    assert(event_get_input_info() == 0);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as jni_dir:
+            (Path(jni_dir) / "jni.h").write_text(self.MOCK_JNI_H, encoding="utf-8")
+            compile_and_run_c(
+                harness,
+                [XSYS35_SRC / "event.c", XSYS35_SRC / "alicehub_bridge.c", XSYS35_SRC / "cJSON.c"],
+                extra_cflags=[f"-I{jni_dir}", "-D__ANDROID__", "-DSDL_MAIN_HANDLED", "-pthread"]
+                + _pkg_flags("sdl2", "--cflags"),
+                extra_ldflags=["-pthread", "-lm", *LINK_STUBS] + _pkg_flags("sdl2", "--libs"),
+                asan=True,
+            )
+
+    def test_android_jni_input_modal_midi_and_bridge_under_asan(self):
+        """Wave-2 [S3-1, S3-3, S3-5, S3-16]: Android JNI UTF-8->UTF-16 NewString, exception/NULL/local-ref guards, MIDI I/O verification, bridge OOM clearing & ctrl_skip_applied sync."""
+        sdl_cflags = _pkg_flags("sdl2", "--cflags")
         with tempfile.TemporaryDirectory(prefix="audit_mock_jni_") as jni_dir:
-            (Path(jni_dir) / "jni.h").write_text(mock_jni_h, encoding="utf-8")
+            (Path(jni_dir) / "jni.h").write_text(self.MOCK_JNI_H, encoding="utf-8")
 
             # A. input_modal.c Android JNI safety + UTF-8 -> UTF-16 conversion
             harness_modal = r"""

@@ -1523,6 +1523,9 @@ static void get_event(void) {
 		scheduler_event = SCHEDULER_EVENT_INPUT_CHECK_HIT;
 		event_handle_event(&e);
 	}
+#ifdef __ANDROID__
+	joyinfo = alicehub_android_filter_joy_buttons(joyinfo);
+#endif
 #ifdef ALICEHUB_OHOS
 	if (ohos_should_park_engine() &&
 	    !sys_is_quit_requested() && !nact->is_quit &&
