@@ -27,7 +27,7 @@ HEAP = r"""
 
 enum { GLOBAL_PAGE, LOCAL_PAGE, STRUCT_PAGE, ARRAY_PAGE };
 enum { AIN_ARRAY_INT = 14, AIN_ARRAY_STRUCT = 17 };
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 struct page { int type; int index; int nr_vars; struct { int rank, struct_type; } array; union vm_value values[128]; };
 static struct { struct page *page; } heap[64];
 static bool vm_globals_ready(void) { return true; }
