@@ -170,11 +170,24 @@ static inline int sceIoMkdir(const char *p, int m) { (void)p; (void)m; return 0;
                 encoding="utf-8",
             )
 
+            (inc / "psp2/kernel").mkdir(parents=True)
+            (inc / "psp2/kernel/modulemgr.h").write_text(
+                r"""
+#pragma once
+#include <stddef.h>
+static inline int sceKernelLoadStartModule(const char *p, size_t n, const void *a, int f, void *o, int *r) { (void)p; (void)n; (void)a; (void)f; (void)o; (void)r; return -1; }
+static inline int sceKernelStopUnloadModule(int id, size_t n, const void *a, int f, void *o, int *r) { (void)id; (void)n; (void)a; (void)f; (void)o; (void)r; return 0; }
+""",
+                encoding="utf-8",
+            )
+
             mock_vgl = t / "mock_vgl.c"
             mock_vgl.write_text(
                 r"""
 #include "vitaGL.h"
 GLenum g_last_active_tex = 0;
+const char *hub_tr(const char *zh, const char *ja, const char *en);
+const char *hub_tr(const char *zh, const char *ja, const char *en) { (void)zh; (void)ja; return en; }
 void glActiveTexture(GLenum texture) { g_last_active_tex = texture; }
 void glBindTexture(GLenum target, GLuint texture) { (void)target; (void)texture; }
 void glTexParameteri(GLenum target, GLenum pname, GLint param) { (void)target; (void)pname; (void)param; }
