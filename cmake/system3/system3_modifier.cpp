@@ -210,6 +210,21 @@ Sys3ModGame resolve_target_game_locked(const char *game_id)
 
 // --- Rance 4.1 & 4.2 shared party/enemy helpers ---
 
+// The battle screen draws 0 to 13 circles for the life, and nothing for more.
+constexpr uint16_t kR4xMaxLife = 13;
+
+// Also repairs a save made when "boost all stats" raised the life to 99.
+uint16_t r4x_max_life(NACT *nact, const AllyVars &a)
+{
+	uint16_t max_life = safe_get_var(nact, a.max_life);
+	if (max_life > kR4xMaxLife) {
+		max_life = kR4xMaxLife;
+		safe_set_var(nact, a.max_life, max_life);
+		safe_set_var(nact, a.life, max_life);
+	}
+	return max_life;
+}
+
 void r4x_heal_party(NACT *nact, const AllyVars (&allies)[4])
 {
 	for (const AllyVars &a : allies) {
@@ -218,7 +233,7 @@ void r4x_heal_party(NACT *nact, const AllyVars (&allies)[4])
 		if (active != 0 && max_hp > 0) {
 			if (safe_get_var(nact, a.hp) < max_hp)
 				safe_set_var(nact, a.hp, max_hp);
-			uint16_t max_life = safe_get_var(nact, a.max_life);
+			uint16_t max_life = r4x_max_life(nact, a);
 			if (max_life > 0 && safe_get_var(nact, a.life) < max_life)
 				safe_set_var(nact, a.life, max_life);
 			if (safe_get_var(nact, a.spirit) < 99)
@@ -231,13 +246,8 @@ void r4x_stats_boost(NACT *nact, const AllyVars (&allies)[4])
 {
 	for (const AllyVars &a : allies) {
 		if (safe_get_var(nact, a.active) != 0 && safe_get_var(nact, a.max_hp) > 0) {
-			uint16_t max_life = safe_get_var(nact, a.max_life);
-			if (max_life < 99) {
-				max_life = 99;
-				safe_set_var(nact, a.max_life, max_life);
-			}
-			if (safe_get_var(nact, a.life) < max_life)
-				safe_set_var(nact, a.life, max_life);
+			safe_set_var(nact, a.max_life, kR4xMaxLife);
+			safe_set_var(nact, a.life, kR4xMaxLife);
 
 			uint16_t max_hp = safe_get_var(nact, a.max_hp);
 			if (max_hp < 999) {
