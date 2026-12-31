@@ -326,6 +326,16 @@ int main(void)
                 self.assertEqual(re.findall(r'\bF\("(\w+)"', block),
                                  [k for k in keys if f'F("{k}"' in block])
 
+    def test_harmonyos_reads_the_character_lists_that_the_engine_writes(self):
+        """25 games asked for "characters", which no engine sends: their character editor was empty."""
+        catalog = (ROOT.parent / "ohos/entry/src/main/ets/overlay/ModifierCatalog.ets").read_text(encoding="utf-8")
+        engine = "".join((ROOT / path).read_text(encoding="utf-8") for path in (MODIFIER_C, "src/modifier_extra.inc"))
+        groups = set(re.findall(r"CatalogCharGroupSpec\('[^']*', '[^']*', '([^']*)', '([^']*)', '([^']*)', '([^']*)'", catalog))
+        self.assertIn("exCharEdit", {edit for _, edit, _, _ in groups})
+        for keys in groups:
+            for key in keys:
+                self.assertIn(f'"{key}"', engine, keys)
+
     @staticmethod
     def rance02_statics():
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
