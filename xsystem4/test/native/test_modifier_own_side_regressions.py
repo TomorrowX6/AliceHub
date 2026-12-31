@@ -386,7 +386,7 @@ class ModifierOwnSideTests(unittest.TestCase):
 
     def test_daibanchou(self):
         run_harness(DAIBANCHOU, "DB_|R06_F_NAME", ("ex_db_get_gold", "ex_db_set_gold", "ex_db_player_servants",
-                    "ex_db_battle", "ex_db_refill", "ex_db_refill_battle", "ex_db_before_method",
+                    "ex_running_object", "ex_db_battle", "ex_db_refill", "ex_db_refill_battle", "ex_db_before_method",
                     "ex_db_battle_copies", "ex_db_locks", "ex_db_edit", "ex_db_action"))
 
     def test_sanbiki(self):

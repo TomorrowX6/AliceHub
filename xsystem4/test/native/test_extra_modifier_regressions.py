@@ -181,7 +181,7 @@ int main(void)
 enum page_kind {
     PK_BS_WRAP = 1, PK_BS_ARR, PK_BS_ELEM,
     PK_CH_WRAP, PK_CH_ARR, PK_CH_ELEM,
-    PK_BC, PK_BE, PK_BC_HIT, PK_BE_HIT
+    PK_BC, PK_BE, PK_BC_HIT, PK_BE_HIT, PK_SNEAK, PK_SNEAK_CHARA
 };
 
 struct page {
@@ -207,6 +207,15 @@ static struct page g_be      = { .kind = PK_BE };
 static struct page g_bc_hit  = { .kind = PK_BC_HIT, .len = 0 };
 static struct page g_be_hit  = { .kind = PK_BE_HIT, .len = 0 };
 
+/* Storming a castle: a C_SNEAK in a local variable of the script */
+static struct page g_sneak = { .kind = PK_SNEAK }, g_sneak_chara = { .kind = PK_SNEAK_CHARA };
+static bool storming;
+static struct page *ex_running_object(char *method)
+{
+    assert(!strcmp(method, "C_SNEAK@_Action"));
+    return storming ? &g_sneak : NULL;
+}
+
 static struct page *vm_get_global_page(const char *name, const char *alt)
 {
     (void)alt;
@@ -225,6 +234,7 @@ static struct page *vm_get_field_page(struct page *p, const char *name, const ch
     if (p->kind == PK_CH_WRAP && !strcmp(name, "m_acCharaBase")) return &g_ch_arr;
     if (p->kind == PK_BC && !strcmp(name, "m_abHitTable")) return &g_bc_hit;
     if (p->kind == PK_BE && !strcmp(name, "m_abHitTable")) return &g_be_hit;
+    if (p->kind == PK_SNEAK && !strcmp(name, "m_cCharaData")) return &g_sneak_chara;
     return NULL;
 }
 
@@ -379,6 +389,17 @@ int main(void)
     g_be.hp = 0; /* Dead enemy must never be revived to 1 HP. */
     ex_hk_locks(1 << 1);
     assert(g_be.hp == 0);
+
+    /* The castle mode ends when the barrier or the energy is used up. */
+    g_sneak_chara.hp = 0; g_sneak_chara.hp_base = 40; g_sneak_chara.energy = 0; g_sneak_chara.energy_base = 25;
+    ex_hk_locks(1 << 0);
+    assert(g_sneak_chara.hp == 0);
+    storming = true;
+    ex_hk_locks(1 << 1);
+    assert(g_sneak_chara.hp == 0);
+    ex_hk_locks(1 << 0);
+    assert(g_sneak_chara.hp == 40 && g_sneak_chara.energy == 25);
+    storming = false;
 
     /* 5. exCharEdit single target (ID 1) updates all 5 copies + live battle chara, ignores ID 2/3. */
     send("{\"exCharEdit\":{\"target\":1,\"hpMax\":99,\"hp\":99,\"love\":80,\"energy\":95,\"atk\":88,\"def\":77,\"spd\":66,\"border\":10}}");

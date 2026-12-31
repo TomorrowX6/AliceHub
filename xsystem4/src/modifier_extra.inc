@@ -378,6 +378,17 @@ static int32_t ex_arr_int_get(struct page *arr, int idx, int32_t def)
 	return arr->values[idx].i;
 }
 
+/* The object that a method runs on, if the method is being executed. */
+static struct page *ex_running_object(char *method)
+{
+	int fno = ain_get_function(ain, method);
+	for (int i = call_stack_ptr - 1; fno >= 0 && i >= 0; i--) {
+		if (call_stack[i].fno == fno)
+			return vm_safe_get_page(call_stack[i].struct_page);
+	}
+	return NULL;
+}
+
 static int32_t ex_local_int_get(struct page *locals, int idx, int32_t def)
 {
 	if (!locals || locals->type != LOCAL_PAGE || idx < 0 || idx >= locals->nr_vars)
@@ -1121,12 +1132,7 @@ static struct page *ex_db_player_servants(void)
  */
 static struct page *ex_db_battle(void)
 {
-	int fno = ain_get_function(ain, "StructBattle@Go");
-	for (int i = call_stack_ptr - 1; fno >= 0 && i >= 0; i--) {
-		if (call_stack[i].fno == fno)
-			return vm_safe_get_page(call_stack[i].struct_page);
-	}
-	return NULL;
+	return ex_running_object("StructBattle@Go");
 }
 
 static void ex_db_refill(struct page *c)
@@ -3693,6 +3699,14 @@ static void ex_hk_locks(int mask)
 				vm_set_field_int(bc, "m_nParalysis", NULL, 0);
 			if (vm_get_field_int(bc, "m_nUseSpecialCnt", NULL, 0) != 0)
 				vm_set_field_int(bc, "m_nUseSpecialCnt", NULL, 0);
+		}
+		/* Storming a castle uses data of its own, and ends when one of the two is 0. */
+		struct page *sneak = vm_get_field_page(ex_running_object("C_SNEAK@_Action"), "m_cCharaData", NULL);
+		if (sneak) {
+			int32_t smhp = vm_get_field_int(sneak, "m_nHitPointBase", NULL, 0);
+			int32_t semax = vm_get_field_int(sneak, "m_nEnergyBase", NULL, 0);
+			if (smhp > 0) vm_set_field_int(sneak, "m_nHitPoint", NULL, smhp);
+			if (semax > 0) vm_set_field_int(sneak, "m_nEnergy", NULL, semax);
 		}
 	}
 	if ((mask & (1 << 1)) && in_battle && be) {
