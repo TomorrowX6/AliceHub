@@ -104,12 +104,12 @@ static bool load_skin(struct parts *parts, struct parts_state *state, struct str
 }
 
 static bool load_skin_variants(struct parts *parts, struct parts_state *state, struct string *base,
-		bool flat, bool has_override, const char *const piece_alts[2],
-		bool is_bg, const char *const state_alts[3])
+		bool flat, bool has_override, const char *const piece_alts[3],
+		bool is_bg, const char *const state_alts[4])
 {
 	if (!base->size)
 		return false;
-	for (int p = 0; p < (has_override ? 1 : 2); p++) {
+	for (int p = 0; p < (has_override ? 1 : 3); p++) {
 		const char *piece = has_override ? "" : piece_alts[p];
 		if (!piece)
 			continue;
@@ -117,7 +117,7 @@ static bool load_skin_variants(struct parts *parts, struct parts_state *state, s
 			if (load_skin(parts, state, base, flat, piece, ""))
 				return true;
 		} else {
-			for (int k = 0; k < 3; k++) {
+			for (int k = 0; k < 4; k++) {
 				if (state_alts[k] && load_skin(parts, state, base, flat, piece, state_alts[k]))
 					return true;
 			}
@@ -129,14 +129,14 @@ static bool load_skin_variants(struct parts *parts, struct parts_state *state, s
 void parts_scrollbar_rebuild(struct parts *parts)
 {
 	struct parts_scrollbar *s = parts->scrollbar;
-	static const char *const pieces[2][4][2] = {
-		{ {"／上按钮", "／上ボタン"}, {"／下按钮", "／下ボタン"}, {"／栏", "／バー"}, {"／背景", NULL} },
-		{ {"／左按钮", "／左ボタン"}, {"／右按钮", "／右ボタン"}, {"／栏", "／バー"}, {"／背景", NULL} }
+	static const char *const pieces[2][4][3] = {
+		{ {"／上按钮", "／上ボタン"}, {"／下按钮", "／下ボタン"}, {"／栏", "／バー", "／条"}, {"／背景"} },
+		{ {"／左按钮", "／左ボタン"}, {"／右按钮", "／右ボタン"}, {"／栏", "／バー", "／条"}, {"／背景"} }
 	};
-	static const char *const states[4][3] = {
+	static const char *const states[4][4] = {
 		{ "／一般", "／通常", "／普通" },
 		{ "／オン", "／on", "／ON" },
-		{ "／DOWN", "／ダウン", "／down" },
+		{ "／DOWN", "／ダウン", "／down", "／下降" },
 		{ "／无效", "／無効", "／无効" }
 	};
 	for (int piece = 0; piece < 4; piece++) {
