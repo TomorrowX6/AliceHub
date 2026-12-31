@@ -913,7 +913,9 @@ int main(void)
             "ex_cint_write_xor",
             "ex_field_cint_read",
             "ex_field_cint_write",
+            "ex_db_refill",
             "ex_db_locks",
+            "ex_db_edit",
             "ex_db_action",
             "ex_dt_action",
             "ex_yk_action",
@@ -971,6 +973,9 @@ static struct page p3_gp = { .type = STRUCT_PAGE }, p3_units = { .type = ARRAY_P
 static struct page p3_u[2], p3_hp[2], p3_sp[2], p3_ten[2];
 
 static struct page *ex_db_player_servants(void) { return &db_arr; }
+static struct page *ex_db_battle(void) { return NULL; }
+static void ex_db_refill_battle(struct page *battle) { (void)battle; }
+static int ex_db_battle_copies(struct page *battle, struct page *c, struct page *out[2]) { (void)battle; (void)c; (void)out; return 0; }
 static struct page *ex_ok_charas(void) { return &ok_cm; }
 static struct page *ex_p3_unit_list(void) { return &p3_units; }
 

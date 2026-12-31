@@ -3941,6 +3941,7 @@ void modifier_on_config_loaded(void)
 static void ex_hhr_reset_assists(void);
 static void ex_dt_on_battle_damage(void);
 static int ex_r06_heal_corrupted_items(void);
+static void ex_db_before_method(int fno, int struct_slot);
 
 static uint32_t mod_entropy_seed(void)
 {
@@ -10441,6 +10442,10 @@ void modifier_before_method(void)
 {
 	if (call_stack_ptr <= 0)
 		return;
+	if (game_daibanchou) {
+		ex_db_before_method(call_stack[call_stack_ptr - 1].fno, call_stack[call_stack_ptr - 1].struct_page);
+		return;
+	}
 	if (s_r01_compatible && !s_r01_applying) {
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
 		if (f->fno < 0 || f->fno != s_r01_fn_dec_hp)

@@ -1071,6 +1071,8 @@ static void ex_ev2_action(cJSON *act)
 /* =========================================================================
  * 3. Daibanchou (daibanchou) — includes exact FilterGold (^1021), nGoldDammy, nGoldCrc1 & nGoldCrc2!
  * ========================================================================= */
+#define DB_ORG_PLAYER 1
+
 static int32_t ex_db_get_gold(struct page *gv)
 {
 	if (!gv) return 0;
@@ -1097,11 +1099,94 @@ static void ex_db_set_gold(struct page *gv, int32_t val)
 
 static struct page *ex_db_player_servants(void)
 {
+	/* Entry 0 is not used: 1 is the player, the enemies follow. */
 	struct page *orgs = vm_get_global_page("aOrganization", NULL);
-	if (vm_dd_array_len(orgs) <= 0) return NULL;
-	struct page *org0 = vm_safe_get_page(vm_dd_array_elem_slot(orgs, 0));
-	struct page *mgr = vm_get_field_page(org0, "Servant", NULL);
+	if (vm_dd_array_len(orgs) <= DB_ORG_PLAYER) return NULL;
+	struct page *org = vm_safe_get_page(vm_dd_array_elem_slot(orgs, DB_ORG_PLAYER));
+	struct page *mgr = vm_get_field_page(org, "Servant", NULL);
 	return vm_get_field_page(mgr, "aServant", NULL);
+}
+
+/*
+ * The characters of both sides fight as copies in a StructBattle, a local variable
+ * of the script. Their HP, vitality and EXP go back to the originals afterwards, and
+ * who has no HP left is deleted. aMyChr is always the player's side.
+ */
+static struct page *ex_db_battle(void)
+{
+	int fno = ain_get_function(ain, "StructBattle@Go");
+	for (int i = call_stack_ptr - 1; fno >= 0 && i >= 0; i--) {
+		if (call_stack[i].fno == fno)
+			return vm_safe_get_page(call_stack[i].struct_page);
+	}
+	return NULL;
+}
+
+static void ex_db_refill(struct page *c)
+{
+	int mhp = vm_get_field_int(c, "nMaxHelth", NULL, 0);
+	int mvit = vm_get_field_int(c, "nMaxVit", NULL, 0);
+	if (mhp > 0) vm_set_field_int(c, "nNowHelth", NULL, mhp);
+	if (mvit > 0) vm_set_field_int(c, "nNowVit", NULL, mvit);
+}
+
+static void ex_db_refill_battle(struct page *battle)
+{
+	static const char *const lists[] = { "aMyChr", "aMyChrView" };
+	for (int k = 0; battle && k < 2; k++) {
+		struct page *chrs = vm_get_field_page(battle, lists[k], NULL);
+		for (int i = 0; i < vm_dd_array_len(chrs); i++) {
+			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(chrs, i));
+			if (c && vm_get_field_int(c, "nChr", NULL, 0) > 0 && vm_get_field_int(c, "nAlive", NULL, 0))
+				ex_db_refill(c);
+		}
+	}
+}
+
+/*
+ * The script calls this function after each exchange of blows. It marks who has no
+ * HP as dead, and the battle can end before the next frame.
+ */
+static void ex_db_before_method(int fno, int struct_slot)
+{
+	static struct ain *seen_ain;
+	static int fn_exchange_done;
+	if (seen_ain != ain) {
+		seen_ain = ain;
+		fn_exchange_done = ain_get_function(ain, "StructBattle@CopyViewChrHelthVit");
+	}
+	if (fno < 0 || fno != fn_exchange_done)
+		return;
+	pthread_mutex_lock(&g_mod_mutex);
+	int mask = ex_get_lock_mask_locked("daibanchou");
+	pthread_mutex_unlock(&g_mod_mutex);
+	if (mask & (1 << 1))
+		ex_db_refill_battle(vm_safe_get_page(struct_slot));
+}
+
+/* The copies of a character in the battle; returns how many there are. */
+static int ex_db_battle_copies(struct page *battle, struct page *c, struct page *out[2])
+{
+	static const char *const lists[] = { "aMyChr", "aMyChrView" };
+	int nr = 0, chr = vm_get_field_int(c, "nChr", NULL, 0);
+	char *name = vm_dd_get_field_utf8(vm_get_field_page(c, "m_sName", NULL), R06_F_NAME, NULL);
+	for (int k = 0; battle && chr > 0 && k < 2; k++) {
+		struct page *chrs = vm_get_field_page(battle, lists[k], NULL);
+		for (int i = 0; i < vm_dd_array_len(chrs); i++) {
+			struct page *b = vm_safe_get_page(vm_dd_array_elem_slot(chrs, i));
+			if (!b || vm_get_field_int(b, "nChr", NULL, 0) != chr)
+				continue;
+			char *bname = vm_dd_get_field_utf8(vm_get_field_page(b, "m_sName", NULL), R06_F_NAME, NULL);
+			bool same = !strcmp(name, bname); /* the ordinary fighters share their numbers */
+			free(bname);
+			if (same) {
+				out[nr++] = b;
+				break;
+			}
+		}
+	}
+	free(name);
+	return nr;
 }
 
 static void ex_db_populate(cJSON *root)
@@ -1110,7 +1195,8 @@ static void ex_db_populate(cJSON *root)
 	struct page *servs = ex_db_player_servants();
 	int sn = vm_dd_array_len(servs);
 	cJSON_AddBoolToObject(root, "inGame", gv != NULL && sn > 0);
-	cJSON_AddBoolToObject(root, "inBattle", false);
+	struct page *battle = ex_db_battle();
+	cJSON_AddBoolToObject(root, "inBattle", battle != NULL);
 	cJSON_AddNumberToObject(root, "gold", ex_db_get_gold(gv));
 	cJSON_AddNumberToObject(root, "turn", vm_get_field_int(gv, "nTurnCount", NULL, 0));
 	cJSON_AddNumberToObject(root, "turnLimit", vm_get_field_int(gv, "nTurnLimit", NULL, 0));
@@ -1129,9 +1215,11 @@ static void ex_db_populate(cJSON *root)
 		free(nm);
 		cJSON_AddNumberToObject(jc, "lv", vm_get_field_int(c, "nLv", NULL, 1));
 		cJSON_AddNumberToObject(jc, "exp", vm_get_field_int(c, "nExp", NULL, 0));
-		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(c, "nNowHelth", NULL, 0));
+		struct page *copies[2];
+		struct page *now = battle && ex_db_battle_copies(battle, c, copies) > 0 ? copies[0] : c;
+		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(now, "nNowHelth", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(c, "nMaxHelth", NULL, 0));
-		cJSON_AddNumberToObject(jc, "vit", vm_get_field_int(c, "nNowVit", NULL, 0));
+		cJSON_AddNumberToObject(jc, "vit", vm_get_field_int(now, "nNowVit", NULL, 0));
 		cJSON_AddNumberToObject(jc, "vitMax", vm_get_field_int(c, "nMaxVit", NULL, 0));
 		cJSON_AddNumberToObject(jc, "atk", vm_get_field_int(c, "nAttack", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hit", vm_get_field_int(c, "nHit", NULL, 0));
@@ -1155,18 +1243,36 @@ static void ex_db_locks(int mask)
 		for (int i = 0; i < sn; i++) {
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(servs, i));
 			if (!c || vm_get_field_int(c, "nMaxHelth", NULL, 0) <= 0) continue;
-			if (mask & (1 << 1)) {
-				int mhp = vm_get_field_int(c, "nMaxHelth", NULL, 0);
-				int mvit = vm_get_field_int(c, "nMaxVit", NULL, 0);
-				if (mhp > 0) vm_set_field_int(c, "nNowHelth", NULL, mhp);
-				if (mvit > 0) vm_set_field_int(c, "nNowVit", NULL, mvit);
-			}
+			if (mask & (1 << 1))
+				ex_db_refill(c);
 			if ((mask & (1 << 2)) && vm_get_field_int(c, "nLoyalty", NULL, 0) != 99)
 				vm_set_field_int(c, "nLoyalty", NULL, 99); /* the game's maximum */
 		}
+		if (mask & (1 << 1))
+			ex_db_refill_battle(ex_db_battle());
 	}
 	if ((mask & (1 << 3)) && vm_get_field_int(gv, "nTurnCount", NULL, 0) > 1)
 		vm_set_field_int(gv, "nTurnCount", NULL, 1);
+}
+
+/* The limits are the ones that the game applies when a servant grows. */
+static void ex_db_edit(struct page *c, cJSON *ce)
+{
+	int32_t v;
+	if (ex_json_int(ce, "lv", &v)) vm_set_field_int(c, "nLv", NULL, vm_dd_clamp(v, 1, 99));
+	if (ex_json_int(ce, "exp", &v)) vm_set_field_int(c, "nExp", NULL, vm_dd_clamp(v, 0, 999999));
+	if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(c, "nMaxHelth", NULL, vm_dd_clamp(v, 1, 999));
+	if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, "nNowHelth", NULL,
+		vm_dd_clamp(v, 1, vm_get_field_int(c, "nMaxHelth", NULL, 999)));
+	if (ex_json_int(ce, "vitMax", &v)) vm_set_field_int(c, "nMaxVit", NULL, vm_dd_clamp(v, 1, 10));
+	if (ex_json_int(ce, "vit", &v)) vm_set_field_int(c, "nNowVit", NULL,
+		vm_dd_clamp(v, 0, vm_get_field_int(c, "nMaxVit", NULL, 10)));
+	if (ex_json_int(ce, "atk", &v)) vm_set_field_int(c, "nAttack", NULL, vm_dd_clamp(v, 0, 999));
+	if (ex_json_int(ce, "hit", &v)) vm_set_field_int(c, "nHit", NULL, vm_dd_clamp(v, 0, 999));
+	if (ex_json_int(ce, "eva", &v)) vm_set_field_int(c, "nAvoid", NULL, vm_dd_clamp(v, 0, 999));
+	if (ex_json_int(ce, "love", &v)) vm_set_field_int(c, "nLoyalty", NULL, vm_dd_clamp(v, 0, 99));
+	if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal")))
+		ex_db_refill(c);
 }
 
 static void ex_db_action(cJSON *act)
@@ -1185,6 +1291,7 @@ static void ex_db_action(cJSON *act)
 	cJSON *ce = cJSON_GetObjectItemCaseSensitive(act, "exCharEdit");
 	if (ce && cJSON_IsObject(ce)) {
 		struct page *servs = ex_db_player_servants();
+		struct page *battle = ex_db_battle();
 		int sn = vm_dd_array_len(servs);
 		int32_t target = -1;
 		ex_json_int(ce, "target", &target);
@@ -1192,22 +1299,12 @@ static void ex_db_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(servs, i));
 			if (!c || vm_get_field_int(c, "nMaxHelth", NULL, 0) <= 0) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(c, "nLv", NULL, vm_dd_clamp(v, 1, 99));
-			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(c, "nExp", NULL, vm_dd_clamp(v, 0, 999999));
-			/* These are the limits the game applies when a servant grows. */
-			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(c, "nMaxHelth", NULL, vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, "nNowHelth", NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "vitMax", &v)) vm_set_field_int(c, "nMaxVit", NULL, vm_dd_clamp(v, 1, 10));
-			if (ex_json_int(ce, "vit", &v)) vm_set_field_int(c, "nNowVit", NULL, vm_dd_clamp(v, 0, 10));
-			if (ex_json_int(ce, "atk", &v)) vm_set_field_int(c, "nAttack", NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "hit", &v)) vm_set_field_int(c, "nHit", NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "eva", &v)) vm_set_field_int(c, "nAvoid", NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "love", &v)) vm_set_field_int(c, "nLoyalty", NULL, vm_dd_clamp(v, 0, 99));
-			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal"))) {
-				int mhp = vm_get_field_int(c, "nMaxHelth", NULL, 0);
-				int mvit = vm_get_field_int(c, "nMaxVit", NULL, 0);
-				if (mhp > 0) vm_set_field_int(c, "nNowHelth", NULL, mhp);
-				if (mvit > 0) vm_set_field_int(c, "nNowVit", NULL, mvit);
+			struct page *copies[2];
+			int nr_copies = ex_db_battle_copies(battle, c, copies);
+			ex_db_edit(c, ce);
+			for (int k = 0; k < nr_copies; k++) {
+				if (vm_get_field_int(copies[k], "nAlive", NULL, 0))
+					ex_db_edit(copies[k], ce);
 			}
 		}
 	}

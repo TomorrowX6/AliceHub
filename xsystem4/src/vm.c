@@ -933,7 +933,7 @@ static void method_call(int fno, int return_address)
 	}
 	set_struct_page(struct_page);
 	heap[call_stack[call_stack_ptr-1].page_slot].page->local.struct_ptr = struct_page;
-	if (game_rance01 || game_rance02 || game_rance03 || game_rance8 || game_rance9)
+	if (game_rance01 || game_rance02 || game_rance03 || game_rance8 || game_rance9 || game_daibanchou)
 		modifier_before_method();
 }
 

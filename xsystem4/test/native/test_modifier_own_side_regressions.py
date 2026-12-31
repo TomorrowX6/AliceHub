@@ -262,6 +262,101 @@ int main(void)
 """
 
 
+DAIBANCHOU = r"""
+struct ain { int dummy; };
+static struct ain test_ain, *ain = &test_ain;
+static struct { int fno, struct_page; } call_stack[3] = { { 10, -1 }, { 20, 100 }, { 21, 100 } };
+static int call_stack_ptr;
+static int ain_get_function(struct ain *a, const char *n)
+{
+    (void)a;
+    return !strcmp(n, "StructBattle@Go") ? 20 : !strcmp(n, "StructBattle@CopyViewChrHelthVit") ? 21 : -1;
+}
+static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int lock_mask;
+static int ex_get_lock_mask_locked(const char *id) { assert(!strcmp(id, "daibanchou")); return lock_mask; }
+
+/* The player's roster is organization 1; 2 is an enemy. aMyChr are copies of the player's. */
+static struct page names[4] = { { .text = "ours" }, { .text = "recruit A" }, { .text = "recruit B" }, { .text = "theirs" } };
+static struct page unused[1], ours[3], theirs[1], my[3], my_view[3], en[3];
+static struct page rosters[3] = { { .len = 0, .elem = unused }, { .len = 3, .elem = ours }, { .len = 1, .elem = theirs } };
+static struct page mgrs[3], orgs_[3], orgs = { .len = 3, .elem = orgs_ }, gv;
+static struct page l_my = { .len = 3, .elem = my }, l_view = { .len = 3, .elem = my_view }, l_en = { .len = 3, .elem = en };
+static struct page battle_page = { .sub = { {"aMyChr", &l_my}, {"aMyChrView", &l_view}, {"aEnChr", &l_en} } };
+static struct page *vm_db_page(int slot) { return slot == 100 ? &battle_page : vm_safe_get_page(slot); }
+#define vm_safe_get_page vm_db_page
+
+FUNCS
+
+static struct page chr(int nr, int name)
+{
+    return (struct page){ .f = { {"nChr", nr}, {"nNowHelth", 5}, {"nMaxHelth", 90}, {"nNowVit", 1}, {"nMaxVit", 6}, {"nAlive", 1},
+        {"nLoyalty", 40}, {"nLv", 1}, {"nExp", 0}, {"nAttack", 10}, {"nHit", 10}, {"nAvoid", 10} }, .sub = { {"m_sName", &names[name]} } };
+}
+static void reset(void)
+{
+    /* The nameless recruits share a number. */
+    ours[0] = chr(1, 0); ours[1] = chr(500, 1); ours[2] = chr(500, 2);
+    theirs[0] = en[0] = chr(7, 3);
+    my[0] = my_view[0] = ours[0]; my[1] = my_view[1] = ours[2];
+    my[2] = my_view[2] = en[1] = en[2] = chr(0, 0);
+}
+static void send(const char *json)
+{
+    cJSON *act = cJSON_Parse(json);
+    assert(act);
+    ex_db_action(act);
+    cJSON_Delete(act);
+}
+
+int main(void)
+{
+    globals.sub[0].name = "aOrganization"; globals.sub[0].p = &orgs;
+    globals.sub[1].name = "GlobalVar"; globals.sub[1].p = &gv;
+    gv = (struct page){ .f = { {"nGold", 0}, {"nGoldDammy", 0}, {"nGoldCrc1", 0}, {"nGoldCrc2", 0}, {"nTurnCount", 5} } };
+    for (int i = 0; i < 3; i++) {
+        mgrs[i].sub[0].name = "aServant"; mgrs[i].sub[0].p = &rosters[i];
+        orgs_[i].sub[0].name = "Servant"; orgs_[i].sub[0].p = &mgrs[i];
+    }
+
+    /* The locks work on the player's organization. */
+    reset();
+    ex_db_locks((1 << 1) | (1 << 2));
+    for (int i = 0; i < 3; i++)
+        assert(GET(ours[i], "nNowHelth") == 90 && GET(ours[i], "nNowVit") == 6 && GET(ours[i], "nLoyalty") == 99);
+    assert(GET(theirs[0], "nNowHelth") == 5 && GET(theirs[0], "nLoyalty") == 40);
+    assert(GET(my[0], "nNowHelth") == 5); /* old data: there is no battle */
+
+    /* In a battle the copies count, and only those of our side. */
+    call_stack_ptr = 3;
+    GET(my[1], "nAlive") = 0; GET(my[1], "nNowHelth") = 0;
+    ex_db_locks(1 << 1);
+    assert(GET(my[0], "nNowHelth") == 90 && GET(my_view[0], "nNowHelth") == 90 && GET(my[0], "nNowVit") == 6);
+    assert(GET(my[1], "nNowHelth") == 0 && GET(my[2], "nNowHelth") == 5 && GET(en[0], "nNowHelth") == 5);
+
+    /* A blow takes all HP, and the script marks the dead before the next frame. */
+    GET(my[0], "nNowHelth") = 0;
+    ex_db_before_method(21, 100);
+    assert(GET(my[0], "nNowHelth") == 0);
+    lock_mask = 1 << 1;
+    ex_db_before_method(20, 100);
+    assert(GET(my[0], "nNowHelth") == 0);
+    ex_db_before_method(21, 100);
+    assert(GET(my[0], "nNowHelth") == 90 && GET(en[0], "nNowHelth") == 5);
+
+    /* An edit reaches the copy of the same character, also among those with the same number. */
+    reset();
+    send("{\"exCharEdit\":{\"target\":2,\"hpMax\":2000,\"hp\":2000,\"vitMax\":99,\"vit\":99,\"atk\":50}}");
+    assert(GET(ours[2], "nNowHelth") == 999 && GET(ours[2], "nMaxVit") == 10 && GET(ours[2], "nAttack") == 50);
+    assert(GET(my[1], "nNowHelth") == 999 && GET(my[1], "nNowVit") == 10 && GET(my_view[1], "nAttack") == 50);
+    assert(GET(ours[1], "nNowHelth") == 5 && GET(my[0], "nNowHelth") == 5 && GET(en[0], "nAttack") == 10);
+    send("{\"exCharEdit\":{\"target\":0,\"hp\":0}}"); /* 0 would delete the character */
+    assert(GET(ours[0], "nNowHelth") == 1 && GET(my[0], "nNowHelth") == 1);
+    return 0;
+}
+"""
+
+
 def run_harness(harness, prefix, functions):
     funcs = extract_defines(EXTRA_INC, prefix) + "\n\n" + "\n\n".join(
         extract_function(EXTRA_INC, name) for name in ("ex_json_int", "ex_json_cheat_is", *functions))
@@ -272,6 +367,11 @@ class ModifierOwnSideTests(unittest.TestCase):
     def test_daiteikoku(self):
         run_harness(DAITEIKOKU, "DT_", ("ex_dt_fix_peace", "ex_dt_populate", "ex_dt_locks",
                                         "ex_dt_on_battle_damage", "ex_dt_action"))
+
+    def test_daibanchou(self):
+        run_harness(DAIBANCHOU, "DB_|R06_F_NAME", ("ex_db_get_gold", "ex_db_set_gold", "ex_db_player_servants",
+                    "ex_db_battle", "ex_db_refill", "ex_db_refill_battle", "ex_db_before_method",
+                    "ex_db_battle_copies", "ex_db_locks", "ex_db_edit", "ex_db_action"))
 
     def test_sanbiki(self):
         run_harness(SANBIKI, "SB_", ("ex_sb_is_own", "ex_sb_populate", "ex_sb_locks", "ex_sb_action"))
