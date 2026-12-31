@@ -4377,9 +4377,6 @@ static void vm_dd_call_void_1i(int fno, int struct_slot, int32_t arg0);
 static void vm_dd_call_void_1s_gbk(int fno, int struct_slot, const char *gbk_str);
 static int32_t vm_dd_call_int_0(int fno, int struct_slot, int32_t def_val);
 static char *vm_dd_call_str_0_utf8(int fno, int struct_slot);
-static int vm_dd_array_len(struct page *arr);
-static int vm_dd_array_elem_slot(struct page *arr, int idx);
-static int vm_dd_get_field_slot(struct page *page, const char *name1, const char *name2);
 
 static uint32_t vm_r10_str_hash(const char *s)
 {
@@ -5023,6 +5020,10 @@ static void vm_json_write_if_present(cJSON *root, const char *key, struct page *
 	}
 }
 
+static int vm_dd_array_len(struct page *arr);
+static int vm_dd_array_elem_slot(struct page *arr, int idx);
+static int vm_dd_get_field_slot(struct page *page, const char *name1, const char *name2);
+
 /*
  * Call a setter of the script, which also redraws the gauge of the value. Only
  * for setters whose event handlers do not wait: the frames of a nested wait
@@ -5103,6 +5104,39 @@ static bool vm_r10_is_meal_running(void)
 	return false;
 }
 
+static void vm_execute_pending_action(const char *json_str);
+
+static bool vm_ain_has_string(const char *text)
+{
+	for (int i = 0; ain && i < ain->nr_strings; i++) {
+		if (ain->strings[i] && !strcmp(ain->strings[i]->text, text))
+			return true;
+	}
+	return false;
+}
+
+/*
+ * The cheat codes belong to a MOD, whose name dialog reads them. The original
+ * game has no such dialog: do there what the codes offered as actions promise.
+ */
+static bool vm_r10_native_cheat(const char *code)
+{
+	if (vm_ain_has_string("whosyourdaddy"))
+		return false;
+	if (!strcmp(code, "血量全满")) {
+		vm_execute_pending_action("{\"refillPartyHp\":true}");
+	} else if (!strcmp(code, "whosyourdaddy")) {
+		vm_execute_pending_action("{\"killEnemy\":true}");
+	} else if (!strcmp(code, "餐券10")) {
+		vm_execute_pending_action("{\"foodTicket\":10}");
+	} else if (!strcmp(code, "部队点数up10") && s_glob_party_bonus >= 0) {
+		struct page *bonus = vm_get_global_page_idx(s_glob_party_bonus);
+		vm_r10_call_setter("PartyBonusSwitcher@SetPoint", global_get(s_glob_party_bonus).i,
+			vm_get_field_int(bonus, "m_maxPoint", NULL, 0) + 10);
+	}
+	return true;
+}
+
 static void vm_execute_pending_action(const char *json_str)
 {
 	cJSON *act = cJSON_Parse(json_str);
@@ -5122,6 +5156,7 @@ static void vm_execute_pending_action(const char *json_str)
 	/* Instant battle actions */
 	if ((it = cJSON_GetObjectItem(act, "killEnemy")) && cJSON_IsTrue(it) && enemy) {
 		vm_set_field_int(enemy, "m_hp", NULL, 1);
+		vm_r10_refresh_hp_bars(party, enemy);
 	}
 	if ((it = cJSON_GetObjectItem(act, "weakenEnemy")) && cJSON_IsTrue(it) && enemy) {
 		struct page *ecs = vm_get_field_page(enemy, "m_status", NULL);
@@ -5137,6 +5172,8 @@ static void vm_execute_pending_action(const char *json_str)
 	}
 	if ((it = cJSON_GetObjectItem(act, "refillPartyHp")) && cJSON_IsTrue(it) && party) {
 		vm_r10_fill_party_hp(party, ps);
+		if (enemy)
+			vm_r10_refresh_hp_bars(party, enemy);
 	}
 	if ((it = cJSON_GetObjectItem(act, "battleAp")) && cJSON_IsNumber(it) && bc) {
 		vm_r10_set_ap(bc, it->valueint);
@@ -5324,7 +5361,8 @@ static void vm_execute_pending_action(const char *json_str)
 		vm_trigger_streamer_unlock_popup();
 	} else if ((it = cJSON_GetObjectItem(act, "cheatCode")) && cJSON_IsString(it) &&
 	           it->valuestring && it->valuestring[0]) {
-		vm_queue_cheat_code_utf8(it->valuestring);
+		if (!vm_r10_native_cheat(it->valuestring))
+			vm_queue_cheat_code_utf8(it->valuestring);
 	} else if ((it = cJSON_GetObjectItem(act, "fillStreamerPassphrase")) &&
 	           (cJSON_IsTrue(it) || (cJSON_IsNumber(it) && it->valueint != 0))) {
 		s_game_config_ready = true;

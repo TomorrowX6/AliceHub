@@ -539,7 +539,7 @@ static void json_write_int_if_present(cJSON *mod, const char *key, struct gsave 
         gs_set_field_int(gs, rec, f1, f2, it->valueint);
 }
 
-""" + fn + r"""
+""" + extract_defines(MODIFIER_C, r"R10_MAX_") + "\n" + extract_function(MODIFIER_C, "json_clamp_int") + "\n" + fn + r"""
 
 int main(void)
 {
