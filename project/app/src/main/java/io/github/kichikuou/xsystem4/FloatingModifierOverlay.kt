@@ -1799,7 +1799,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("防御力 +100 (当前:$def)", "防御力 +100 (現在:$def)", "DEF +100 (now:$def)") to "esc_def_add=100",
             tr("反应速度 +50 (当前:$rsp)", "反応力 +50 (現在:$rsp)", "RSP +50 (now:$rsp)") to "esc_rsp_add=50",
             tr("补满 D2 能量 (当前:$d2)", "D2全回復 (現在:$d2)", "Refill D2 Energy (now:$d2)") to "esc_d2_max",
-            tr("和平度满 100 (当前:$peace)", "ピース100 (現在:$peace)", "Peace = 100 (now:$peace)") to "esc_peace_100",
+            tr("和平度满 99 (当前:$peace)", "ピース99 (現在:$peace)", "Peace = 99 (now:$peace)") to "esc_peace_100",
             tr("爱情/调教强化 (爱:$love)", "愛情・調教強化", "Boost Love/Training") to "esc_love_max",
             tr("解锁鉴赏模式 / 通关标记", "おまけ/回想フラグ解放", "Unlock Gallery Flag") to "esc_unlock_gallery"
         )

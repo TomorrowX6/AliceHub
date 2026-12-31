@@ -941,6 +941,18 @@ static void esc_add_stat_locked(int var, int base_var, int cap_var, int delta) {
 		sysVar[base_var] = next;
 }
 
+/* The game itself ends love and training at 25, later at 50. One ending wants a
+ * training of exactly 50, and the status screen shows two digits (100 is "00"). */
+#define ESC_LOVE_MAX 50
+
+static void esc_max_love_locked(int var, int cap_var) {
+	if (!esc_valid_var(var))
+		return;
+	sysVar[var] = ESC_LOVE_MAX;
+	if (esc_valid_var(cap_var))
+		sysVar[cap_var] = ESC_LOVE_MAX;
+}
+
 static void esc_set_enemy_hp_one_locked(void) {
 	if (!esc_valid_var(esc_cache.enemy_hp))
 		return;
@@ -1462,20 +1474,10 @@ static void apply_single_action_locked(const char *spec) {
 		} else if (strcmp(spec, "esc_enemy_onehit") == 0) {
 			esc_set_enemy_hp_one_locked();
 		} else if (strcmp(spec, "esc_love_max") == 0) {
-			if (esc_valid_var(esc_cache.love)) {
-				vmvar_t lv = clamp_u16(sysVar[esc_cache.love] < 100 ? 100 : sysVar[esc_cache.love] + 50);
-				sysVar[esc_cache.love] = lv;
-				if (esc_valid_var(esc_cache.love_cap) && sysVar[esc_cache.love_cap] < lv)
-					sysVar[esc_cache.love_cap] = lv;
-			}
-			if (esc_valid_var(esc_cache.training)) {
-				vmvar_t tr = clamp_u16(sysVar[esc_cache.training] + 50);
-				sysVar[esc_cache.training] = tr;
-				if (esc_valid_var(esc_cache.training_cap) && sysVar[esc_cache.training_cap] < tr)
-					sysVar[esc_cache.training_cap] = tr;
-			}
+			esc_max_love_locked(esc_cache.love, esc_cache.love_cap);
+			esc_max_love_locked(esc_cache.training, esc_cache.training_cap);
 		} else if (strcmp(spec, "esc_peace_100") == 0) {
-			if (esc_valid_var(esc_cache.peace)) sysVar[esc_cache.peace] = 100;
+			if (esc_valid_var(esc_cache.peace)) sysVar[esc_cache.peace] = 99; /* the maximum of the game */
 		} else if (strcmp(spec, "esc_stats_boost") == 0) {
 			/* Keep HP max & D2 pool balanced so battle-start HP fill never empties D2. */
 			if (esc_valid_var(esc_cache.hp_max)) {
@@ -1986,12 +1988,8 @@ static void apply_escalayer_locks_locked(int locks) {
 		if (locks & ESC_LOCK_ONEHIT) {
 			esc_set_enemy_hp_one_locked();
 		}
-		if ((locks & ESC_LOCK_LOVE_MAX) && esc_valid_var(esc_cache.love)) {
-			if (sysVar[esc_cache.love] < 100)
-				sysVar[esc_cache.love] = 100;
-			if (esc_valid_var(esc_cache.love_cap) && sysVar[esc_cache.love_cap] < 100)
-				sysVar[esc_cache.love_cap] = 100;
-		}
+		if (locks & ESC_LOCK_LOVE_MAX)
+			esc_max_love_locked(esc_cache.love, esc_cache.love_cap);
 	} else if (esc_cache.game == S35_GAME_DAIAKUJI) {
 		if ((locks & (1 << 0)) && esc_valid_var(esc_cache.da_gold) && sysVar[esc_cache.da_gold] < 50000)
 			sysVar[esc_cache.da_gold] = 50000;

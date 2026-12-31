@@ -800,7 +800,7 @@ struct ModifierGamePanel {
     static let escalayerActions: [System35ModifierAction] = [
         .init("恢复满 HP", "esc_heal"), .init("Libido 全满", "esc_libido_max"), .init("敌方 HP 设为 1", "esc_enemy_onehit"),
         .init("全能力强化", "esc_stats_boost", highRisk: true), .init("攻击 +100", "esc_atk_add=100"), .init("防御 +100", "esc_def_add=100"),
-        .init("反应 +50", "esc_rsp_add=50"), .init("补满 D2 能量", "esc_d2_max"), .init("和平度设为 100", "esc_peace_100", highRisk: true),
+        .init("反应 +50", "esc_rsp_add=50"), .init("补满 D2 能量", "esc_d2_max"), .init("和平度设为 99", "esc_peace_100", highRisk: true),
         .init("爱情与调教强化", "esc_love_max", highRisk: true), .init("解锁鉴赏", "esc_unlock_gallery", highRisk: true, isGlobalSave: true),
     ]
 
