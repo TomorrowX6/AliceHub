@@ -2128,6 +2128,32 @@ static void ex_yk_populate(cJSON *root)
 	cJSON_AddItemToObject(root, "exCharacters", chars);
 }
 
+/* What C_Ability allows */
+#define YK_MAX_HPMAX 9999
+#define YK_MAX_STAT  999
+
+/* Skills raise the HP above hp_max, so ask the script for the full HP. */
+static int32_t ex_yk_full_hp(int slot)
+{
+	int32_t hp_max = vm_get_field_int(vm_safe_get_page(slot), "hp_max", NULL, 0);
+	int fno = ain_get_function(ain, "C_Ability@GetMaxHPRevised");
+	if (fno < 0 || ain->functions[fno].nr_args || call_stack_ptr <= 0)
+		return hp_max;
+	int32_t hp = vm_dd_call_int_0(fno, slot, hp_max);
+	return hp > 0 ? hp : hp_max;
+}
+
+static void ex_yk_fill_hp(int slot)
+{
+	int32_t hp = ex_yk_full_hp(slot);
+	if (hp <= 0)
+		return;
+	struct page *a = vm_safe_get_page(slot);
+	vm_set_field_int(a, "hp", NULL, hp);
+	/* Who lost all HP cannot act until she is not "down" any more. */
+	vm_set_field_int(a, "m_nDown", NULL, 0);
+}
+
 static void ex_yk_locks(int mask, bool one_shot)
 {
 	struct page *abs = vm_get_global_page("LAbility::m_pAbilities", NULL);
@@ -2137,10 +2163,8 @@ static void ex_yk_locks(int mask, bool one_shot)
 		if (!a) continue;
 		if ((mask & (1 << 0)) && vm_get_field_int(a, "money", NULL, 0) < 999999)
 			vm_set_field_int(a, "money", NULL, 999999);
-		if (mask & (1 << 1)) {
-			int mhp = vm_get_field_int(a, "hp_max", NULL, 0);
-			if (mhp > 0) vm_set_field_int(a, "hp", NULL, mhp);
-		}
+		if (mask & (1 << 1))
+			ex_yk_fill_hp(vm_dd_array_elem_slot(abs, i));
 		if (mask & (1 << 2)) {
 			vm_set_field_int(a, "m_nDown", NULL, 0);
 			vm_set_field_int(a, "m_nPoison", NULL, 0);
@@ -2200,17 +2224,16 @@ static void ex_yk_action(cJSON *act)
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(abs, i));
 			if (!a) continue;
 			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(a, "level", NULL, vm_dd_clamp(v, 1, 99));
-			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(a, "hp_max", NULL, vm_dd_clamp(v, 1, 99999));
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(a, "hp", NULL, vm_dd_clamp(v, 0, 99999));
+			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(a, "hp_max", NULL, vm_dd_clamp(v, 1, YK_MAX_HPMAX));
+			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(a, "hp", NULL, vm_dd_clamp(v, 1, ex_yk_full_hp(vm_dd_array_elem_slot(abs, i))));
 			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(a, "experience", NULL, vm_dd_clamp(v, 0, 9999999));
-			if (ex_json_int(ce, "atk", &v)) { vm_set_field_int(a, "STR", NULL, vm_dd_clamp(v, 0, 9999)); vm_set_field_int(a, "strength", NULL, vm_dd_clamp(v, 0, 9999)); }
-			if (ex_json_int(ce, "spd", &v)) { vm_set_field_int(a, "QIK", NULL, vm_dd_clamp(v, 0, 9999)); vm_set_field_int(a, "quickness", NULL, vm_dd_clamp(v, 0, 9999)); }
-			if (ex_json_int(ce, "hit", &v)) { vm_set_field_int(a, "DEX", NULL, vm_dd_clamp(v, 0, 9999)); vm_set_field_int(a, "dexterity", NULL, vm_dd_clamp(v, 0, 9999)); }
-			if (ex_json_int(ce, "mag", &v)) { vm_set_field_int(a, "SPR", NULL, vm_dd_clamp(v, 0, 9999)); vm_set_field_int(a, "spirit", NULL, vm_dd_clamp(v, 0, 9999)); }
-			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal"))) {
-				int mhp = vm_get_field_int(a, "hp_max", NULL, 0);
-				if (mhp > 0) vm_set_field_int(a, "hp", NULL, mhp);
-			}
+			/* "strength", ... are the training towards the next point, not the base value. */
+			if (ex_json_int(ce, "atk", &v)) vm_set_field_int(a, "STR", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
+			if (ex_json_int(ce, "spd", &v)) vm_set_field_int(a, "QIK", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
+			if (ex_json_int(ce, "hit", &v)) vm_set_field_int(a, "DEX", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
+			if (ex_json_int(ce, "mag", &v)) vm_set_field_int(a, "SPR", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
+			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal")))
+				ex_yk_fill_hp(vm_dd_array_elem_slot(abs, i));
 		}
 	}
 }

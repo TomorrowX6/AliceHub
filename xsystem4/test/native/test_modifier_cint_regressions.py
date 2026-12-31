@@ -1066,7 +1066,6 @@ int main(void)
             "ex_dt_max_atk",
             "ex_dt_set_level",
             "ex_dt_action",
-            "ex_yk_action",
             "ex_wd_action",
             "ex_sb_is_own",
             "ex_sb_action",
@@ -1104,14 +1103,12 @@ static bool ex_set_global_int(const char *n1, const char *n2, int32_t v) { (void
 static int32_t ex_db_get_gold(struct page *gv) { (void)gv; return 0; }
 static void ex_db_set_gold(struct page *gv, int32_t v) { (void)gv; (void)v; }
 static void ex_dt_locks(int m) { (void)m; }
-static void ex_yk_locks(int m, bool one_shot) { (void)m; (void)one_shot; }
 static void ex_wd_locks(int m) { (void)m; }
 static void ex_sb_locks(int m) { (void)m; }
 
 static struct page g_gv = { .type = STRUCT_PAGE };
 static struct page db_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, db_unit;
 static struct page dt_ctx = { .type = STRUCT_PAGE }, dt_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, dt_unit;
-static struct page yk_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, yk_unit;
 static struct page wd_cm = { .type = STRUCT_PAGE }, wd_arr = { .type = ARRAY_PAGE, .nr_vars = 1 };
 static struct page wd_unit = { .type = STRUCT_PAGE }, wd_pa = { .type = ARRAY_PAGE, .nr_vars = 12 };
 static struct page sb_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, sb_unit;
@@ -1132,7 +1129,6 @@ static struct page *vm_get_global_page(const char *n1, const char *n2)
     (void)n2;
     if (!strcmp(n1, "GlobalVar")) return &g_gv;
     if (!strcmp(n1, "context")) return &dt_ctx;
-    if (!strcmp(n1, "LAbility::m_pAbilities")) return &yk_arr;
     if (!strcmp(n1, "g_sCharaData")) return &wd_cm;
     if (!strcmp(n1, SB_G_CHR_CN)) return &sb_arr;
     if (!strcmp(n1, "g_cGameParam")) return &p3_gp;
@@ -1161,7 +1157,6 @@ static int vm_dd_array_elem_slot(struct page *p, int i)
 {
     if (p == &db_arr) return 1;
     if (p == &dt_arr) return 2;
-    if (p == &yk_arr) return 3;
     if (p == &wd_arr) return 4;
     if (p == &sb_arr) return 5;
     if (p == &ok_uarr) return 15;
@@ -1174,7 +1169,6 @@ static struct page *vm_safe_get_page(int slot)
     switch (slot) {
     case 1: return &db_unit;
     case 2: return &dt_unit;
-    case 3: return &yk_unit;
     case 4: return &wd_unit;
     case 5: return &sb_unit;
     case 15: return &ok_unit;
@@ -1239,11 +1233,6 @@ int main(void)
     dt_unit = (struct page){ .hp = 42, .hpMax = 0 };
     send(ex_dt_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
     assert(dt_unit.hp == 42);
-
-    /* 3. Yoru ga Kuru fullHeal must NOT zero hp when hp_max == 0. */
-    yk_unit = (struct page){ .hp = 42, .hpMax = 0 };
-    send(ex_yk_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
-    assert(yk_unit.hp == 42);
 
     /* 4. Waidonyo fullHeal must NOT zero pa[1] when pa[2] == 0. */
     wd_pa.values[1].i = 42;

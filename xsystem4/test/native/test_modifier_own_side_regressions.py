@@ -306,6 +306,75 @@ int main(void)
 }
 """
 
+YORUGAKURU = r"""
+enum { FN_MAX_HP, NR_FUNCTIONS };
+static struct ain { struct { const char *name; int nr_args; } functions[NR_FUNCTIONS]; } *ain =
+    &(struct ain){ { { "C_Ability@GetMaxHPRevised", 0 } } };
+static int ain_get_function(struct ain *a, const char *name) { return strcmp(a->functions[0].name, name) ? -1 : 0; }
+static int call_stack_ptr = 1;
+static struct page chr[2], abilities = { .len = 2, .elem = chr };
+
+/* A skill of the second character adds 10 % to her HP. */
+static int32_t vm_dd_call_int_0(int fno, int slot, int32_t def)
+{
+    (void)def;
+    assert(fno == FN_MAX_HP);
+    struct page *a = vm_safe_get_page(slot);
+    return GET(*a, "hp_max") * (a == &chr[1] ? 110 : 100) / 100;
+}
+static struct {
+    bool yk_casual_active;
+    int32_t yk_orig_rate, yk_orig_recover, yk_orig_expand;
+} ex_sticky_locks;
+
+FUNCS
+
+static void reset(int hp_max)
+{
+    for (int i = 0; i < 2; i++)
+        chr[i] = (struct page){ .f = { {"hp", 0}, {"hp_max", hp_max}, {"m_nDown", 100}, {"m_nPoison", 0}, {"m_nParalysis", 0},
+            {"m_nSleep", 9}, {"m_nBound", 0}, {"m_nConfusion", 0}, {"money", 5}, {"STR", 20}, {"strength", 3} } };
+}
+
+static void send(const char *json)
+{
+    cJSON *act = cJSON_Parse(json);
+    assert(act);
+    ex_yk_action(act);
+    cJSON_Delete(act);
+}
+
+int main(void)
+{
+    globals.sub[0].name = "LAbility::m_pAbilities"; globals.sub[0].p = &abilities;
+
+    /* Who was knocked out in one blow gets up again, with all her HP. */
+    reset(100);
+    ex_yk_locks(1 << 1, false);
+    assert(GET(chr[0], "hp") == 100 && GET(chr[1], "hp") == 110);
+    for (int i = 0; i < 2; i++)
+        assert(GET(chr[i], "m_nDown") == 0 && GET(chr[i], "m_nSleep") == 9);
+    reset(100);
+    ex_yk_locks(1 << 0, false);
+    assert(GET(chr[0], "hp") == 0 && GET(chr[0], "m_nDown") == 100 && GET(chr[0], "money") == 999999);
+
+    /* An edit keeps to the limits of the game and leaves the training alone. */
+    reset(100);
+    send("{\"exCharEdit\":{\"target\":1,\"hp\":99999,\"atk\":9999}}");
+    assert(GET(chr[1], "hp") == 110 && GET(chr[1], "STR") == 999 && GET(chr[1], "strength") == 3);
+    assert(GET(chr[0], "STR") == 20);
+    send("{\"exCharEdit\":{\"target\":-1,\"hpMax\":99999,\"fullHeal\":true}}");
+    assert(GET(chr[0], "hp_max") == 9999 && GET(chr[0], "hp") == 9999);
+
+    /* No maximum, no healing. */
+    reset(0);
+    GET(chr[0], "hp") = 42;
+    send("{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
+    assert(GET(chr[0], "hp") == 42);
+    return 0;
+}
+"""
+
 
 DAIBANCHOU = r"""
 struct ain { int dummy; };
@@ -485,6 +554,9 @@ class ModifierOwnSideTests(unittest.TestCase):
 
     def test_haruurare_credit(self):
         run_harness(HARUURARE, "HU_", ("ex_hu_fix_credit", "ex_hu_locks", "ex_hu_action"))
+
+    def test_yorugakuru(self):
+        run_harness(YORUGAKURU, "YK_", ("ex_yk_full_hp", "ex_yk_fill_hp", "ex_yk_locks", "ex_yk_action"))
 
     def test_battle_damage_hook(self):
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
