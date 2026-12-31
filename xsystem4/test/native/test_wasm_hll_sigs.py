@@ -12,6 +12,7 @@ TOOLS_DIR = XSYS4_DIR / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
 
 import gen_wasm_hll_sigs as gen  # noqa: E402
+from native_harness import GAME_FLAGS_C  # noqa: E402
 
 
 class TestWasmHllSigs(unittest.TestCase):
@@ -805,6 +806,8 @@ int main(void) {
         scan = vm_c.index("static bool method_ignores_this(int fno)")
         method_call_src = vm_c[scan:start] + method_call_src
 
+        flags = GAME_FLAGS_C.read_text(encoding="utf-8").replace("extern ", "").replace("__attribute__((weak)) ", "static ")
+        flags = "".join(line + "\n" for line in flags.splitlines() if line.startswith("static "))
         harness = r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -850,7 +853,6 @@ static int invalid_var_warn_count = 0;
 static int g_unref_calls = 0;
 static int g_set_struct_page = -1;
 static int EMPTY_STRING = 0;
-static bool game_rance01, game_rance02, game_rance03, game_rance8, game_rance9;
 
 static int string_ref(int *s) { (void)s; return 1; }
 static int heap_alloc_string(int r) { (void)r; return 777; }
@@ -882,7 +884,7 @@ static void function_call(int fno, int return_address) {
     call_stack[call_stack_ptr++] = (struct call_frame){ fno, 1, return_address };
 }
 
-""" + method_call_src + r"""
+""" + flags + method_call_src + r"""
 
 int main(void) {
     struct ain_type opt_inner = { AIN_INT, NULL };
@@ -986,7 +988,7 @@ int main(void) {
             src_path = Path(td) / "harness.c"
             exe_path = Path(td) / "harness"
             src_path.write_text(harness, encoding="utf-8")
-            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", str(src_path), "-o", str(exe_path)], check=True)
+            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", str(src_path), "-o", str(exe_path)], check=True)
             subprocess.run([str(exe_path)], check=True)
 
 
