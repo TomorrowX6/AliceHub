@@ -2474,7 +2474,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       {
         "key": "r01MaxLevelCap",
         "actionKey": "r01MaxLevelCap",
-        "stateKey": "maxLevelCap",
+        "stateKey": "maxLevel",
         "zh": "等级上限",
         "en": "Level Cap",
         "ja": "レベル上限"

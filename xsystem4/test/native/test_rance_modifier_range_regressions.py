@@ -336,6 +336,16 @@ int main(void)
             for key in keys:
                 self.assertIn(f'"{key}"', engine, keys)
 
+    def test_rance_resources_show_the_value_that_the_engine_reports(self):
+        """The level cap of Rance 01 was read from a key that does not exist."""
+        catalog = json.loads((ROOT.parent / "linux-desktop/data/modifier-catalog.json").read_text(encoding="utf-8"))
+        windows = (ROOT.parent / "windows/AliceHub.Core/ModifierGameCatalog.cs").read_text(encoding="utf-8")
+        for number in ("01", "02", "03", "08", "09"):
+            state = extract_function(MODIFIER_C, f"vm_r{number}_populate_live_state_json")
+            for resource in next(g for g in catalog["games"] if g["id"] == f"rance{number}")["resources"]:
+                self.assertIn(f'"{resource["stateKey"]}"', state)
+                self.assertRegex(windows, rf'F\("{resource["key"]}", [^)]*stateKey: "{resource["stateKey"]}"')
+
     @staticmethod
     def rance02_statics():
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")

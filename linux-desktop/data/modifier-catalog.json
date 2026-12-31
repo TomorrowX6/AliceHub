@@ -1513,7 +1513,7 @@
         },
         {
           "key": "r01MaxLevelCap",
-          "stateKey": "maxLevelCap",
+          "stateKey": "maxLevel",
           "zh": "等级上限",
           "en": "Level Cap",
           "ja": "レベル上限"

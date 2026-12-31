@@ -598,7 +598,7 @@ public static class ModifierGameCatalog
             [
                 F("r01Gold", "所持金", "所持金", "Gold", stateKey: "gold"),
                 F("r01Level", "等级", "レベル", "Level", stateKey: "level"),
-                F("r01MaxLevelCap", "等级上限", "レベル上限", "Level Cap", stateKey: "maxLevelCap"),
+                F("r01MaxLevelCap", "等级上限", "レベル上限", "Level Cap", stateKey: "maxLevel"),
                 F("r01Hp", "当前 HP", "現在HP", "HP", stateKey: "hp"),
                 F("r01MaxHp", "最大 HP", "最大HP", "Max HP", stateKey: "maxHp"),
                 F("r01Exp", "经验值", "経験値", "EXP", stateKey: "exp"),
