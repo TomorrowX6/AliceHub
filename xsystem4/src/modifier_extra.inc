@@ -881,8 +881,47 @@ static bool ex_ev2_get_money(int32_t *out)
 
 static void ex_ev2_set_money(int32_t val)
 {
-	struct page *fref = vm_get_global_page("g_FlagReference", NULL);
-	ex_set_ref_int_at(fref, 4, vm_dd_clamp(val, 0, 99999999));
+	val = vm_dd_clamp(val, 0, 99999999);
+	/* The function of the script shows the new amount as well. */
+	int fno = ain_get_function(ain, EV_FN_SET_MONEY);
+	if (fno < 0)
+		fno = ain_get_function(ain, EV_FN_SET_MONEY_CN);
+	if (fno >= 0 && ain->functions[fno].nr_args == 2 && vm_ev_game_loop_running()) {
+		int32_t saved_sp = stack_ptr;
+		bool saved_dg = dg_callbegin_pending;
+		dg_callbegin_pending = false;
+		stack_push(val);
+		stack_push(0);
+		vm_call(fno, -1);
+		vm_mod_discard_return(fno, saved_sp);
+		dg_callbegin_pending = saved_dg;
+	} else {
+		ex_set_ref_int_at(vm_get_global_page("g_FlagReference", NULL), 4, val);
+	}
+}
+
+/* Outside of battle nothing redraws level, HP and BP in the party menu after an edit. */
+static void ex_ev2_refresh_party_plates(void)
+{
+	struct page *pm = vm_get_global_page("g_ptPartyMenu", NULL);
+	struct page *plates = vm_get_field_page(vm_get_field_page(pm, "m_clView", NULL), "m_ptCharaPlateList", NULL);
+	struct page *party = vm_get_field_page(pm, "m_CharaNoList", NULL);
+	int fno = ain_get_function(ain, "T_CharaPlate@UpdateDisp");
+	int fno_battle = ain_get_function(ain, "IsNowBattle");
+	if (fno < 0 || ain->functions[fno].nr_args != 1 || fno_battle < 0 || !vm_ev_game_loop_running() ||
+	    !vm_get_field_int(pm, "m_IsShow", NULL, 0))
+		return;
+	bool saved_dg = dg_callbegin_pending;
+	dg_callbegin_pending = false;
+	vm_call(fno_battle, -1);
+	dg_callbegin_pending = saved_dg;
+	if (stack_pop().i)
+		return;
+	for (int i = 0; i < vm_dd_array_len(plates) && i < vm_dd_array_len(party); i++) {
+		int slot = vm_dd_array_elem_slot(plates, i);
+		if (ex_arr_int_get(party, i, 0) > 0)
+			vm_dd_call_void_1i(fno, slot, vm_get_field_int(vm_safe_get_page(slot), "m_ActiveType", NULL, 0));
+	}
 }
 
 static void ex_ev2_populate(cJSON *root)
@@ -1019,7 +1058,7 @@ static void ex_ev2_locks(int mask)
 	}
 }
 
-static void ex_ev2_action(cJSON *act)
+static void ex_ev2_apply_action(cJSON *act)
 {
 	int32_t v;
 	if (ex_json_int(act, "gold", &v)) ex_ev2_set_money(v);
@@ -1084,6 +1123,12 @@ static void ex_ev2_action(cJSON *act)
 			}
 		}
 	}
+}
+
+static void ex_ev2_action(cJSON *act)
+{
+	ex_ev2_apply_action(act);
+	ex_ev2_refresh_party_plates();
 }
 
 /* =========================================================================
