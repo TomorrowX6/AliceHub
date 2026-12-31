@@ -67,6 +67,8 @@ class LicensesMenuActivity : ThemedActivity() {
             Entry("BSD sys/queue.h", "bsd-queue", "https://www.freebsd.org/", "BSD-3-Clause"),
             Entry("NanoJPEG", "nanojpeg", "https://keyj.emphy.de/nanojpeg/", "MIT"),
             Entry("microui", "microui", "https://github.com/rxi/microui", "MIT"),
+            Entry("TinySoundFont", "TinySoundFont", "https://github.com/schellingb/TinySoundFont", "MIT"),
+            Entry("TimGM6mb SoundFont", "TimGM6mb", "https://sourceforge.net/projects/mscore/files/soundfont/", "GPL-2.0"),
 
             // Android runtime libraries
             Entry("Kotlin Standard Library & Coroutines", "kotlin", "https://kotlinlang.org/", "Apache-2.0"),
