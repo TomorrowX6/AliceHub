@@ -3,6 +3,7 @@
 
 Runs the real functions of modifier.c on heap pages laid out as in the games' .ain files.
 """
+import json
 from pathlib import Path
 import re
 import sys
@@ -224,6 +225,106 @@ int main(void)
     return 0;
 }
 """, [])
+
+    def test_rance09_skill_maximum_stays_in_the_script_range(self):
+        """The bonus stage ends at 4; 9999 gave some characters a special attack that costs -1."""
+        compile_and_run(HEAP + r"""
+static int s_r09_chara_type = 7, s_r09_arrval_type = 8, s_r09_param_type = 9, s_r09_fn_calc_param = 60, s_r09_fn_is_wizard = 61;
+static bool dg_callbegin_pending;
+static int32_t stack[16], stack_ptr;
+static void stack_push(int32_t v) { stack[stack_ptr++] = v; }
+static int calculated[64];
+static void vm_call(int fno, int self)
+{
+    assert(fno == 60 && stack_ptr == 3 && stack[0] == 1 && stack[1] == -1 && stack[2] == -1);
+    stack_ptr = 0;
+    stack_push(1);
+    calculated[self]++;
+}
+static void vm_mod_discard_return(int fno, int32_t saved_sp) { (void)fno; stack_ptr = saved_sp; }
+static int32_t vm_dd_call_int_0(int fno, int self, int32_t def) { (void)def; assert(fno == 61); return self == 3; }
+""" + extract_defines(MODIFIER_C, "R09_SKILL_") + "\n" + functions(
+            "static struct page *r09_unwrap_arr_int", "static struct page *r09_get_chara_params", "static bool r09_fill_gauges",
+            "static void r09_calc_param", "static bool r09_max_skills") + r"""
+static struct page *new_chara(int slot, int no)
+{
+    new_page(slot, STRUCT_PAGE, 7, 12)->values[3].i = slot + 10;
+    new_page(slot + 10, STRUCT_PAGE, 8, 1)->values[0].i = slot + 20;
+    struct page *sp = new_page(slot + 20, ARRAY_PAGE, AIN_ARRAY_INT, 20);
+    sp->values[0].i = no;
+    return sp;
+}
+
+int main(void)
+{
+    struct page *fighter = new_chara(2, 5), *wizard = new_chara(3, 6), *unused = new_chara(4, 0);
+    fighter->values[10].i = 120;     /* trained further by the player */
+    fighter->values[19].i = 9999;    /* from an older version */
+    assert(r09_max_skills(2) && r09_max_skills(3) && !r09_max_skills(4));
+    assert(fighter->values[10].i == 120 && fighter->values[16].i == 99 && fighter->values[17].i == 99);
+    assert(fighter->values[18].i == 0 && fighter->values[19].i == 4);
+    assert(wizard->values[15].i == 99 && wizard->values[16].i == 0 && wizard->values[19].i == 4);
+    assert(unused->values[10].i == 0 && unused->values[19].i == 0);
+    assert(calculated[2] == 1 && calculated[3] == 1 && !calculated[4] && !stack_ptr);
+    return 0;
+}
+""", [])
+
+    def test_rance09_unlimited_actions_use_the_act_again_skill(self):
+        """The lock cleared the "pass" flag: characters acted once, and waiting cost them their turn."""
+        compile_and_run(HEAP + r"""
+static int s_r09_chara_type = 7, s_r09_arrval_type = 8;
+static struct page *carr;
+static struct page *r09_get_chara_array(void) { return carr; }
+""" + functions("static struct page *r09_unwrap_arr_int", "static void r09_allow_acting_again") + r"""
+int main(void)
+{
+    carr = new_page(1, ARRAY_PAGE, AIN_ARRAY_STRUCT, 2);
+    struct page *battle[2];
+    for (int i = 0; i < 2; i++) {
+        carr->values[i].i = 2 + i;
+        struct page *c = new_page(2 + i, STRUCT_PAGE, 7, 12);
+        c->values[3].i = 10 + i; c->values[5].i = 20 + i;
+        new_page(10 + i, STRUCT_PAGE, 8, 1)->values[0].i = 30 + i;
+        new_page(20 + i, STRUCT_PAGE, 8, 1)->values[0].i = 40 + i;
+        new_page(30 + i, ARRAY_PAGE, AIN_ARRAY_INT, 20)->values[0].i = 5 + i;
+        battle[i] = new_page(40 + i, ARRAY_PAGE, AIN_ARRAY_INT, 10);
+        battle[i]->values[1].i = 2;
+    }
+    r09_allow_acting_again(6);
+    assert(battle[0]->values[1].i == 2 && battle[1]->values[1].i == 0);
+    battle[1]->values[1].i = 1;          /* granted by a special attack */
+    r09_allow_acting_again(6);
+    assert(battle[1]->values[1].i == 1);
+    return 0;
+}
+""", [])
+        # The rate is answered after the script's own function, and nothing touches the pass flag.
+        after = extract_function(MODIFIER_C, "void modifier_after_method_return")
+        self.assertRegex(after, r"s_r09_fn_again_rate && \(enabled & LOCK_R09_INF_ACTION\)[^;]*\)\s*stack_set\(0, 100\);")
+        self.assertNotIn("setPass", (ROOT / MODIFIER_C).read_text(encoding="utf-8"))
+
+    def test_desktop_and_web_edit_values_that_the_engine_reads(self):
+        """Fields that no code reads looked like a broken editor (Rance 02, 03 and 09)."""
+        source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
+        catalog = json.loads((ROOT.parent / "linux-desktop/data/modifier-catalog.json").read_text(encoding="utf-8"))
+        web = (ROOT.parent / "web/js/modifier_catalog.js").read_text(encoding="utf-8")
+        windows = (ROOT.parent / "windows/AliceHub.Core/ModifierGameCatalog.cs").read_text(encoding="utf-8")
+        for number in ("02", "03", "08", "09"):
+            with self.subTest(game=number):
+                action = extract_function(MODIFIER_C, f"vm_execute_r{number}_action")
+                known = set(re.findall(r'GetObjectItem\(ce, "(\w+)"\)', action))
+                game = next(g for g in catalog["games"] if g["id"] == f"rance{number}")
+                (group,) = game["charGroups"]
+                keys = [f["key"] for f in group["fields"]]
+                self.assertEqual([k for k in keys if k not in known], [])
+                block = web.split(f'"listKey": "r{number}Characters"', 1)[1].split('"charGroups"', 1)[0]
+                block = block.split('"fields": [', 1)[1].split("]", 1)[0]
+                self.assertEqual(re.findall(r'"key": "(\w+)"', block), keys)
+                block = windows.split(f'"r{number}Characters",', 1)[1].split("[", 1)[1].split("]", 1)[0]
+                self.assertEqual(len(re.findall(r'\bF[A-Z]\w*\b|\bF\(', block)), len(keys))
+                self.assertEqual(re.findall(r'\bF\("(\w+)"', block),
+                                 [k for k in keys if f'F("{k}"' in block])
 
     @staticmethod
     def rance02_statics():

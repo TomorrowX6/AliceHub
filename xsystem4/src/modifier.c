@@ -9880,10 +9880,11 @@ static void r08_replenish_chara_skills(struct page *c)
 static bool s_r09_compatible = false;
 static bool s_r09_applying = false;
 static int s_r09_cmgr_type = -1, s_r09_chara_type = -1, s_r09_param_type = -1;
-static int s_r09_arrval_type = -1, s_r09_arrflg_type = -1, s_r09_dmg_type = -1;
+static int s_r09_arrval_type = -1, s_r09_dmg_type = -1;
 static int s_r09_chara_glob = -1, s_r09_save_glob = -1;
 static int s_r09_fn_ally_dmg = -1, s_r09_fn_mon_dmg = -1, s_r09_fn_obs_dmg = -1;
-static int s_r09_fn_set_pass = -1, s_r09_fn_gold_drop = -1;
+static int s_r09_fn_check_again = -1, s_r09_fn_again_rate = -1, s_r09_fn_gold_drop = -1;
+static int s_r09_fn_calc_param = -1, s_r09_fn_is_wizard = -1;
 static int s_r09_party_glob = -1, s_r09_party_card_type = -1, s_r09_fn_update_party_card = -1;
 static int s_r09_system_bar_delegate = -1, s_r09_fn_update_system_bar = -1;
 
@@ -9897,15 +9898,21 @@ static void r09_on_ain_init(void)
 	s_r09_chara_type  = ain_get_struct(ain, "T_CharaData");
 	s_r09_param_type  = ain_get_struct(ain, "T_Parameter");
 	s_r09_arrval_type = ain_get_struct(ain, "T_ArrayValue");
-	s_r09_arrflg_type = ain_get_struct(ain, "T_ArrayFlag");
 	s_r09_dmg_type    = ain_get_struct(ain, "T_DamageValue");
 	s_r09_chara_glob  = ain_get_global(ain, "g_sCharaData");
 	s_r09_save_glob   = ain_get_global(ain, "g_sSaveData");
 	s_r09_fn_ally_dmg = ain_get_function(ain, "\x8e\xa9\x8c\x52\x5f\x83\x5f\x83\x81\x81\x5b\x83\x57\x8f\x88\x97\x9d");
 	s_r09_fn_mon_dmg  = ain_get_function(ain, "\x93\x47\x8c\x52\x5f\x83\x5f\x83\x81\x81\x5b\x83\x57\x8f\x88\x97\x9d");
 	s_r09_fn_obs_dmg  = ain_get_function(ain, "\x8f\xe1\x8a\x51\x95\xa8\x5f\x83\x5f\x83\x81\x81\x5b\x83\x57\x8f\x88\x97\x9d");
-	s_r09_fn_set_pass = ain_get_function(ain, "T_CharaData@setPass");
+	s_r09_fn_check_again = ain_get_function(ain, "\x90\xed\x93\xac\x8e\xa9\x8c\x52\x5f\x8d\xc4\x8d\x73\x93\xae\x8a\x6d\x94\x46");
+	if (s_r09_fn_check_again >= 0 && ain->functions[s_r09_fn_check_again].nr_args != 2)
+		s_r09_fn_check_again = -1;
+	s_r09_fn_again_rate = ain_get_function(ain, "\x8e\xa9\x8c\x52\x5f\x8d\xc4\x8d\x73\x93\xae\x97\xa6");
 	s_r09_fn_gold_drop = ain_get_function(ain, "\x90\xed\x93\xac\x5f\x82\x66\x82\x6e\x82\x6b\x82\x63\x83\x68\x83\x8d\x83\x62\x83\x76\x8a\x6d\x94\x46");
+	s_r09_fn_calc_param = ain_get_function(ain, "T_CharaData@calcParam");
+	if (s_r09_fn_calc_param >= 0 && ain->functions[s_r09_fn_calc_param].nr_args != 3)
+		s_r09_fn_calc_param = -1;
+	s_r09_fn_is_wizard = ain_get_function(ain, "T_CharaData@isWizard");
 	s_r09_party_glob = ain_get_global(ain, "g_sParty");
 	s_r09_party_card_type = ain_get_struct(ain, "T_PartyList");
 	s_r09_fn_update_party_card = ain_get_function(ain, "T_PartyList@update");
@@ -9917,7 +9924,7 @@ static void r09_on_ain_init(void)
 	s_r09_system_bar_delegate = ain_get_global(ain, "g_dgSystemBarUpdate");
 	s_r09_fn_update_system_bar = vm_find_hud_setter("\x83\x56\x83\x58\x83\x65\x83\x80\x83\x6f\x81\x5b\x5f\x8d\x58\x90\x56");
 	if (s_r09_cmgr_type < 0 || s_r09_chara_type < 0 || s_r09_param_type < 0
-			|| s_r09_arrval_type < 0 || s_r09_arrflg_type < 0 || s_r09_dmg_type < 0
+			|| s_r09_arrval_type < 0 || s_r09_dmg_type < 0
 			|| s_r09_chara_glob < 0 || s_r09_save_glob < 0)
 		return;
 	s_r09_compatible = true;
@@ -9927,12 +9934,6 @@ static struct page *r09_unwrap_arr_int(int arrval_slot)
 {
 	struct page *av = r03_checked_page(arrval_slot, STRUCT_PAGE, s_r09_arrval_type, 1);
 	return av ? r03_checked_page(av->values[0].i, ARRAY_PAGE, AIN_ARRAY_INT, 0) : NULL;
-}
-
-static struct page *r09_unwrap_arr_bool(int arrflg_slot)
-{
-	struct page *af = r03_checked_page(arrflg_slot, STRUCT_PAGE, s_r09_arrflg_type, 1);
-	return af ? r03_checked_page(af->values[0].i, ARRAY_PAGE, AIN_ARRAY_BOOL, 0) : NULL;
 }
 
 static struct page *r09_get_save_data_arr(void)
@@ -10570,6 +10571,23 @@ static int r03_current_mask(void)
 	return r03_current_mask_ptr(&g_r03_lock_mask);
 }
 
+/* The game has an "act again" skill, which is checked after every action and never twice in
+ * a row: battle value 1 is then 2. Let the check start afresh, and answer 100% when it asks
+ * for the rate. It still says no to a character that did nothing, so turns can be ended.
+ * (The pass flag, which this lock once cleared, only means that a character waits.) */
+static void r09_allow_acting_again(int chara_no)
+{
+	struct page *carr = r09_get_chara_array();
+	for (int i = 0; carr && i < carr->nr_vars; i++) {
+		struct page *c = r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r09_chara_type, 12);
+		struct page *sub = c ? r09_unwrap_arr_int(c->values[3].i) : NULL;
+		struct page *battle = c ? r09_unwrap_arr_int(c->values[5].i) : NULL;
+		if (sub && sub->nr_vars > 0 && sub->values[0].i == chara_no
+				&& battle && battle->nr_vars > 1 && battle->values[1].i > 1)
+			battle->values[1].i = 0;
+	}
+}
+
 void modifier_before_method(void)
 {
 	if (call_stack_ptr <= 0)
@@ -10688,7 +10706,7 @@ void modifier_before_method(void)
 		struct function_call *f = &call_stack[call_stack_ptr - 1];
 		int fno = f->fno;
 		if (fno < 0 || (fno != s_r09_fn_ally_dmg && fno != s_r09_fn_mon_dmg
-				&& fno != s_r09_fn_obs_dmg && fno != s_r09_fn_set_pass))
+				&& fno != s_r09_fn_obs_dmg && fno != s_r09_fn_check_again))
 			return;
 		struct page *local = r03_checked_page(f->page_slot, LOCAL_PAGE, fno, 1);
 		if (!local)
@@ -10718,10 +10736,8 @@ void modifier_before_method(void)
 				dv->values[9].i = 0;
 				dv->values[13].i = 1;
 			}
-		} else if ((enabled & LOCK_R09_INF_ACTION) && fno == s_r09_fn_set_pass && local->values[0].i != 0) {
-			struct page *ch = r03_checked_page(f->struct_page, STRUCT_PAGE, s_r09_chara_type, 12);
-			if (ch)
-				local->values[0].i = 0;
+		} else if ((enabled & LOCK_R09_INF_ACTION) && fno == s_r09_fn_check_again) {
+			r09_allow_acting_again(local->values[0].i);
 		}
 		return;
 	}
@@ -10823,12 +10839,14 @@ void modifier_after_method_return(void)
 		return;
 	}
 	if (s_r09_compatible && !s_r09_applying) {
-		struct function_call *f = &call_stack[call_stack_ptr - 1];
-		if (f->fno < 0 || f->fno != s_r09_fn_gold_drop || stack_ptr <= 0)
+		int fno = call_stack[call_stack_ptr - 1].fno;
+		if (fno < 0 || (fno != s_r09_fn_gold_drop && fno != s_r09_fn_again_rate) || stack_ptr <= 0)
 			return;
 		int enabled = r03_current_mask_ptr(&g_r09_lock_mask);
-		if (enabled & LOCK_R09_DROP_100)
+		if (fno == s_r09_fn_gold_drop && (enabled & LOCK_R09_DROP_100))
 			stack_set(0, 1);
+		if (fno == s_r09_fn_again_rate && (enabled & LOCK_R09_INF_ACTION) && stack_peek(0).i >= 0)
+			stack_set(0, 100);
 		return;
 	}
 	if (!s_r03_compatible || s_r03_applying)
@@ -11490,6 +11508,19 @@ static void vm_r08_populate_live_state_json(cJSON *root)
 
 enum { R09_REFRESH_CARDS = 1, R09_REFRESH_SYSTEM_BAR = 2 };
 
+/* Evasion, parrying, armor, HP and special attacks: the value, then its maximum. */
+static bool r09_fill_gauges(struct page *pv)
+{
+	bool changed = false;
+	for (int p = 10; pv && pv->nr_vars >= 22 && p <= 18; p += 2) {
+		if (pv->values[p + 1].i <= 0 || pv->values[p].i == pv->values[p + 1].i)
+			continue;
+		pv->values[p].i = pv->values[p + 1].i;
+		changed = true;
+	}
+	return changed;
+}
+
 static int vm_enforce_r09_locks(int r09_mask)
 {
 	if (!s_r09_compatible || s_r09_applying || !vm_globals_ready())
@@ -11507,7 +11538,7 @@ static int vm_enforce_r09_locks(int r09_mask)
 			}
 		}
 	}
-	if (!(r09_mask & (LOCK_R09_ALLY_GOD | LOCK_R09_INF_ACTION)))
+	if (!(r09_mask & LOCK_R09_ALLY_GOD))
 		return refresh;
 	struct page *carr = r09_get_chara_array();
 	if (!carr)
@@ -11516,20 +11547,8 @@ static int vm_enforce_r09_locks(int r09_mask)
 		struct page *c = r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r09_chara_type, 12);
 		if (!c) continue;
 		if (r09_mask & LOCK_R09_ALLY_GOD) {
-			struct page *pv = r09_get_chara_params(c);
-			if (pv && pv->nr_vars >= 22) {
-				for (int p = 10; p <= 18; p += 2) {
-					if (pv->values[p + 1].i <= 0 || pv->values[p].i == pv->values[p + 1].i)
-						continue;
-					pv->values[p].i = pv->values[p + 1].i;
-					refresh |= R09_REFRESH_CARDS;
-				}
-			}
-		}
-		if (r09_mask & LOCK_R09_INF_ACTION) {
-			struct page *bf = r09_unwrap_arr_bool(c->values[6].i);
-			if (bf && bf->nr_vars > 1)
-				bf->values[1].i = 0;
+			if (r09_fill_gauges(r09_get_chara_params(c)))
+				refresh |= R09_REFRESH_CARDS;
 		}
 	}
 	return refresh;
@@ -11562,6 +11581,50 @@ static void r09_refresh_party_cards(void)
 		if (vm_get_field_int(status, "m_nUnitNo", NULL, -1) > 0)
 			vm_dd_call_void_0(s_r09_fn_update_party_card, slot);
 	}
+}
+
+/* A character gets a bonus when all skills reach the stages 2, 4, 6 and 8. The script knows
+ * nothing past the fourth: for some characters a larger count makes the special attack
+ * cost -1. */
+#define R09_SKILL_BONUS_MAX 4
+#define R09_SKILL_MAX 99
+
+/* Attack, HP and the like are the sum of the chapter's table, the skills and the equipment. */
+static void r09_calc_param(int slot)
+{
+	if (s_r09_fn_calc_param < 0)
+		return;
+	int32_t saved_sp = stack_ptr;
+	bool saved_dg = dg_callbegin_pending;
+	dg_callbegin_pending = false;
+	stack_push(1);   /* with the equipment, */
+	stack_push(-1);  /* no item to add */
+	stack_push(-1);  /* and none to remove */
+	vm_call(s_r09_fn_calc_param, slot);
+	vm_mod_discard_return(s_r09_fn_calc_param, saved_sp);
+	dg_callbegin_pending = saved_dg;
+}
+
+static bool r09_max_skills(int slot)
+{
+	struct page *c = r03_checked_page(slot, STRUCT_PAGE, s_r09_chara_type, 12);
+	struct page *sp = c ? r09_unwrap_arr_int(c->values[3].i) : NULL;
+	if (!sp || sp->nr_vars < 20 || sp->values[0].i <= 0)
+		return false;
+	/* Magicians have no critical hits, and the training screen leaves this skill out. */
+	bool wizard = s_r09_fn_is_wizard >= 0 && vm_dd_call_int_0(s_r09_fn_is_wizard, slot, 0);
+	c = r03_checked_page(slot, STRUCT_PAGE, s_r09_chara_type, 12);
+	sp = c ? r09_unwrap_arr_int(c->values[3].i) : NULL;
+	if (!sp || sp->nr_vars < 20)
+		return false;
+	for (int k = 0; k < 8; k++) {
+		if (sp->values[10 + k].i < R09_SKILL_MAX && !(wizard && k == 6))
+			sp->values[10 + k].i = R09_SKILL_MAX;
+	}
+	sp->values[19].i = R09_SKILL_BONUS_MAX;
+	r09_calc_param(slot);
+	r09_fill_gauges(r09_get_chara_params(r03_checked_page(slot, STRUCT_PAGE, s_r09_chara_type, 12)));
+	return true;
 }
 
 static int vm_execute_r09_action(const char *json_str)
@@ -11616,25 +11679,13 @@ static int vm_execute_r09_action(const char *json_str)
 				struct page *c = r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r09_chara_type, 12);
 				struct page *pv = r09_get_chara_params(c);
 				if (!pv || pv->nr_vars < 22) continue;
-				if (pv->values[11].i > 0) pv->values[10].i = pv->values[11].i;
-				if (pv->values[13].i > 0) pv->values[12].i = pv->values[13].i;
-				if (pv->values[15].i > 0) pv->values[14].i = pv->values[15].i;
-				if (pv->values[17].i > 0) pv->values[16].i = pv->values[17].i;
-				if (pv->values[19].i > 0) pv->values[18].i = pv->values[19].i;
-				struct page *bf = r09_unwrap_arr_bool(c->values[6].i);
-				if (bf && bf->nr_vars > 1) bf->values[1].i = 0;
+				r09_fill_gauges(pv);
 				refresh_cards = true;
 			}
 		}
 		if ((it = cJSON_GetObjectItem(act, "r09MaxAllSkillUp")) && cJSON_IsTrue(it)) {
-			for (int i = 0; i < carr->nr_vars; i++) {
-				struct page *c = r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r09_chara_type, 12);
-				struct page *sp = c ? r09_unwrap_arr_int(c->values[3].i) : NULL;
-				if (sp && sp->nr_vars >= 20) {
-					sp->values[19].i = 9999;
-					refresh_cards = true;
-				}
-			}
+			for (int i = 0; (carr = r09_get_chara_array()) && i < carr->nr_vars; i++)
+				refresh_cards |= r09_max_skills(carr->values[i].i);
 		}
 		cJSON *ce = cJSON_GetObjectItem(act, "r09CharEdit");
 		if (ce && cJSON_IsObject(ce)) {
@@ -11647,6 +11698,16 @@ static int vm_execute_r09_action(const char *json_str)
 				struct page *sp = c ? r09_unwrap_arr_int(c->values[3].i) : NULL;
 				if (!pv || pv->nr_vars < 100) continue;
 				cJSON *f;
+				/* First, because the recalculation resets the values edited below. */
+				if (sp && sp->nr_vars >= 20 && (f = cJSON_GetObjectItem(ce, "skillBonus")) && cJSON_IsNumber(f)) {
+					sp->values[19].i = vm_dd_clamp(f->valueint, 0, R09_SKILL_BONUS_MAX);
+					r09_calc_param(carr->values[i].i);
+					carr = r09_get_chara_array();
+					c = carr && i < carr->nr_vars
+						? r03_checked_page(carr->values[i].i, STRUCT_PAGE, s_r09_chara_type, 12) : NULL;
+					pv = r09_get_chara_params(c);
+					if (!pv || pv->nr_vars < 100) break;
+				}
 				if ((f = cJSON_GetObjectItem(ce, "hpMax")) && cJSON_IsNumber(f))
 					pv->values[17].i = vm_dd_clamp(f->valueint, 1, 999999);
 				if ((f = cJSON_GetObjectItem(ce, "hp")) && cJSON_IsNumber(f))
@@ -11673,15 +11734,8 @@ static int vm_execute_r09_action(const char *json_str)
 					pv->values[13].i = vm_dd_clamp(f->valueint, 0, 9999);
 				if ((f = cJSON_GetObjectItem(ce, "armoredMax")) && cJSON_IsNumber(f))
 					pv->values[15].i = vm_dd_clamp(f->valueint, 0, 9999);
-				if (sp && sp->nr_vars >= 20 && (f = cJSON_GetObjectItem(ce, "skillBonus")) && cJSON_IsNumber(f))
-					sp->values[19].i = vm_dd_clamp(f->valueint, 0, 999999);
-				if ((f = cJSON_GetObjectItem(ce, "fullHeal")) && cJSON_IsTrue(f)) {
-					if (pv->values[11].i > 0) pv->values[10].i = pv->values[11].i;
-					if (pv->values[13].i > 0) pv->values[12].i = pv->values[13].i;
-					if (pv->values[15].i > 0) pv->values[14].i = pv->values[15].i;
-					if (pv->values[17].i > 0) pv->values[16].i = pv->values[17].i;
-					if (pv->values[19].i > 0) pv->values[18].i = pv->values[19].i;
-				}
+				if ((f = cJSON_GetObjectItem(ce, "fullHeal")) && cJSON_IsTrue(f))
+					r09_fill_gauges(pv);
 				refresh_cards = true;
 				if (target >= 0) break;
 			}
