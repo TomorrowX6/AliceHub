@@ -29,6 +29,9 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef ALICEHUB_RUNTIME_MENU
+#include "hub/runtime_menu_engines.h"
+#endif
 
 // These parameters are chosen so that the false positive rate is less than 0.5%
 // in Kichikuou Rance (122,915 distinct messages).
@@ -106,6 +109,12 @@ void msgskip_init(const char *msgskip_file) {
 }
 
 bool msgskip_isSkipping(void) {
+#ifdef ALICEHUB_RUNTIME_MENU
+	// The "Ctrl skip" switch. Games that wait for a key on their own (IK, e.g.
+	// Kichikuou Rance) do not look at the Ctrl key.
+	if (switch_menu35_ctrl_skip())
+		return true;
+#endif
 	return msgskip.enabled & msgskip.activated;
 }
 

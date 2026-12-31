@@ -18,7 +18,7 @@ R02_ACTION_HARNESS = r"""
 #include "cJSON.h"
 
 enum { STRUCT_PAGE, ARRAY_PAGE, AIN_ARRAY_INT };
-struct page { int nr_vars; union { int i; } values[15]; };
+struct page { int nr_vars; union vm_value { int i; } values[15]; };
 static struct page characters = { 2, {{0}, {1}} }, character = { 15, {{0}, {1}, {0}, {0}, {1}} };
 static struct page frg_arr = { 4, {{0}, {5}, {0}, {0}} };
 static struct { struct page *page; } heap[] = {{0}};
@@ -27,7 +27,7 @@ static bool s_r02_compatible = true, s_r02_applying, g_has_r02_lock_mask_init;
 static int g_r02_lock_mask, g_live_lock_mask, s_r02_chara_type;
 static int g_r02_encount_rate = 100, s_r02_encount_accum = 0, s_r02_held_frg1 = 0;
 static bool s_r02_encount_trigger_once = false, s_r02_encount_force_rnd = false;
-static int s_r02_gold_glob = -1, s_r02_karma_glob = -1;
+static int s_r02_gold_glob = -1, s_r02_gold2_glob = -1, s_r02_stage_glob = -1, s_r02_karma_glob = -1;
 static int s_r02_item_world = -1, s_r02_item_tree = -1, s_r02_item_potion = -1;
 static int s_r02_item_candy = -1, s_r02_item_light = -1, s_r02_item_rope = -1;
 static bool vm_globals_ready(void) { return true; }
@@ -79,6 +79,10 @@ static int s_r08_encount_bar_glob = 2, s_r08_encount_bar_type = 31;
 static int s_r08_fn_update_encount_bar = 32, s_r08_fn_encount_bar_set_show = 33;
 static int s_r09_party_glob = 23, s_r09_party_card_type = 24, s_r09_fn_update_party_card = 25;
 static int s_r09_system_bar_delegate = 26, s_r09_fn_update_system_bar = 27;
+static int s_sr_glob_chiiki = 40, s_sr_glob_ap = 41, s_sr_glob_ap_max = 42, s_sr_fn_set_chiiki_action = 43;
+static struct page chiiki, action_icons;
+static int live_ap, live_ap_max, shown_ap, shown_ap_max;
+static bool icons_visible;
 static bool dg_callbegin_pending, already_on_stack;
 static int pushed[2], count, calls, function, receiver, live_gold, shown_gold;
 static bool widget_initialized, busho_visible, busho_destroyed;
@@ -106,7 +110,6 @@ static void r08_replenish_chara_skills(struct page *page) { assert(false); }
 static struct page *r09_get_save_data_arr(void) { return &resources; }
 static struct page *r09_get_chara_array(void) { return &character_indices; }
 static struct page *r09_get_chara_params(struct page *page) { return &params; }
-static struct page *r09_unwrap_arr_bool(int slot) { assert(false); return 0; }
 
 static bool vm_callstack_has_fno(int fno) { return already_on_stack && fno == 2; }
 static void stack_push(int arg) { assert(count < 2); pushed[count++] = arg; }
@@ -120,17 +123,19 @@ static void vm_call(int fno, int slot) {
 static struct page *vm_get_global_page_idx(int idx) {
     if (idx == 20 || idx == 23) return &card_owner;
     if (idx == 26) return &delegate;
+    if (idx == 40) return &chiiki;
     return idx == 1 ? &sprites : idx == 4 ? &battle_widgets : 0;
 }
 static struct sact_sprite *sact_try_get_sprite(int id) { return id == 7 ? &hp : 0; }
 static bool sprite_get_show(struct sact_sprite *sprite) { return sprite->visible; }
 static value *vm_get_struct_member(struct page *page, const char *name, const char *unused) {
-    static value slot = {8};
+    static value slot = {8}, icons_slot = {44};
+    if (page == &chiiki && !strcmp(name, "m_sAction")) return &icons_slot;
     return (page == &widget && !strcmp(name, "m_sGold"))
         || (page == &busho && !strcmp(name, "m_sHp")) ? &slot : 0;
 }
 static struct page *vm_safe_get_page(int slot) {
-    return slot == 8 ? &widget : slot == 9 ? &busho : 0;
+    return slot == 8 ? &widget : slot == 9 ? &busho : slot == 44 ? &action_icons : 0;
 }
 static struct page *vm_get_field_page(struct page *page, const char *name, const char *unused) {
     if (page == &busho && !strcmp(name, "m_sBushoNo")) return &busho_id;
@@ -148,6 +153,8 @@ static int vm_get_field_int(struct page *page, const char *name, const char *unu
         if (!strcmp(name, "m_nNo") || !strcmp(name, "m_nUnitNo")) return unit_number;
         if (!strcmp(name, "m_nMax")) return 355;
     }
+    if (page == &action_icons)
+        return !strcmp(name, "m_bShow") ? icons_visible : !strcmp(name, "m_nCount") ? shown_ap : shown_ap_max;
     if (page == &busho_id) return !strcmp(name, "m_nCharaNo") ? 2003 : 0;
     if (page == &busho) {
         if (!strcmp(name, "m_bBattle")) return 1;
@@ -158,7 +165,11 @@ static int vm_get_field_int(struct page *page, const char *name, const char *unu
     if (!strcmp(name, "m_bShow")) return widget_initialized;
     return !strcmp(name, "m_bActive") ? widget_initialized : shown_gold;
 }
-static value global_get(int idx) { assert(idx == 6); return (value){live_gold}; }
+static value global_get(int idx) {
+    assert(idx == 6 || idx == 41 || idx == 42);
+    return (value){idx == 41 ? live_ap : idx == 42 ? live_ap_max : live_gold};
+}
+static int vm_dd_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int vm_dd_call_int_0(int fno, int slot, int fallback) {
     if (fno == 22) {
         assert(slot == 10);
@@ -248,6 +259,23 @@ int main(void) {
     sr_refresh_number(&widget, "m_sGold", 6);
     assert(calls == 2);
 
+    /* The action icons are redrawn when a lock gives the action back, with room for 8 of them. */
+    live_ap = live_ap_max = 2;
+    shown_ap = 1, shown_ap_max = 2;
+    sr_refresh_action_icons();
+    assert(calls == 2);
+    icons_visible = true;
+    sr_refresh_action_icons();
+    assert(calls == 3 && function == 43 && receiver == 44 && pushed[0] == 2 && pushed[1] == 2);
+    shown_ap = 2;
+    sr_refresh_action_icons();
+    assert(calls == 3);
+    live_ap = live_ap_max = 99;
+    shown_ap = shown_ap_max = 8;
+    sr_refresh_action_icons();
+    assert(calls == 3);
+    calls = 2;
+
     sr_refresh_battle_hp(true);
     assert(calls == 2);
     busho_visible = true;
@@ -333,7 +361,7 @@ class ModifierHudTests(unittest.TestCase):
             source = Path(tmp) / "r02_action.c"
             binary = Path(tmp) / "r02_action"
             functions = "\n".join(extract_function("src/modifier.c", name) for name in
-                                  ("vm_dd_clamp_double", "vm_execute_r02_action"))
+                                  ("vm_dd_clamp_double", "r02_repair_tools", "r02_purse", "vm_execute_r02_action"))
             source.write_text(R02_ACTION_HARNESS % functions, encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-pthread", "-I", str(root / "include"),
                             str(source), str(root / "src" / "cJSON.c"), "-lm", "-o", str(binary)], check=True)
@@ -343,11 +371,11 @@ class ModifierHudTests(unittest.TestCase):
         functions = "\n".join(
             extract_function("src/modifier.c", name)
             for name in (
-                "vm_call_hud_setter", "r02_refresh_hud", "sr_refresh_number",
+                "vm_call_hud_setter", "r02_refresh_hud", "sr_refresh_number", "sr_refresh_action_icons",
                 "sr_battle_widgets", "sr_is_active_busho", "sr_get_busho_index",
                 "sr_refresh_battle_hp",
                 "r08_refresh_battle_cards", "r09_refresh_party_cards", "r09_refresh_system_bar",
-                "vm_enforce_r08_locks", "vm_enforce_r09_locks",
+                "vm_enforce_r08_locks", "r09_fill_gauges", "vm_enforce_r09_locks",
             )
         ) + "\n" + extract_function("src/hll/SACT2.c", "sact_ain_has_update_view") + "\n" + extract_function("src/hll/SACT2.c", "sact_Update")
         with tempfile.TemporaryDirectory() as tmp:

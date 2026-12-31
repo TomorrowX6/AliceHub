@@ -169,7 +169,7 @@ public static class ModifierGameCatalog
             new Dictionary<string, object?> { ["evCheatMaxMoney"] = true }, HighRisk: true),
         new("出战角色全员满 HP 与满 5 BP", "Full heal party HP & BP", "出撃キャラ全員の HP・BP を最大回復", "出战角色已回满 HP 与 BP", "Party HP & BP restored", "出撃キャラの HP・BP を回復しました",
             new Dictionary<string, object?> { ["evCheatPartyFullHeal"] = true }),
-        new("全员技能点 999", "Party SkillP 999", "全員スキルP 999", "技能点已设为 999", "SkillP set to 999", "スキルPを999にしました",
+        new("全员技能点 99", "Party SkillP 99", "全員スキルP 99", "技能点已设为 99", "SkillP set to 99", "スキルPを99にしました",
             new Dictionary<string, object?> { ["evCheatPartySkillP999"] = true }, HighRisk: true),
         new("清空当前遇敌危险度至安全状态", "Clear encounter danger", "エンカウント危険度をリセット", "遇敌危险度已重置", "Encounter danger cleared", "エンカウント危険度をリセットしました",
             new Dictionary<string, object?> { ["evCheatClearEncounter"] = true }),
@@ -301,7 +301,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> DaiteikokuBoost = new()
     {
-        ["lv"] = 99, ["hp"] = 9999, ["hpMax"] = 9999, ["atk"] = 999, ["scout"] = 999, ["fullHeal"] = true,
+        ["lv"] = 10, ["hp"] = 9999, ["hpMax"] = 9999, ["atk"] = 999, ["scout"] = 999, ["direction"] = 999, ["fullHeal"] = true,
     };
 
     private static readonly Dictionary<string, object?> GalzooBoost = new()
@@ -361,7 +361,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> Tsumamigui3Boost = new()
     {
-        ["lv"] = 10, ["love"] = 999, ["rival"] = 0,
+        ["lv"] = 10, ["love"] = 2, ["rival"] = 0,
     };
 
     private static readonly Dictionary<string, object?> HarukaBoost = new()
@@ -415,7 +415,7 @@ public static class ModifierGameCatalog
                 new(1 << 6, "全员蓄力必暴连击", "Party charge + crit + combo", "味方全員にチャージ・必殺・連撃を付与"),
                 new(1 << 7, "技能无限使用次数", "Infinite skill uses", "スキル使用回数を無限に固定"),
                 new(1 << 8, "无限悔棋打火机", "Infinite undo lighters", "巻き戻しライターを無限に固定"),
-                new(1 << 9, "资源不低于 999", "Resources >= 999", "資源を 999 以上に維持"),
+                new(1 << 9, "食券/友情/勋章维持上限", "Keep tickets, friend points and honor at their maximum", "食券・友情・勲章を上限に維持"),
                 new(1 << 10, "宝箱 100% 掉落", "100% treasure drop", "宝箱ドロップ率を 100% に固定"),
             ],
             [
@@ -586,7 +586,7 @@ public static class ModifierGameCatalog
                 new(1 << 0, "锁定我方满 HP", "Lock full HP", "味方の HP を最大に固定"),
                 new(1 << 1, "敌方 1 血秒杀", "Enemies 1 HP", "敵の HP を 1 に固定"),
                 new(1 << 2, "锁定无限所持金", "Lock infinite gold", "所持金を無限に固定"),
-                new(1 << 3, "宝箱与卡片必掉", "Guaranteed chest and card drops", "宝箱とカードのドロップ率 100%"),
+                new(1 << 3, "敌人必掉筹码", "Monsters always drop their chip", "敵のチップドロップ率 100%"),
                 new(1 << 4, "免疫异常状态", "Prevent status ailments", "状態異常無効"),
             ],
             [
@@ -598,7 +598,7 @@ public static class ModifierGameCatalog
             [
                 F("r01Gold", "所持金", "所持金", "Gold", stateKey: "gold"),
                 F("r01Level", "等级", "レベル", "Level", stateKey: "level"),
-                F("r01MaxLevelCap", "等级上限", "レベル上限", "Level Cap", stateKey: "maxLevelCap"),
+                F("r01MaxLevelCap", "等级上限", "レベル上限", "Level Cap", stateKey: "maxLevel"),
                 F("r01Hp", "当前 HP", "現在HP", "HP", stateKey: "hp"),
                 F("r01MaxHp", "最大 HP", "最大HP", "Max HP", stateKey: "maxHp"),
                 F("r01Exp", "经验值", "経験値", "EXP", stateKey: "exp"),
@@ -644,7 +644,7 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FSp, FSpMax, FAtk, FDef, FSpd, FExp]),
+                    [FLv, FHp, FHpMax, FSp, FSpMax, FAtk, F("def", "耐久力", "耐久力", "Endurance"), F("know", "知识", "知識", "Knowledge"), FHit, FEva, F("luck", "幸运", "運", "Luck"), FExp]),
             ]),
 
         new(
@@ -673,7 +673,7 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FAtk, FDef, FMag, FRes, FSpd, FExp]),
+                    [FLv, FHp, FHpMax, F("str", "筋力", "筋力", "STR"), F("mind", "魔力", "魔力", "MIND"), F("dex", "技量", "技量", "DEX"), FExp]),
             ]),
 
         new(
@@ -684,13 +684,13 @@ public static class ModifierGameCatalog
                 new(1 << 0, "锁定我方满 HP", "Lock full HP", "味方の HP を最大に固定"),
                 new(1 << 1, "敌方一击必杀", "One-hit kills", "敵を一撃で倒す"),
                 new(1 << 2, "无限技能次数", "Infinite skill uses", "スキル使用回数無限"),
-                new(1 << 3, "魔剑满蓄力", "Max Magnum charge", "マグナム力最大"),
+                new(1 << 3, "马格南计量条全满（任务宝物）", "Full Magnum gauge (quest treasure)", "マグナムゲージ最大（クエストの宝）"),
                 new(1 << 4, "锁定无限所持金", "Lock infinite gold", "所持金を無限に固定"),
                 new(1 << 5, "禁止随机遇敌", "Disable random encounters", "ランダムエンカウント無効"),
             ],
             [
                 S4("全员回满 HP", "全員HP全回復", "Full Heal Party", new() { ["r08HealAllParty"] = true }),
-                S4("魔剑蓄力拉满", "マグナム最大", "Max Magnum Charge", new() { ["r08MagnumMax"] = true }),
+                S4("填满马格南计量条", "マグナムゲージを最大に", "Fill Magnum gauge", new() { ["r08MagnumMax"] = true }),
             ],
             Resources:
             [
@@ -742,7 +742,10 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FAtk, FDef, FMag, FRes, FHit, FEva, F("mov", "移动", "移動", "MOV"), FExp]),
+                    [FHp, FHpMax, F("atkMin", "最小破坏力", "最小破壊力", "Min ATK"), F("atkMax", "最大破坏力", "最大破壊力", "Max ATK"),
+                        F("magic", "魔法力", "魔法力", "Magic"), F("resist", "异常耐性", "状態耐性", "Resist"), F("move", "移动力", "移動力", "Move"), F("range", "射程", "射程", "Range"), F("critical", "必杀率", "クリティカル", "Critical"),
+                        F("speed", "行动速度", "行動速度", "Speed"), F("evadeMax", "回避计数上限", "見切り上限", "Evade Max"), F("fendMax", "招架计数上限", "弾き上限", "Fend Max"),
+                        F("armoredMax", "装甲计数上限", "装甲上限", "Armored Max"), F("skillBonus", "熟练度奖励阶段 (0~4)", "熟練度ボーナス (0~4)", "Skill Bonus Stage (0-4)")]),
             ]),
 
         new("escalayer", "超昂天使 エスカレイヤー", GameEngine.System35, System35EscalayerLocks, []),
@@ -759,7 +762,7 @@ public static class ModifierGameCatalog
                 L(1, "我方满 HP 与行动力", "味方HP・活動力最大", "Party Full HP & AP"),
                 L(2, "敌方 1 HP 秒杀", "敵全員HP1", "Enemy 1 HP"),
                 L(3, "无限消耗品", "消費アイテム無限", "Infinite Items"),
-                L(4, "最高开运值", "開運最大", "Max Luck"),
+                L(4, "开运状态常驻（经验 +20%）", "開運状態を維持（EXP +20%）", "Luck Effect Always On (EXP +20%)"),
             ],
             [
                 S4("金钱 +10 万", "所持金 +10万", "Gold +100K", new() { ["addGold"] = 100_000 }),
@@ -769,7 +772,7 @@ public static class ModifierGameCatalog
                 S4("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", new() { ["cheat"] = "maxItems" }, highRisk: true),
                 Boost(Rance06Boost),
             ],
-            Resources: [FGold, F("luck", "开运值", "開運", "Luck")],
+            Resources: [FGold, F("luck", "开运状态 (0/1)", "開運状態 (0/1)", "Luck Effect (0/1)")],
             CharFields: [FLv, FLvMax, FHp, FHpMax, FAp, FApMax, FExp, FAtk, FDef, FMag, FRes, FHit, FEva],
             CharBoost: Rance06Boost,
             SummaryFields: [F("gold", "金", "金", "Gold"), F("luck", "运", "運", "Luck")]),
@@ -818,7 +821,7 @@ public static class ModifierGameCatalog
                 Boost(DaiteikokuBoost),
             ],
             Resources: [F("resource", "资源", "資源", "Resource"), F("technology", "技术", "技術", "Technology")],
-            CharFields: [FLv, FExp, FHp, FHpMax, FAtk, F("scout", "索敌", "索敵", "Scout")],
+            CharFields: [FLv, FExp, FHp, FHpMax, FAtk, F("scout", "索敌", "索敵", "Scout"), F("direction", "指挥值", "指揮値", "Command")],
             CharBoost: DaiteikokuBoost,
             SummaryFields: [F("resource", "资源", "資源", "Res"), F("technology", "技术", "技術", "Tech")]),
 
@@ -1024,7 +1027,7 @@ public static class ModifierGameCatalog
                 S4("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", new() { ["gold"] = 9_999_999 }, highRisk: true),
                 S4("回满体力精力与好感", "体力・精力・愛情回復", "Full Heal & Love", new() { ["cheat"] = "fullHeal" }, highRisk: true),
                 S4("情敌精力与好感清零", "ライバル無力化", "Weaken Rivals", new() { ["cheat"] = "weakenEnemy" }),
-                S4("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", new() { ["cheat"] = "maxItems" }, highRisk: true),
+                S4("持有道具补满 9", "所持アイテム9補充", "Refill Held Items to 9", new() { ["cheat"] = "maxItems" }, highRisk: true),
             ],
             Resources: [FGold, FHp, FHpMax, FSp, FSpMax, FLv, FExp],
             SummaryFields: [F("gold", "金", "金", "Gold"), F("hp", "体力", "体力", "HP")]),
@@ -1043,7 +1046,7 @@ public static class ModifierGameCatalog
                 L(3, "强化护盾与攻防速", "シールド・能力強化", "Boost Combat Stats"),
             ],
             [
-                S4("和平点 +50000", "ピース +50000", "Peace +50,000", new() { ["addPeace"] = 50_000 }),
+                S4("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", new() { ["peace"] = 100 }),
                 S4("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", new() { ["cheat"] = "fullHeal" }),
                 S4("全属性一键强化", "全ステータス強化", "Boost All Stats", new() { ["cheat"] = "boostAll" }, highRisk: true),
             ],
@@ -1143,7 +1146,7 @@ public static class ModifierGameCatalog
                 Boost(Tsumamigui3Boost),
             ],
             Resources: [FGold, F("energy", "精力", "精力", "Energy")],
-            CharFields: [FLv, FLove, F("seed", "主角进度", "進行値", "Seed"), F("rival", "情敌值", "敵値", "Rival")],
+            CharFields: [FLv, F("love", "心属对象 (0 丈夫, 1 迷惘, 2 主角)", "気持ちの相手 (0 夫, 1 迷い, 2 主人公)", "Feelings For (0 husband, 1 nobody, 2 hero)"), F("seed", "爱之盾 (0/1)", "愛盾 (0/1)", "Love Shield (0/1)"), F("rival", "情敌值", "敵値", "Rival")],
             CharBoost: Tsumamigui3Boost,
             SummaryFields: [F("gold", "金", "金", "Gold"), F("energy", "精力", "精力", "EN")]),
 
@@ -1336,18 +1339,18 @@ public static class ModifierGameCatalog
             GameEngine.System35,
             [
                 L(0, "全员满 HP", "全員HP最大", "Party Full HP"),
-                L(1, "无限迷宫行动", "迷宮行動回数無限", "Infinite Actions"),
-                L(2, "道具满耐久", "持ち物耐久最大", "Max Durability"),
-                L(3, "金块与经验玉满额", "金塊・超経験玉99", "Max Gold & EXP Orbs"),
+                L(1, "无限迷宫时间", "迷宮の時間無限", "Infinite Dungeon Time"),
+                L(2, "武器防具满耐久", "武器・防具の耐久最大", "Max Equipment Durability"),
+                L(3, "背包常备金块与超经验玉", "金塊・超経験玉を常備", "Keep Gold Bar & Super EXP Orb"),
             ],
             [
                 Str("全员回满 HP", "全員HP全回復", "Full Heal Party", "r5d_heal"),
                 Str("全员能力大幅强化", "全員ステータス強化", "Boost All Stats", "r5d_stats_boost", highRisk: true),
-                Str("金块与经验玉补满 99", "金塊・経験玉99", "99 Gold Bars & EXP Orbs", "r5d_gold_exp", highRisk: true),
+                Str("获得金块与超经验玉", "金塊・超経験玉を入手", "Get Gold Bar & Super EXP Orb", "r5d_gold_exp", highRisk: true),
                 Str("全女主好感度 100", "ヒロイン愛P最大", "Max Heroine Affection", "r5d_love_max", highRisk: true),
-                Str("道具耐久度补满 99", "持ち物耐久99", "Max Item Durability", "r5d_durability", highRisk: true),
+                Str("武器防具耐久度补满 99", "武器・防具の耐久99", "Equipment Durability = 99", "r5d_durability", highRisk: true),
             ],
-            SummaryFields: [F("hp", "HP", "HP", "HP"), F("ap", "行动", "行", "AP")]),
+            SummaryFields: [F("hp", "HP", "HP", "HP"), F("ap", "时间", "時", "Time")]),
 
         new(
             "tsumamigui",

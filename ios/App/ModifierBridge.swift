@@ -267,7 +267,7 @@ enum ModifierBridge {
             ModifierLock(bit: 1 << 6, title: "全员蓄力必暴连击"),
             ModifierLock(bit: 1 << 7, title: "技能无限使用次数"),
             ModifierLock(bit: 1 << 8, title: "无限悔棋打火机"),
-            ModifierLock(bit: 1 << 9, title: "资源不低于999"),
+            ModifierLock(bit: 1 << 9, title: "食券/友情/勋章维持上限"),
             ModifierLock(bit: 1 << 10, title: "宝箱100%掉落"),
         ], cheats: [], supportsCheatCodes: true),
         ModifierGame(id: "dohnadohna", name: "ドーナドーナ", lockGame: MODIFIER_LOCK_DOHNADOHNA, locks: [
@@ -315,7 +315,7 @@ enum ModifierBridge {
         ModifierCheat(title: "所持金增加 100 万", action: ["evCheatAddMoney": 1_000_000], done: "所持金已增加 100 万"),
         ModifierCheat(title: "所持金拉满 99999999", action: ["evCheatMaxMoney": true], done: "所持金已拉满 99999999", highRisk: true),
         ModifierCheat(title: "出战角色全员满 HP 与满 5 BP", action: ["evCheatPartyFullHeal": true], done: "出战角色已回满 HP 与 BP"),
-        ModifierCheat(title: "出战角色技能点全部补满 999", action: ["evCheatPartySkillP999": true], done: "出战角色技能点已设为 999", highRisk: true),
+        ModifierCheat(title: "出战角色技能点全部补满 99", action: ["evCheatPartySkillP999": true], done: "出战角色技能点已设为 99", highRisk: true),
         ModifierCheat(title: "出战角色一键暴走强化 9999 HP 与 999 四维", action: ["evCheatPartyBoost": true], done: "出战角色一键强化完成", highRisk: true),
         ModifierCheat(title: "立即触发下次移动遇敌", action: ["evCheatTriggerEncounter": true], done: "下次大地图移动将立即遇敌"),
         ModifierCheat(title: "清空当前遇敌危险度至安全状态", action: ["evCheatClearEncounter": true], done: "遇敌危险度已重置为安全状态"),

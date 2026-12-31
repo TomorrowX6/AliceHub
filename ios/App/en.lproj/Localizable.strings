@@ -397,7 +397,7 @@
 "全员蓄力必暴连击" = "Charged attacks always crit and combo";
 "技能无限使用次数" = "Unlimited skill uses";
 "无限悔棋打火机" = "Unlimited undo lighters";
-"资源不低于999" = "Keep resources at 999 or more";
+"食券/友情/勋章维持上限" = "Keep tickets, friend points and honor at their maximum";
 "宝箱100%掉落" = "100% chest drops";
 "战斗锁定我方全员满HP" = "Lock party HP at full in battle";
 "战斗锁定我方全员满MP" = "Lock party MP at full in battle";
@@ -445,8 +445,8 @@
 "所持金已拉满 99999999" = "Money set to 99,999,999.";
 "出战角色全员满 HP 与满 5 BP" = "Restore all active characters’ HP and 5 BP";
 "出战角色已回满 HP 与 BP" = "Active characters’ HP and BP restored.";
-"出战角色技能点全部补满 999" = "Set active characters’ skill points to 999";
-"出战角色技能点已设为 999" = "Active characters’ skill points set to 999.";
+"出战角色技能点全部补满 99" = "Set active characters’ skill points to 99";
+"出战角色技能点已设为 99" = "Active characters’ skill points set to 99.";
 "出战角色一键暴走强化 9999 HP 与 999 四维" = "Boost active characters to 9,999 HP and four stats of 999";
 "出战角色一键强化完成" = "Active characters boosted.";
 "立即触发下次移动遇敌" = "Trigger a battle on the next move";
@@ -671,7 +671,7 @@
 "回避上限" = "Evasion Cap";
 "招架上限" = "Parry Cap";
 "装甲上限" = "Armor Cap";
-"技能强化点" = "Skill Upgrade Points";
+"熟练度奖励阶段" = "Skill Bonus Stage";
 "无限金钱" = "Unlimited Money";
 "无限行动次数" = "Unlimited Actions";
 "最大满足度" = "Max Satisfaction";
@@ -744,7 +744,7 @@
 "防御 +100" = "Defense +100";
 "反应 +50" = "Reaction +50";
 "清除 D2 污染" = "Clear D2 Contamination";
-"和平度设为 100" = "Set Peace to 100";
+"和平度设为 99" = "Set Peace to 99";
 "爱情与调教强化" = "Boost Affection and Training";
 "主播模式 · 已开启" = "Streamer Mode · On";
 "主播模式 · 已关闭" = "Streamer Mode · Off";
@@ -840,6 +840,7 @@
 "当前精力" = "Current Vitality";
 "最大精力" = "Max Vitality";
 "索敌" = "Scouting";
+"指挥值" = "Command";
 "技巧" = "Technique";
 "魅力" = "Visual";
 "防卫值" = "Love Guard";
@@ -849,7 +850,8 @@
 "最大 MP" = "Max MP";
 "能量" = "Energy";
 "污染度" = "Pollution";
-"主角进度" = "Progress";
+"心属对象（2 = 主角）" = "Feelings For (2 = hero)";
+"爱之盾（0/1）" = "Love Shield (0/1)";
 "情敌值" = "Rival Value";
 "禁止随机遇敌" = "Disable Random Encounters";
 "无限技能点" = "Unlimited Skill Points";
@@ -926,12 +928,12 @@
 "爱情与人气拉满" = "Max Affection and Popularity";
 "治安拉满" = "Max Security";
 "解锁 EX 道具" = "Unlock EX Items";
-"道具满耐久" = "Max Item Durability";
-"金块与经验玉满额" = "Max Gold Bars and EXP Orbs";
+"武器防具满耐久" = "Max Equipment Durability";
+"背包常备金块与超经验玉" = "Keep Gold Bar & Super EXP Orb";
 "金块" = "Gold Bars";
-"经验玉" = "EXP Orbs";
-"补满金块与经验玉" = "Refill Gold Bars and EXP Orbs";
-"补满道具耐久" = "Restore Item Durability";
+"超经验玉" = "Super EXP Orb";
+"获得金块与超经验玉" = "Get Gold Bar & Super EXP Orb";
+"补满武器防具耐久" = "Restore Equipment Durability";
 "技巧等级全满" = "Max All Technique Levels";
 "耐久力" = "Stamina";
 "香苗等级" = "Kanae Level";
@@ -1617,3 +1619,5 @@
 "全军一键强化 (含个人战LV99)" = "Boost All Forces (incl. Solo LV99)";
 "我方回满兵力/个人HP与技数" = "Heal Ally Troops, Solo HP & Skills";
 "敌方兵力/个人HP设为 1" = "Set Enemy Troops / Solo HP to 1";
+"无限迷宫时间" = "Infinite Dungeon Time";
+"剩余时间" = "Time Left";

@@ -1025,7 +1025,7 @@ static struct {
 
 struct ain_function { int nr_args; uint32_t crc; const char *name; struct { int data; } return_type; };
 struct ain { struct ain_function *functions; int nr_functions; };
-static int s_r03_fn_add_item = -1, s_r03_fn_erase_item = -1;
+static int s_r03_fn_add_item = -1, s_r03_fn_erase_item = -1, s_r03_fn_open_skill = -1;
 enum { AIN_VOID, AIN_INT, AIN_BOOL, AIN_ARRAY_INT, AIN_ARRAY_STRUCT, AIN_STRING, R03_HOOK_COUNT = 1 };
 static const struct { const char *name; int args; uint32_t crc; } s_r03_sigs[1] = { { "", 0, 0 } };
 static int s_r03_player_type, s_r03_common_type, s_r03_result_type, s_r03_item_type, s_r03_count_type, s_r03_mon_type;

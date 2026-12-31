@@ -198,9 +198,9 @@ struct ModifierGamePanel {
         .init("intel", "智力"), .init("spd", "速度"), .init("love", "好感度"), .init("wazaNow", "当前技数"),
         .init("wazaMax", "最大技数"), .init("resetAction", "重置行动（1）"),
     ], boost: ["sLevel": 99, "sLevelMax": 99, "sHp": 9999, "sHpMax": 9999,
-               "troops": 9999, "troopsMax": 9999, "atk": 99, "def": 99, "intel": 99, "spd": 99, "love": 99, "resetAction": 1])
+               "troops": 9999, "troopsMax": 9999, "atk": 9, "def": 9, "intel": 9, "spd": 9, "love": 7, "resetAction": 1])
     private static let r02 = ModifierCharacters(prefix: "r02", fields: [level, experience] + hp + [
-        .init("sp", "当前 SP"), .init("spMax", "最大 SP"), .init("atk", "攻击"), .init("def", "防御"),
+        .init("sp", "当前 SP"), .init("spMax", "最大 SP"), .init("atk", "攻击"), .init("def", "耐久力"),
         .init("know", "魔力知性"), .init("hit", "命中"), .init("eva", "回避"), .init("luck", "幸运"),
     ], boost: ["lv": 50, "hp": 999, "hpMax": 999, "sp": 200, "spMax": 200, "atk": 500, "def": 500, "know": 500,
                "hit": 200, "eva": 100, "luck": 99, "fullHeal": true])
@@ -216,7 +216,7 @@ struct ModifierGamePanel {
         .init("atkMin", "最小破坏力"), .init("atkMax", "最大破坏力"), .init("magic", "魔力"), .init("resist", "异常耐性"),
         .init("move", "移动力"), .init("range", "射程"), .init("critical", "必杀率"), .init("speed", "行动速度"),
         .init("evadeMax", "回避上限"), .init("fendMax", "招架上限"), .init("armoredMax", "装甲上限"),
-        .init("skillBonus", "技能强化点"),
+        .init("skillBonus", "熟练度奖励阶段"),
     ], boost: ["hp": 9999, "hpMax": 9999, "atkMin": 5000, "atkMax": 9999, "magic": 9999, "resist": 999,
                "move": 12, "critical": 100, "speed": 999, "evadeMax": 999, "fendMax": 999, "armoredMax": 999, "fullHeal": true])
 
@@ -246,8 +246,8 @@ struct ModifierGamePanel {
                "atk": 999, "hit": 200, "eva": 200, "love": 100, "fullHeal": true])
 
     private static let exDt = ModifierCharacters(prefix: "ex", fields: [level, experience] + hp + [
-        .init("atk", "攻击"), .init("scout", "索敌"),
-    ], boost: ["lv": 99, "hp": 9999, "hpMax": 9999, "atk": 999, "scout": 999, "fullHeal": true])
+        .init("atk", "攻击"), .init("scout", "索敌"), .init("direction", "指挥值"),
+    ], boost: ["lv": 10, "hp": 9999, "hpMax": 9999, "atk": 999, "scout": 999, "direction": 999, "fullHeal": true])
 
     private static let exGz = ModifierCharacters(prefix: "ex", fields: [
         level, .init("hp", "当前 HP"), .init("atk", "攻击"), .init("def", "防御"),
@@ -296,8 +296,8 @@ struct ModifierGamePanel {
     ], boost: ["lv": 99, "bp": 999, "hp": 9999, "sp": 999])
 
     private static let exT3g = ModifierCharacters(prefix: "ex", fields: [
-        level, .init("love", "好感度"), .init("seed", "主角进度"), .init("rival", "情敌值"),
-    ], boost: ["lv": 10, "love": 999, "rival": 0])
+        level, .init("love", "心属对象（2 = 主角）"), .init("seed", "爱之盾（0/1）"), .init("rival", "情敌值"),
+    ], boost: ["lv": 10, "love": 2, "rival": 0])
 
     private static let exHk = ModifierCharacters(prefix: "ex", fields: hp + [
         .init("energy", "淫力"), .init("love", "好感度"), .init("atk", "攻击"),
@@ -373,14 +373,14 @@ struct ModifierGamePanel {
 
     static let extraPanels: [ModifierGamePanel] = [
         ModifierGamePanel("rance06", "Rance 06",
-            locks: ["无限金钱", "我方满 HP 与行动力", "敌方 1 HP", "无限消耗品", "最高幸运"],
+            locks: ["无限金钱", "我方满 HP 与行动力", "敌方 1 HP", "无限消耗品", "开运状态常驻（经验 +20%）"],
             cheats: exGoldCheats() + [
                 cheat("恢复满 HP", ["cheat": "fullHeal"]),
                 cheat("敌方 HP 设为 1", ["cheat": "enemy1Hp"]),
                 cheat("补满消耗品", ["cheat": "maxItems"], highRisk: true),
                 boostAll(exR06),
             ],
-            resources: [ModifierField("gold", "金钱"), ModifierField("luck", "幸运")], characters: exR06),
+            resources: [ModifierField("gold", "金钱"), ModifierField("luck", "开运状态 (0/1)")], characters: exR06),
         evenicle2Panel("evenicle2", "Evenicle 2"),
         evenicle2Panel("evenicle2rance", "Evenicle 2 Rance"),
         ModifierGamePanel("daibanchou", "大番长",
@@ -492,7 +492,7 @@ struct ModifierGamePanel {
         ModifierGamePanel("escalayerreboot", "超昂天使 R",
             locks: ["满能量与 Libido", "满和平点与爱情", "常驻 Boost 强化", "全能力强化"],
             cheats: [
-                cheat("和平点 +50000", ["addPeace": 50_000]),
+                cheat("和平点全满 (100)", ["peace": 100]),
                 cheat("Libido 全满", ["cheat": "fullHeal"]),
                 cheat("全能力强化", ["cheat": "boostAll"], highRisk: true),
             ],
@@ -651,9 +651,9 @@ struct ModifierGamePanel {
                 boostAll(r03),
             ], resourceTitle: "所持金", resources: [resource("r03Gold", "金钱", "gold")], characters: r03),
         ModifierGamePanel("rance08", "Rance 08", MODIFIER_LOCK_RANCE08,
-            locks: ["我方满 HP", "敌方一击必杀", "无限技能次数", "魔剑满蓄力", "无限金钱", "禁止随机遇敌"],
+            locks: ["我方满 HP", "敌方一击必杀", "无限技能次数", "马格南计量条全满（任务宝物）", "无限金钱", "禁止随机遇敌"],
             cheats: goldCheats("r08", max: 9999999) + [
-                cheat("全员回血并刷新技能", ["r08HealAllParty": true]), cheat("魔剑满蓄力", ["r08MagnumMax": true]), boostAll(r08),
+                cheat("全员回血并刷新技能", ["r08HealAllParty": true]), cheat("马格南计量条全满（任务宝物）", ["r08MagnumMax": true]), boostAll(r08),
             ], resources: [
                 resource("r08Gold", "金钱", "gold"), resource("r08Fame", "声望", "fame"), resource("r08FameMax", "声望上限", "fameMax"),
             ], characters: r08),
@@ -800,7 +800,7 @@ struct ModifierGamePanel {
     static let escalayerActions: [System35ModifierAction] = [
         .init("恢复满 HP", "esc_heal"), .init("Libido 全满", "esc_libido_max"), .init("敌方 HP 设为 1", "esc_enemy_onehit"),
         .init("全能力强化", "esc_stats_boost", highRisk: true), .init("攻击 +100", "esc_atk_add=100"), .init("防御 +100", "esc_def_add=100"),
-        .init("反应 +50", "esc_rsp_add=50"), .init("补满 D2 能量", "esc_d2_max"), .init("和平度设为 100", "esc_peace_100", highRisk: true),
+        .init("反应 +50", "esc_rsp_add=50"), .init("补满 D2 能量", "esc_d2_max"), .init("和平度设为 99", "esc_peace_100", highRisk: true),
         .init("爱情与调教强化", "esc_love_max", highRisk: true), .init("解锁鉴赏", "esc_unlock_gallery", highRisk: true, isGlobalSave: true),
     ]
 
@@ -825,13 +825,13 @@ struct ModifierGamePanel {
         ),
         System35ModifierPanel(
             game: ModifierGame(id: "rance5d", name: "Rance 5D", lockGame: nil,
-                locks: locks(["我方满 HP", "无限行动次数", "道具满耐久", "金块与经验玉满额"]),
+                locks: locks(["我方满 HP", "无限迷宫时间", "武器防具满耐久", "背包常备金块与超经验玉"]),
                 cheats: [], supportsCheatCodes: false),
-            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("ap", "行动次数"), ("gold", "金块"), ("expOrb", "经验玉")],
+            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("ap", "剩余时间"), ("gold", "金块"), ("expOrb", "超经验玉")],
             actions: [
                 .init("恢复满 HP", "r5d_heal"), .init("全能力强化", "r5d_stats_boost", highRisk: true),
-                .init("补满金块与经验玉", "r5d_gold_exp", highRisk: true), .init("女主好感度全满", "r5d_love_max", highRisk: true),
-                .init("补满道具耐久", "r5d_durability", highRisk: true),
+                .init("获得金块与超经验玉", "r5d_gold_exp", highRisk: true), .init("女主好感度全满", "r5d_love_max", highRisk: true),
+                .init("补满武器防具耐久", "r5d_durability", highRisk: true),
             ]
         ),
         System35ModifierPanel(

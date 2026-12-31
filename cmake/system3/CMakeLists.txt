@@ -2970,6 +2970,12 @@ alicehub_patch_replace(patched_nact_h
 	int current_text_window() const { return text_window; }
 #endif]=]
   "NACT::is_msgskip_active public declaration")
+# An operand encodes a 14-bit variable number. The Chinese versions of Rance 4.1
+# and 4.2 keep their "manual battle" setting in VAR999, and Rance 4.2 uses VAR997.
+alicehub_patch_replace(patched_nact_h
+  [=[#define MAX_VAR 768]=]
+  [=[#define MAX_VAR 0x4000]=]
+  "NACT::var room for every variable number")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nact.h" CONTENT "${patched_nact_h}" @ONLY)
 
 set(_msgskip_src "${src}/sys/msgskip.cpp")

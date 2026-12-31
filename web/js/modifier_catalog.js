@@ -153,28 +153,28 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
       },
       {
         "bit": 2,
-        "zh": "无限迷宫行动",
-        "en": "Infinite Actions",
-        "ja": "迷宮行動回数無限"
+        "zh": "无限迷宫时间",
+        "en": "Infinite Dungeon Time",
+        "ja": "迷宮の時間無限"
       },
       {
         "bit": 4,
-        "zh": "道具满耐久",
-        "en": "Max Durability",
-        "ja": "持ち物耐久最大"
+        "zh": "武器防具满耐久",
+        "en": "Max Equipment Durability",
+        "ja": "武器・防具の耐久最大"
       },
       {
         "bit": 8,
-        "zh": "金块与经验玉满额",
-        "en": "Max Gold & EXP Orbs",
-        "ja": "金塊・超経験玉99"
+        "zh": "背包常备金块与超经验玉",
+        "en": "Keep Gold Bar & Super EXP Orb",
+        "ja": "金塊・超経験玉を常備"
       }
     ],
     "locks": [
       "Party Full HP",
-      "Infinite Actions",
-      "Max Durability",
-      "Max Gold & EXP Orbs"
+      "Infinite Dungeon Time",
+      "Max Equipment Durability",
+      "Keep Gold Bar & Super EXP Orb"
     ],
     "actions": [
       {
@@ -192,9 +192,9 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
         "confirm": true
       },
       {
-        "zh": "金块与经验玉补满 99",
-        "en": "99 Gold Bars & EXP Orbs",
-        "ja": "金塊・経験玉99",
+        "zh": "获得金块与超经验玉",
+        "en": "Get Gold Bar & Super EXP Orb",
+        "ja": "金塊・超経験玉を入手",
         "payload": "r5d_gold_exp",
         "confirm": true
       },
@@ -206,9 +206,9 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
         "confirm": true
       },
       {
-        "zh": "道具耐久度补满 99",
-        "en": "Max Item Durability",
-        "ja": "持ち物耐久99",
+        "zh": "武器防具耐久度补满 99",
+        "en": "Equipment Durability = 99",
+        "ja": "武器・防具の耐久99",
         "payload": "r5d_durability",
         "confirm": true
       }
@@ -1140,9 +1140,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 512,
-        "zh": "资源不低于 999",
-        "en": "Resources >= 999",
-        "ja": "資源を 999 以上に維持"
+        "zh": "食券/友情/勋章维持上限",
+        "en": "Keep tickets, friend points and honor at their maximum",
+        "ja": "食券・友情・勲章を上限に維持"
       },
       {
         "bit": 1024,
@@ -1167,7 +1167,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Party charge + crit + combo",
       "Infinite skill uses",
       "Infinite undo lighters",
-      "Resources >= 999",
+      "Keep tickets, friend points and honor at their maximum",
       "100% treasure drop",
       "Disable Streamer Mode"
     ],
@@ -1653,9 +1653,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },
@@ -1839,9 +1839,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },
@@ -2025,9 +2025,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "全员技能点 999",
-        "en": "Party SkillP 999",
-        "ja": "全員スキルP 999",
+        "zh": "全员技能点 99",
+        "en": "Party SkillP 99",
+        "ja": "全員スキルP 99",
         "payload": {
           "evCheatPartySkillP999": true
         },
@@ -2407,9 +2407,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 8,
-        "zh": "宝箱与卡片必掉",
-        "en": "Guaranteed chest and card drops",
-        "ja": "宝箱とカードのドロップ率 100%"
+        "zh": "敌人必掉筹码",
+        "en": "Monsters always drop their chip",
+        "ja": "敵のチップドロップ率 100%"
       },
       {
         "bit": 16,
@@ -2422,7 +2422,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Lock full HP",
       "Enemies 1 HP",
       "Lock infinite gold",
-      "Guaranteed chest and card drops",
+      "Monsters always drop their chip",
       "Prevent status ailments"
     ],
     "actions": [
@@ -2474,7 +2474,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       {
         "key": "r01MaxLevelCap",
         "actionKey": "r01MaxLevelCap",
-        "stateKey": "maxLevelCap",
+        "stateKey": "maxLevel",
         "zh": "等级上限",
         "en": "Level Cap",
         "ja": "レベル上限"
@@ -2716,15 +2716,33 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           },
           {
             "key": "def",
-            "zh": "防御",
-            "en": "DEF",
-            "ja": "防御"
+            "zh": "耐久力",
+            "en": "Endurance",
+            "ja": "耐久力"
           },
           {
-            "key": "spd",
-            "zh": "速度",
-            "en": "SPD",
-            "ja": "速度"
+            "key": "know",
+            "zh": "知识",
+            "en": "Knowledge",
+            "ja": "知識"
+          },
+          {
+            "key": "hit",
+            "zh": "命中",
+            "en": "HIT",
+            "ja": "命中"
+          },
+          {
+            "key": "eva",
+            "zh": "回避",
+            "en": "EVA",
+            "ja": "回避"
+          },
+          {
+            "key": "luck",
+            "zh": "幸运",
+            "en": "Luck",
+            "ja": "運"
           },
           {
             "key": "exp",
@@ -2840,34 +2858,22 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "ja": "最大 HP"
           },
           {
-            "key": "atk",
-            "zh": "攻击",
-            "en": "ATK",
-            "ja": "攻撃"
+            "key": "str",
+            "zh": "筋力",
+            "en": "STR",
+            "ja": "筋力"
           },
           {
-            "key": "def",
-            "zh": "防御",
-            "en": "DEF",
-            "ja": "防御"
-          },
-          {
-            "key": "mag",
+            "key": "mind",
             "zh": "魔力",
-            "en": "MAG",
+            "en": "MIND",
             "ja": "魔力"
           },
           {
-            "key": "res",
-            "zh": "魔防",
-            "en": "RES",
-            "ja": "魔防"
-          },
-          {
-            "key": "spd",
-            "zh": "速度",
-            "en": "SPD",
-            "ja": "速度"
+            "key": "dex",
+            "zh": "技量",
+            "en": "DEX",
+            "ja": "技量"
           },
           {
             "key": "exp",
@@ -2906,9 +2912,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 8,
-        "zh": "魔剑满蓄力",
-        "en": "Max Magnum charge",
-        "ja": "マグナム力最大"
+        "zh": "马格南计量条全满（任务宝物）",
+        "en": "Full Magnum gauge (quest treasure)",
+        "ja": "マグナムゲージ最大（クエストの宝）"
       },
       {
         "bit": 16,
@@ -2927,7 +2933,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Lock full HP",
       "One-hit kills",
       "Infinite skill uses",
-      "Max Magnum charge",
+      "Full Magnum gauge (quest treasure)",
       "Lock infinite gold",
       "Disable random encounters"
     ],
@@ -2942,9 +2948,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "魔剑蓄力拉满",
-        "en": "Max Magnum Charge",
-        "ja": "マグナム最大",
+        "zh": "填满马格南计量条",
+        "en": "Fill Magnum gauge",
+        "ja": "マグナムゲージを最大に",
         "payload": {
           "r08MagnumMax": true
         },
@@ -3153,12 +3159,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "ja": "キャラ属性",
         "fields": [
           {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
             "key": "hp",
             "zh": "当前 HP",
             "en": "Current HP",
@@ -3171,52 +3171,76 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "ja": "最大 HP"
           },
           {
-            "key": "atk",
-            "zh": "攻击",
-            "en": "ATK",
-            "ja": "攻撃"
+            "key": "atkMin",
+            "zh": "最小破坏力",
+            "en": "Min ATK",
+            "ja": "最小破壊力"
           },
           {
-            "key": "def",
-            "zh": "防御",
-            "en": "DEF",
-            "ja": "防御"
+            "key": "atkMax",
+            "zh": "最大破坏力",
+            "en": "Max ATK",
+            "ja": "最大破壊力"
           },
           {
-            "key": "mag",
-            "zh": "魔力",
-            "en": "MAG",
-            "ja": "魔力"
+            "key": "magic",
+            "zh": "魔法力",
+            "en": "Magic",
+            "ja": "魔法力"
           },
           {
-            "key": "res",
-            "zh": "魔防",
-            "en": "RES",
-            "ja": "魔防"
+            "key": "resist",
+            "zh": "异常耐性",
+            "en": "Resist",
+            "ja": "状態耐性"
           },
           {
-            "key": "hit",
-            "zh": "命中",
-            "en": "HIT",
-            "ja": "命中"
+            "key": "move",
+            "zh": "移动力",
+            "en": "Move",
+            "ja": "移動力"
           },
           {
-            "key": "eva",
-            "zh": "回避",
-            "en": "EVA",
-            "ja": "回避"
+            "key": "range",
+            "zh": "射程",
+            "en": "Range",
+            "ja": "射程"
           },
           {
-            "key": "mov",
-            "zh": "移动",
-            "en": "MOV",
-            "ja": "移動"
+            "key": "critical",
+            "zh": "必杀率",
+            "en": "Critical",
+            "ja": "クリティカル"
           },
           {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
+            "key": "speed",
+            "zh": "行动速度",
+            "en": "Speed",
+            "ja": "行動速度"
+          },
+          {
+            "key": "evadeMax",
+            "zh": "回避计数上限",
+            "en": "Evade Max",
+            "ja": "見切り上限"
+          },
+          {
+            "key": "fendMax",
+            "zh": "招架计数上限",
+            "en": "Fend Max",
+            "ja": "弾き上限"
+          },
+          {
+            "key": "armoredMax",
+            "zh": "装甲计数上限",
+            "en": "Armored Max",
+            "ja": "装甲上限"
+          },
+          {
+            "key": "skillBonus",
+            "zh": "熟练度奖励阶段 (0~4)",
+            "en": "Skill Bonus Stage (0-4)",
+            "ja": "熟練度ボーナス (0~4)"
           }
         ]
       }
@@ -3255,9 +3279,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 16,
-        "zh": "最高开运值",
-        "en": "Max Luck",
-        "ja": "開運最大"
+        "zh": "开运状态常驻（经验 +20%）",
+        "en": "Luck Effect Always On (EXP +20%)",
+        "ja": "開運状態を維持（EXP +20%）"
       }
     ],
     "locks": [
@@ -3265,7 +3289,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Party Full HP & AP",
       "Enemy 1 HP",
       "Infinite Items",
-      "Max Luck"
+      "Luck Effect Always On (EXP +20%)"
     ],
     "actions": [
       {
@@ -3351,9 +3375,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "key": "luck",
         "actionKey": "luck",
         "stateKey": "luck",
-        "zh": "开运值",
-        "en": "Luck",
-        "ja": "開運"
+        "zh": "开运状态 (0/1)",
+        "en": "Luck Effect (0/1)",
+        "ja": "開運状態 (0/1)"
       }
     ],
     "charGroups": [
@@ -4135,11 +4159,12 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
+            "lv": 10,
             "hp": 9999,
             "hpMax": 9999,
             "atk": 999,
             "scout": 999,
+            "direction": 999,
             "fullHeal": true
           }
         },
@@ -4209,6 +4234,12 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "zh": "索敌",
             "en": "Scout",
             "ja": "索敵"
+          },
+          {
+            "key": "direction",
+            "zh": "指挥值",
+            "en": "Command",
+            "ja": "指揮値"
           }
         ]
       }
@@ -5662,9 +5693,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "持有道具补满 99",
-        "en": "Refill Held Items to 99",
-        "ja": "所持アイテム99補充",
+        "zh": "持有道具补满 9",
+        "en": "Refill Held Items to 9",
+        "ja": "所持アイテム9補充",
         "payload": {
           "cheat": "maxItems"
         },
@@ -6059,11 +6090,11 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     ],
     "actions": [
       {
-        "zh": "和平点 +50000",
-        "en": "Peace +50,000",
-        "ja": "ピース +50000",
+        "zh": "和平点全满 (100)",
+        "en": "Full Peace (100)",
+        "ja": "ピース最大 (100)",
         "payload": {
-          "addPeace": 50000
+          "peace": 100
         },
         "confirm": false
       },
@@ -6673,7 +6704,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           "exCharEdit": {
             "target": -1,
             "lv": 10,
-            "love": 999,
+            "love": 2,
             "rival": 0
           }
         },
@@ -6716,15 +6747,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           },
           {
             "key": "love",
-            "zh": "好感度",
-            "en": "Affection",
-            "ja": "好感度"
+            "zh": "心属对象 (0 丈夫, 1 迷惘, 2 主角)",
+            "en": "Feelings For (0 husband, 1 nobody, 2 hero)",
+            "ja": "気持ちの相手 (0 夫, 1 迷い, 2 主人公)"
           },
           {
             "key": "seed",
-            "zh": "主角进度",
-            "en": "Seed",
-            "ja": "進行値"
+            "zh": "爱之盾 (0/1)",
+            "en": "Love Shield (0/1)",
+            "ja": "愛盾 (0/1)"
           },
           {
             "key": "rival",
@@ -8209,11 +8240,11 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     ],
     "actions": [
       {
-        "zh": "和平点 +50000",
-        "en": "Peace +50,000",
-        "ja": "ピース +50000",
+        "zh": "和平点全满 (100)",
+        "en": "Full Peace (100)",
+        "ja": "ピース最大 (100)",
         "payload": {
-          "addPeace": 50000
+          "peace": 100
         },
         "confirm": false
       },

@@ -224,9 +224,9 @@ object GenericModifierRegistry {
                     lock(1, "我方满 HP 与行动力", "味方HP・活動力最大", "Party Full HP & AP"),
                     lock(2, "敌方 1 HP 秒杀", "敵全員HP1", "Enemy 1 HP"),
                     lock(3, "无限消耗品", "消費アイテム無限", "Infinite Items"),
-                    lock(4, "最高开运值", "開運最大", "Max Luck")
+                    lock(4, "开运状态常驻（经验 +20%）", "開運状態を維持（EXP +20%）", "Luck Effect Always On (EXP +20%)")
                 ),
-                resources = listOf(fGold, field("luck", "开运值", "開運", "Luck")),
+                resources = listOf(fGold, field("luck", "开运状态 (0/1)", "開運状態 (0/1)", "Luck Effect (0/1)")),
                 cheats = listOf(
                     cheat("金钱 +10 万", "所持金 +10万", "Gold +100K", "addGold" to 100_000),
                     cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
@@ -274,7 +274,7 @@ object GenericModifierRegistry {
             )
         },
         run {
-            val boost = mapOf("lv" to 99, "hp" to 9999, "hpMax" to 9999, "atk" to 999, "scout" to 999, "fullHeal" to true)
+            val boost = mapOf("lv" to 10, "hp" to 9999, "hpMax" to 9999, "atk" to 999, "scout" to 999, "direction" to 999, "fullHeal" to true)
             GenericModifierSpec(
                 id = GameCatalog.ID_DAITEIKOKU,
                 name = t("大帝国", "大帝国", "Daiteikoku"),
@@ -297,7 +297,10 @@ object GenericModifierRegistry {
                     cheat("解锁全部战舰并补满 99", "全艦船解放・99補充", "Unlock All Ships x99", "cheat" to "unlockShips", highRisk = true),
                     boostCheat(boost)
                 ),
-                charFields = listOf(fLv, fExp, fHp, fHpMax, fAtk, field("scout", "索敌", "索敵", "Scout")),
+                charFields = listOf(
+                    fLv, fExp, fHp, fHpMax, fAtk, field("scout", "索敌", "索敵", "Scout"),
+                    field("direction", "指挥值", "指揮値", "Command")
+                ),
                 charBoost = boost,
                 summaryFields = listOf("resource" to t("资源", "資源", "Res"), "technology" to t("技术", "技術", "Tech"))
             )
@@ -528,7 +531,7 @@ object GenericModifierRegistry {
                 cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
                 cheat("回满体力精力与好感", "体力・精力・愛情回復", "Full Heal & Love", "cheat" to "fullHeal", highRisk = true),
                 cheat("情敌精力与好感清零", "ライバル無力化", "Weaken Rivals", "cheat" to "weakenEnemy"),
-                cheat("持有道具补满 99", "所持アイテム99補充", "Refill Held Items to 99", "cheat" to "maxItems", highRisk = true)
+                cheat("持有道具补满 9", "所持アイテム9補充", "Refill Held Items to 9", "cheat" to "maxItems", highRisk = true)
             ),
             summaryFields = listOf("gold" to t("金", "金", "Gold"), "hp" to t("体力", "体力", "HP"))
         ),
@@ -552,7 +555,7 @@ object GenericModifierRegistry {
                 fAtk, fDef, fSpd
             ),
             cheats = listOf(
-                cheat("和平点 +50000", "ピース +50000", "Peace +50,000", "addPeace" to 50_000),
+                cheat("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", "peace" to 100),
                 cheat("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", "cheat" to "fullHeal"),
                 cheat("全属性一键强化", "全ステータス強化", "Boost All Stats", "cheat" to "boostAll", highRisk = true)
             ),
@@ -636,7 +639,7 @@ object GenericModifierRegistry {
             summaryFields = listOf("ap" to t("AP", "AP", "AP"), "mental" to t("精神", "心", "Mental"))
         ),
         run {
-            val boost = mapOf("lv" to 10, "love" to 999, "rival" to 0)
+            val boost = mapOf("lv" to 10, "love" to 2, "rival" to 0)
             GenericModifierSpec(
                 id = GameCatalog.ID_TSUMAMIGUI3,
                 name = t("妻中蜜 3", "妻みぐい3", "Tsumamigui 3"),
@@ -655,8 +658,9 @@ object GenericModifierRegistry {
                     boostCheat(boost)
                 ),
                 charFields = listOf(
-                    fLv, fLove,
-                    field("seed", "主角进度", "進行値", "Seed"),
+                    fLv,
+                    field("love", "心属对象 (0 丈夫, 1 迷惘, 2 主角)", "気持ちの相手 (0 夫, 1 迷い, 2 主人公)", "Feelings For (0 husband, 1 nobody, 2 hero)"),
+                    field("seed", "爱之盾 (0/1)", "愛盾 (0/1)", "Love Shield (0/1)"),
                     field("rival", "情敌值", "敵値", "Rival")
                 ),
                 charBoost = boost,
@@ -890,18 +894,18 @@ object GenericModifierRegistry {
             isSystem35 = true,
             locks = listOf(
                 lock(0, "全员满 HP", "全員HP最大", "Party Full HP"),
-                lock(1, "无限迷宫行动", "迷宮行動回数無限", "Infinite Actions"),
-                lock(2, "道具满耐久", "持ち物耐久最大", "Max Durability"),
-                lock(3, "金块与经验玉满额", "金塊・超経験玉99", "Max Gold & EXP Orbs")
+                lock(1, "无限迷宫时间", "迷宮の時間無限", "Infinite Dungeon Time"),
+                lock(2, "武器防具满耐久", "武器・防具の耐久最大", "Max Equipment Durability"),
+                lock(3, "背包常备金块与超经验玉", "金塊・超経験玉を常備", "Keep Gold Bar & Super EXP Orb")
             ),
             cheats = listOf(
                 s35Cheat("全员回满 HP", "全員HP全回復", "Full Heal Party", "r5d_heal"),
                 s35Cheat("全员能力大幅强化", "全員ステータス強化", "Boost All Stats", "r5d_stats_boost", highRisk = true),
-                s35Cheat("金块与经验玉补满 99", "金塊・経験玉99", "99 Gold Bars & EXP Orbs", "r5d_gold_exp", highRisk = true),
+                s35Cheat("获得金块与超经验玉", "金塊・超経験玉を入手", "Get Gold Bar & Super EXP Orb", "r5d_gold_exp", highRisk = true),
                 s35Cheat("全女主好感度 100", "ヒロイン愛P最大", "Max Heroine Affection", "r5d_love_max", highRisk = true),
-                s35Cheat("道具耐久度补满 99", "持ち物耐久99", "Max Item Durability", "r5d_durability", highRisk = true)
+                s35Cheat("武器防具耐久度补满 99", "武器・防具の耐久99", "Equipment Durability = 99", "r5d_durability", highRisk = true)
             ),
-            summaryFields = listOf("hp" to t("HP", "HP", "HP"), "ap" to t("行动", "行", "AP"))
+            summaryFields = listOf("hp" to t("HP", "HP", "HP"), "ap" to t("时间", "時", "Time"))
         ),
         GenericModifierSpec(
             id = GameCatalog.ID_TSUMAMIGUI,

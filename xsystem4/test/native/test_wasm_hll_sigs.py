@@ -12,6 +12,7 @@ TOOLS_DIR = XSYS4_DIR / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
 
 import gen_wasm_hll_sigs as gen  # noqa: E402
+from native_harness import GAME_FLAGS_C  # noqa: E402
 
 
 class TestWasmHllSigs(unittest.TestCase):
@@ -802,10 +803,15 @@ int main(void) {
                 depth -= 1
             pos += 1
         method_call_src = vm_c[start:pos]
+        scan = vm_c.index("static bool method_ignores_this(int fno)")
+        method_call_src = vm_c[scan:start] + method_call_src
 
+        flags = GAME_FLAGS_C.read_text(encoding="utf-8").replace("extern ", "").replace("__attribute__((weak)) ", "static ")
+        flags = "".join(line + "\n" for line in flags.splitlines() if line.startswith("static "))
         harness = r"""
 #include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -818,10 +824,20 @@ enum page_type { GLOBAL_PAGE = 0, LOCAL_PAGE = 1, STRUCT_PAGE = 2 };
 enum vm_heap_type { VM_PAGE = 1 };
 
 struct ain_type { enum ain_data_type data; const struct ain_type *array_type; };
-struct ain_function { const char *name; struct ain_type return_type; int nr_args; };
-struct ain { int nr_functions; struct ain_function *functions; };
+struct ain_function { const char *name; struct ain_type return_type; int nr_args; size_t address; };
+struct ain { int nr_functions; struct ain_function *functions; int version; uint8_t *code; size_t code_size; };
 struct page { enum page_type type; struct { int struct_ptr; } local; };
 struct heap_slot { enum vm_heap_type type; struct page *page; bool exiting; };
+
+enum { OPTYPE_MASK = 0xC000, PUSH = 0, REF = 2, JUMP = 0x2c, RETURN = 0x30, PUSHSTRUCTPAGE = 0x5b,
+       FUNC = 0x61, ENDFUNC = 0x7e, CALLMETHOD = 0x7d, DG_NEW_FROM_METHOD = 0x90, NR_OPCODES = 0x100 };
+#define max(a, b) ((a) > (b) ? (a) : (b))
+static int instruction_width(unsigned op) {
+    return op == PUSH || op == JUMP || op == FUNC || op == ENDFUNC || op == CALLMETHOD ? 6 : 2;
+}
+static int LittleEndian_getW(const uint8_t *b, size_t i) { return b[i] | b[i + 1] << 8; }
+static int LittleEndian_getDW(const uint8_t *b, size_t i) { return LittleEndian_getW(b, i) | LittleEndian_getW(b, i + 2) << 16; }
+static bool is_callback_binding_op(unsigned op, size_t address) { (void)address; return op == DG_NEW_FROM_METHOD; }
 union vm_value { int32_t i; };
 struct call_frame { int fno; int page_slot; int return_address; };
 
@@ -837,7 +853,6 @@ static int invalid_var_warn_count = 0;
 static int g_unref_calls = 0;
 static int g_set_struct_page = -1;
 static int EMPTY_STRING = 0;
-static bool game_rance01, game_rance02, game_rance03, game_rance8, game_rance9;
 
 static int string_ref(int *s) { (void)s; return 1; }
 static int heap_alloc_string(int r) { (void)r; return 777; }
@@ -869,19 +884,23 @@ static void function_call(int fno, int return_address) {
     call_stack[call_stack_ptr++] = (struct call_frame){ fno, 1, return_address };
 }
 
-""" + method_call_src + r"""
+""" + flags + method_call_src + r"""
 
 int main(void) {
     struct ain_type opt_inner = { AIN_INT, NULL };
     struct ain_function fns[] = {
-        { "VoidWithArg", { AIN_VOID, NULL }, 1 },
-        { "IntWithArg", { AIN_INT, NULL }, 1 },
-        { "StrWithArg", { AIN_STRING, NULL }, 1 },
-        { "OptInt", { AIN_OPTION, &opt_inner }, 0 },
-        { "IfaceRet", { AIN_IFACE, NULL }, 1 },
-        { "RefIntRet", { AIN_REF_INT, NULL }, 0 },
+        { "VoidWithArg", { AIN_VOID, NULL }, 1, 0 },
+        { "IntWithArg", { AIN_INT, NULL }, 1, 0 },
+        { "StrWithArg", { AIN_STRING, NULL }, 1, 0 },
+        { "OptInt", { AIN_OPTION, &opt_inner }, 0, 0 },
+        { "IfaceRet", { AIN_IFACE, NULL }, 1, 0 },
+        { "RefIntRet", { AIN_REF_INT, NULL }, 0, 0 },
+        { "Class@IsExistExceptSkill", { AIN_INT, NULL }, 1, 0 },
+        { "Class@Get", { AIN_INT, NULL }, 1, 0 },
+        { "Class@LambdaReadsThis", { AIN_INT, NULL }, 1, 0 },
+        { "Class@CallsOther", { AIN_INT, NULL }, 1, 0 },
     };
-    struct ain program = { 6, fns };
+    struct ain program = { 10, fns, 12, NULL, 0 };
     ain = &program;
 
     pages[0].type = GLOBAL_PAGE; heap[0] = (struct heap_slot){ VM_PAGE, &pages[0], false };
@@ -925,6 +944,43 @@ int main(void) {
     method_call(0, 104);
     assert(call_stack_ptr == 1 && g_unref_calls == 0 && g_set_struct_page == 2);
     assert(pages[1].local.struct_ptr == 2);
+
+    // 7. `this` is null (-1). Static functions call methods that never look at the object:
+    //    in Rance X, whether a leader is immune to stun and DOWN. The method has to run.
+    uint8_t code[256];
+    size_t n = 0;
+#define OP(op) (code[n++] = (op) & 255, code[n++] = (op) >> 8)
+#define OP1(op, arg) (OP(op), code[n++] = (arg) & 255, code[n++] = (arg) >> 8 & 255, code[n++] = 0, code[n++] = 0)
+    // 6: hands `this` to a lambda, whose code lies behind a jump. A method has no ENDFUNC.
+    OP1(FUNC, 6); fns[6].address = n;
+    size_t past = n + 6 + 6 + 6 + 2 + 6;
+    OP1(JUMP, past);
+    OP1(FUNC, 0); OP1(PUSH, 143); OP(RETURN); OP1(ENDFUNC, 0);
+    assert(n == past);
+    OP(PUSHSTRUCTPAGE); OP1(PUSH, 0); OP(DG_NEW_FROM_METHOD); OP(RETURN);
+    // 7: reads a member
+    OP1(FUNC, 7); fns[7].address = n;
+    OP(PUSHSTRUCTPAGE); OP1(PUSH, 3); OP(REF); OP(RETURN);
+    // 8: its lambda reads a member
+    OP1(FUNC, 8); fns[8].address = n;
+    past = n + 6 + 6 + 2 + 6 + 2 + 2 + 6;
+    OP1(JUMP, past);
+    OP1(FUNC, 0); OP(PUSHSTRUCTPAGE); OP1(PUSH, 3); OP(REF); OP(RETURN); OP1(ENDFUNC, 0);
+    OP(PUSHSTRUCTPAGE); OP1(PUSH, 0); OP(DG_NEW_FROM_METHOD); OP(RETURN);
+    // 9: calls another method of the object
+    OP1(FUNC, 9); fns[9].address = n;
+    OP(PUSHSTRUCTPAGE); OP1(PUSH, 7); OP1(CALLMETHOD, 0); OP(RETURN);
+    program.code = code;
+    program.code_size = n;
+    for (int fno = 6; fno < 10; fno++) {
+        stack_ptr = 0; call_stack_ptr = 0; g_unref_calls = 0; g_set_struct_page = 0; instr_ptr = 0;
+        stack_push(42); stack_push(-1);
+        method_call(fno, 105);
+        if (fno == 6)
+            assert(call_stack_ptr == 1 && stack_ptr == 0 && !g_unref_calls && g_set_struct_page == -1);
+        else
+            assert(call_stack_ptr == 0 && stack_ptr == 1 && g_unref_calls == 1 && instr_ptr == 105);
+    }
     return 0;
 }
 """
@@ -932,7 +988,7 @@ int main(void) {
             src_path = Path(td) / "harness.c"
             exe_path = Path(td) / "harness"
             src_path.write_text(harness, encoding="utf-8")
-            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", str(src_path), "-o", str(exe_path)], check=True)
+            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", str(src_path), "-o", str(exe_path)], check=True)
             subprocess.run([str(exe_path)], check=True)
 
 

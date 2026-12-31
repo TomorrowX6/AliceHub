@@ -2786,9 +2786,9 @@ int gfx_init(void)
 	SDL_SetHint("SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER", "skip");
 #endif
 #ifdef __vita__
-	if (!vita_has_runtime_shader_compiler()) {
-		ERROR("libshacccg.suprx not found (install via ShaRKBR33D to run System 4 games on PS Vita)");
-	}
+	char shader_compiler_error[384];
+	if (!vita_check_shader_compiler(shader_compiler_error, sizeof(shader_compiler_error)))
+		ERROR("%s", shader_compiler_error);
 	SDL_setenv("VITA_DISABLE_TOUCH_BACK", "1", 1);
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
 	SDL_SetHint("SDL_VITA_TOUCH_MOUSE_DEVICE", "0");

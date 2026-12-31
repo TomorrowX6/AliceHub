@@ -24,6 +24,7 @@
 
 #ifdef __vita__
 #include <psp2/io/stat.h>
+#include <psp2/kernel/modulemgr.h>
 #endif
 
 #define VITA_GL_VERTEX_SHADER   0x8B31u
@@ -638,12 +639,39 @@ GLboolean __wrap_vglInitExtended(int legacy_pool_size, int width, int height,
 	return __real_vglInitExtended(legacy_pool_size, width, height, ram_threshold, msaa);
 }
 
-bool vita_has_runtime_shader_compiler(void)
+const char *hub_tr(const char *zh, const char *ja, const char *en); /* model.c */
+
+bool vita_check_shader_compiler(char *error, size_t size)
 {
+	/* The paths of start_shader_compiler() in vitaGL, see cmake/vita/build-vitagl.sh. The
+	 * last one is the copy that the Hub makes. */
+	static const char *const paths[] = {
+		"ur0:/data/libshacccg.suprx",
+		"ur0:/data/external/libshacccg.suprx",
+		"ux0:data/AliceHub/libshacccg.suprx",
+	};
+	enum { NR_PATHS = sizeof(paths) / sizeof(*paths) };
 	SceIoStat st;
-	/* Match vitaGL's start_shader_compiler() search paths exactly. */
-	return sceIoGetstat("ur0:/data/libshacccg.suprx", &st) >= 0 ||
-	       sceIoGetstat("ur0:/data/external/libshacccg.suprx", &st) >= 0;
+	int stat_rc[NR_PATHS], load_rc[NR_PATHS];
+	for (int i = 0; i < NR_PATHS; i++) {
+		if ((stat_rc[i] = sceIoGetstat(paths[i], &st)) >= 0)
+			return true;
+	}
+	/* There are consoles where the Hub sees the file in ur0: and this program does not.
+	 * The kernel reads modules itself, so only loading it gives the real answer. */
+	for (int i = 0; i < NR_PATHS; i++) {
+		if ((load_rc[i] = sceKernelLoadStartModule(paths[i], 0, NULL, 0, NULL, NULL)) >= 0) {
+			sceKernelStopUnloadModule(load_rc[i], 0, NULL, 0, NULL, NULL);
+			return true;
+		}
+	}
+	snprintf(error, size, "%s (%08X/%08X, %08X/%08X)",
+			hub_tr("无法读取 ur0:data/libshacccg.suprx，请用 ShaRKBR33D 重新安装并重启主机",
+				"ur0:data/libshacccg.suprx を読み込めません。ShaRKBR33D で再導入し、本体を再起動してください",
+				"Cannot read ur0:data/libshacccg.suprx. Install it again with ShaRKBR33D and restart the console"),
+			(unsigned)stat_rc[0], (unsigned)load_rc[0],
+			(unsigned)stat_rc[NR_PATHS - 1], (unsigned)load_rc[NR_PATHS - 1]);
+	return false;
 }
 
 static bool vita_shader_cache_disabled_by_env(void)

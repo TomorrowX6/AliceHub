@@ -1736,7 +1736,7 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 		}
 		while (s < end) {
 			const uint8_t *run = s;
-			size_t extended = 0, common = 0, kana_count = 0, sjis_digit_count = 0;
+			size_t extended = 0, common = 0, kana_count = 0, katakana_count = 0, sjis_digit_count = 0;
 			bool has_sjis_only = false, has_kanji = false, has_jis_l1_kanji = false;
 			bool has_sjis_punct = false, has_counter_digit = false;
 			const uint8_t *pending_corner_close = NULL;
@@ -1746,6 +1746,8 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 				has_sjis_only |= !gbk_lookup(s[0], s[1]);
 				if (sjis_kana_codepoint(u))
 					kana_count++;
+				if ((u >= 0x30a1 && u <= 0x30f6) || u == 0x30fb || u == 0x30fc)
+					katakana_count++;
 				has_kanji |= u >= 0x4e00 && u <= 0x9fff;
 				has_jis_l1_kanji |= sjis_jis_l1_kanji_pair(s);
 				if (sjis_unambiguous_punct_pair(s)) {
@@ -1794,7 +1796,11 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			// Prefer GBK inside a GB2312 run, and require positive Shift-JIS evidence
 			// so dual-valid GBK/3+GBK/4 characters (e.g. char-by-char dialogue 剣/鎧/険/書/報
 			// or short kanji words like 戦闘/時間/標準/係數/關係欄) are never misread as CP932.
-			if (!token_is_numeric && !has_sjis_only) {
+			// A Japanese name inserted in translated text, such as GBK 【 + CP932 ランス + GBK 】:
+			// three or more katakana in a row (0x83, ー or ・) read as GBK are rare characters
+			// that never follow each other.
+			bool is_katakana_word = katakana_count >= 3 && katakana_count == extended && !common;
+			if (!token_is_numeric && !has_sjis_only && !is_katakana_word) {
 				if ((common && (!has_kana || extended / 3 < common))
 						|| token_has_gbk_text
 						|| (token_has_gbk && (extended < 2 || (!has_kana && !has_kanji))))

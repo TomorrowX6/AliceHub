@@ -49,7 +49,7 @@
 /* 選択肢の最大数 */
 #define ELEMENT_MAX 20
 /* 選択肢の１つの最大長さ */
-#define ELEMENT_LENGTH 101
+#define ELEMENT_LENGTH 512
 
 /**************** Private Variables **********************/
 /* 選択肢の要素 */

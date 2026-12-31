@@ -1546,8 +1546,8 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             val lockDefs = listOf(
                 GameModifierBridge.LOCK_R01_FULL_HP to tr("满血锁血 · 保持最大 HP", "HP最大維持", "Keep Full HP"),
                 GameModifierBridge.LOCK_R01_ONE_HIT_KILL to tr("战斗秒杀 · 敌人 1 血", "敵HP1・一撃撃破", "One-Hit Kill"),
-                GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
-                GameModifierBridge.LOCK_R01_DROP_100 to tr("100% 宝箱与卡片掉落", "ドロップ率100%", "100% Drop Rate"),
+                GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
+                GameModifierBridge.LOCK_R01_DROP_100 to tr("敌人必掉筹码", "敵のチップドロップ率100%", "Monsters Always Drop Their Chip"),
                 GameModifierBridge.LOCK_R01_NO_DEBUFF to tr("免疫异常状态", "状態異常無効", "Immunity to Debuffs")
             )
             showBitmaskLockDialog(
@@ -1560,8 +1560,8 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             val lockDefs = listOf(
                 GameModifierBridge.LOCK_R02_ALLY_FULL_HP_SP to tr("我方全员满 HP / 满 SP", "味方HP・SP最大維持", "Party Full HP & SP"),
                 GameModifierBridge.LOCK_R02_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
-                GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
-                GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全99/世界药9)", "消耗アイテム補充維持", "Infinite Consumable Items"),
+                GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
+                GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全 99)", "消耗アイテム補充維持", "Infinite Consumable Items"),
                 GameModifierBridge.LOCK_R02_NO_ENCOUNT to tr("禁止随机遇敌", "ランダムエンカウント無効", "Disable Random Encounters")
             )
             showBitmaskLockDialog(
@@ -1589,7 +1589,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
                 GameModifierBridge.LOCK_R08_ALLY_FULL_HP to tr("无限体力 · 我方全员满 HP", "味方HP最大維持", "Party Full HP"),
                 GameModifierBridge.LOCK_R08_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
                 GameModifierBridge.LOCK_R08_INF_SKILLS to tr("无限技能 · 使用次数不减", "スキル回数無限", "Infinite Skills"),
-                GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("魔剑蓄力 · 万能威力 MAX", "マグナム力最大", "Magnum Force Max"),
+                GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("马格南计量条全满（任务宝物）", "マグナムゲージ最大（クエストの宝）", "Full Magnum gauge (quest treasure)"),
                 GameModifierBridge.LOCK_R08_INF_GOLD to tr("无限金钱 · 保底 9999999", "所持金無限", "Infinite Gold"),
                 GameModifierBridge.LOCK_R08_NO_ENCOUNT to tr("遇敌率不变 · 禁止随机遇敌", "エンカウント無し", "No Random Encounters")
             )
@@ -1637,7 +1637,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             GameModifierBridge.LOCK_LEADER_BOOST_CRIT to tr("全员蓄力必暴连击", "全員ブースト・必殺", "All Leaders Boost & Crit"),
             GameModifierBridge.LOCK_INFINITE_SKILL_USE to tr("技能无限使用次数", "スキル回数無限", "Infinite Skill Uses"),
             GameModifierBridge.LOCK_INFINITE_ZIPPO to tr("无限悔棋打火机", "やり直しジッポ無限", "Infinite Retry Zippo"),
-            GameModifierBridge.LOCK_MAX_RESOURCES to tr("资源不低于999", "チケット・勲章999維持", "Keep Resources >= 999"),
+            GameModifierBridge.LOCK_MAX_RESOURCES to tr("食券/友情/勋章维持上限", "食券・友情・勲章を上限に維持", "Keep tickets, friend points and honor at their maximum"),
             GameModifierBridge.LOCK_TREASURE_100 to tr("宝箱100%掉落", "宝箱100%ドロップ", "100% Treasure Drop")
         )
 

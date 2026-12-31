@@ -200,7 +200,7 @@ public class GenericModifierRegistryTest {
         expectedHighRisk.put(GameCatalog.ID_DORAPEKO, setOf("全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_HARUURARE, setOf("金钱设为 9999999", "上缴额度清零", "解锁全部商品购买", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_OYAKORANKAN, Collections.<String>emptySet());
-        expectedHighRisk.put(GameCatalog.ID_TSUMASHIBORI, setOf("金钱设为 9999999", "回满体力精力与好感", "持有道具补满 99"));
+        expectedHighRisk.put(GameCatalog.ID_TSUMASHIBORI, setOf("金钱设为 9999999", "回满体力精力与好感", "持有道具补满 9"));
         expectedHighRisk.put(GameCatalog.ID_OKUSAMAJUN, setOf("金钱设为 9999999", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_OKUSAMANTR, setOf("金钱设为 9999999", "全员一键强化"));
         expectedHighRisk.put(GameCatalog.ID_ESCALAYER_REBOOT, setOf("全属性一键强化"));
@@ -219,7 +219,7 @@ public class GenericModifierRegistryTest {
         expectedHighRisk.put(GameCatalog.ID_DAIAKUJI, setOf(
                 "资金设为 60000", "债务清零", "全员体力强化 999", "满忠诚与店铺人气", "区域治安最佳", "解锁全部特殊道具"));
         expectedHighRisk.put(GameCatalog.ID_RANCE5D, setOf(
-                "全员能力大幅强化", "金块与经验玉补满 99", "全女主好感度 100", "道具耐久度补满 99"));
+                "全员能力大幅强化", "获得金块与超经验玉", "全女主好感度 100", "武器防具耐久度补满 99"));
         expectedHighRisk.put(GameCatalog.ID_TSUMAMIGUI, setOf("耐久力设为 999", "全技巧等级设为 10", "女主等级设为 10"));
         expectedHighRisk.put(GameCatalog.ID_KICHIKUOU, setOf("资金拉满 60000"));
         expectedHighRisk.put(GameCatalog.ID_KAERUNYO, setOf("金钱拉满 60000", "捕获绳与命中羽补满 99"));

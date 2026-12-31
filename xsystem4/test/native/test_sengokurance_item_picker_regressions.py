@@ -77,7 +77,7 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_ITEM_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_M_CHARA_"),
             extract_macros("xsystem4/src/modifier.c", "#define SR_FN_"),
-            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_ITEMS"),
+            extract_macros("xsystem4/src/modifier.c", "#define SR_MAX_"),
         ])
 
         fn_names = [
@@ -89,7 +89,8 @@ class SengokuRanceItemPickerTests(unittest.TestCase):
             "static struct page *sr_get_chara_page(",
             "static bool sr_is_solo_battle(",
             "static int32_t sr_calc_solo_max_hp(",
-            "static void sr_heal_chara_unit(",
+            "static bool sr_heal_chara_unit(",
+            "static void sr_set_derived_stat(",
             "static void sr_boost_chara_unit(",
             "static void sr_collect_battle_ally_copies(",
             "static struct page *sr_match_battle_ally_copy(",
@@ -213,8 +214,9 @@ static bool sr_unlock_gallery(void) { return false; }
 static bool sr_save_global_data(void) { return false; }
 static int sr_detect_player_faction(void) { return 1; }
 static bool sr_is_in_battle(void) { return false; }
-static void sr_iterate_battle_roster(bool a, bool h, bool d, int *c, int *t) {
+static bool sr_iterate_battle_roster(bool a, bool h, bool d, int *c, int *t) {
     (void)a; (void)h; (void)d; if (c) *c = 0; if (t) *t = 0;
+    return false;
 }
 
 '''
@@ -230,13 +232,16 @@ static int s_sr_glob_turn = -1;
 static int s_sr_glob_sat = -1;
 static int s_sr_glob_gold = -1;
 static int s_sr_glob_troop_lim = -1;
+static int s_sr_glob_troop_bonus = -1, s_sr_glob_country = -1, s_sr_glob_game_flag = -1;
+static int32_t sr_troop_limit_without_bonus(void) { return -1; }
 static int s_sr_glob_ap = -1;
 static int s_sr_glob_ap_max = -1;
 static int s_sr_glob_battle = -1;
 static int s_sr_glob_battle_type = -1;
 static int s_sr_glob_dungeon_battle = -1;
 static int s_sr_glob_pii = -1;
-static int s_sr_glob_system_bar = -1, s_sr_glob_battle_place = -1;
+static int s_sr_glob_system_bar = -1, s_sr_glob_battle_place = -1, s_sr_glob_chiiki = -1;
+static int s_sr_fn_set_chiiki_action = -1;
 static int s_sr_glob_gm = -1, s_sr_glob_gsave = -1;
 static int s_sr_glob_cg_mode = -1, s_sr_glob_music_mode = -1;
 static int s_sr_glob_prolog = -1, s_sr_glob_end_flag = -1;

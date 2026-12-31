@@ -532,11 +532,22 @@ int main(void) {
 	assert(sysVar[54] >= 9999 && sysVar[58] >= 9999);
 	assert(sysVar[65] == 440 && sysVar[434] == 440 && sysVar[69] >= 440);
 
-	/* 5. esc_love_max raises ☆愛情最大値 / ☆調教最大値 so game doesn't clamp back to 25 */
+	/* 5. esc_love_max raises ☆愛情最大値 / ☆調教最大値 so game doesn't clamp back to 25.
+	 *    50 is the maximum of the game (~純愛度最大値変更 50, ~鬼畜度最大値変更 50), and the
+	 *    best training ending is taken only at {☆調教 = 50}. */
 	xsystem35_modifier_apply_action("esc_love_max");
 	escalayer_modifier_tick();
-	assert(sysVar[52] == 100 && sysVar[59] >= 100);
-	assert(sysVar[53] == 60 && sysVar[60] >= 60);
+	assert(sysVar[52] == 50 && sysVar[59] == 50);
+	assert(sysVar[53] == 50 && sysVar[60] == 50);
+
+	/* 5b. A save made with the former 100 is repaired by the lock; peace ends at 99 ({☆ピース > 99}) */
+	sysVar[52] = sysVar[59] = 100;
+	xsystem35_modifier_set_locks(1 << 3);
+	xsystem35_modifier_apply_action("esc_peace_100");
+	escalayer_modifier_tick();
+	assert(sysVar[52] == 50 && sysVar[59] == 50);
+	assert(sysVar[57] == 99);
+	xsystem35_modifier_set_locks(0);
 
 	/* 6. Daiakuji stripped-VARI + XSYSTEM35_MODIFIER_GAME=daiakuji fallback */
 	setenv("XSYSTEM35_MODIFIER_GAME", "daiakuji", 1);

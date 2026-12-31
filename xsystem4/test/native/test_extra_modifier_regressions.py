@@ -6,6 +6,12 @@ from test_evenicle2_regressions import ROOT, compile_and_run
 from test_vm_reign_regressions import extract_function
 
 
+def r06_stat_table():
+    source = (ROOT / "src/modifier_extra.inc").read_text(encoding="utf-8")
+    start = source.index("enum { R06_HP,")
+    return source[start:source.index("static bool ex_r06_recalc(", start)]
+
+
 class ExtraModifierChecks(unittest.TestCase):
     def test_okusama_ntr_marker_is_case_insensitive(self):
         compile_and_run(r"""
@@ -33,6 +39,7 @@ int main(void)
         functions = "\n".join(extract_function(source, fn) for fn in (
             "ex_json_int", "ex_json_cheat_is", "ex_r06_is_consumable", "ex_r06_action", "ex_gz_action"
         ))
+        functions = r06_stat_table() + functions
         compile_and_run(r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -68,6 +75,7 @@ static int ex_get_global_int(const char *name, const char *alternate, int def) {
 static void ex_set_global_int(const char *name, const char *alternate, int val) {}
 static int vm_dd_clamp(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
 static void ex_r06_locks(int mask) {}
+static void ex_r06_set_stats(struct page *c, int chr, const int32_t *want) {}
 static void ex_gz_locks(int mask, bool oneshot) { (void)mask; (void)oneshot; }
 """ + functions + r"""
 static void send(void (*fn)(cJSON *), const char *json)
@@ -173,7 +181,7 @@ int main(void)
 enum page_kind {
     PK_BS_WRAP = 1, PK_BS_ARR, PK_BS_ELEM,
     PK_CH_WRAP, PK_CH_ARR, PK_CH_ELEM,
-    PK_BC, PK_BE, PK_BC_HIT, PK_BE_HIT
+    PK_BC, PK_BE, PK_BC_HIT, PK_BE_HIT, PK_SNEAK, PK_SNEAK_CHARA
 };
 
 struct page {
@@ -199,6 +207,15 @@ static struct page g_be      = { .kind = PK_BE };
 static struct page g_bc_hit  = { .kind = PK_BC_HIT, .len = 0 };
 static struct page g_be_hit  = { .kind = PK_BE_HIT, .len = 0 };
 
+/* Storming a castle: a C_SNEAK in a local variable of the script */
+static struct page g_sneak = { .kind = PK_SNEAK }, g_sneak_chara = { .kind = PK_SNEAK_CHARA };
+static bool storming;
+static struct page *ex_running_object(char *method)
+{
+    assert(!strcmp(method, "C_SNEAK@_Action"));
+    return storming ? &g_sneak : NULL;
+}
+
 static struct page *vm_get_global_page(const char *name, const char *alt)
 {
     (void)alt;
@@ -217,6 +234,7 @@ static struct page *vm_get_field_page(struct page *p, const char *name, const ch
     if (p->kind == PK_CH_WRAP && !strcmp(name, "m_acCharaBase")) return &g_ch_arr;
     if (p->kind == PK_BC && !strcmp(name, "m_abHitTable")) return &g_bc_hit;
     if (p->kind == PK_BE && !strcmp(name, "m_abHitTable")) return &g_be_hit;
+    if (p->kind == PK_SNEAK && !strcmp(name, "m_cCharaData")) return &g_sneak_chara;
     return NULL;
 }
 
@@ -372,6 +390,17 @@ int main(void)
     ex_hk_locks(1 << 1);
     assert(g_be.hp == 0);
 
+    /* The castle mode ends when the barrier or the energy is used up. */
+    g_sneak_chara.hp = 0; g_sneak_chara.hp_base = 40; g_sneak_chara.energy = 0; g_sneak_chara.energy_base = 25;
+    ex_hk_locks(1 << 0);
+    assert(g_sneak_chara.hp == 0);
+    storming = true;
+    ex_hk_locks(1 << 1);
+    assert(g_sneak_chara.hp == 0);
+    ex_hk_locks(1 << 0);
+    assert(g_sneak_chara.hp == 40 && g_sneak_chara.energy == 25);
+    storming = false;
+
     /* 5. exCharEdit single target (ID 1) updates all 5 copies + live battle chara, ignores ID 2/3. */
     send("{\"exCharEdit\":{\"target\":1,\"hpMax\":99,\"hp\":99,\"love\":80,\"energy\":95,\"atk\":88,\"def\":77,\"spd\":66,\"border\":10}}");
     for (int m = 0; m < 5; m++) {
@@ -518,6 +547,9 @@ int main(void)
             "ex_r06_is_consumable", "ex_r06_is_stackable_event_item",
             "ex_r06_heal_corrupted_items", "ex_r06_locks", "ex_r06_action",
         ))
+        functions = r06_stat_table() + r"""
+static void ex_r06_set_stats(struct page *c, int chr, const int32_t *want) { (void)c; (void)chr; (void)want; }
+""" + functions
         on_loaded_fn = extract_function("src/modifier.c", "modifier_on_globals_loaded")
         self.assertIn("game_rance6 && vm_globals_ready()", on_loaded_fn)
         self.assertIn("ex_r06_heal_corrupted_items()", on_loaded_fn)

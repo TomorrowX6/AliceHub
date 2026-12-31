@@ -791,7 +791,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                 val mag = j.optInt("magnum", 0)
                 val cnt = j.optInt("r08CharaCount", 0)
                 tr(
-                    "修改器 · 队友${cnt}人 · 金:$gold · 声望:$fame · 魔剑:$mag",
+                    "修改器 · 队友${cnt}人 · 金:$gold · 声望:$fame · 马格南:$mag",
                     "改造 · 仲間${cnt}人 · 金:$gold · 名声:$fame",
                     "Modifier · Party:$cnt · Gold:$gold · Fame:$fame"
                 )
@@ -1799,7 +1799,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("防御力 +100 (当前:$def)", "防御力 +100 (現在:$def)", "DEF +100 (now:$def)") to "esc_def_add=100",
             tr("反应速度 +50 (当前:$rsp)", "反応力 +50 (現在:$rsp)", "RSP +50 (now:$rsp)") to "esc_rsp_add=50",
             tr("补满 D2 能量 (当前:$d2)", "D2全回復 (現在:$d2)", "Refill D2 Energy (now:$d2)") to "esc_d2_max",
-            tr("和平度满 100 (当前:$peace)", "ピース100 (現在:$peace)", "Peace = 100 (now:$peace)") to "esc_peace_100",
+            tr("和平度满 99 (当前:$peace)", "ピース99 (現在:$peace)", "Peace = 99 (now:$peace)") to "esc_peace_100",
             tr("爱情/调教强化 (爱:$love)", "愛情・調教強化", "Boost Love/Training") to "esc_love_max",
             tr("解锁鉴赏模式 / 通关标记", "おまけ/回想フラグ解放", "Unlock Gallery Flag") to "esc_unlock_gallery"
         )
@@ -1849,7 +1849,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             GameModifierBridge.LOCK_LEADER_BOOST_CRIT to tr("全员蓄力必暴连击", "全員ブースト・必殺", "All Leaders Boost & Crit"),
             GameModifierBridge.LOCK_INFINITE_SKILL_USE to tr("技能无限使用次数", "スキル回数無限", "Infinite Skill Uses"),
             GameModifierBridge.LOCK_INFINITE_ZIPPO to tr("无限悔棋打火机", "やり直しジッポ無限", "Infinite Retry Zippo"),
-            GameModifierBridge.LOCK_MAX_RESOURCES to tr("资源不低于999", "チケット・勲章999維持", "Keep Resources >= 999"),
+            GameModifierBridge.LOCK_MAX_RESOURCES to tr("食券/友情/勋章维持上限", "食券・友情・勲章を上限に維持", "Keep tickets, friend points and honor at their maximum"),
             GameModifierBridge.LOCK_TREASURE_100 to tr("宝箱100%掉落", "宝箱100%ドロップ", "100% Treasure Drop")
         )
         var mask = GameModifierBridge.getSavedLockMask(activity) and GameModifierBridge.LOCK_DISABLE_STREAMER_MODE.inv()
@@ -2280,7 +2280,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 100 万", "所持金 +1,000,000", "Add 1,000,000 Gold"),
             tr("所持金拉满 99999999", "所持金カンスト 99999999", "Max Gold 99,999,999"),
             tr("出战角色全员满 HP 与满 5 BP", "出撃キャラ全員HP・BP全回復", "Full Heal & BP 5 Party"),
-            tr("出战角色技能点全部补满 999", "出撃キャラ スキルP 999", "Set Party Skill Points to 999"),
+            tr("出战角色技能点全部补满 99", "出撃キャラ スキルP 99", "Set Party Skill Points to 99"),
             tr("出战角色一键暴走强化 9999 HP 与 999 四维", "出撃キャラ最強強化 HP9999・能力999", "Super Boost Active Party"),
             tr("立即触发下次移动遇敌", "次の移動で即エンカウント", "Trigger Instant Encounter"),
             tr("清空当前遇敌危险度至安全状态", "エンカウント危険度を安全に戻す", "Clear Encounter Gauge")
@@ -2310,7 +2310,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     4 -> confirmHighRiskAction(items[4]) {
                         sendDohnaInGameAction(
                             JSONObject().put("evCheatPartySkillP999", true),
-                            tr("出战角色技能点已设为 999", "スキルPを999にしました", "Party SkillP set to 999")
+                            tr("出战角色技能点已设为 99", "スキルPを99にしました", "Party SkillP set to 99")
                         )
                     }
                     5 -> confirmHighRiskAction(items[5]) {
@@ -2597,11 +2597,11 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         put("sHpMax", 9999)
                         put("troops", 9999)
                         put("troopsMax", 9999)
-                        put("atk", 99)
-                        put("def", 99)
-                        put("intel", 99)
-                        put("spd", 99)
-                        put("love", 99)
+                        put("atk", 9)
+                        put("def", 9)
+                        put("intel", 9)
+                        put("spd", 9)
+                        put("love", 7)
                         put("resetAction", true)
                     }
                     sendDohnaInGameAction(
@@ -3256,8 +3256,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val lockDefs = listOf(
             GameModifierBridge.LOCK_R01_FULL_HP to tr("满血锁血 · 保持最大 HP", "HP最大維持", "Keep Full HP"),
             GameModifierBridge.LOCK_R01_ONE_HIT_KILL to tr("战斗秒杀 · 敌人 1 血", "敵HP1・一撃撃破", "One-Hit Kill"),
-            GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
-            GameModifierBridge.LOCK_R01_DROP_100 to tr("100% 宝箱与卡片掉落", "ドロップ率100%", "100% Drop Rate"),
+            GameModifierBridge.LOCK_R01_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
+            GameModifierBridge.LOCK_R01_DROP_100 to tr("敌人必掉筹码", "敵のチップドロップ率100%", "Monsters Always Drop Their Chip"),
             GameModifierBridge.LOCK_R01_NO_DEBUFF to tr("免疫异常状态", "状態異常無効", "Immunity to Debuffs")
         )
         showBitmaskLocksDialog(
@@ -3272,7 +3272,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 10 万", "所持金 +100,000", "Add 100,000 Gold"),
             tr("所持金设为 999999", "所持金 999999", "Set Gold 999,999"),
             tr("恢复满 HP", "HP全回復", "Full Heal HP"),
-            tr("手持与仓库芯片容量拉满 (99 / 999)", "チップ所持枠最大化 (99 / 999)", "Max Chip Capacity (99 / 999)"),
+            tr("手持与仓库芯片容量拉满 (35 / 35)", "チップ所持枠最大化 (35 / 35)", "Max Chip Capacity (35 / 35)"),
             tr("兰斯超强化 · Lv50 上限999 HP999 幸运99", "ランス超強化 · Lv50 HP999 運99", "Super Boost Rance"),
             tr("解锁全 CG / 音乐 / 回想鉴赏", "CG・音楽・回想モード全解放", "Unlock All CG & Gallery")
         )
@@ -3358,8 +3358,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
         val lockDefs = listOf(
             GameModifierBridge.LOCK_R02_ALLY_FULL_HP_SP to tr("我方全员满 HP / 满 SP", "味方HP・SP最大維持", "Party Full HP & SP"),
             GameModifierBridge.LOCK_R02_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
-            GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 888888", "所持金888888維持", "Infinite Gold"),
-            GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全99/世界药9)", "消耗アイテム補充維持", "Infinite Consumable Items"),
+            GameModifierBridge.LOCK_R02_INF_GOLD to tr("无限金钱 · 保底 999999", "所持金999999維持", "Infinite Gold"),
+            GameModifierBridge.LOCK_R02_INF_ITEMS to tr("无限常用消耗道具 (全 99)", "消耗アイテム補充維持", "Infinite Consumable Items"),
             GameModifierBridge.LOCK_R02_NO_ENCOUNT to tr("禁止随机遇敌", "ランダムエンカウント無効", "Disable Random Encounters")
         )
         showBitmaskLocksDialog(
@@ -3549,7 +3549,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("sp", tr("当前 SP", "現在 SP", "SP"), c?.optInt("sp", 20) ?: 200),
             Triple("spMax", tr("最大 SP", "最大 SP", "Max SP"), c?.optInt("spMax", 20) ?: 200),
             Triple("atk", tr("攻击力 ATK", "攻撃力 ATK", "ATK"), c?.optInt("atk", 10) ?: 500),
-            Triple("def", tr("防御力 DEF", "防御力 DEF", "DEF"), c?.optInt("def", 10) ?: 500),
+            Triple("def", tr("耐久力（每次休息恢复的 SP）", "耐久力（休憩時のSP回復量）", "Endurance (SP per rest)"), c?.optInt("def", 10) ?: 500),
             Triple("know", tr("魔力知性 Know", "魔力・知識", "Know"), c?.optInt("know", 10) ?: 500),
             Triple("hit", tr("命中 Hit", "命中", "Hit"), c?.optInt("hit", 10) ?: 200),
             Triple("eva", tr("回避 Eva", "回避", "Eva"), c?.optInt("eva", 10) ?: 100),
@@ -3776,7 +3776,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             GameModifierBridge.LOCK_R08_ALLY_FULL_HP to tr("无限体力 · 我方全员满 HP", "味方HP最大維持", "Party Full HP"),
             GameModifierBridge.LOCK_R08_ONE_HIT_KILL to tr("敌方秒杀 · 一击必杀", "敵一撃撃破", "One-Hit Kill"),
             GameModifierBridge.LOCK_R08_INF_SKILLS to tr("无限技能 · 使用次数不减", "スキル回数無限", "Infinite Skills"),
-            GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("魔剑蓄力 · 万能威力 MAX", "マグナム力最大", "Magnum Force Max"),
+            GameModifierBridge.LOCK_R08_MAGNUM_MAX to tr("马格南计量条全满（任务宝物）", "マグナムゲージ最大（クエストの宝）", "Full Magnum gauge (quest treasure)"),
             GameModifierBridge.LOCK_R08_INF_GOLD to tr("无限金钱 · 保底 9999999", "所持金無限", "Infinite Gold"),
             GameModifierBridge.LOCK_R08_NO_ENCOUNT to tr("遇敌率不变 · 禁止随机遇敌", "エンカウント無し", "No Random Encounters")
         )
@@ -3792,7 +3792,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             tr("所持金增加 10 万", "所持金 +100,000", "Add 100,000 Gold"),
             tr("所持金设为 9999999", "所持金 9999999", "Set Gold 9,999,999"),
             tr("全队回满 HP 并刷新技能次数", "全員HP・スキル回数全回復", "Heal Party & Refresh Skills"),
-            tr("魔剑蓄力设为当前上限 MAX", "マグナム力を最大に設定", "Max Magnum Force"),
+            tr("填满马格南计量条", "マグナムゲージを最大に", "Fill Magnum gauge"),
             tr("已入队全员超强化 · HP9999 Lv99 全能力999", "全員超強化 · HP9999 能力999", "Super Boost All Party")
         )
         dialogBuilder()
@@ -3805,7 +3805,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                         sendDohnaInGameAction(JSONObject().put("r08Gold", 9999999), tr("所持金已设为 9999999", "所持金を9999999に設定", "Gold set to 9,999,999"))
                     }
                     3 -> sendDohnaInGameAction(JSONObject().put("r08HealAllParty", true), tr("全队已回满并刷新技能", "全回復・スキル回復を適用", "Party healed & refreshed"))
-                    4 -> sendDohnaInGameAction(JSONObject().put("r08MagnumMax", true), tr("魔剑蓄力已设为最大", "マグナム力を最大にしました", "Magnum Force maxed"))
+                    4 -> sendDohnaInGameAction(JSONObject().put("r08MagnumMax", true), tr("马格南计量条已填满", "マグナムゲージを最大にしました", "Magnum gauge filled"))
                     5 -> confirmHighRiskAction(items[5]) {
                         sendDohnaInGameAction(
                             JSONObject().put(
@@ -3838,7 +3838,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
         )
         showDohnaFormDialog(
             title = tr("金钱与声望", "所持金・名声", "Gold & Fame"),
-            summary = tr("当前魔剑：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "マグナム：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "Magnum: ${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}"),
+            summary = tr("马格南计量条：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "マグナム：${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}", "Magnum: ${j.optInt("magnum", 0)}/${j.optInt("magnumMax", 0)}"),
             fields = fields,
             prefillValues = true
         ) { vals ->
@@ -4089,7 +4089,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("evadeMax", tr("回避计数上限", "見切り上限", "Evade Max"), c?.optInt("evadeMax", 0) ?: 999),
             Triple("fendMax", tr("招架计数上限", "弾き上限", "Fend Max"), c?.optInt("fendMax", 0) ?: 999),
             Triple("armoredMax", tr("装甲计数上限", "装甲上限", "Armored Max"), c?.optInt("armoredMax", 0) ?: 999),
-            Triple("skillBonus", tr("技能强化点", "スキル強化P", "Skill Bonus"), c?.optInt("skillBonus", 0) ?: 9999)
+            Triple("skillBonus", tr("熟练度奖励阶段 (0~4)", "熟練度ボーナス (0~4)", "Skill Bonus Stage (0-4)"), c?.optInt("skillBonus", 0) ?: 4)
         )
         val neutralLabel = tr("一键强化并回满", "最大強化・全回復", "Max Boost & Heal")
         showDohnaFormDialog(

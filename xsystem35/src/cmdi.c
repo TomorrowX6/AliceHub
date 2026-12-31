@@ -54,7 +54,7 @@ void commandIK() {
 		key = sys_getInputInfo();
 		if (ik_key != key) repeating = 0;
 		key = sys_keywait(INT_MAX, KEYWAIT_CANCELABLE | KEYWAIT_SKIPPABLE);
-		if (msgskip_isSkipping()) break;
+		if (msgskip_isSkipping() && !key) break;
 		
 		if (repeating == 1) {
 			sys_keywait(REPEAT_RATE_SLOW, KEYWAIT_NONCANCELABLE);
@@ -68,7 +68,7 @@ void commandIK() {
 		key = sys_getInputInfo();
 		if (ik_key != key) repeating = 0;
 		key = sys_keywait(INT_MAX, KEYWAIT_CANCELABLE | KEYWAIT_SKIPPABLE);
-		if (msgskip_isSkipping()) break;
+		if (msgskip_isSkipping() && !key) break;
 		
 		if (repeating == 1) {
 			sys_keywait(REPEAT_RATE_FAST, KEYWAIT_NONCANCELABLE);

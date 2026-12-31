@@ -1375,6 +1375,10 @@ static int get_group_index(const char *name)
 		if (save_symbols_equal(ain->global_group_names[i], name))
 			return i;
 	}
+	// The Chinese editions of Rance 02 and Waidonyo translate the name of the settings
+	// in the script, "系统共通数据", but not in the table of groups, "システム共通データ".
+	if (!strcmp(name, "\xcf\xb5\xcd\xb3\xb9\xb2\xcd\xa8\xca\xfd\xbe\xdd"))
+		return get_group_index("\x83\x56\x83\x58\x83\x65\x83\x80\x8b\xa4\x92\xca\x83\x66\x81\x5b\x83\x5e");
 	return -1;
 }
 
@@ -1890,6 +1894,8 @@ static cJSON *read_save_file(const char *path)
 	return r;
 }
 
+static void set_loaded_global(int index, union vm_value val);
+
 static int load_globals_from_json(const char *path, const char *keyname, const char *group_name, int *n)
 {
 	int retval = 0;
@@ -1947,8 +1953,7 @@ static int load_globals_from_json(const char *path, const char *keyname, const c
 				(*n)++;
 			continue;
 		}
-		bool call_dtors = false; // Destructors for old objects are not called.
-		global_set(i, json_to_vm_value(ain->globals[i].type.data, ain->globals[i].type.struc, ain->globals[i].type.rank, value), call_dtors);
+		set_loaded_global(i, json_to_vm_value(ain->globals[i].type.data, ain->globals[i].type.struc, ain->globals[i].type.rank, value));
 		if (n)
 			(*n)++;
 	}
@@ -2455,6 +2460,47 @@ static union vm_value gsave_to_vm_value_typed(struct gsave *save, const struct a
 	return vm_int(heap_alloc_page(page));
 }
 
+static struct page *live_struct_page(int32_t slot)
+{
+	return page_index_valid(slot) && heap[slot].type == VM_PAGE && heap[slot].page
+		&& heap[slot].page->type == STRUCT_PAGE ? heap[slot].page : NULL;
+}
+
+/*
+ * Put the values of a loaded struct into the object that the program already has. Listeners
+ * are bound to that object, and saves do not contain them. Rance X registers some only at
+ * startup. Afterwards `src` has the old values.
+ */
+static bool move_into_live_struct(int32_t dst, int32_t src)
+{
+	struct page *d = live_struct_page(dst), *s = live_struct_page(src);
+	if (!d || !s || d == s || d->index != s->index || d->nr_vars != s->nr_vars)
+		return false;
+	for (int i = 0; i < d->nr_vars; i++) {
+		int struct_type, array_rank;
+		enum ain_data_type type = variable_type(d, i, &struct_type, &array_rank);
+		if (type == AIN_DELEGATE)
+			continue;
+		if (type == AIN_STRUCT && move_into_live_struct(d->values[i].i, s->values[i].i))
+			continue;
+		union vm_value old = d->values[i];
+		d->values[i] = s->values[i];
+		s->values[i] = old;
+	}
+	return true;
+}
+
+static void set_loaded_global(int index, union vm_value val)
+{
+	// Destructors for old objects should not be called.
+	bool call_dtors = false;
+	if (ain->nr_delegates > 0 && ain->globals[index].type.data == AIN_STRUCT
+			&& move_into_live_struct(global_get(index).i, val.i))
+		variable_fini(val, AIN_STRUCT, call_dtors);
+	else
+		global_set(index, val, call_dtors);
+}
+
 static int *resolve_gsave_globals(struct gsave *save, const char *group_name)
 {
 	if (!save || save->nr_globals <= 0)
@@ -2818,8 +2864,7 @@ int load_globals_from_gsave(struct gsave *save, const char *keyname, const char 
 		value_ctx.event_keys = rance8_system_data && type->data == AIN_ARRAY_STRING
 			&& ain->globals[global_index].name
 			&& !strcmp(ain->globals[global_index].name, "g_aszEventBackup");
-		bool call_dtors = false; // Destructors for old objects should not be called.
-		global_set(global_index, gsave_to_vm_value_typed(save, type, g->value, &value_ctx), call_dtors);
+		set_loaded_global(global_index, gsave_to_vm_value_typed(save, type, g->value, &value_ctx));
 		if (n)
 			(*n)++;
 	}

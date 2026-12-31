@@ -112,8 +112,9 @@ void vita_glDeleteTextures(GLsizei n, const GLuint *textures);
 #define glDeleteTextures vita_glDeleteTextures
 #endif
 
-/* Ensure libshacccg.suprx runtime shader compiler exists before initializing vitaGL. */
-bool vita_has_runtime_shader_compiler(void);
+/* Whether vitaGL can load the runtime shader compiler libshacccg.suprx. If not, `error`
+ * says so in the language of the Hub, with the codes of the system. */
+bool vita_check_shader_compiler(char *error, size_t size);
 void vita_configure_vgl_before_context(void);
 
 #endif /* __vita__ */

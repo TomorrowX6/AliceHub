@@ -257,7 +257,7 @@ int main(void)
 """, [])
 
     def test_ixseal_and_escalayer_clamps_and_boost_guard(self):
-        defines = extract_defines(EXTRA_INC, r"EX_KEY_")
+        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_MAX_)")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_cint_read",
             "ex_cint_write_xor",
@@ -409,6 +409,19 @@ int main(void)
     assert(c_def.values[0].i == 10);
     assert(c_spd.values[0].i == 1);
 
+    /* Escalayer Reboot: the peace goes from 0 to 100, the libido up to a limit of at most 9. */
+    init_cint(&c_peace, 50); init_cint(&c_love, 5); init_cint(&c_libido, 1); init_cint(&c_libido_lim, 4);
+    ex_er_locks((1 << 0) | (1 << 1));
+    assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    init_cint(&c_peace, 99999); /* from an older version */
+    ex_er_locks(1 << 1);
+    assert(c_peace.values[0].i == 100);
+    send(ex_er_action, "{\"peace\":9999999,\"libido\":9999,\"love\":9999}");
+    assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    init_cint(&c_peace, 30);
+    send(ex_er_action, "{\"addPeace\":50000}");
+    assert(c_peace.values[0].i == 100);
+
     /* Ixseal: m_nMagicPlate lock caps at 12 (not 99999) with shuffled pattern 0x00070007. */
     ex_ix_locks(1 << 3);
     assert(c_plate.values[0].i == 12 && c_plate.values[3].i == 0x00070007);
@@ -526,7 +539,7 @@ static void json_write_int_if_present(cJSON *mod, const char *key, struct gsave 
         gs_set_field_int(gs, rec, f1, f2, it->valueint);
 }
 
-""" + fn + r"""
+""" + extract_defines(MODIFIER_C, r"R10_MAX_") + "\n" + extract_function(MODIFIER_C, "json_clamp_int") + "\n" + fn + r"""
 
 int main(void)
 {
@@ -541,8 +554,10 @@ int main(void)
 """, [ROOT / "src/cJSON.c"], ["-lm"])
 
     def test_evenicle2_gbk_cn_fallbacks(self):
-        defines = extract_defines(MODIFIER_C, r"EV_F_") + "\n" + extract_defines(EXTRA_INC, r"EV2_F_")
-        funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
+        defines = extract_defines(MODIFIER_C, r"EV_(?:F|MAX|FN_SET)_") + "\n" + extract_defines(EXTRA_INC, r"EV2_F_")
+        funcs = "\n\n".join(extract_function(MODIFIER_C, fn) for fn in (
+            "vm_ev_level_growth", "vm_ev_set_stat_with_base", "vm_ev_fill_hp"))
+        funcs += "\n\n" + "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_get_ref_int_at",
             "ex_set_ref_int_at",
             "ex_json_int",
@@ -555,6 +570,8 @@ int main(void)
             "ex_ev2_populate",
             "ex_ev2_locks",
             "ex_ev2_apply_item_edits",
+            "ex_ev2_refresh_party_plates",
+            "ex_ev2_apply_action",
             "ex_ev2_action",
         ))
         compile_and_run(r"""
@@ -568,7 +585,7 @@ int main(void)
 """ + defines + r"""
 
 enum page_type { STRUCT_PAGE = 1, ARRAY_PAGE = 2 };
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 struct page {
     enum page_type type;
     int nr_vars;
@@ -592,6 +609,11 @@ static int32_t f_lv = 5, f_hp = 10, f_mhp = 100, f_bhp = 80;
 static int32_t f_atk = 20, f_batk = 15, f_mag = 12, f_bmag = 10;
 static int32_t f_def = 14, f_bdef = 11, f_spd = 9, f_bspd = 8;
 static int32_t f_exp = 50, f_sp = 3, f_bp = 1;
+static struct page g_pmenu = { .type = STRUCT_PAGE, .nr_vars = 1 };
+static struct page g_pview = { .type = STRUCT_PAGE, .nr_vars = 1 };
+static struct page g_plates = { .type = ARRAY_PAGE, .nr_vars = 5 };
+static struct page g_party = { .type = ARRAY_PAGE, .nr_vars = 5, .values = { { .i = 1 }, { .i = 2 }, { .i = -1 }, { .i = 0 }, { .i = -1 } } };
+static int32_t f_show = 1;
 static int32_t f_cid = 0, f_pset = 2;
 
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
@@ -602,6 +624,7 @@ static struct page *vm_get_global_page(const char *n1, const char *n2)
     if (!strcmp(n1, "g_arfStatus")) return &g_sarr;
     if (!strcmp(n1, "g_clCharaInfoManager")) return &g_cmgr;
     if (!strcmp(n1, "g_FlagReference")) return &g_fref;
+    if (!strcmp(n1, "g_ptPartyMenu")) return &g_pmenu;
     return NULL;
 }
 
@@ -610,6 +633,7 @@ static int vm_dd_array_elem_slot(struct page *p, int i)
 {
     if (p == &g_sarr && i == 1) return 1;
     if (p == &g_ilist && i == 1) return 2;
+    if (p == &g_plates) return 20 + i;
     return -1;
 }
 
@@ -629,6 +653,9 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
     if (p == &g_st1 && !strcmp(n1, "m_clSub")) return &g_sub1;
     if (p == &g_st1 && !strcmp(n1, "m_clBattle")) return &g_bat1;
     if (p == &g_cmgr && !strcmp(n1, "m_InfoList")) return &g_ilist;
+    if (p == &g_pmenu && !strcmp(n1, "m_clView")) return &g_pview;
+    if (p == &g_pmenu && !strcmp(n1, "m_CharaNoList")) return &g_party;
+    if (p == &g_pview && !strcmp(n1, "m_ptCharaPlateList")) return &g_plates;
     return NULL;
 }
 
@@ -640,7 +667,9 @@ static int32_t *resolve_cn_only(struct page *p, const char *n1, const char *n2)
     for (int k = 0; k < 2; k++) {
         const char *n = names[k];
         if (!n) continue;
-        if (p == &g_st1) {
+        if (p == &g_pmenu) {
+            if (!strcmp(n, "m_IsShow")) return &f_show;
+        } else if (p == &g_st1) {
             if (!strcmp(n, "m_IsUse")) { static int32_t one = 1; return &one; }
             if (!strcmp(n, "m_CharaNo")) { static int32_t one = 1; return &one; }
         } else if (p == &g_info1) {
@@ -688,18 +717,38 @@ static char *vm_dd_get_field_utf8(struct page *p, const char *n1, const char *n2
     return strdup("");
 }
 
-static void vm_ev_set_stat_with_base(struct page *st, const char *eff_f1, const char *eff_f2,
-        const char *base_f1, const char *base_f2, int32_t target, int32_t min_v, int32_t max_v)
+static int32_t vm_ev_full_hp(struct page *st, int32_t chara_no) { assert(chara_no == 1); return vm_get_field_int(st, EV_F_MAX_HP_CN, NULL, 0); }
+static bool vm_ev_game_loop_running(void) { return true; }
+
+/* The party menu shows two characters and has an empty plate. */
+enum { FN_MONEY, FN_PLATE, FN_BATTLE, NR_FUNCTIONS };
+static struct ain { struct { const char *name; int nr_args; } functions[NR_FUNCTIONS]; } *ain = &(struct ain){ {
+    { EV_FN_SET_MONEY_CN, 2 }, { "T_CharaPlate@UpdateDisp", 1 }, { "IsNowBattle", 0 } } };
+static int ain_get_function(struct ain *a, const char *name)
 {
-    int32_t clamped = vm_dd_clamp(target, min_v, max_v);
-    int32_t cur = vm_get_field_int(st, eff_f1, eff_f2, 0);
-    int32_t delta = clamped - cur;
-    vm_set_field_int(st, eff_f1, eff_f2, clamped);
-    if ((base_f1 || base_f2) && delta != 0) {
-        int32_t bcur = vm_get_field_int(st, base_f1, base_f2, 0);
-        vm_set_field_int(st, base_f1, base_f2, vm_dd_clamp(bcur + delta, min_v, max_v));
+    for (int i = 0; i < NR_FUNCTIONS; i++)
+        if (!strcmp(a->functions[i].name, name)) return i;
+    return -1;
+}
+static bool dg_callbegin_pending, in_battle;
+static int32_t stack[4], stack_ptr;
+static void stack_push(int32_t v) { stack[stack_ptr++] = v; }
+static union vm_value stack_pop(void) { return (union vm_value){ .i = stack[--stack_ptr] }; }
+static void vm_call(int fno, int slot)
+{
+    assert(slot == -1);
+    if (fno == FN_BATTLE) {
+        stack_push(in_battle);
+    } else {
+        assert(fno == FN_MONEY && stack_ptr == 2 && stack[1] == 0);
+        g_money_page.values[0].i = stack[0];
+        stack_ptr = 0;
     }
 }
+static void vm_mod_discard_return(int fno, int32_t saved_sp) { (void)fno; stack_ptr = saved_sp; }
+static int plates_drawn;
+static void vm_dd_call_void_1i(int fno, int slot, int32_t v) { assert(fno == FN_PLATE && (slot == 20 || slot == 21) && v == 0); plates_drawn++; }
+static int32_t ex_arr_int_get(struct page *p, int i, int32_t def) { return p ? p->values[i].i : def; }
 
 """ + funcs + r"""
 
@@ -722,11 +771,17 @@ int main(void)
     ex_ev2_locks((1 << 1) | (1 << 2) | (1 << 3));
     assert(f_hp == 100 && f_sp == 99 && f_bp == 5);
 
+    /* Money goes through the script, which redraws it. */
+    ex_ev2_locks(1 << 5);
+    assert(g_money_page.values[0].i == 9999999);
+
     /* Action edits CN-only stats + base stats. */
     cJSON *act = cJSON_Parse("{\"exCharEdit\":{\"target\":1,\"lv\":20,\"hpMax\":200,\"atk\":50,\"skillP\":77,\"bp\":4}}");
     ex_ev2_action(act);
     cJSON_Delete(act);
-    assert(f_lv == 20 && f_mhp == 200 && f_bhp == 180 && f_atk == 50 && f_batk == 45 && f_sp == 77 && f_bp == 4);
+    /* Levels up to 20 multiply the base values by 5.09. */
+    assert(plates_drawn == 2);
+    assert(f_lv == 20 && f_mhp == 200 && f_bhp == 80 + 20 && f_atk == 50 && f_batk == 15 + 6 && f_sp == 77 && f_bp == 4);
     return 0;
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])
@@ -920,8 +975,12 @@ int main(void)
             "ex_cint_write_xor",
             "ex_field_cint_read",
             "ex_field_cint_write",
+            "ex_db_refill",
             "ex_db_locks",
+            "ex_db_edit",
             "ex_db_action",
+            "ex_dt_max_atk",
+            "ex_dt_set_level",
             "ex_dt_action",
             "ex_yk_action",
             "ex_wd_action",
@@ -978,6 +1037,9 @@ static struct page p3_gp = { .type = STRUCT_PAGE }, p3_units = { .type = ARRAY_P
 static struct page p3_u[2], p3_hp[2], p3_sp[2], p3_ten[2];
 
 static struct page *ex_db_player_servants(void) { return &db_arr; }
+static struct page *ex_db_battle(void) { return NULL; }
+static void ex_db_refill_battle(struct page *battle) { (void)battle; }
+static int ex_db_battle_copies(struct page *battle, struct page *c, struct page *out[2]) { (void)battle; (void)c; (void)out; return 0; }
 static struct page *ex_ok_charas(void) { return &ok_cm; }
 static struct page *ex_p3_unit_list(void) { return &p3_units; }
 

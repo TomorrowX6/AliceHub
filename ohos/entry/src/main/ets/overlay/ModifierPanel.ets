@@ -446,7 +446,7 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
       new ModifierLockItem(1 << 1, '我方满 HP 与行动力', false),
       new ModifierLockItem(1 << 2, '敌方 1 HP 秒杀', false),
       new ModifierLockItem(1 << 3, '无限消耗品', false),
-      new ModifierLockItem(1 << 4, '最高开运值', false)
+      new ModifierLockItem(1 << 4, '开运状态常驻（经验 +20%）', false)
     ];
   }
   if (id === 'rance08') {
@@ -454,7 +454,7 @@ function defaultLocksForGame(gameId: string): ModifierLockItem[] {
       new ModifierLockItem(1 << 0, '我方全员满 HP', false),
       new ModifierLockItem(1 << 1, '敌方一击必杀', false),
       new ModifierLockItem(1 << 2, '无限技能使用', false),
-      new ModifierLockItem(1 << 3, '麦格农满值', false),
+      new ModifierLockItem(1 << 3, '马格南计量条全满（任务宝物）', false),
       new ModifierLockItem(1 << 4, '无限金钱', false),
       new ModifierLockItem(1 << 5, '禁止随机遇敌', false)
     ];
@@ -561,7 +561,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
       new ModifierActionItem('ev_heal', '全员回满 HP', '{"evCheatPartyFullHeal":true,"evBattleHealAllies":true}'),
       new ModifierActionItem('ev_1hp', '敌方 HP 设为 1', '{"evBattle1HpEnemies":true}'),
       new ModifierActionItem('ev_gold', '金钱 +10 万', '{"evCheatAddMoney":100000}'),
-      new ModifierActionItem('ev_sp', '技能点补满 999', '{"evCheatPartySkillP999":true}', true)
+      new ModifierActionItem('ev_sp', '技能点补满 99', '{"evCheatPartySkillP999":true}', true)
     ];
   }
   if (isEvenicle2Id(id)) {
@@ -575,7 +575,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
   if (isEscalayerRebootId(id)) {
     return [
       makeExtraCheatAction('er_heal', '性欲精力回满并开启 Boost', 'fullHeal'),
-      makeExtraIntAction('er_peace', '和平点 +1 万', 'addPeace', 10000),
+      makeExtraIntAction('er_peace', '和平点全满 (100)', 'peace', 100),
       makeExtraCheatAction('er_boost', '全属性与资源拉满', 'boostAll', true)
     ];
   }
@@ -607,7 +607,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
     return [
       new ModifierActionItem('r08_heal', '全员回满 HP', '{"r08HealAllParty":true}'),
       new ModifierActionItem('r08_gold', '金钱 +10 万', '{"r08AddGold":100000}'),
-      new ModifierActionItem('r08_mag', '麦格农补满', '{"r08MagnumMax":true}')
+      new ModifierActionItem('r08_mag', '填满马格南计量条', '{"r08MagnumMax":true}')
     ];
   }
   if (id === 'rance09') {
@@ -677,10 +677,10 @@ function numericFormForGame(gameId: string): NumericFormSpec | null {
     return new NumericFormSpec('战斗与资源数值', [
       new NumericFieldSpec('turn', 'turn', '当前回合', '1~999', 1, 999, 1),
       new NumericFieldSpec('difficulty', 'difficulty', '游戏难度', '0~10', 0, 10, 1),
-      new NumericFieldSpec('battleAp', 'battleAp', '战斗 AP', '0~99', 0, 99, 0),
-      new NumericFieldSpec('foodTicket', 'foodTicket', '食券数量', '0~99999', 0, 99999, 0),
-      new NumericFieldSpec('honor', 'honor', '勋章数量', '0~99999', 0, 99999, 0),
-      new NumericFieldSpec('friendPoint', 'friendPoint', '友情点数', '0~99999', 0, 99999, 0),
+      new NumericFieldSpec('battleAp', 'battleAp', '战斗 AP', '0~10', 0, 10, 0),
+      new NumericFieldSpec('foodTicket', 'foodTicket', '食券数量', '0~3', 0, 3, 0),
+      new NumericFieldSpec('honor', 'honor', '勋章数量', '0~2', 0, 2, 0),
+      new NumericFieldSpec('friendPoint', 'friendPoint', '友情点数', '0~3', 0, 3, 0),
       new NumericFieldSpec('totalExp', 'totalExp', '累计经验值', '0~99999999', 0, 99999999, 0),
       new NumericFieldSpec('partyRank', 'partyRank', '部队等级', '1~999', 1, 999, 1),
       new NumericFieldSpec('itemStar', 'itemStar', '装备星级加成', '0~99', 0, 99, 0),
@@ -696,7 +696,7 @@ function numericFormForGame(gameId: string): NumericFormSpec | null {
       new NumericFieldSpec('srAp', 'ap', '当前行动次数 AP', '0~99', 0, 99, 0),
       new NumericFieldSpec('srApMax', 'apMax', '最大行动次数', '1~99', 1, 99, 3),
       new NumericFieldSpec('srSatisfaction', 'satisfaction', '满足度', '0~999', 0, 999, 0),
-      new NumericFieldSpec('srTroopLimit', 'troopLimit', '个人兵数上限', '1~99999', 1, 99999, 0)
+      new NumericFieldSpec('srTroopLimit', 'troopLimit', '个人兵数上限', '1~9999', 1, 9999, 0)
     ]);
   }
   if (isEvenicleId(id)) {
@@ -802,7 +802,7 @@ function statLabelForKey(key: string): string {
     case 'fame':
       return '声望';
     case 'magnum':
-      return '魔剑蓄力';
+      return '马格南计量条';
     case 'seimaPoint':
       return '圣魔点';
     case 'seimaStone':

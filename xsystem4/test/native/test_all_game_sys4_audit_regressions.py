@@ -706,6 +706,7 @@ int main(int argc, char **argv) {
         defines = "\n".join([
             _extract_defines(extra, "DP_F_"),
             _extract_defines(extra, "EX_KEY_"),
+            _extract_defines(extra, "MM_"),
         ])
         funcs = "\n\n".join(extract_function(extra, fn) for fn in (
             "ex_arr_int_get",
@@ -718,6 +719,9 @@ int main(int argc, char **argv) {
             "ex_dp_char_active",
             "ex_dp_locks",
             "ex_dp_action",
+            "ex_t3g_feelings",
+            "ex_t3g_limits",
+            "ex_t3g_repair",
             "ex_t3g_locks",
             "ex_t3g_action",
             "ex_mm_locks",

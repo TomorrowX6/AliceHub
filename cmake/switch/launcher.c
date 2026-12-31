@@ -126,7 +126,7 @@ static void picker_draw(Picker *picker, char **names, size_t count, size_t selec
     picker_gradient_panel(picker, 0, 0, PICKER_WIDTH, 95, 0, 0x161B2B, 0x101420, 235u);
     picker_gradient_h_bar(picker, 0, 95, PICKER_WIDTH, 2, accent, PRIMARY, ACCENT_CYAN);
     if (logo) {
-        picker_shadow(picker, 64, 21, 54, 54, 15, 4, 2, 95u);
+        picker_card_shadow(picker, 64, 21, 54, 54, 15, 4, 2, 95u);
         picker_image(picker, 64, 21, 54, 54, 15, logo);
         picker_stroke_aa(picker, 64, 21, 54, 54, 15, 1, 0xFFFFFF, 55u);
     }
@@ -161,12 +161,12 @@ static void picker_draw(Picker *picker, char **names, size_t count, size_t selec
             int card_h = 328;
 
             if (lift_t > 0.05f) {
-                picker_shadow(picker, x, y, CARD_WIDTH, card_h, 22, 12, 8 + lift_px / 2,
-                              (unsigned)(145.0f * lift_t + 55.0f));
+                picker_card_shadow(picker, x, y, CARD_WIDTH, card_h, 22, 12, 8 + lift_px / 2,
+                                   (unsigned)(145.0f * lift_t + 55.0f));
                 picker_stroke_aa(picker, x - 3, y - 3, CARD_WIDTH + 6, card_h + 6, 25, 3,
                                  accent, (unsigned)(72.0f * lift_t));
             } else {
-                picker_shadow(picker, x, y, CARD_WIDTH, card_h, 22, 5, 4, 65u);
+                picker_card_shadow(picker, x, y, CARD_WIDTH, card_h, 22, 5, 4, 65u);
             }
 
             unsigned top_c = ui_lerp_rgb24(0x1B2030, ui_lerp_rgb24(0x232C4A, accent, 34u),
@@ -215,7 +215,7 @@ static void picker_draw(Picker *picker, char **names, size_t count, size_t selec
             }
         }
     } else {
-        picker_shadow(picker, 64, 246, 1152, 330, 22, 8, 5, 90u);
+        picker_card_shadow(picker, 64, 246, 1152, 330, 22, 8, 5, 90u);
         picker_gradient_panel(picker, 64, 246, 1152, 330, 22, SURFACE_HI, SURFACE, 255u);
         picker_stroke_aa(picker, 64, 246, 1152, 330, 22, 1, OUTLINE, 200u);
         picker_panel_alpha(picker, 86, 247, 1108, 1, 0, 0xFFFFFF, 26u);
@@ -243,7 +243,7 @@ static void picker_draw(Picker *picker, char **names, size_t count, size_t selec
 
     if (error) {
         picker_dim_rect(picker, 0, 0, PICKER_WIDTH, PICKER_HEIGHT, 165u);
-        picker_shadow(picker, 222, 228, 836, 286, 24, 16, 10, 175u);
+        picker_card_shadow(picker, 222, 228, 836, 286, 24, 16, 10, 175u);
         picker_gradient_panel(picker, 222, 228, 836, 286, 24, 0x1E2538, 0x151A28, 255u);
         picker_gradient_h_bar(picker, 246, 229, 788, 2, accent, PRIMARY, ACCENT_CYAN);
         picker_stroke_aa(picker, 222, 228, 836, 286, 24, 1, OUTLINE, 225u);

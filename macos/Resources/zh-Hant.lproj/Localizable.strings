@@ -212,8 +212,10 @@
 	<string>主播模式 · 已開啓</string>
 	<key>主色</key>
 	<string>主色</string>
-	<key>主角进度</key>
-	<string>主角進度</string>
+	<key>心属对象（2 = 主角）</key>
+	<string>心屬對象（2 = 主角）</string>
+	<key>爱之盾（0/1）</key>
+	<string>愛之盾（0/1）</string>
 	<key>主题模式</key>
 	<string>主題模式</string>
 	<key>主题配色</key>
@@ -410,10 +412,10 @@
 	<string>出戰角色全員滿 HP 與滿 5 BP</string>
 	<key>出战角色已回满 HP 与 BP</key>
 	<string>出戰角色已回滿 HP 與 BP</string>
-	<key>出战角色技能点全部补满 999</key>
-	<string>出戰角色技能點全部補滿 999</string>
-	<key>出战角色技能点已设为 999</key>
-	<string>出戰角色技能點已設為 999</string>
+	<key>出战角色技能点全部补满 99</key>
+	<string>出戰角色技能點全部補滿 99</string>
+	<key>出战角色技能点已设为 99</key>
+	<string>出戰角色技能點已設為 99</string>
 	<key>击杀当前敌人</key>
 	<string>擊殺當前敵人</string>
 	<key>分享报告</key>
@@ -574,8 +576,8 @@
 	<string>和平度</string>
 	<key>和平度 100 且鬼畜度清零</key>
 	<string>和平度 100 且鬼畜度清零</string>
-	<key>和平度设为 100</key>
-	<string>和平度設為 100</string>
+	<key>和平度设为 99</key>
+	<string>和平度設為 99</string>
 	<key>和平度锁定 100</key>
 	<string>和平度鎖定 100</string>
 	<key>和平点 +50000</key>
@@ -1220,8 +1222,8 @@
 	<string>技術</string>
 	<key>技术 +10 万</key>
 	<string>技術 +10 萬</string>
-	<key>技能强化点</key>
-	<string>技能強化點</string>
+	<key>熟练度奖励阶段</key>
+	<string>熟練度獎勵階段</string>
 	<key>技能无限使用次数</key>
 	<string>技能無限使用次數</string>
 	<key>技能点</key>
@@ -1872,6 +1874,8 @@
 	<string>系列：%@</string>
 	<key>索敌</key>
 	<string>索敵</string>
+	<key>指挥值</key>
+	<string>指揮值</string>
 	<key>累计经验</key>
 	<string>累計經驗</string>
 	<key>组合安装</key>
@@ -1884,8 +1888,8 @@
 	<string>經驗 +500</string>
 	<key>经验加成 %</key>
 	<string>經驗加成 %</string>
-	<key>经验玉</key>
-	<string>經驗玉</string>
+	<key>超经验玉</key>
+	<string>超經驗玉</string>
 	<key>继承卡张数</key>
 	<string>繼承卡張數</string>
 	<key>继续下载</key>
@@ -1972,10 +1976,10 @@
 	<string>補滿行動次數</string>
 	<key>补满道具并回血</key>
 	<string>補滿道具並回血</string>
-	<key>补满道具耐久</key>
-	<string>補滿道具耐久</string>
-	<key>补满金块与经验玉</key>
-	<string>補滿金塊與經驗玉</string>
+	<key>补满武器防具耐久</key>
+	<string>補滿武器防具耐久</string>
+	<key>获得金块与超经验玉</key>
+	<string>獲得金塊與超經驗玉</string>
 	<key>装备星级</key>
 	<string>裝備星級</string>
 	<key>装备星级上限</key>
@@ -2054,8 +2058,8 @@
 	<string>資源</string>
 	<key>资源 +10 万</key>
 	<string>資源 +10 萬</string>
-	<key>资源不低于999</key>
-	<string>資源不低於999</string>
+	<key>食券/友情/勋章维持上限</key>
+	<string>食券/友情/勳章維持上限</string>
 	<key>资源与回合</key>
 	<string>資源與回合</string>
 	<key>资源与技术拉满</key>
@@ -2156,8 +2160,8 @@
 	<string>遇敵率 50%</string>
 	<key>道具数</key>
 	<string>道具數</string>
-	<key>道具满耐久</key>
-	<string>道具滿耐久</string>
+	<key>武器防具满耐久</key>
+	<string>武器防具滿耐久</string>
 	<key>遗物图鉴全展示</key>
 	<string>遺物圖鑒全展示</string>
 	<key>邪夜将至 Remastered</key>
@@ -2200,8 +2204,8 @@
 	<string>野性度</string>
 	<key>金块</key>
 	<string>金塊</string>
-	<key>金块与经验玉满额</key>
-	<string>金塊與經驗玉滿額</string>
+	<key>背包常备金块与超经验玉</key>
+	<string>背包常備金塊與超經驗玉</string>
 	<key>金币与因果律</key>
 	<string>金幣與因果律</string>
 	<key>金币必掉</key>
@@ -2920,5 +2924,9 @@
 	<string>我方回滿兵力/個人HP與技數</string>
 	<key>敌方兵力/个人HP设为 1</key>
 	<string>敵方兵力/個人HP設為 1</string>
+	<key>无限迷宫时间</key>
+	<string>無限迷宮時間</string>
+	<key>剩余时间</key>
+	<string>剩餘時間</string>
 </dict>
 </plist>

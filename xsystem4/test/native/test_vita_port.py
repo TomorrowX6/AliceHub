@@ -1525,6 +1525,25 @@ int main(void)
     HubHandoff written = {0};
     assert(hub_handoff_take(hub_root(), false, &written) && !strcmp(written.game.name, "DemoGame"));
 
+    /* Case 4: The engine may not be able to read ur0:, so the Hub keeps a copy of the
+     *         shader compiler in its folder, and replaces it when the original changes. */
+    assert(mkdir("ur0:", 0777) == 0 && mkdir("ur0:/data", 0777) == 0);
+    static const char copy[] = "ux0:data/AliceHub/libshacccg.suprx";
+    for (size_t size = 40000; size <= 40001; ++size) {
+        FILE *f = fopen("ur0:/data/libshacccg.suprx", "wb");
+        assert(f);
+        for (size_t i = 0; i < size; ++i)
+            fputc((int)(i * 7 & 255), f);
+        assert(fclose(f) == 0);
+        assert(hub_launch_game((HubApp *)1, &game, error));
+        f = fopen(copy, "rb");
+        assert(f);
+        for (size_t i = 0; i < size; ++i)
+            assert(fgetc(f) == (int)(i * 7 & 255));
+        assert(fgetc(f) == EOF && fclose(f) == 0);
+        assert(access("ux0:data/AliceHub/libshacccg.tmp", F_OK) != 0);
+    }
+
     puts("VITA_LAUNCH_RECOVERY_AND_WORKERS_OK");
     return 0;
 }
@@ -2029,6 +2048,7 @@ bool hub_asset_path(char out[HUB_PATH_SIZE], const char *rel) {
 }
 void hub_vita_init_runtime(void) {}
 const char *hub_vita_get_launch_error(void) { return g_launch_err; }
+int hub_system_language(void) { return 2; }
 void hub_vita_clear_launch_error(void) { g_launch_err[0] = '\0'; }
 void hub_report_launch_error(const char *msg) {
     snprintf(g_launch_err, sizeof(g_launch_err), "%s", msg ? msg : "");
@@ -2643,6 +2663,70 @@ int main(int argc, char **argv)
             )
             res = subprocess.run([str(exe), str(work)], capture_output=True, text=True, check=True)
             self.assertIn("VITA_MODS_CATALOG_64BIT_STAT_OK", res.stdout)
+
+    def test_vita_shader_compiler_is_loaded_before_it_is_called_missing(self) -> None:
+        """A console showed "libshacccg.suprx not found" although the Hub had just seen the file."""
+        source = VITA_GLSL_C.read_text(encoding="utf-8")
+        start = source.index("bool vita_check_shader_compiler(char *error, size_t size)")
+        check = source[start:source.index("\n}\n", start) + 3]
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct { int mode; } SceIoStat;
+static const char *visible, *loadable;
+static int loaded, unloaded;
+static int sceIoGetstat(const char *path, SceIoStat *st)
+{
+    (void)st;
+    return visible && !strcmp(path, visible) ? 0 : (int)0x8001000Du;
+}
+static int sceKernelLoadStartModule(const char *path, size_t n, const void *a, int f, void *o, int *r)
+{
+    (void)n; (void)a; (void)f; (void)o; (void)r;
+    if (!loadable || strcmp(path, loadable)) return (int)0x80010002u;
+    loaded++;
+    return 77;
+}
+static int sceKernelStopUnloadModule(int id, size_t n, const void *a, int f, void *o, int *r)
+{
+    (void)n; (void)a; (void)f; (void)o; (void)r;
+    assert(id == 77);
+    unloaded++;
+    return 0;
+}
+static const char *hub_tr(const char *zh, const char *ja, const char *en) { (void)ja; (void)en; return zh; }
+CHECK
+int main(void)
+{
+    static const char *const paths[] = {
+        "ur0:/data/libshacccg.suprx", "ur0:/data/external/libshacccg.suprx", "ux0:data/AliceHub/libshacccg.suprx",
+    };
+    char error[384] = "";
+    for (int i = 0; i < 3; i++) {
+        visible = paths[i]; loadable = NULL;
+        assert(vita_check_shader_compiler(error, sizeof(error)));
+        assert(loaded == i); /* a visible file is not loaded twice */
+        visible = NULL; loadable = paths[i];
+        assert(vita_check_shader_compiler(error, sizeof(error)));
+        assert(loaded == i + 1 && unloaded == loaded);
+    }
+    assert(!error[0]);
+    visible = loadable = NULL;
+    assert(!vita_check_shader_compiler(error, sizeof(error)));
+    /* The next report has to tell a missing file from a forbidden one. */
+    assert(strstr(error, "ShaRKBR33D") && strstr(error, "(8001000D/80010002, 8001000D/80010002)"));
+    return 0;
+}
+""".replace("CHECK", check)
+        with tempfile.TemporaryDirectory(prefix="alicehub_vita_shacccg_") as td:
+            exe = Path(td) / "check"
+            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-x", "c", "-", "-o", str(exe)],
+                           input=harness, text=True, check=True)
+            subprocess.run([str(exe)], check=True)
+        # vitaGL has to look at the last path as well.
+        self.assertIn('|| shark_init("ux0:data/AliceHub/libshacccg.suprx") >= 0', (VITA_DIR / "build-vitagl.sh").read_text(encoding="utf-8"))
 
     def test_vita_xsystem4_freeze_and_vitagl_hardening_contracts(self) -> None:
         """Verify all PS Vita xsystem4 freeze/hang root-cause fixes across vitaGL and engine."""

@@ -390,7 +390,7 @@ struct ModifierChecks {
         precondition(cheat("maman", key: "cheat", value: "boostAll").highRisk)
         precondition(!cheat("oyakorankan", key: "cheat", value: "fullHeal").highRisk)
         precondition(!cheat("oyakorankan", key: "cheat", value: "weakenEnemy").highRisk)
-        precondition(!cheat("escalayerreboot", key: "addPeace").highRisk)
+        precondition(!cheat("escalayerreboot", key: "peace").highRisk)
         precondition(!cheat("escalayerreboot", key: "cheat", value: "fullHeal").highRisk)
         precondition(cheat("escalayerreboot", key: "cheat", value: "boostAll").highRisk)
         precondition(!cheat("tsumamigui3", key: "cheat", value: "fullHeal").highRisk)
