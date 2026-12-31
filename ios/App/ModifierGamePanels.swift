@@ -492,7 +492,7 @@ struct ModifierGamePanel {
         ModifierGamePanel("escalayerreboot", "超昂天使 R",
             locks: ["满能量与 Libido", "满和平点与爱情", "常驻 Boost 强化", "全能力强化"],
             cheats: [
-                cheat("和平点 +50000", ["addPeace": 50_000]),
+                cheat("和平点全满 (100)", ["peace": 100]),
                 cheat("Libido 全满", ["cheat": "fullHeal"]),
                 cheat("全能力强化", ["cheat": "boostAll"], highRisk: true),
             ],

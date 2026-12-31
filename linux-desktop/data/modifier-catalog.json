@@ -6446,14 +6446,14 @@
       ],
       "actions": [
         {
-          "zh": "和平点 +50000",
-          "en": "Peace +50,000",
-          "ja": "ピース +50000",
-          "doneZh": "已执行：和平点 +50000",
-          "doneEn": "Applied: Peace +50,000",
-          "doneJa": "適用しました：ピース +50000",
+          "zh": "和平点全满 (100)",
+          "en": "Full Peace (100)",
+          "ja": "ピース最大 (100)",
+          "doneZh": "已执行：和平点全满 (100)",
+          "doneEn": "Applied: Full Peace (100)",
+          "doneJa": "適用しました：ピース最大 (100)",
           "system4": {
-            "addPeace": 50000
+            "peace": 100
           },
           "system35": null,
           "highRisk": false

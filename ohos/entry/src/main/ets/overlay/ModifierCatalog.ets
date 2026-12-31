@@ -341,9 +341,9 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   new CatalogGameEntry('escalayer_reboot', 'system4', [
     new CatalogLockSpec(1, '满能量与 Libido'), new CatalogLockSpec(2, '满和平点与爱情'), new CatalogLockSpec(4, '常驻 Boost 强化'), new CatalogLockSpec(8, '强化护盾与攻防速')
   ], [
-    new CatalogActionSpec('escalayer_reboot_a0', '和平点 +50000', '{"addPeace":50000}', false), new CatalogActionSpec('escalayer_reboot_a1', '回满能量并开启 Boost', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('escalayer_reboot_a2', '全属性一键强化', '{"cheat":"boostAll"}', true)
+    new CatalogActionSpec('escalayer_reboot_a0', '和平点全满 (100)', '{"peace":100}', false), new CatalogActionSpec('escalayer_reboot_a1', '回满能量并开启 Boost', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('escalayer_reboot_a2', '全属性一键强化', '{"cheat":"boostAll"}', true)
   ], [
-    new CatalogFieldSpec('peace', 'peace', '和平点', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('love', 'love', '爱情', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('libido', 'libido', 'Libido', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('energy', 'energy', '能量', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('shield', 'shield', '护盾', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('spd', 'spd', '速度', '0~99999999', 0, 99999999, 0)
+    new CatalogFieldSpec('peace', 'peace', '和平点', '0~100', 0, 100, 0), new CatalogFieldSpec('love', 'love', '爱情', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('libido', 'libido', 'Libido', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('energy', 'energy', '能量', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('shield', 'shield', '护盾', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('spd', 'spd', '速度', '0~99999999', 0, 99999999, 0)
   ], [
   ], false),
   new CatalogGameEntry('ixseal', 'system4', [

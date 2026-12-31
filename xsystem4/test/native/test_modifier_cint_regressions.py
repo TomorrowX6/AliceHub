@@ -257,7 +257,7 @@ int main(void)
 """, [])
 
     def test_ixseal_and_escalayer_clamps_and_boost_guard(self):
-        defines = extract_defines(EXTRA_INC, r"EX_KEY_")
+        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_MAX_)")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_cint_read",
             "ex_cint_write_xor",
@@ -408,6 +408,19 @@ int main(void)
     assert(c_atk.values[0].i == 1);
     assert(c_def.values[0].i == 10);
     assert(c_spd.values[0].i == 1);
+
+    /* Escalayer Reboot: the peace goes from 0 to 100, the libido up to a limit of at most 9. */
+    init_cint(&c_peace, 50); init_cint(&c_love, 5); init_cint(&c_libido, 1); init_cint(&c_libido_lim, 4);
+    ex_er_locks((1 << 0) | (1 << 1));
+    assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    init_cint(&c_peace, 99999); /* from an older version */
+    ex_er_locks(1 << 1);
+    assert(c_peace.values[0].i == 100);
+    send(ex_er_action, "{\"peace\":9999999,\"libido\":9999,\"love\":9999}");
+    assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    init_cint(&c_peace, 30);
+    send(ex_er_action, "{\"addPeace\":50000}");
+    assert(c_peace.values[0].i == 100);
 
     /* Ixseal: m_nMagicPlate lock caps at 12 (not 99999) with shuffled pattern 0x00070007. */
     ex_ix_locks(1 << 3);

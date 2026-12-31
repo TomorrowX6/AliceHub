@@ -1043,7 +1043,7 @@ public static class ModifierGameCatalog
                 L(3, "强化护盾与攻防速", "シールド・能力強化", "Boost Combat Stats"),
             ],
             [
-                S4("和平点 +50000", "ピース +50000", "Peace +50,000", new() { ["addPeace"] = 50_000 }),
+                S4("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", new() { ["peace"] = 100 }),
                 S4("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", new() { ["cheat"] = "fullHeal" }),
                 S4("全属性一键强化", "全ステータス強化", "Boost All Stats", new() { ["cheat"] = "boostAll" }, highRisk: true),
             ],

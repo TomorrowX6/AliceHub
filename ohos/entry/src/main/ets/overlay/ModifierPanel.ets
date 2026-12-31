@@ -575,7 +575,7 @@ function defaultActionsForGame(gameId: string): ModifierActionItem[] {
   if (isEscalayerRebootId(id)) {
     return [
       makeExtraCheatAction('er_heal', '性欲精力回满并开启 Boost', 'fullHeal'),
-      makeExtraIntAction('er_peace', '和平点 +1 万', 'addPeace', 10000),
+      makeExtraIntAction('er_peace', '和平点全满 (100)', 'peace', 100),
       makeExtraCheatAction('er_boost', '全属性与资源拉满', 'boostAll', true)
     ];
   }

@@ -6065,11 +6065,11 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     ],
     "actions": [
       {
-        "zh": "和平点 +50000",
-        "en": "Peace +50,000",
-        "ja": "ピース +50000",
+        "zh": "和平点全满 (100)",
+        "en": "Full Peace (100)",
+        "ja": "ピース最大 (100)",
         "payload": {
-          "addPeace": 50000
+          "peace": 100
         },
         "confirm": false
       },
@@ -8215,11 +8215,11 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     ],
     "actions": [
       {
-        "zh": "和平点 +50000",
-        "en": "Peace +50,000",
-        "ja": "ピース +50000",
+        "zh": "和平点全满 (100)",
+        "en": "Full Peace (100)",
+        "ja": "ピース最大 (100)",
         "payload": {
-          "addPeace": 50000
+          "peace": 100
         },
         "confirm": false
       },

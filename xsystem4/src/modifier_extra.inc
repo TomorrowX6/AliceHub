@@ -2937,6 +2937,10 @@ static void ex_ok_action(cJSON *act)
 /* =========================================================================
  * 16. Escalayer Reboot (escalayerreboot) — Mituki C_INT
  * ========================================================================= */
+/* The ranges that the scripts keep these values in (☆ＰＰ変動, ☆リビドー上限変動). */
+#define ER_MAX_PEACE  100
+#define ER_MAX_LIBIDO 9
+
 static void ex_er_populate(cJSON *root)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
@@ -2959,16 +2963,16 @@ static void ex_er_locks(int mask)
 	struct page *cp = vm_get_global_page("g_cCustomizeParam", NULL);
 	if (!gp) return;
 	if (mask & (1 << 0)) {
-		int llim = ex_field_cint_read(gp, "m_nLibidoLimit", 100);
-		if (llim <= 0) llim = 100;
+		int llim = vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", 0), 0, ER_MAX_LIBIDO);
 		if (ex_field_cint_read(gp, "m_nLibido", 0) < llim)
 			ex_field_cint_write(gp, "m_nLibido", llim, EX_KEY_ESCALAYER_REBOOT);
 		if (ex_field_cint_read(gp, "m_nEnergy", 0) < 100)
 			ex_field_cint_write(gp, "m_nEnergy", 100, EX_KEY_ESCALAYER_REBOOT);
 	}
 	if (mask & (1 << 1)) {
-		if (ex_field_cint_read(gp, "m_nPeacePoint", 0) < 99999)
-			ex_field_cint_write(gp, "m_nPeacePoint", 99999, EX_KEY_ESCALAYER_REBOOT);
+		/* older versions wrote 99999 */
+		if (ex_field_cint_read(gp, "m_nPeacePoint", 0) != ER_MAX_PEACE)
+			ex_field_cint_write(gp, "m_nPeacePoint", ER_MAX_PEACE, EX_KEY_ESCALAYER_REBOOT);
 		if (ex_field_cint_read(gp, "m_nLove", 0) < 999)
 			ex_field_cint_write(gp, "m_nLove", 999, EX_KEY_ESCALAYER_REBOOT);
 	}
@@ -2991,10 +2995,11 @@ static void ex_er_action(cJSON *act)
 	struct page *cp = vm_get_global_page("g_cCustomizeParam", NULL);
 	if (!gp) return;
 	int32_t v;
-	if (ex_json_int(act, "peace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(v, 0, 9999999), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "addPeace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(ex_field_cint_read(gp, "m_nPeacePoint", 0) + v, 0, 9999999), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "love", &v)) ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "libido", &v)) ex_field_cint_write(gp, "m_nLibido", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "peace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "addPeace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(ex_field_cint_read(gp, "m_nPeacePoint", 0) + v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "love", &v)) ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, 999), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "libido", &v)) ex_field_cint_write(gp, "m_nLibido", vm_dd_clamp(v, 0,
+		vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", ER_MAX_LIBIDO), 0, ER_MAX_LIBIDO)), EX_KEY_ESCALAYER_REBOOT);
 	if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);
 	if (cp) {
 		if (ex_json_int(act, "shield", &v)) ex_field_cint_write(cp, "m_nShield", vm_dd_clamp(v, 1, 10), EX_KEY_ESCALAYER_REBOOT);
