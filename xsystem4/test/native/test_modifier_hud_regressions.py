@@ -110,7 +110,6 @@ static void r08_replenish_chara_skills(struct page *page) { assert(false); }
 static struct page *r09_get_save_data_arr(void) { return &resources; }
 static struct page *r09_get_chara_array(void) { return &character_indices; }
 static struct page *r09_get_chara_params(struct page *page) { return &params; }
-static struct page *r09_unwrap_arr_bool(int slot) { assert(false); return 0; }
 
 static bool vm_callstack_has_fno(int fno) { return already_on_stack && fno == 2; }
 static void stack_push(int arg) { assert(count < 2); pushed[count++] = arg; }
@@ -376,7 +375,7 @@ class ModifierHudTests(unittest.TestCase):
                 "sr_battle_widgets", "sr_is_active_busho", "sr_get_busho_index",
                 "sr_refresh_battle_hp",
                 "r08_refresh_battle_cards", "r09_refresh_party_cards", "r09_refresh_system_bar",
-                "vm_enforce_r08_locks", "vm_enforce_r09_locks",
+                "vm_enforce_r08_locks", "r09_fill_gauges", "vm_enforce_r09_locks",
             )
         ) + "\n" + extract_function("src/hll/SACT2.c", "sact_ain_has_update_view") + "\n" + extract_function("src/hll/SACT2.c", "sact_Update")
         with tempfile.TemporaryDirectory() as tmp:

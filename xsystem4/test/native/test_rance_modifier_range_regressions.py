@@ -314,6 +314,9 @@ int main(void)
             with self.subTest(game=number):
                 action = extract_function(MODIFIER_C, f"vm_execute_r{number}_action")
                 known = set(re.findall(r'GetObjectItem\(ce, "(\w+)"\)', action))
+                if f"r{number}_stats[" in action:  # a table of the plain values
+                    table = source.split(f"}} r{number}_stats[", 1)[1].split("};", 1)[0]
+                    known |= set(re.findall(r'^\s*\{ "(\w+)",', table, re.M))
                 game = next(g for g in catalog["games"] if g["id"] == f"rance{number}")
                 (group,) = game["charGroups"]
                 keys = [f["key"] for f in group["fields"]]
