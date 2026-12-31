@@ -371,6 +371,19 @@ int main(void)
     GET(chr[0], "hp") = 42;
     send("{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
     assert(GET(chr[0], "hp") == 42);
+
+    /* The ids of the abilities are the numbers of the characters, which begin with 1. */
+    struct page data[2] = {
+        { .text = "1", .f = { {"<Id>", 0}, {"<CharaNo>", 1} } },
+        { .text = "2", .f = { {"<Id>", 1}, {"<CharaNo>", 2} } },
+    };
+    struct page characters = { .len = 2, .elem = data };
+    static const char *const names[] = { "", "1", "2", "" };
+    for (int id = 0; id < 4; id++) {
+        char *name = ex_yk_find_name(&characters, id);
+        assert(!strcmp(name, names[id]));
+        free(name);
+    }
     return 0;
 }
 """
@@ -556,7 +569,7 @@ class ModifierOwnSideTests(unittest.TestCase):
         run_harness(HARUURARE, "HU_", ("ex_hu_fix_credit", "ex_hu_locks", "ex_hu_action"))
 
     def test_yorugakuru(self):
-        run_harness(YORUGAKURU, "YK_", ("ex_yk_full_hp", "ex_yk_fill_hp", "ex_yk_locks", "ex_yk_action"))
+        run_harness(YORUGAKURU, "YK_", ("ex_yk_find_name", "ex_yk_full_hp", "ex_yk_fill_hp", "ex_yk_locks", "ex_yk_action"))
 
     def test_battle_damage_hook(self):
         source = (ROOT / MODIFIER_C).read_text(encoding="utf-8")

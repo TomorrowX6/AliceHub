@@ -2089,7 +2089,7 @@ static char *ex_yk_find_name(struct page *cdarr, int32_t id)
 {
 	for (int i = 0; i < vm_dd_array_len(cdarr); i++) {
 		struct page *cd = vm_safe_get_page(vm_dd_array_elem_slot(cdarr, i));
-		if (cd && vm_get_field_int(cd, "<Id>", NULL, -1) == id)
+		if (cd && vm_get_field_int(cd, "<CharaNo>", NULL, -1) == id)
 			return vm_dd_get_field_utf8(cd, "<sName>", NULL);
 	}
 	return strdup("");
