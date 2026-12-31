@@ -3125,7 +3125,8 @@ int main() {
                             ags_cpp.index("SDL_RenderPresent(g_renderer);"))
             self.assertLess(ags_cpp.index("SDL_RenderPresent(g_renderer);"),
                             ags_cpp.index("\talicehub_sys3_frame_presented();"))
-        self.assertIn("if (SDL_LockTextureToSurface(sdlTexture, &dirty_rect, &sf) != 0 || !sf)", ags_cpp)
+        self.assertIn("if (!upload_native_rect(sdlTexture, hBmpScreen[0], dirty_rect))", ags_cpp)
+        self.assertIn("if (SDL_LockTextureToSurface(tex, &clipped, &sf) != 0 || !sf)", ags_cpp)
 
         mako_cpp = (sys3_build / "mako.cpp").read_text(encoding="utf-8")
         self.assertIn("if (!midi->is_available())\n\t\tuse_fm = true;", mako_cpp)
