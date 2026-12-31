@@ -257,7 +257,7 @@ int main(void)
 """, [])
 
     def test_ixseal_and_escalayer_clamps_and_boost_guard(self):
-        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_MAX_)")
+        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_)")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_cint_read",
             "ex_cint_write_xor",
@@ -265,6 +265,7 @@ int main(void)
             "ex_field_cint_write",
             "ex_json_int",
             "ex_json_cheat_is",
+            "ex_er_full_energy",
             "ex_er_set_love",
             "ex_er_locks",
             "ex_er_action",
@@ -292,6 +293,15 @@ struct ain { int dummy; };
 static struct ain *ain = NULL;
 static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
+
+/* ■シールド取得(INT_MIN): the shield of the current level, 40 times as much when boosted */
+static int32_t shield_limit;
+static int32_t ex_call_free_int_1i(char *name, int32_t arg, int32_t def)
+{
+    (void)def;
+    assert(!strcmp(name, "\x81\xa1\x83\x56\x81\x5b\x83\x8b\x83\x68\x8e\xe6\x93\xbe") && arg == INT32_MIN);
+    return shield_limit;
+}
 
 static struct page g_gp, g_cp, g_hp, g_arr, g_h0, g_fac;
 static struct page c_peace, c_love, c_love_level, c_libido, c_libido_lim, c_energy, c_energy_lim;
@@ -419,6 +429,17 @@ int main(void)
     ex_er_locks((1 << 0) | (1 << 1));
     assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
     assert(c_love_level.values[0].i == 5); /* the level is what the scripts ask for */
+    /* Energy becomes the HP of the next battle: 100 is not enough for a higher shield. */
+    assert(c_energy.values[0].i == 100);
+    shield_limit = 420; c_shield.values[0].i = 8;
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 420);
+    shield_limit = 420 * 40; c_boost.values[0].i = !c_boost.values[0].i;
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 420 * 40);
+    c_energy.values[0].i = 99999; /* never take energy away */
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 99999);
     init_cint(&c_peace, 99999); /* from an older version */
     ex_er_locks(1 << 1);
     assert(c_peace.values[0].i == 100);

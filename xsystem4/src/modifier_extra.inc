@@ -378,6 +378,22 @@ static int32_t ex_arr_int_get(struct page *arr, int idx, int32_t def)
 	return arr->values[idx].i;
 }
 
+/* Calls a function "int f(int)" of the script that is no method. */
+static int32_t ex_call_free_int_1i(char *name, int32_t arg, int32_t def)
+{
+	int fno = ain_get_function(ain, name);
+	if (fno < 0 || ain->functions[fno].nr_args != 1 || ain->functions[fno].return_type.data != AIN_INT
+			|| vm_callstack_has_fno(fno))
+		return def;
+	bool saved_dg = dg_callbegin_pending;
+	dg_callbegin_pending = false;
+	stack_push(arg);
+	vm_call(fno, -1);
+	int32_t res = stack_pop().i;
+	dg_callbegin_pending = saved_dg;
+	return res;
+}
+
 /* The object that a method runs on, if the method is being executed. */
 static struct page *ex_running_object(char *method)
 {
@@ -3008,6 +3024,30 @@ static void ex_ok_action(cJSON *act)
 #define ER_MAX_LOVE       999
 #define ER_MAX_LOVE_LEVEL 5
 
+#define ER_FN_SHIELD "\x81\xa1\x83\x56\x81\x5b\x83\x8b\x83\x68\x8e\xe6\x93\xbe" /* ■シールド取得 */
+
+/*
+ * A battle starts by turning energy into HP, up to the shield that belongs to the
+ * customize level (40 times as much when boosted). With less energy it starts with
+ * reduced HP, so this is how much "full energy" needs.
+ */
+static int32_t ex_er_full_energy(struct page *gp, struct page *cp)
+{
+	static int32_t cached = 100, seen_level = -1, seen_boost = -1;
+	struct page *boost_page = vm_get_field_page(gp, "m_bBoost", NULL);
+	int32_t boost = boost_page && boost_page->nr_vars >= 1 ? boost_page->values[0].i : 0;
+	int32_t level = ex_field_cint_read(cp, "m_nShield", 0);
+	if (level != seen_level || boost != seen_boost) {
+		int32_t shield = ex_call_free_int_1i(ER_FN_SHIELD, INT32_MIN /* the current level */, 0);
+		if (shield > 0) {
+			seen_level = level;
+			seen_boost = boost;
+			cached = shield;
+		}
+	}
+	return cached > 100 ? cached : 100;
+}
+
 static void ex_er_set_love(struct page *gp, int32_t v)
 {
 	if (v >= ER_MAX_LOVE && ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
@@ -3040,8 +3080,9 @@ static void ex_er_locks(int mask)
 		int llim = vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", 0), 0, ER_MAX_LIBIDO);
 		if (ex_field_cint_read(gp, "m_nLibido", 0) < llim)
 			ex_field_cint_write(gp, "m_nLibido", llim, EX_KEY_ESCALAYER_REBOOT);
-		if (ex_field_cint_read(gp, "m_nEnergy", 0) < 100)
-			ex_field_cint_write(gp, "m_nEnergy", 100, EX_KEY_ESCALAYER_REBOOT);
+		int full = ex_er_full_energy(gp, cp);
+		if (ex_field_cint_read(gp, "m_nEnergy", 0) < full)
+			ex_field_cint_write(gp, "m_nEnergy", full, EX_KEY_ESCALAYER_REBOOT);
 	}
 	if (mask & (1 << 1)) {
 		/* older versions wrote 99999 */
@@ -3075,7 +3116,7 @@ static void ex_er_action(cJSON *act)
 	if (ex_json_int(act, "love", &v)) ex_er_set_love(gp, v);
 	if (ex_json_int(act, "libido", &v)) ex_field_cint_write(gp, "m_nLibido", vm_dd_clamp(v, 0,
 		vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", ER_MAX_LIBIDO), 0, ER_MAX_LIBIDO)), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 999999), EX_KEY_ESCALAYER_REBOOT);
 	if (cp) {
 		if (ex_json_int(act, "shield", &v)) ex_field_cint_write(cp, "m_nShield", vm_dd_clamp(v, 1, 10), EX_KEY_ESCALAYER_REBOOT);
 		if (ex_json_int(act, "atk", &v)) ex_field_cint_write(cp, "m_nAttack", vm_dd_clamp(v, 1, 10), EX_KEY_ESCALAYER_REBOOT);
