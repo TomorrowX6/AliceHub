@@ -657,6 +657,95 @@ static inline unsigned picker_corner_alpha(int col, int row, int w, int h, int r
     return ((r16 + 8u - dist) * 255u) / 16u;
 }
 
+/*
+ * The coverage of a rounded corner by distance from its inner edges, for all callers with the
+ * same radius. The square root above for each corner pixel of each frame is too slow for the
+ * handhelds. Only the UI thread draws. NULL: calculate.
+ */
+static inline const u8 *picker_corner_table(int radius)
+{
+    enum { MAX_RADIUS = 64 };
+    static u8 *tables[MAX_RADIUS + 1];
+    if (radius <= 0 || radius > MAX_RADIUS)
+        return NULL;
+    if (!tables[radius]) {
+        u8 *table = malloc((size_t)radius * (size_t)radius);
+        if (!table)
+            return NULL;
+        for (int dy = 0; dy < radius; ++dy)
+            for (int dx = 0; dx < radius; ++dx)
+                table[dy * radius + dx] = (u8)picker_corner_alpha(radius - 1 - dx, radius - 1 - dy,
+                                                                  radius * 2, radius * 2, radius);
+        tables[radius] = table;
+    }
+    return tables[radius];
+}
+
+typedef struct {
+    const u8 *table;
+    int w, h, radius;
+} PickerCorner;
+
+/* `radius` must be within half of w and h. */
+static inline PickerCorner picker_corner(int w, int h, int radius)
+{
+    return (PickerCorner){ picker_corner_table(radius), w, h, radius };
+}
+
+static inline unsigned picker_corner_at(const PickerCorner *c, int col, int row)
+{
+    if (!c->table)
+        return picker_corner_alpha(col, row, c->w, c->h, c->radius);
+    int r = c->radius;
+    int dx = col < r ? r - col - 1 : col - (c->w - r);
+    int dy = row < r ? r - row - 1 : row - (c->h - r);
+    return dx < 0 || dy < 0 ? 255u : c->table[dy * r + dx];
+}
+
+/* picker_blend_rgb565() for the pixels from..to-1; even columns of the screen take `even`. */
+static inline void picker_blend_span2(u16 *pixels, int from, int to, bool odd_start,
+                                      u16 even, u16 odd, unsigned alpha255)
+{
+    if (from >= to)
+        return;
+    u16 fill0 = odd_start ? odd : even, fill1 = odd_start ? even : odd;
+    unsigned a = alpha255 >= 255u ? 32u : (alpha255 + 4u) >> 3;
+    if (a == 0u)
+        return;
+    u16 *p = pixels + from;
+    int n = to - from, i = 0;
+    if (a >= 32u) {
+        for (; i + 1 < n; i += 2) {
+            p[i] = fill0;
+            p[i + 1] = fill1;
+        }
+        if (i < n)
+            p[i] = fill0;
+        return;
+    }
+    unsigned inv = 32u - a;
+    u32 s0 = (((u32)fill0 | ((u32)fill0 << 16)) & 0x07e0f81fu) * a;
+    u32 s1 = (((u32)fill1 | ((u32)fill1 << 16)) & 0x07e0f81fu) * a;
+    for (; i + 1 < n; i += 2) {
+        u32 d0 = ((u32)p[i] | ((u32)p[i] << 16)) & 0x07e0f81fu;
+        u32 d1 = ((u32)p[i + 1] | ((u32)p[i + 1] << 16)) & 0x07e0f81fu;
+        d0 = ((d0 * inv + s0) >> 5) & 0x07e0f81fu;
+        d1 = ((d1 * inv + s1) >> 5) & 0x07e0f81fu;
+        p[i] = (u16)(d0 | (d0 >> 16));
+        p[i + 1] = (u16)(d1 | (d1 >> 16));
+    }
+    if (i < n) {
+        u32 d = ((u32)p[i] | ((u32)p[i] << 16)) & 0x07e0f81fu;
+        d = ((d * inv + s0) >> 5) & 0x07e0f81fu;
+        p[i] = (u16)(d | (d >> 16));
+    }
+}
+
+static inline void picker_blend_span(u16 *pixels, int from, int to, u16 fill, unsigned alpha255)
+{
+    picker_blend_span2(pixels, from, to, false, fill, fill, alpha255);
+}
+
 static inline void picker_text(Picker *picker, int x, int baseline, int right, unsigned color, const char *text)
 {
     if (!text)
@@ -854,74 +943,84 @@ static inline int rounded_inset(int w, int h, int radius, int y)
     return inset;
 }
 
+/* A rounded rectangle in pixels of the screen. */
+typedef struct {
+    int x0, y0, x1, y1, radius;
+} PickerRect;
+
+static inline PickerRect picker_device_rect(int x, int y, int w, int h, int radius)
+{
+    PickerRect r = { x, y, x + w, y + h, radius };
+#ifdef ALICEHUB_VITA
+    r.x0 = picker_sx(x);
+    r.y0 = picker_sy(y);
+    r.x1 = picker_sx(x + w);
+    r.y1 = picker_sy(y + h);
+    if (r.x1 <= r.x0)
+        r.x1 = r.x0 + 1;
+    if (r.y1 <= r.y0)
+        r.y1 = r.y0 + 1;
+    r.radius = radius > 0 ? picker_sdim_x(radius) : 0;
+#endif
+    int max_r = (r.x1 - r.x0 < r.y1 - r.y0 ? r.x1 - r.x0 : r.y1 - r.y0) / 2;
+    if (r.radius > max_r)
+        r.radius = max_r;
+    if (r.radius < 0)
+        r.radius = 0;
+    return r;
+}
+
+/* Fills a rounded rectangle, except for the part that `cover`, if given, hides. */
+static inline void picker_fill_rect(Picker *picker, PickerRect r, const PickerRect *cover,
+                                    unsigned color, unsigned alpha255)
+{
+    int w = r.x1 - r.x0, h = r.y1 - r.y0, radius = r.radius;
+    u16 fill = picker_rgb(color);
+    int row_start = r.y0 < 0 ? -r.y0 : 0;
+    int row_end = r.y1 > PICKER_HEIGHT ? PICKER_HEIGHT - r.y0 : h;
+    int col_min = r.x0 < 0 ? -r.x0 : 0;
+    int col_max = r.x1 > PICKER_WIDTH ? PICKER_WIDTH - r.x0 : w;
+    if (row_start >= row_end || col_min >= col_max)
+        return;
+    PickerCorner corner = picker_corner(w, h, radius);
+    for (int row = row_start; row < row_end; ++row) {
+        u16 *pixels = picker->pixels + (size_t)(r.y0 + row) * picker->stride + r.x0;
+        /* The columns hide_from..hide_to-1 are drawn over later. */
+        int hide_from = col_max, hide_to = col_max;
+        if (cover && r.y0 + row >= cover->y0 && r.y0 + row < cover->y1) {
+            int cy = r.y0 + row;
+            int inset = cy < cover->y0 + cover->radius || cy >= cover->y1 - cover->radius ? cover->radius : 0;
+            int from = cover->x0 + inset - r.x0, to = cover->x1 - inset - r.x0;
+            if (from < to) {
+                hide_from = from < col_min ? col_min : from > col_max ? col_max : from;
+                hide_to = to < hide_from ? hide_from : to > col_max ? col_max : to;
+            }
+        }
+        int mid_l = col_min, mid_r = col_max;
+        if (radius > 0 && (row < radius || row >= h - radius)) {
+            mid_l = radius < col_min ? col_min : radius < col_max ? radius : col_max;
+            mid_r = w - radius > col_max ? col_max : w - radius > mid_l ? w - radius : mid_l;
+            for (int col = col_min; col < col_max; ++col) {
+                if (col == mid_l && (col = mid_r) >= col_max)
+                    break;
+                if (col >= hide_from && col < hide_to)
+                    continue;
+                unsigned a = (picker_corner_at(&corner, col, row) * alpha255 + 127u) / 255u;
+                if (a)
+                    pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
+            }
+        }
+        picker_blend_span(pixels, mid_l, mid_r < hide_from ? mid_r : hide_from, fill, alpha255);
+        picker_blend_span(pixels, mid_l > hide_to ? mid_l : hide_to, mid_r, fill, alpha255);
+    }
+}
+
 static inline void picker_panel_alpha(Picker *picker, int x, int y, int w, int h,
                                       int radius, unsigned color, unsigned alpha255)
 {
     if (!picker->pixels || w <= 0 || h <= 0 || alpha255 == 0u)
         return;
-#ifdef ALICEHUB_VITA
-    int sx0 = picker_sx(x);
-    int sy0 = picker_sy(y);
-    int sx1 = picker_sx(x + w);
-    int sy1 = picker_sy(y + h);
-    x = sx0;
-    y = sy0;
-    w = sx1 > sx0 ? (sx1 - sx0) : 1;
-    h = sy1 > sy0 ? (sy1 - sy0) : 1;
-    radius = radius > 0 ? picker_sdim_x(radius) : 0;
-#endif
-    int max_r = (w < h ? w : h) / 2;
-    if (radius > max_r)
-        radius = max_r;
-    if (radius < 0)
-        radius = 0;
-    u16 fill = picker_rgb(color);
-    int row_start = y < 0 ? -y : 0;
-    int row_end = y + h > PICKER_HEIGHT ? PICKER_HEIGHT - y : h;
-    int col_min = x < 0 ? -x : 0;
-    int col_max = x + w > PICKER_WIDTH ? PICKER_WIDTH - x : w;
-    if (row_start >= row_end || col_min >= col_max)
-        return;
-    for (int row = row_start; row < row_end; ++row) {
-        u16 *pixels = picker->pixels + (size_t)(y + row) * picker->stride + x;
-        bool in_corner_band = radius > 0 && (row < radius || row >= h - radius);
-        if (!in_corner_band) {
-            if (alpha255 >= 255u) {
-                for (int col = col_min; col < col_max; ++col)
-                    pixels[col] = fill;
-            } else {
-                for (int col = col_min; col < col_max; ++col)
-                    pixels[col] = picker_blend_rgb565(pixels[col], fill, alpha255);
-            }
-            continue;
-        }
-        int mid_l = radius > col_min ? radius : col_min;
-        int mid_r = (w - radius) < col_max ? (w - radius) : col_max;
-        for (int col = col_min; col < mid_l && col < col_max; ++col) {
-            unsigned cov = picker_corner_alpha(col, row, w, h, radius);
-            if (!cov)
-                continue;
-            unsigned a = (cov * alpha255 + 127u) / 255u;
-            pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
-        }
-        if (mid_l < mid_r) {
-            if (alpha255 >= 255u) {
-                for (int col = mid_l; col < mid_r; ++col)
-                    pixels[col] = fill;
-            } else {
-                for (int col = mid_l; col < mid_r; ++col)
-                    pixels[col] = picker_blend_rgb565(pixels[col], fill, alpha255);
-            }
-        }
-        int right_start = mid_r > col_min ? mid_r : col_min;
-        for (int col = right_start; col < col_max; ++col) {
-            unsigned cov = picker_corner_alpha(col, row, w, h, radius);
-            if (!cov)
-                continue;
-            unsigned a = (cov * alpha255 + 127u) / 255u;
-            pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
-        }
-    }
+    picker_fill_rect(picker, picker_device_rect(x, y, w, h, radius), NULL, color, alpha255);
 }
 
 static inline void picker_panel(Picker *picker, int x, int y, int w, int h, int radius, unsigned color)
@@ -934,28 +1033,19 @@ static inline void picker_gradient_panel(Picker *picker, int x, int y, int w, in
 {
     if (!picker->pixels || w <= 0 || h <= 0 || alpha255 == 0u)
         return;
-#ifdef ALICEHUB_VITA
-    int sx0 = picker_sx(x);
-    int sy0 = picker_sy(y);
-    int sx1 = picker_sx(x + w);
-    int sy1 = picker_sy(y + h);
-    x = sx0;
-    y = sy0;
-    w = sx1 > sx0 ? (sx1 - sx0) : 1;
-    h = sy1 > sy0 ? (sy1 - sy0) : 1;
-    radius = radius > 0 ? picker_sdim_x(radius) : 0;
-#endif
-    int max_r = (w < h ? w : h) / 2;
-    if (radius > max_r)
-        radius = max_r;
-    if (radius < 0)
-        radius = 0;
+    PickerRect r = picker_device_rect(x, y, w, h, radius);
+    x = r.x0;
+    y = r.y0;
+    w = r.x1 - r.x0;
+    h = r.y1 - r.y0;
+    radius = r.radius;
     int row_start = y < 0 ? -y : 0;
     int row_end = y + h > PICKER_HEIGHT ? PICKER_HEIGHT - y : h;
     int col_min = x < 0 ? -x : 0;
     int col_max = x + w > PICKER_WIDTH ? PICKER_WIDTH - x : w;
     if (row_start >= row_end || col_min >= col_max)
         return;
+    PickerCorner corner = picker_corner(w, h, radius);
     int denom = h > 1 ? h - 1 : 1;
     for (int row = row_start; row < row_end; ++row) {
         unsigned t = (unsigned)(row * 255 / denom);
@@ -964,49 +1054,21 @@ static inline void picker_gradient_panel(Picker *picker, int x, int y, int w, in
         u16 fill0 = picker_rgb_dither(row_rgb, 0, py);
         u16 fill1 = picker_rgb_dither(row_rgb, 1, py);
         u16 *pixels = picker->pixels + (size_t)py * picker->stride + x;
-        bool in_corner_band = radius > 0 && (row < radius || row >= h - radius);
-        if (!in_corner_band) {
-            if (alpha255 >= 255u) {
-                for (int col = col_min; col < col_max; ++col)
-                    pixels[col] = ((x + col) & 1) ? fill1 : fill0;
-            } else {
-                for (int col = col_min; col < col_max; ++col) {
-                    u16 fill = ((x + col) & 1) ? fill1 : fill0;
-                    pixels[col] = picker_blend_rgb565(pixels[col], fill, alpha255);
-                }
-            }
-            continue;
-        }
-        int mid_l = radius > col_min ? radius : col_min;
-        int mid_r = (w - radius) < col_max ? (w - radius) : col_max;
-        for (int col = col_min; col < mid_l && col < col_max; ++col) {
-            unsigned cov = picker_corner_alpha(col, row, w, h, radius);
-            if (!cov)
-                continue;
-            unsigned a = (cov * alpha255 + 127u) / 255u;
-            u16 fill = ((x + col) & 1) ? fill1 : fill0;
-            pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
-        }
-        if (mid_l < mid_r) {
-            if (alpha255 >= 255u) {
-                for (int col = mid_l; col < mid_r; ++col)
-                    pixels[col] = ((x + col) & 1) ? fill1 : fill0;
-            } else {
-                for (int col = mid_l; col < mid_r; ++col) {
-                    u16 fill = ((x + col) & 1) ? fill1 : fill0;
-                    pixels[col] = picker_blend_rgb565(pixels[col], fill, alpha255);
-                }
+        int mid_l = col_min, mid_r = col_max;
+        if (radius > 0 && (row < radius || row >= h - radius)) {
+            mid_l = radius < col_min ? col_min : radius < col_max ? radius : col_max;
+            mid_r = w - radius > col_max ? col_max : w - radius > mid_l ? w - radius : mid_l;
+            for (int col = col_min; col < col_max; ++col) {
+                if (col == mid_l && (col = mid_r) >= col_max)
+                    break;
+                unsigned a = (picker_corner_at(&corner, col, row) * alpha255 + 127u) / 255u;
+                if (!a)
+                    continue;
+                u16 fill = ((x + col) & 1) ? fill1 : fill0;
+                pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
             }
         }
-        int right_start = mid_r > col_min ? mid_r : col_min;
-        for (int col = right_start; col < col_max; ++col) {
-            unsigned cov = picker_corner_alpha(col, row, w, h, radius);
-            if (!cov)
-                continue;
-            unsigned a = (cov * alpha255 + 127u) / 255u;
-            u16 fill = ((x + col) & 1) ? fill1 : fill0;
-            pixels[col] = a >= 255u ? fill : picker_blend_rgb565(pixels[col], fill, a);
-        }
+        picker_blend_span2(pixels, mid_l, mid_r, ((x + mid_l) & 1) != 0, fill0, fill1, alpha255);
     }
 }
 
@@ -1050,23 +1112,13 @@ static inline void picker_stroke_aa(Picker *picker, int x, int y, int w, int h,
 {
     if (!picker->pixels || w <= 0 || h <= 0 || thickness <= 0 || alpha255 == 0u)
         return;
-#ifdef ALICEHUB_VITA
-    int sx0 = picker_sx(x);
-    int sy0 = picker_sy(y);
-    int sx1 = picker_sx(x + w);
-    int sy1 = picker_sy(y + h);
-    x = sx0;
-    y = sy0;
-    w = sx1 > sx0 ? (sx1 - sx0) : 1;
-    h = sy1 > sy0 ? (sy1 - sy0) : 1;
-    radius = radius > 0 ? picker_sdim_x(radius) : 0;
+    PickerRect r = picker_device_rect(x, y, w, h, radius);
+    x = r.x0;
+    y = r.y0;
+    w = r.x1 - r.x0;
+    h = r.y1 - r.y0;
+    radius = r.radius;
     thickness = picker_sdim_x(thickness);
-#endif
-    int max_r = (w < h ? w : h) / 2;
-    if (radius > max_r)
-        radius = max_r;
-    if (radius < 0)
-        radius = 0;
     int iw = w - thickness * 2;
     int ih = h - thickness * 2;
     int ir = radius > thickness ? radius - thickness : 0;
@@ -1075,55 +1127,75 @@ static inline void picker_stroke_aa(Picker *picker, int x, int y, int w, int h,
     int row_end = y + h > PICKER_HEIGHT ? PICKER_HEIGHT - y : h;
     int col_min = x < 0 ? -x : 0;
     int col_max = x + w > PICKER_WIDTH ? PICKER_WIDTH - x : w;
+    if (row_start >= row_end || col_min >= col_max)
+        return;
+    PickerCorner outer = picker_corner(w, h, radius);
+    PickerCorner inner = picker_corner(iw, ih, ir);
     for (int row = row_start; row < row_end; ++row) {
         u16 *pixels = picker->pixels + (size_t)(y + row) * picker->stride + x;
         bool top_or_bot = row < thickness || row >= h - thickness;
         bool corner_row = radius > 0 && (row < radius || row >= h - radius);
         if (!top_or_bot && !corner_row) {
-            /* Fast vertical side edges only */
+            /* Vertical side edges only */
             int le = thickness < col_max ? thickness : col_max;
-            for (int col = col_min; col < le; ++col)
-                pixels[col] = alpha255 >= 255u ? stroke : picker_blend_rgb565(pixels[col], stroke, alpha255);
-            int rs = (w - thickness) > col_min ? (w - thickness) : col_min;
-            for (int col = rs; col < col_max; ++col)
-                pixels[col] = alpha255 >= 255u ? stroke : picker_blend_rgb565(pixels[col], stroke, alpha255);
+            picker_blend_span(pixels, col_min, le, stroke, alpha255);
+            int rs = w - thickness > le ? w - thickness : le;
+            if (rs < col_min)
+                rs = col_min;
+            picker_blend_span(pixels, rs, col_max, stroke, alpha255);
             continue;
         }
-        for (int col = col_min; col < col_max; ++col) {
-            if (!top_or_bot && col >= radius && col < w - radius)
-                continue;
-            unsigned outer = picker_corner_alpha(col, row, w, h, radius);
-            if (!outer)
-                continue;
-            unsigned inner = 0u;
-            if (iw > 0 && ih > 0 && col >= thickness && col < w - thickness &&
-                row >= thickness && row < h - thickness) {
-                inner = picker_corner_alpha(col - thickness, row - thickness, iw, ih, ir);
+        int mid_l = col_min, mid_r = col_max;
+        if (corner_row) {
+            mid_l = radius < col_min ? col_min : radius < col_max ? radius : col_max;
+            mid_r = w - radius > col_max ? col_max : w - radius > mid_l ? w - radius : mid_l;
+            for (int col = col_min; col < col_max; ++col) {
+                if (col == mid_l && (col = mid_r) >= col_max)
+                    break;
+                unsigned out = picker_corner_at(&outer, col, row);
+                unsigned in = 0u;
+                if (out && !top_or_bot && iw > 0 && ih > 0 && col >= thickness && col < w - thickness)
+                    in = ir > 0 ? picker_corner_at(&inner, col - thickness, row - thickness) : 255u;
+                if (out <= in)
+                    continue;
+                unsigned a = ((out - in) * alpha255 + 127u) / 255u;
+                if (a)
+                    pixels[col] = a >= 255u ? stroke : picker_blend_rgb565(pixels[col], stroke, a);
             }
-            if (outer <= inner)
-                continue;
-            unsigned cov = outer - inner;
-            unsigned a = (cov * alpha255 + 127u) / 255u;
-            if (a)
-                pixels[col] = a >= 255u ? stroke : picker_blend_rgb565(pixels[col], stroke, a);
         }
+        if (top_or_bot)
+            picker_blend_span(pixels, mid_l, mid_r, stroke, alpha255);
+    }
+}
+
+static inline void picker_shadow_around(Picker *picker, int x, int y, int w, int h, int radius,
+                                        int spread, int offset_y, unsigned max_alpha, bool covered)
+{
+    if (!picker->pixels || w <= 0 || h <= 0 || max_alpha == 0u)
+        return;
+    PickerRect cover = picker_device_rect(x, y, w, h, radius);
+    int rings = spread >= 8 ? 3 : 2;
+    for (int i = rings; i >= 1; --i) {
+        int pad = (spread * i) / rings;
+        unsigned a = (max_alpha * (unsigned)(rings - i + 1)) / (unsigned)(rings * 2);
+        if (a)
+            picker_fill_rect(picker, picker_device_rect(x - pad, y + offset_y - pad / 2,
+                                                        w + pad * 2, h + pad + pad / 2, radius + pad),
+                             covered ? &cover : NULL, 0x040509, a);
     }
 }
 
 static inline void picker_shadow(Picker *picker, int x, int y, int w, int h,
                                  int radius, int spread, int offset_y, unsigned max_alpha)
 {
-    if (!picker->pixels || w <= 0 || h <= 0 || max_alpha == 0u)
-        return;
-    int rings = spread >= 8 ? 3 : 2;
-    for (int i = rings; i >= 1; --i) {
-        int pad = (spread * i) / rings;
-        unsigned a = (max_alpha * (unsigned)(rings - i + 1)) / (unsigned)(rings * 2);
-        if (a)
-            picker_panel_alpha(picker, x - pad, y + offset_y - pad / 2,
-                               w + pad * 2, h + pad + pad / 2,
-                               radius + pad, 0x040509, a);
-    }
+    picker_shadow_around(picker, x, y, w, h, radius, spread, offset_y, max_alpha, false);
+}
+
+/* The shadow of something opaque with this rectangle and radius that is drawn next. */
+static inline void picker_card_shadow(Picker *picker, int x, int y, int w, int h,
+                                      int radius, int spread, int offset_y, unsigned max_alpha)
+{
+    picker_shadow_around(picker, x, y, w, h, radius, spread, offset_y, max_alpha, true);
 }
 
 static inline void picker_ambient_bg(u16 *buf, int w, int h, unsigned accent)
@@ -1183,6 +1255,8 @@ static inline void picker_ambient_bg(u16 *buf, int w, int h, unsigned accent)
         }
     }
 }
+
+enum { PICKER_LEFT_GLOW_MAX = 44 };
 
 typedef struct {
     int w, h;
@@ -1271,7 +1345,7 @@ static inline bool picker_ambient_bg_init(PickerAmbientBg *bg, int w, int h)
             unsigned a = 0u;
             if (d2 < r_max2) {
                 u32 t = (u32)(((u64)(unsigned)(r_max2 - d2) * inv_r2_mul) >> 24);
-                a = (unsigned)((t * t * 44u) >> 16);
+                a = (unsigned)((t * t * PICKER_LEFT_GLOW_MAX) >> 16);
             }
             arow[x - lx0] = (u8)a;
         }
@@ -1311,19 +1385,25 @@ static inline void picker_ambient_bg_render(const PickerAmbientBg *bg, u16 *dst,
         u16 *drow = dst + (size_t)y * (size_t)bg->w + bg->lx0;
         unsigned d0 = bayer[(y & 1) << 1];
         unsigned d1 = bayer[((y & 1) << 1) | 1];
+        /* A row has one base color and at most 45 alpha values. */
+        u16 shades[2][PICKER_LEFT_GLOW_MAX + 1];
+        for (unsigned odd = 0; odd < 2; ++odd) {
+            unsigned d = odd ? d1 : d0;
+            for (unsigned a = 1; a <= PICKER_LEFT_GLOW_MAX; ++a) {
+                unsigned inv = 255u - a;
+                unsigned r = ((br * inv + lr * a) >> 8) + d;
+                unsigned g = ((bg_c * inv + lg * a) >> 8) + (d >> 1);
+                unsigned b = ((bb * inv + lb * a) >> 8) + d;
+                if (r > 255u) r = 255u;
+                if (g > 255u) g = 255u;
+                if (b > 255u) b = 255u;
+                shades[odd][a] = RGB565_FROM_RGB8(r, g, b);
+            }
+        }
         for (int i = 0; i < bw; ++i) {
             unsigned a = arow[i];
-            if (!a)
-                continue;
-            unsigned inv = 255u - a;
-            unsigned d = ((bg->lx0 + i) & 1) ? d1 : d0;
-            unsigned r = ((br * inv + lr * a) >> 8) + d;
-            unsigned g = ((bg_c * inv + lg * a) >> 8) + (d >> 1);
-            unsigned b = ((bb * inv + lb * a) >> 8) + d;
-            if (r > 255u) r = 255u;
-            if (g > 255u) g = 255u;
-            if (b > 255u) b = 255u;
-            drow[i] = RGB565_FROM_RGB8(r, g, b);
+            if (a)
+                drow[i] = shades[(bg->lx0 + i) & 1][a];
         }
     }
 }

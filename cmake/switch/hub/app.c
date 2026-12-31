@@ -797,9 +797,9 @@ void hub_library_heading(HubApp *app, const char *subtitle, bool online_focused)
     int lift = ui_lerp_i(0, 3, glow);
     int by = 118 - lift;
     if (glow > 0.05f)
-        picker_shadow(p, 64, by, 1152, 60, 16, 8, 5, (unsigned)(120.0f * glow));
+        picker_card_shadow(p, 64, by, 1152, 60, 16, 8, 5, (unsigned)(120.0f * glow));
     else
-        picker_shadow(p, 64, by, 1152, 60, 16, 4, 3, 60u);
+        picker_card_shadow(p, 64, by, 1152, 60, 16, 4, 3, 60u);
     unsigned top_bg = ui_lerp_rgb24(0x191F30, ui_lerp_rgb24(0x212B4A, accent, 42u), (unsigned)(glow * 255.0f));
     unsigned bot_bg = ui_lerp_rgb24(0x141826, ui_lerp_rgb24(0x18203A, accent, 22u), (unsigned)(glow * 255.0f));
     picker_gradient_panel(p, 64, by, 1152, 60, 16, top_bg, bot_bg, 255u);
@@ -840,7 +840,7 @@ void hub_library_heading(HubApp *app, const char *subtitle, bool online_focused)
 void hub_link_card(HubApp *app, const char *detail, const char *url)
 {
     Picker *p = &app->picker;
-    picker_shadow(p, 64, 240, 1152, 152, 20, 6, 4, 85u);
+    picker_card_shadow(p, 64, 240, 1152, 152, 20, 6, 4, 85u);
     picker_gradient_panel(p, 64, 240, 1152, 152, 20, SURFACE_HI, SURFACE, 255u);
     picker_stroke_aa(p, 64, 240, 1152, 152, 20, 1, OUTLINE, 200u);
     picker_panel_alpha(p, 84, 241, 1112, 1, 0, 0xFFFFFF, 26u);
@@ -970,7 +970,7 @@ void hub_empty(HubApp *app, const char *title, const char *detail)
     memset(app->card_lift, 0, sizeof(app->card_lift));
     memset(app->card_target_lift, 0, sizeof(app->card_target_lift));
     Picker *p = &app->picker;
-    picker_shadow(p, 64, 246, 1152, 330, 22, 8, 5, 90u);
+    picker_card_shadow(p, 64, 246, 1152, 330, 22, 8, 5, 90u);
     picker_gradient_panel(p, 64, 246, 1152, 330, 22, SURFACE_HI, SURFACE, 255u);
     picker_stroke_aa(p, 64, 246, 1152, 330, 22, 1, OUTLINE, 200u);
     picker_panel_alpha(p, 86, 247, 1108, 1, 0, 0xFFFFFF, 26u);
@@ -1052,12 +1052,12 @@ void hub_grid_art(HubApp *app, size_t count, size_t focus, HubItems items, HubAr
 
         /* Layered elevation drop shadow */
         if (lift_t > 0.05f) {
-            picker_shadow(p, x, y, CARD_WIDTH, card_h, 22, 12, 8 + lift_px / 2, (unsigned)(145.0f * lift_t + 55.0f));
+            picker_card_shadow(p, x, y, CARD_WIDTH, card_h, 22, 12, 8 + lift_px / 2, (unsigned)(145.0f * lift_t + 55.0f));
             /* Soft outer accent halo glow */
             picker_stroke_aa(p, x - 3, y - 3, CARD_WIDTH + 6, card_h + 6, 25, 3,
                              card_accent, (unsigned)(72.0f * lift_t));
         } else {
-            picker_shadow(p, x, y, CARD_WIDTH, card_h, 22, 5, 4, 65u);
+            picker_card_shadow(p, x, y, CARD_WIDTH, card_h, 22, 5, 4, 65u);
         }
 
         /* Glass gradient card surface */
@@ -1162,7 +1162,7 @@ void hub_list_art(HubApp *app, size_t count, size_t focus, HubItems items, HubAr
     /* Pass 2: Draw smooth gliding elevated focus card at animated `list_focus_y` */
     if (count > 0 && focus >= first && focus < first + page && focus < count) {
         int fy = (int)(app->list_focus_y + 0.5f);
-        picker_shadow(p, 64, fy, row_w, 60, 15, 8, 4, 115u);
+        picker_card_shadow(p, 64, fy, row_w, 60, 15, 8, 4, 115u);
         picker_gradient_panel(p, 64, fy, row_w, 60, 15,
                               ui_lerp_rgb24(0x232E52, accent, 38u),
                               ui_lerp_rgb24(0x1B2340, accent, 20u), 255u);
@@ -1340,7 +1340,7 @@ static void draw_frame_contents(HubApp *app)
     picker_gradient_h_bar(p, 0, 95, PICKER_DESIGN_WIDTH, 2, accent, PRIMARY, ACCENT_CYAN);
 
     if (app->logo) {
-        picker_shadow(p, 64, 21, 54, 54, 15, 4, 2, 95u);
+        picker_card_shadow(p, 64, 21, 54, 54, 15, 4, 2, 95u);
         picker_image(p, 64, 21, 54, 54, 15, app->logo);
         picker_stroke_aa(p, 64, 21, 54, 54, 15, 1, 0xFFFFFF, 55u);
     }
@@ -1423,7 +1423,7 @@ static void draw_frame_contents(HubApp *app)
         int card_h = 256 + extra_h;
         picker_dim_rect(p, 0, 0, PICKER_DESIGN_WIDTH, PICKER_DESIGN_HEIGHT, (unsigned)(165.0f * dt));
         int dy = 232 - extra_h / 2 + ui_lerp_i(18, 0, dt);
-        picker_shadow(p, 216, dy, 848, card_h, 24, 16, 10, (unsigned)(170.0f * dt));
+        picker_shadow_around(p, 216, dy, 848, card_h, 24, 16, 10, (unsigned)(170.0f * dt), dt >= 1.0f);
         picker_gradient_panel(p, 216, dy, 848, card_h, 24, 0x1E2538, 0x151A28, (unsigned)(255.0f * dt));
         picker_gradient_h_bar(p, 240, dy + 1, 800, 2, accent, PRIMARY, ACCENT_CYAN);
         picker_stroke_aa(p, 216, dy, 848, card_h, 24, 1, OUTLINE, (unsigned)(225.0f * dt));
@@ -1672,7 +1672,7 @@ bool hub_app_text_prompt_modal(HubApp *app, const char *header, const char *guid
                 memcpy(p->pixels, backdrop, (size_t)PICKER_WIDTH * PICKER_HEIGHT * sizeof(*backdrop));
             }
             unsigned accent = app->current_accent ? app->current_accent : ACCENT_ROSE;
-            picker_shadow(p, 210, 198, 860, 294, 24, 16, 10, 175u);
+            picker_card_shadow(p, 210, 198, 860, 294, 24, 16, 10, 175u);
             picker_gradient_panel(p, 210, 198, 860, 294, 24, 0x1E2538, 0x151A28, 255u);
             picker_gradient_h_bar(p, 234, 199, 812, 2, accent, PRIMARY, ACCENT_CYAN);
             picker_stroke_aa(p, 210, 198, 860, 294, 24, 1, OUTLINE, 225u);
