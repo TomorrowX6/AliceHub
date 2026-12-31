@@ -1140,9 +1140,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 512,
-        "zh": "资源不低于 999",
-        "en": "Resources >= 999",
-        "ja": "資源を 999 以上に維持"
+        "zh": "食券/友情/勋章维持上限",
+        "en": "Keep tickets, friend points and honor at their maximum",
+        "ja": "食券・友情・勲章を上限に維持"
       },
       {
         "bit": 1024,
@@ -1167,7 +1167,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       "Party charge + crit + combo",
       "Infinite skill uses",
       "Infinite undo lighters",
-      "Resources >= 999",
+      "Keep tickets, friend points and honor at their maximum",
       "100% treasure drop",
       "Disable Streamer Mode"
     ],

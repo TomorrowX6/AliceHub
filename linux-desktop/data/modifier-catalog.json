@@ -63,9 +63,9 @@
         },
         {
           "bit": 512,
-          "zh": "资源不低于 999",
-          "en": "Resources >= 999",
-          "ja": "資源を 999 以上に維持"
+          "zh": "食券/友情/勋章维持上限",
+          "en": "Keep tickets, friend points and honor at their maximum",
+          "ja": "食券・友情・勲章を上限に維持"
         },
         {
           "bit": 1024,

@@ -268,7 +268,7 @@ enum ModifierBridge {
             ModifierLock(bit: 1 << 6, title: "全员蓄力必暴连击"),
             ModifierLock(bit: 1 << 7, title: "技能无限使用次数"),
             ModifierLock(bit: 1 << 8, title: "无限悔棋打火机"),
-            ModifierLock(bit: 1 << 9, title: "资源不低于999"),
+            ModifierLock(bit: 1 << 9, title: "食券/友情/勋章维持上限"),
             ModifierLock(bit: 1 << 10, title: "宝箱100%掉落"),
         ], cheats: [], supportsCheatCodes: true),
         ModifierGame(id: "dohnadohna", name: "ドーナドーナ", lockGame: MODIFIER_LOCK_DOHNADOHNA, locks: [

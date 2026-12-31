@@ -415,7 +415,7 @@ public static class ModifierGameCatalog
                 new(1 << 6, "全员蓄力必暴连击", "Party charge + crit + combo", "味方全員にチャージ・必殺・連撃を付与"),
                 new(1 << 7, "技能无限使用次数", "Infinite skill uses", "スキル使用回数を無限に固定"),
                 new(1 << 8, "无限悔棋打火机", "Infinite undo lighters", "巻き戻しライターを無限に固定"),
-                new(1 << 9, "资源不低于 999", "Resources >= 999", "資源を 999 以上に維持"),
+                new(1 << 9, "食券/友情/勋章维持上限", "Keep tickets, friend points and honor at their maximum", "食券・友情・勲章を上限に維持"),
                 new(1 << 10, "宝箱 100% 掉落", "100% treasure drop", "宝箱ドロップ率を 100% に固定"),
             ],
             [

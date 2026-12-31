@@ -104,7 +104,7 @@ export class CatalogGameEntry {
 
 const CATALOG_ENTRIES: CatalogGameEntry[] = [
   new CatalogGameEntry('rance10', 'system4', [
-    new CatalogLockSpec(1, '锁定我方满生命'), new CatalogLockSpec(2, '锁定无限 AP'), new CatalogLockSpec(4, '锁定 999 连击加成'), new CatalogLockSpec(8, '锁定战斗回合为 1'), new CatalogLockSpec(16, '敌方 1 血秒杀'), new CatalogLockSpec(32, '敌方 0 攻击 0 防御'), new CatalogLockSpec(64, '全员蓄力必暴连击'), new CatalogLockSpec(128, '技能无限使用次数'), new CatalogLockSpec(256, '无限悔棋打火机'), new CatalogLockSpec(512, '资源不低于 999'), new CatalogLockSpec(1024, '宝箱 100% 掉落')
+    new CatalogLockSpec(1, '锁定我方满生命'), new CatalogLockSpec(2, '锁定无限 AP'), new CatalogLockSpec(4, '锁定 999 连击加成'), new CatalogLockSpec(8, '锁定战斗回合为 1'), new CatalogLockSpec(16, '敌方 1 血秒杀'), new CatalogLockSpec(32, '敌方 0 攻击 0 防御'), new CatalogLockSpec(64, '全员蓄力必暴连击'), new CatalogLockSpec(128, '技能无限使用次数'), new CatalogLockSpec(256, '无限悔棋打火机'), new CatalogLockSpec(512, '食券/友情/勋章维持上限'), new CatalogLockSpec(1024, '宝箱 100% 掉落')
   ], [
     new CatalogActionSpec('rance10_a0', '战斗中我方血量全满', '{"cheatCode":"血量全满"}', false), new CatalogActionSpec('rance10_a1', '击杀当前敌人', '{"cheatCode":"whosyourdaddy"}', false), new CatalogActionSpec('rance10_a2', '部队点数 +10', '{"cheatCode":"部队点数up10"}', false)
   ], [

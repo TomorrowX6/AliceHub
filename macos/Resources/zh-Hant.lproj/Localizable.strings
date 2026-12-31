@@ -2054,8 +2054,8 @@
 	<string>資源</string>
 	<key>资源 +10 万</key>
 	<string>資源 +10 萬</string>
-	<key>资源不低于999</key>
-	<string>資源不低於999</string>
+	<key>食券/友情/勋章维持上限</key>
+	<string>食券/友情/勳章維持上限</string>
 	<key>资源与回合</key>
 	<string>資源與回合</string>
 	<key>资源与技术拉满</key>

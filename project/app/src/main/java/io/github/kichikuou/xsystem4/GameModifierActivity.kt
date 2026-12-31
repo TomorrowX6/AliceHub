@@ -1637,7 +1637,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             GameModifierBridge.LOCK_LEADER_BOOST_CRIT to tr("全员蓄力必暴连击", "全員ブースト・必殺", "All Leaders Boost & Crit"),
             GameModifierBridge.LOCK_INFINITE_SKILL_USE to tr("技能无限使用次数", "スキル回数無限", "Infinite Skill Uses"),
             GameModifierBridge.LOCK_INFINITE_ZIPPO to tr("无限悔棋打火机", "やり直しジッポ無限", "Infinite Retry Zippo"),
-            GameModifierBridge.LOCK_MAX_RESOURCES to tr("资源不低于999", "チケット・勲章999維持", "Keep Resources >= 999"),
+            GameModifierBridge.LOCK_MAX_RESOURCES to tr("食券/友情/勋章维持上限", "食券・友情・勲章を上限に維持", "Keep tickets, friend points and honor at their maximum"),
             GameModifierBridge.LOCK_TREASURE_100 to tr("宝箱100%掉落", "宝箱100%ドロップ", "100% Treasure Drop")
         )
 

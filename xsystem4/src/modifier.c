@@ -132,6 +132,14 @@ static int s_last_observed_summary_mode = -1;
 #define LOCK_TREASURE_100       (1 << 10)
 #define LOCK_DISABLE_STREAMER_MODE (1 << 11)
 
+/*
+ * PlayerCommonParam limits food tickets, friend points and honor to 3. Three
+ * honors are exchanged for a party rank as soon as they are there.
+ */
+#define R10_MAX_FOOD_TICKET  3
+#define R10_MAX_FRIEND_POINT 3
+#define R10_MAX_HONOR        2
+
 /* Lock bitmask flags (Dohna Dohna) */
 #define LOCK_DD_ALLY_MAX_HP       (1 << 0)
 #define LOCK_DD_ALLY_MAX_MP       (1 << 1)
@@ -301,6 +309,14 @@ static void ex_load_locks_from_json_locked(cJSON *root);
 static bool ex_locks_differ_from_json(cJSON *root, const int *snap_masks, const bool *snap_init);
 static void ex_save_locks_to_json(cJSON *root, const int *snap_masks, const bool *snap_init);
 static void ex_reset_locks_locked(void);
+/* Limit a number in a request to the range that the game knows. */
+static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
+{
+	cJSON *it = cJSON_GetObjectItem(root, key);
+	if (it && cJSON_IsNumber(it))
+		cJSON_SetNumberValue(it, it->valuedouble < min_v ? min_v : it->valuedouble > max_v ? max_v : it->valueint);
+}
+
 static inline bool vm_is_evenicle_family(void)
 {
 	return game_evenicle || game_evenicle_rance || game_evenicle_gaiden;
@@ -1301,8 +1317,11 @@ static bool write_local_save_mod_str(const char *path, const char *mod_json_str)
 
 	struct gsave_global *g_pcp = gs_find_global(gs, "g_playerCommonParam", NULL);
 	int32_t pcp_rec = g_pcp ? g_pcp->value : -1;
+	json_clamp_int(mod, "foodTicket", 0, R10_MAX_FOOD_TICKET);
 	json_write_int_if_present(mod, "foodTicket", gs, pcp_rec, "m_foodTicket", NULL);
+	json_clamp_int(mod, "honor", 0, R10_MAX_HONOR);
 	json_write_int_if_present(mod, "honor", gs, pcp_rec, "m_honor", NULL);
+	json_clamp_int(mod, "friendPoint", 0, R10_MAX_FRIEND_POINT);
 	json_write_int_if_present(mod, "friendPoint", gs, pcp_rec, "m_friendPoint", NULL);
 	json_write_int_if_present(mod, "totalExp", gs, pcp_rec, "<TotalExp>", NULL);
 	json_write_int_if_present(mod, "partyRank", gs, pcp_rec, "<PartyRank>", NULL);
@@ -4358,6 +4377,9 @@ static void vm_dd_call_void_1i(int fno, int struct_slot, int32_t arg0);
 static void vm_dd_call_void_1s_gbk(int fno, int struct_slot, const char *gbk_str);
 static int32_t vm_dd_call_int_0(int fno, int struct_slot, int32_t def_val);
 static char *vm_dd_call_str_0_utf8(int fno, int struct_slot);
+static int vm_dd_array_len(struct page *arr);
+static int vm_dd_array_elem_slot(struct page *arr, int idx);
+static int vm_dd_get_field_slot(struct page *page, const char *name1, const char *name2);
 
 static uint32_t vm_r10_str_hash(const char *s)
 {
@@ -5001,6 +5023,86 @@ static void vm_json_write_if_present(cJSON *root, const char *key, struct page *
 	}
 }
 
+/*
+ * Call a setter of the script, which also redraws the gauge of the value. Only
+ * for setters whose event handlers do not wait: the frames of a nested wait
+ * swallow the end of the outer one, and the battle never goes on.
+ */
+static bool vm_r10_call_setter(char *name, int slot, int32_t value)
+{
+	int fno = ain_get_function(ain, name);
+	if (fno < 0 || ain->functions[fno].nr_args != 1 || !page_index_valid(slot) || call_stack_ptr <= 0)
+		return false;
+	vm_dd_call_void_1i(fno, slot, value);
+	return true;
+}
+
+static void vm_r10_fill_party_hp(struct page *party, struct page *ps)
+{
+	int32_t max_hp = vm_get_field_int(ps, "m_totalHp", NULL, 9999);
+	if (max_hp < 1) max_hp = 9999;
+	if (vm_get_field_int(party, "m_hp", NULL, 0) >= max_hp)
+		return;
+	if (s_glob_party >= 0)
+		vm_r10_call_setter("Party@Hp::set", global_get(s_glob_party).i, max_hp);
+	if (vm_get_field_int(party, "m_hp", NULL, 0) >= max_hp)
+		return;
+	vm_set_field_int(party, "m_hp", NULL, max_hp);
+	union vm_value *hr = vm_get_struct_member(party, "m_hpRatio", NULL);
+	if (hr) hr->f = 1.0f;
+}
+
+/* Let both HP gauges of the battle show what the locks made of the HP. */
+static void vm_r10_refresh_hp_bars(struct page *party, struct page *enemy)
+{
+	int fno_run = ain_get_function(ain, "SceneBattle@Run");
+	int fno_change = ain_get_function(ain, "BattleHpBar@ChangeValue");
+	int fno_reset = ain_get_function(ain, "BattleHpBar@ResetBaseValue");
+	if (fno_run < 0 || fno_reset < 0 || ain->functions[fno_reset].nr_args)
+		return;
+	struct page *scene = NULL;
+	for (int i = 0; i < call_stack_ptr; i++) {
+		if (call_stack[i].fno == fno_change)
+			return; /* the gauge is still moving to the value after the damage */
+		if (call_stack[i].fno == fno_run)
+			scene = vm_safe_get_page(call_stack[i].struct_page);
+	}
+	struct page *bars = vm_get_field_page(scene, "m_hpBar", NULL);
+	for (int side = 0; side < 2 && side < vm_dd_array_len(bars); side++) {
+		int slot = vm_dd_array_elem_slot(bars, side);
+		int32_t hp = vm_get_field_int(side ? enemy : party, "m_hp", NULL, 0);
+		if (vm_get_field_int(vm_safe_get_page(slot), "m_hp", NULL, hp) != hp)
+			vm_dd_call_void_0(fno_reset, slot);
+	}
+}
+
+static void vm_r10_set_ap(struct page *bc, int32_t ap)
+{
+	/* The setter limits the points to the 6 or 10 that the battle can show. */
+	if (!vm_r10_call_setter("ActionPoint@Value::set", vm_dd_get_field_slot(bc, "<Ap>", NULL), ap))
+		vm_set_field_int(vm_get_field_page(bc, "<Ap>", NULL), "m_ap", NULL, ap);
+}
+
+static void vm_r10_fill_ap(struct page *bc)
+{
+	int32_t max_ap = 6;
+	int fno = ain_get_function(ain, "PlayerCommonParam@MaxAp::get");
+	if (fno >= 0 && s_glob_pcp >= 0 && call_stack_ptr > 0)
+		max_ap = vm_dd_call_int_0(fno, global_get(s_glob_pcp).i, max_ap);
+	if (vm_get_field_int(vm_get_field_page(bc, "<Ap>", NULL), "m_ap", NULL, 0) != max_ap)
+		vm_r10_set_ap(bc, max_ap);
+}
+
+static bool vm_r10_is_meal_running(void)
+{
+	int fno = ain_get_function(ain, "SceneFoodTicket@Run");
+	for (int i = 0; fno >= 0 && i < call_stack_ptr; i++) {
+		if (call_stack[i].fno == fno)
+			return true;
+	}
+	return false;
+}
+
 static void vm_execute_pending_action(const char *json_str)
 {
 	cJSON *act = cJSON_Parse(json_str);
@@ -5034,15 +5136,10 @@ static void vm_execute_pending_action(const char *json_str)
 		}
 	}
 	if ((it = cJSON_GetObjectItem(act, "refillPartyHp")) && cJSON_IsTrue(it) && party) {
-		int32_t max_hp = vm_get_field_int(ps, "m_totalHp", NULL, 99999);
-		if (max_hp < 1) max_hp = 99999;
-		vm_set_field_int(party, "m_hp", NULL, max_hp);
-		union vm_value *hr = vm_get_struct_member(party, "m_hpRatio", NULL);
-		if (hr) hr->f = 1.0f;
+		vm_r10_fill_party_hp(party, ps);
 	}
 	if ((it = cJSON_GetObjectItem(act, "battleAp")) && cJSON_IsNumber(it) && bc) {
-		struct page *ap_p = vm_get_field_page(bc, "<Ap>", NULL);
-		vm_set_field_int(ap_p, "m_ap", NULL, it->valueint);
+		vm_r10_set_ap(bc, it->valueint);
 	}
 	if ((it = cJSON_GetObjectItem(act, "battleCombo")) && cJSON_IsNumber(it) && bc) {
 		struct page *cb_p = vm_get_field_page(bc, "<Combo>", NULL);
@@ -5069,8 +5166,11 @@ static void vm_execute_pending_action(const char *json_str)
 		int idx = s_glob_battle_count >= 0 ? s_glob_battle_count : vm_find_global_idx(GBK_BATTLE_COUNT, SJIS_BATTLE_COUNT);
 		if (idx >= 0) global_set(idx, vm_int(it->valueint), false);
 	}
+	json_clamp_int(act, "foodTicket", 0, R10_MAX_FOOD_TICKET);
 	vm_json_write_if_present(act, "foodTicket", pcp, "m_foodTicket", NULL);
+	json_clamp_int(act, "honor", 0, R10_MAX_HONOR);
 	vm_json_write_if_present(act, "honor", pcp, "m_honor", NULL);
+	json_clamp_int(act, "friendPoint", 0, R10_MAX_FRIEND_POINT);
 	vm_json_write_if_present(act, "friendPoint", pcp, "m_friendPoint", NULL);
 	vm_json_write_if_present(act, "totalExp", pcp, "<TotalExp>", NULL);
 	vm_json_write_if_present(act, "partyRank", pcp, "<PartyRank>", NULL);
@@ -5288,20 +5388,10 @@ static void vm_enforce_locks(int mask)
 	struct page *enemy = s_glob_enemy >= 0 ? vm_get_global_page_idx(s_glob_enemy) : vm_get_global_page("g_enemy", NULL);
 
 	if ((active_locks & LOCK_PARTY_MAX_HP) && party && ps) {
-		int32_t max_hp = vm_get_field_int(ps, "m_totalHp", NULL, 9999);
-		if (max_hp < 1) max_hp = 9999;
-		if (vm_get_field_int(party, "m_hp", NULL, 0) < max_hp) {
-			vm_set_field_int(party, "m_hp", NULL, max_hp);
-			union vm_value *hr = vm_get_struct_member(party, "m_hpRatio", NULL);
-			if (hr) hr->f = 1.0f;
-		}
+		vm_r10_fill_party_hp(party, ps);
 	}
-	if ((active_locks & LOCK_INFINITE_AP) && bc) {
-		struct page *ap_p = vm_get_field_page(bc, "<Ap>", NULL);
-		if (ap_p && vm_get_field_int(ap_p, "m_ap", NULL, 0) < 99) {
-			vm_set_field_int(ap_p, "m_ap", NULL, 99);
-		}
-	}
+	if ((active_locks & LOCK_INFINITE_AP) && bc)
+		vm_r10_fill_ap(bc);
 	if ((active_locks & LOCK_BATTLE_COMBO) && bc) {
 		struct page *cb_p = vm_get_field_page(bc, "<Combo>", NULL);
 		if (cb_p && vm_get_field_int(cb_p, "m_count", NULL, 0) < 999) {
@@ -5322,6 +5412,8 @@ static void vm_enforce_locks(int mask)
 			vm_set_field_int(enemy, "m_hp", NULL, 1);
 		}
 	}
+	if ((active_locks & (LOCK_PARTY_MAX_HP | LOCK_ONE_HIT_KILL)) && party && enemy)
+		vm_r10_refresh_hp_bars(party, enemy);
 	if ((active_locks & LOCK_ENEMY_ZERO_ATK) && enemy) {
 		struct page *ecs = vm_get_field_page(enemy, "m_status", NULL);
 		if (ecs) {
@@ -5346,12 +5438,14 @@ static void vm_enforce_locks(int mask)
 		}
 	}
 	if ((active_locks & LOCK_MAX_RESOURCES) && pcp) {
-		if (vm_get_field_int(pcp, "m_foodTicket", NULL, 0) < 999)
-			vm_set_field_int(pcp, "m_foodTicket", NULL, 999);
-		if (vm_get_field_int(pcp, "m_honor", NULL, 0) < 999)
-			vm_set_field_int(pcp, "m_honor", NULL, 999);
-		if (vm_get_field_int(pcp, "m_friendPoint", NULL, 0) < 999)
-			vm_set_field_int(pcp, "m_friendPoint", NULL, 999);
+		/*
+		 * The meal only ends when the last ticket is spent. With the 999 that
+		 * this lock used to write, the next honor raised the rank endlessly.
+		 */
+		if (!vm_r10_is_meal_running())
+			vm_set_field_int(pcp, "m_foodTicket", NULL, R10_MAX_FOOD_TICKET);
+		vm_set_field_int(pcp, "m_honor", NULL, R10_MAX_HONOR);
+		vm_set_field_int(pcp, "m_friendPoint", NULL, R10_MAX_FRIEND_POINT);
 	}
 	if (active_locks & LOCK_TREASURE_100) {
 		if (cs && vm_get_field_int(cs, "m_PerFindTreasure", NULL, 0) < 999)

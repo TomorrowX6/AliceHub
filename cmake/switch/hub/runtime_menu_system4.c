@@ -672,9 +672,9 @@ typedef struct {
 } LiveResSpec;
 
 static const LiveResSpec live_res_specs[] = {
-    {"rance10", "foodTicket", "foodTicket", "食券", "食券", "Food Tickets", 10, 0, 9999},
-    {"rance10", "honor", "honor", "勋章", "勲章", "Honor", 100, 0, 999999},
-    {"rance10", "friendPoint", "friendPoint", "好友点数", "フレンドP", "Friend Points", 100, 0, 999999},
+    {"rance10", "foodTicket", "foodTicket", "食券", "食券", "Food Tickets", 1, 0, 3},
+    {"rance10", "honor", "honor", "勋章", "勲章", "Honor", 1, 0, 2},
+    {"rance10", "friendPoint", "friendPoint", "好友点数", "フレンドP", "Friend Points", 1, 0, 3},
     {"rance10", "totalExp", "totalExp", "总经验", "累計EXP", "Total EXP", 10000, 0, 99999999},
     {"rance10", "partyRank", "partyRank", "部队等级", "部隊ランク", "Party Rank", 1, 1, 999},
     {"rance10", "hannyZippo", "hannyZippo", "哈尼打火机", "ハニージッポ", "Hanny Zippo", 10, 0, 999},
