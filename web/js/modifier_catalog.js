@@ -1,5 +1,5 @@
 /**
- * AliceHub Web Player — Complete 58-Game Modifier Catalog (System 4 + System 3.5 + System 3)
+ * AliceHub Web Player — Complete 61-Game Modifier Catalog (System 4 + System 3.5 + System 3)
  * Generated from verified linux-desktop/data/modifier-catalog.json and xsystem4/src/modifier.c.
  */
 
