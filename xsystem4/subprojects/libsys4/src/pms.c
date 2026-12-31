@@ -392,7 +392,7 @@ static uint32_t RGB565to8888(uint16_t pc, uint8_t a)
 	r = r >> 8 | r >> 13;
 	g = g >> 3 | g >> 9;
 	b = b << 3 | b >> 2;
-	return r | g << 8 | b << 16 | a << 24;
+	return r | g << 8 | b << 16 | (uint32_t)a << 24;
 }
 
 static void pms16_load(const uint8_t *data, size_t size, struct pms_header *pms, struct cg *cg)
