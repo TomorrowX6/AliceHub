@@ -5,6 +5,7 @@ Rance X listens for characters that the story takes away, and removes them from 
 It registers the listener once, at startup, and the listener is bound to a global object.
 GroupLoad replaced that object: after a load nobody left the party any more.
 """
+import tempfile
 import unittest
 
 from native_harness import LINK_STUBS
@@ -50,8 +51,9 @@ static void set_name(int slot, const char *s)
 }
 static int live_slots(void) { int n = 0; for (size_t i = 0; i < heap_size; i++) n += heap[i].ref > 0; return n; }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    assert(argc == 2);
     struct ain_type element = { .data = AIN_STRUCT, .struc = CONDITION };
     struct ain_variable context[NR_CONTEXT] = {
         [TURN] = { .name = "m_turn", .type = { .data = AIN_INT, .struc = -1 } },
@@ -75,10 +77,10 @@ int main(void)
     struct ain program = {
         .version = 12, .nr_globals = 1, .globals = &global, .nr_global_groups = 1, .global_group_names = groups,
         .nr_structures = 3, .structures = structures, .nr_functions = 2, .functions = functions,
-        .nr_delegates = DELEGATES, .delegates = &delegate,
+        .nr_delegates = 1, .delegates = &delegate,
     };
     ain = &program;
-    config.save_dir = ".";
+    config.save_dir = argv[1];
     heap_init();
     heap[0].ref = 1;
     heap_set_page(0, alloc_page(GLOBAL_PAGE, 0, 1));
@@ -105,18 +107,13 @@ int main(void)
         if (round)
             slots = live_slots();
         assert(load_globals("KEY", "group.asd", "SAVE", &n) && n == 1);
-        if (DELEGATES)
-            assert(global_get(0).i == ctx && *value(ctx, MGR) == mgr);
-        ctx = global_get(0).i;
-        mgr = *value(ctx, MGR);
+        assert(global_get(0).i == ctx && *value(ctx, MGR) == mgr);
         conditions = *value(mgr, CONDITIONS);
         assert(*value(ctx, TURN) == 7);
         assert(!strcmp(heap[*value(ctx, NAME)].s->text, "saved"));
         assert(heap_get_page(conditions)->nr_vars == 2 && *value(*value(conditions, 1), 0) == 42);
-        if (DELEGATES) {
-            struct page *listeners = heap_get_page(*value(mgr, ON_CHANGE));
-            assert(delegate_numof(listeners) == 1 && listeners->values[0].i == ctx && listeners->values[1].i == 1);
-        }
+        struct page *listeners = heap_get_page(*value(mgr, ON_CHANGE));
+        assert(delegate_numof(listeners) == 1 && listeners->values[0].i == ctx && listeners->values[1].i == 1);
         /* two array elements came back, nothing else */
         if (round)
             assert(live_slots() == slots + 2);
@@ -128,17 +125,16 @@ int main(void)
 
 
 class GroupLoadListenerTests(unittest.TestCase):
-    def run_harness(self, delegates: int) -> None:
-        out = compile_and_run(
-            HARNESS.replace("DELEGATES", str(delegates)),
-            [ROOT / "src/savedata.c", ROOT / "src/util.c", ROOT / "src/heap.c", ROOT / "src/page.c", ROOT / "src/vm_v12.c",
-             ROOT / "subprojects/libsys4/src/savefile.c", *LIBSYS4_CORE],
-            ["-DRELEASE", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", *LINK_STUBS, "-lz", "-lm"],
-        )
-        self.assertEqual(out.strip().splitlines()[-1], "OK")
-
     def test_listeners_and_objects_survive_a_load(self):
-        self.run_harness(1)
+        with tempfile.TemporaryDirectory() as saves:
+            out = compile_and_run(
+                HARNESS,
+                [ROOT / "src/savedata.c", ROOT / "src/util.c", ROOT / "src/heap.c", ROOT / "src/page.c", ROOT / "src/vm_v12.c",
+                 ROOT / "subprojects/libsys4/src/savefile.c", *LIBSYS4_CORE],
+                ["-DRELEASE", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", *LINK_STUBS, "-lz", "-lm"],
+                [saves],
+            )
+        self.assertEqual(out.strip().splitlines()[-1], "OK")
 
 
 if __name__ == "__main__":
