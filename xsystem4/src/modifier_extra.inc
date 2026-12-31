@@ -2888,14 +2888,15 @@ static void ex_ts_locks(int mask)
 	}
 	if (mask & (1 << 4)) {
 		/* ITEM_DATA[].nCOUNT is what the shop has left. ITEM_PLAYER[] is what we have:
-		 * at most 9, and only types 1 and 3 can be used up (2 is equipment). */
+		 * at most 9, and only types 1 and 3 can be used up (2 is equipment). The shop adds
+		 * one before it checks for 9, and the item screen has no picture for 10. */
 		struct page *data = vm_get_global_page("ITEM_DATA", NULL);
 		struct page *own = vm_get_global_page("ITEM_PLAYER", NULL);
 		for (int i = 0; i < vm_dd_array_len(data) && i < vm_dd_array_len(own); i++) {
 			struct page *it = vm_safe_get_page(vm_dd_array_elem_slot(data, i));
 			int type = vm_get_field_int(it, "nTYPE", NULL, 0);
 			int count = ex_arr_int_get(own, i, 0);
-			if ((type == 1 || type == 3) && count > 0 && count < TS_MAX_ITEMS)
+			if ((type == 1 || type == 3) && count > 0 && count != TS_MAX_ITEMS)
 				ex_arr_int_set(own, i, TS_MAX_ITEMS);
 		}
 	}

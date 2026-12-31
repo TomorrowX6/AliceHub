@@ -447,6 +447,11 @@ int main(void)
     for (int i = 0; i < 5; i++)
         assert(own.f[i].v == bag[i] && GET(item[i], "nCOUNT") == 3);
 
+    /* The shop adds one before it closes the entry, and there is no picture for 10. */
+    own.f[0].v = 10;
+    ex_ts_locks(1 << 4);
+    assert(own.f[0].v == 9);
+
     send("{\"hp\":500}");
     assert(GET(hero, TS_F_HP) == 80);
     send("{\"hp\":5000,\"hpMax\":5000,\"sp\":70,\"spMax\":5000}");
