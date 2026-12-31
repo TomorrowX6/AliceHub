@@ -296,8 +296,8 @@ struct ModifierGamePanel {
     ], boost: ["lv": 99, "bp": 999, "hp": 9999, "sp": 999])
 
     private static let exT3g = ModifierCharacters(prefix: "ex", fields: [
-        level, .init("love", "好感度"), .init("seed", "主角进度"), .init("rival", "情敌值"),
-    ], boost: ["lv": 10, "love": 999, "rival": 0])
+        level, .init("love", "心属对象（2 = 主角）"), .init("seed", "爱之盾（0/1）"), .init("rival", "情敌值"),
+    ], boost: ["lv": 10, "love": 2, "rival": 0])
 
     private static let exHk = ModifierCharacters(prefix: "ex", fields: hp + [
         .init("energy", "淫力"), .init("love", "好感度"), .init("atk", "攻击"),

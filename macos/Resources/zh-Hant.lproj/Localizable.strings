@@ -212,8 +212,10 @@
 	<string>主播模式 · 已開啓</string>
 	<key>主色</key>
 	<string>主色</string>
-	<key>主角进度</key>
-	<string>主角進度</string>
+	<key>心属对象（2 = 主角）</key>
+	<string>心屬對象（2 = 主角）</string>
+	<key>爱之盾（0/1）</key>
+	<string>愛之盾（0/1）</string>
 	<key>主题模式</key>
 	<string>主題模式</string>
 	<key>主题配色</key>

@@ -849,7 +849,8 @@
 "最大 MP" = "Max MP";
 "能量" = "Energy";
 "污染度" = "Pollution";
-"主角进度" = "Progress";
+"心属对象（2 = 主角）" = "Feelings For (2 = hero)";
+"爱之盾（0/1）" = "Love Shield (0/1)";
 "情敌值" = "Rival Value";
 "禁止随机遇敌" = "Disable Random Encounters";
 "无限技能点" = "Unlimited Skill Points";

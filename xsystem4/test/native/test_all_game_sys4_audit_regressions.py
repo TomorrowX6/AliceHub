@@ -718,6 +718,8 @@ int main(int argc, char **argv) {
             "ex_dp_char_active",
             "ex_dp_locks",
             "ex_dp_action",
+            "ex_t3g_feelings",
+            "ex_t3g_shield_max",
             "ex_t3g_locks",
             "ex_t3g_action",
             "ex_mm_locks",

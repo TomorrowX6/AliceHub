@@ -6697,7 +6697,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           "exCharEdit": {
             "target": -1,
             "lv": 10,
-            "love": 999,
+            "love": 2,
             "rival": 0
           }
         },
@@ -6740,15 +6740,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           },
           {
             "key": "love",
-            "zh": "好感度",
-            "en": "Affection",
-            "ja": "好感度"
+            "zh": "心属对象 (0 丈夫, 1 迷惘, 2 主角)",
+            "en": "Feelings For (0 husband, 1 nobody, 2 hero)",
+            "ja": "気持ちの相手 (0 夫, 1 迷い, 2 主人公)"
           },
           {
             "key": "seed",
-            "zh": "主角进度",
-            "en": "Seed",
-            "ja": "進行値"
+            "zh": "爱之盾 (0/1)",
+            "en": "Love Shield (0/1)",
+            "ja": "愛盾 (0/1)"
           },
           {
             "key": "rival",

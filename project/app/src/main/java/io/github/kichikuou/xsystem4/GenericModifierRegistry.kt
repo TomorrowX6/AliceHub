@@ -636,7 +636,7 @@ object GenericModifierRegistry {
             summaryFields = listOf("ap" to t("AP", "AP", "AP"), "mental" to t("精神", "心", "Mental"))
         ),
         run {
-            val boost = mapOf("lv" to 10, "love" to 999, "rival" to 0)
+            val boost = mapOf("lv" to 10, "love" to 2, "rival" to 0)
             GenericModifierSpec(
                 id = GameCatalog.ID_TSUMAMIGUI3,
                 name = t("妻中蜜 3", "妻みぐい3", "Tsumamigui 3"),
@@ -655,8 +655,9 @@ object GenericModifierRegistry {
                     boostCheat(boost)
                 ),
                 charFields = listOf(
-                    fLv, fLove,
-                    field("seed", "主角进度", "進行値", "Seed"),
+                    fLv,
+                    field("love", "心属对象 (0 丈夫, 1 迷惘, 2 主角)", "気持ちの相手 (0 夫, 1 迷い, 2 主人公)", "Feelings For (0 husband, 1 nobody, 2 hero)"),
+                    field("seed", "爱之盾 (0/1)", "愛盾 (0/1)", "Love Shield (0/1)"),
                     field("rival", "情敌值", "敵値", "Rival")
                 ),
                 charBoost = boost,

@@ -361,7 +361,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> Tsumamigui3Boost = new()
     {
-        ["lv"] = 10, ["love"] = 999, ["rival"] = 0,
+        ["lv"] = 10, ["love"] = 2, ["rival"] = 0,
     };
 
     private static readonly Dictionary<string, object?> HarukaBoost = new()
@@ -1146,7 +1146,7 @@ public static class ModifierGameCatalog
                 Boost(Tsumamigui3Boost),
             ],
             Resources: [FGold, F("energy", "精力", "精力", "Energy")],
-            CharFields: [FLv, FLove, F("seed", "主角进度", "進行値", "Seed"), F("rival", "情敌值", "敵値", "Rival")],
+            CharFields: [FLv, F("love", "心属对象 (0 丈夫, 1 迷惘, 2 主角)", "気持ちの相手 (0 夫, 1 迷い, 2 主人公)", "Feelings For (0 husband, 1 nobody, 2 hero)"), F("seed", "爱之盾 (0/1)", "愛盾 (0/1)", "Love Shield (0/1)"), F("rival", "情敌值", "敵値", "Rival")],
             CharBoost: Tsumamigui3Boost,
             SummaryFields: [F("gold", "金", "金", "Gold"), F("energy", "精力", "精力", "EN")]),
 

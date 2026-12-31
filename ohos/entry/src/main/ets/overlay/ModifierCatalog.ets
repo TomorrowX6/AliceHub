@@ -375,11 +375,11 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   new CatalogGameEntry('tsumamigui3', 'system4', [
     new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '无限精力'), new CatalogLockSpec(4, '清除情敌痕迹'), new CatalogLockSpec(8, '无限消耗品')
   ], [
-    new CatalogActionSpec('tsumamigui3_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('tsumamigui3_a1', '金钱设为 999999', '{"gold":999999}', true), new CatalogActionSpec('tsumamigui3_a2', '回满精力并清除情敌', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('tsumamigui3_a3', '持有道具补满 99', '{"cheat":"maxItems"}', true), new CatalogActionSpec('tsumamigui3_a4', '全员一键强化', '{"exCharEdit":{"target":-1,"lv":10,"love":999,"rival":0}}', true)
+    new CatalogActionSpec('tsumamigui3_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('tsumamigui3_a1', '金钱设为 999999', '{"gold":999999}', true), new CatalogActionSpec('tsumamigui3_a2', '回满精力并清除情敌', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('tsumamigui3_a3', '持有道具补满 99', '{"cheat":"maxItems"}', true), new CatalogActionSpec('tsumamigui3_a4', '全员一键强化', '{"exCharEdit":{"target":-1,"lv":10,"love":2,"rival":0}}', true)
   ], [
     new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0), new CatalogFieldSpec('energy', 'energy', '精力', '0~99999999', 0, 99999999, 0)
   ], [
-    new CatalogCharGroupSpec('chars', '角色属性编辑', 'characters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('love', 'love', '好感度', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('seed', 'seed', '主角进度', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('rival', 'rival', '情敌值', '0~9999999', 0, 9999999, 0)], '{"lv":10,"love":999,"rival":0}')
+    new CatalogCharGroupSpec('chars', '角色属性编辑', 'characters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('love', 'love', '心属对象 (2 = 主角)', '0~8', 0, 8, 0), new CatalogFieldSpec('seed', 'seed', '爱之盾', '0~1', 0, 1, 0), new CatalogFieldSpec('rival', 'rival', '情敌值', '0~9999999', 0, 9999999, 0)], '{"lv":10,"love":2,"rival":0}')
   ], false),
   new CatalogGameEntry('maman', 'system4', [
     new CatalogLockSpec(1, '无限道具'), new CatalogLockSpec(2, '满野性与心情'), new CatalogLockSpec(4, '女主满好感度')
