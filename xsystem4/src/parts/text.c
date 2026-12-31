@@ -21,10 +21,12 @@
 #include <string.h>
 
 #include "system4.h"
+#include "system4/ex.h"
 #include "system4/string.h"
 #include "system4/utfsjis.h"
 
 #include "xsystem4.h"
+#include "mainex_v12.h"
 #include "parts.h"
 #include "parts_internal.h"
 
@@ -49,8 +51,56 @@ bool parts_uses_mixed_display_text(void)
 		&& sys4_text_is_gbk && !sys4_source_is_utf8;
 }
 
+static void walk_ex_strings(const struct ex_value *v, void (*fn)(const char *text))
+{
+	if (v->type == EX_STRING) {
+		fn(v->s->text);
+	} else if (v->type == EX_TABLE) {
+		for (uint32_t row = 0; row < v->t->nr_rows; row++)
+			for (uint32_t col = 0; col < v->t->nr_columns; col++)
+				walk_ex_strings(&v->t->rows[row][col], fn);
+	} else if (v->type == EX_LIST) {
+		for (uint32_t i = 0; i < v->list->nr_items; i++)
+			walk_ex_strings(&v->list->items[i].value, fn);
+	} else if (v->type == EX_TREE && v->tree->is_leaf) {
+		walk_ex_strings(&v->tree->leaf.value, fn);
+	} else if (v->type == EX_TREE) {
+		for (uint32_t i = 0; i < v->tree->nr_children; i++)
+			walk_ex_strings(&v->tree->_children[i], fn);
+	}
+}
+
+static unsigned nr_sjis_texts, nr_gbk_texts;
+
+static void count_text_evidence(const char *text)
+{
+	int evidence = cjk_text_evidence(text);
+	nr_sjis_texts += evidence > 0;
+	nr_gbk_texts += evidence < 0;
+}
+
+/* If a translation left the .ex file alone, all its texts are Shift-JIS. */
+static void update_sjis_phrases(void)
+{
+	static uint64_t generation = UINT64_MAX;
+	if (generation == main_ex_get_generation())
+		return;
+	generation = main_ex_get_generation();
+	cjk_sjis_phrases_reset();
+	nr_sjis_texts = nr_gbk_texts = 0;
+	const struct ex *ex = main_ex_get_file();
+	for (uint32_t i = 0; ex && i < ex->nr_blocks; i++)
+		walk_ex_strings(&ex->blocks[i].val, count_text_evidence);
+	if (nr_sjis_texts < 8 || nr_gbk_texts > nr_sjis_texts / 4)
+		return;
+	for (uint32_t i = 0; i < ex->nr_blocks; i++)
+		walk_ex_strings(&ex->blocks[i].val, cjk_sjis_phrases_add);
+}
+
 char *parts_prepare_display_text(const char *text)
 {
+	if (parts_uses_mixed_display_text())
+		update_sjis_phrases();
 	return s_allow_mixed_display_text
 		&& sys4_text_is_gbk && !sys4_source_is_utf8
 		? cjk_mixed_display_to_gbk(text, parts_uses_mixed_display_text()) : NULL;

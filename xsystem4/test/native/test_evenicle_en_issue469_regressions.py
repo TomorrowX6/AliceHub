@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from native_harness import GAME_FLAGS_C
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 XSYS4_ROOT = REPO_ROOT / "xsystem4"
 LIBSYS4_ROOT = XSYS4_ROOT / "subprojects" / "libsys4"
@@ -66,7 +68,7 @@ def _compile_and_run(
         for inc in include_dirs:
             cmd.append(f"-I{inc}")
         cmd.extend(subprocess.check_output(["pkg-config", "--cflags", "sdl2"], text=True).split())
-        cmd.append(str(src))
+        cmd.extend([str(src), str(GAME_FLAGS_C)])
         for s in extra_sources:
             cmd.append(str(s))
         cmd.extend(extra_flags)

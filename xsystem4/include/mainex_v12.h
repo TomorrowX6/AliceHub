@@ -9,4 +9,7 @@ void mainex_v12_unregister(int id);
 void mainex_v12_unregister_activity(int id);
 const struct ex *mainex_v12_get_file(void);
 uint64_t mainex_v12_get_generation(void);
+// The main .ex file, whichever version of the library read it
+const struct ex *main_ex_get_file(void);
+uint64_t main_ex_get_generation(void);
 #endif

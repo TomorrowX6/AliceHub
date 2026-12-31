@@ -8,8 +8,10 @@ import tempfile
 import unittest
 
 if __package__:
+    from .native_harness import GAME_FLAGS_C
     from .test_flat_and_blur_perf_regressions import CC, ROOT, find_gles_env
 else:
+    from native_harness import GAME_FLAGS_C
     from test_flat_and_blur_perf_regressions import CC, ROOT, find_gles_env
 
 
@@ -1226,6 +1228,7 @@ class TextAtlasBatchGlesTests(unittest.TestCase):
                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}",
                 f"-I{ROOT / 'src/parts'}", f"-I{lib / 'include'}",
                 str(src),
+                str(GAME_FLAGS_C),
                 str(ROOT / "src/video.c"),
                 str(ROOT / "src/draw.c"),
                 str(ROOT / "src/shader_cache.c"),
