@@ -378,6 +378,13 @@ static int32_t ex_arr_int_get(struct page *arr, int idx, int32_t def)
 	return arr->values[idx].i;
 }
 
+static int32_t ex_local_int_get(struct page *locals, int idx, int32_t def)
+{
+	if (!locals || locals->type != LOCAL_PAGE || idx < 0 || idx >= locals->nr_vars)
+		return def;
+	return locals->values[idx].i;
+}
+
 static void ex_arr_int_set(struct page *arr, int idx, int32_t val)
 {
 	if (!arr || arr->type != ARRAY_PAGE || idx < 0 || idx >= arr->nr_vars)
@@ -1144,24 +1151,36 @@ static void ex_db_refill_battle(struct page *battle)
 }
 
 /*
- * The script calls this function after each exchange of blows. It marks who has no
- * HP as dead, and the battle can end before the next frame.
+ * An exchange of blows ends within one frame, also for who has no HP left:
+ * SetAttackResultData(my index, enemy index, my fighter, enemy fighter, ...) stores
+ * the result, with nAlive = 0 for the dead. CopyViewChrHelthVit follows, and marks
+ * those that a skill for the whole party left without HP.
  */
-static void ex_db_before_method(int fno, int struct_slot)
+static void ex_db_before_method(int fno, int struct_slot, int local_slot)
 {
 	static struct ain *seen_ain;
-	static int fn_exchange_done;
+	static int fn_result, fn_exchange_done;
 	if (seen_ain != ain) {
 		seen_ain = ain;
+		fn_result = ain_get_function(ain, "StructBattle@SetAttackResultData");
 		fn_exchange_done = ain_get_function(ain, "StructBattle@CopyViewChrHelthVit");
 	}
-	if (fno < 0 || fno != fn_exchange_done)
+	if (fno < 0 || (fno != fn_result && fno != fn_exchange_done))
 		return;
 	pthread_mutex_lock(&g_mod_mutex);
 	int mask = ex_get_lock_mask_locked("daibanchou");
 	pthread_mutex_unlock(&g_mod_mutex);
-	if (mask & (1 << 1))
+	if (!(mask & (1 << 1)))
+		return;
+	if (fno == fn_exchange_done) {
 		ex_db_refill_battle(vm_safe_get_page(struct_slot));
+		return;
+	}
+	struct page *mine = vm_safe_get_page(ex_local_int_get(vm_safe_get_page(local_slot), 2, -1));
+	if (mine && vm_get_field_int(mine, "nChr", NULL, 0) > 0) {
+		vm_set_field_int(mine, "nAlive", NULL, 1);
+		ex_db_refill(mine);
+	}
 }
 
 /* The copies of a character in the battle; returns how many there are. */

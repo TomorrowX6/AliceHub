@@ -270,7 +270,8 @@ static int call_stack_ptr;
 static int ain_get_function(struct ain *a, const char *n)
 {
     (void)a;
-    return !strcmp(n, "StructBattle@Go") ? 20 : !strcmp(n, "StructBattle@CopyViewChrHelthVit") ? 21 : -1;
+    return !strcmp(n, "StructBattle@Go") ? 20 : !strcmp(n, "StructBattle@CopyViewChrHelthVit") ? 21
+        : !strcmp(n, "StructBattle@SetAttackResultData") ? 22 : -1;
 }
 static pthread_mutex_t g_mod_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int lock_mask;
@@ -283,7 +284,14 @@ static struct page rosters[3] = { { .len = 0, .elem = unused }, { .len = 3, .ele
 static struct page mgrs[3], orgs_[3], orgs = { .len = 3, .elem = orgs_ }, gv;
 static struct page l_my = { .len = 3, .elem = my }, l_view = { .len = 3, .elem = my_view }, l_en = { .len = 3, .elem = en };
 static struct page battle_page = { .sub = { {"aMyChr", &l_my}, {"aMyChrView", &l_view}, {"aEnChr", &l_en} } };
-static struct page *vm_db_page(int slot) { return slot == 100 ? &battle_page : vm_safe_get_page(slot); }
+/* The arguments of SetAttackResultData: two indices, then the fighters. Slots 102 and 103 */
+static struct page locals, fighter, enemy_fighter;
+static struct page *vm_db_page(int slot)
+{
+    return slot == 100 ? &battle_page : slot == 101 ? &locals : slot == 102 ? &fighter
+        : slot == 103 ? &enemy_fighter : vm_safe_get_page(slot);
+}
+static int32_t ex_local_int_get(struct page *p, int i, int32_t def) { return p == &locals ? p->f[i].v : def; }
 #define vm_safe_get_page vm_db_page
 
 FUNCS
@@ -334,14 +342,22 @@ int main(void)
     assert(GET(my[0], "nNowHelth") == 90 && GET(my_view[0], "nNowHelth") == 90 && GET(my[0], "nNowVit") == 6);
     assert(GET(my[1], "nNowHelth") == 0 && GET(my[2], "nNowHelth") == 5 && GET(en[0], "nNowHelth") == 5);
 
-    /* A blow takes all HP, and the script marks the dead before the next frame. */
-    GET(my[0], "nNowHelth") = 0;
-    ex_db_before_method(21, 100);
-    assert(GET(my[0], "nNowHelth") == 0);
+    /* A blow takes all HP: the script marks the fighter as dead and stores that, all in one frame. */
+    locals = (struct page){ .f = { {"nMyChr", 0}, {"nEnChr", 0}, {"sMyChr", 102}, {"sEnChr", 103} } };
+    fighter = my[0]; enemy_fighter = en[0];
+    GET(fighter, "nNowHelth") = GET(fighter, "nAlive") = GET(enemy_fighter, "nNowHelth") = GET(enemy_fighter, "nAlive") = 0;
+    ex_db_before_method(22, 100, 101);
+    assert(GET(fighter, "nAlive") == 0); /* the lock is off */
     lock_mask = 1 << 1;
-    ex_db_before_method(20, 100);
+    ex_db_before_method(22, 100, 101);
+    assert(GET(fighter, "nAlive") == 1 && GET(fighter, "nNowHelth") == 90 && GET(fighter, "nNowVit") == 6);
+    assert(GET(enemy_fighter, "nAlive") == 0 && GET(enemy_fighter, "nNowHelth") == 0);
+
+    /* Some skills hit the whole party. */
+    GET(my[0], "nNowHelth") = 0;
+    ex_db_before_method(20, 100, 101);
     assert(GET(my[0], "nNowHelth") == 0);
-    ex_db_before_method(21, 100);
+    ex_db_before_method(21, 100, 101);
     assert(GET(my[0], "nNowHelth") == 90 && GET(en[0], "nNowHelth") == 5);
 
     /* An edit reaches the copy of the same character, also among those with the same number. */
