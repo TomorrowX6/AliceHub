@@ -3445,13 +3445,35 @@ static int32_t ex_t3g_feelings(int32_t v)
 	return v < 0 ? 0 : v == 7 || v > 8 ? 2 : v;
 }
 
-/* m_nSeed is the "love shield": there is one at most, and only two heroines can have it. */
-static int32_t ex_t3g_shield_max(struct page *h)
+/* The last picture in the status screen, "COMPLETE", is that of level 10, 7 or 6; above it
+ * the heroine disappears from the screen. m_nSeed is the "love shield": there is one at
+ * most, and only two heroines can have it. */
+static void ex_t3g_limits(struct page *h, int32_t *level, int32_t *shield)
 {
 	char *nm = vm_dd_get_field_utf8(h, "m_szKey", NULL);
-	int32_t max = !strcmp(nm, "海夕里") || !strcmp(nm, "砂夜子");
+	*shield = !strcmp(nm, "海夕里") || !strcmp(nm, "砂夜子");
+	*level = !strcmp(nm, "藍") ? 7 : !strcmp(nm, "菫") ? 6 : 10;
 	free(nm);
-	return max;
+}
+
+/* Older versions wrote values that the game does not know. */
+static void ex_t3g_repair(void)
+{
+	struct page *arr = vm_get_field_page(vm_get_global_page("g_cHeroineParam", NULL), "m_acBase", NULL);
+	for (int i = 0; i < vm_dd_array_len(arr); i++) {
+		struct page *h = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
+		if (!h) continue;
+		int32_t cur = ex_field_cint_read(h, "m_nRelation", 0);
+		if (cur != ex_t3g_feelings(cur))
+			ex_field_cint_write(h, "m_nRelation", ex_t3g_feelings(cur), EX_KEY_TSUMAMIGUI3);
+		cur = ex_field_cint_read(h, "m_nLevel", 0);
+		if (cur > 6) {
+			int32_t level, shield;
+			ex_t3g_limits(h, &level, &shield);
+			if (cur > level)
+				ex_field_cint_write(h, "m_nLevel", level, EX_KEY_TSUMAMIGUI3);
+		}
+	}
 }
 
 static void ex_t3g_locks(int mask)
@@ -3469,13 +3491,7 @@ static void ex_t3g_locks(int mask)
 			if (h) ex_field_cint_write(h, "m_nEnemySemen", 0, EX_KEY_TSUMAMIGUI3);
 		}
 	}
-	struct page *heroines = vm_get_field_page(vm_get_global_page("g_cHeroineParam", NULL), "m_acBase", NULL);
-	for (int i = 0; i < vm_dd_array_len(heroines); i++) {
-		struct page *h = vm_safe_get_page(vm_dd_array_elem_slot(heroines, i));
-		int32_t cur = h ? ex_field_cint_read(h, "m_nRelation", 0) : 0;
-		if (cur != ex_t3g_feelings(cur))
-			ex_field_cint_write(h, "m_nRelation", ex_t3g_feelings(cur), EX_KEY_TSUMAMIGUI3);
-	}
+	ex_t3g_repair();
 	if (mask & (1 << 3)) {
 		struct page *arr = vm_get_field_page(vm_get_global_page("g_cItemParam", NULL), "m_acBase", NULL);
 		for (int i = 0; i < vm_dd_array_len(arr); i++) {
@@ -3512,9 +3528,11 @@ static void ex_t3g_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *h = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!h) continue;
-			if (ex_json_int(ce, "lv", &v)) ex_field_cint_write(h, "m_nLevel", vm_dd_clamp(v, 0, 10), EX_KEY_TSUMAMIGUI3);
+			int32_t level_max, shield_max;
+			ex_t3g_limits(h, &level_max, &shield_max);
+			if (ex_json_int(ce, "lv", &v)) ex_field_cint_write(h, "m_nLevel", vm_dd_clamp(v, 0, level_max), EX_KEY_TSUMAMIGUI3);
 			if (ex_json_int(ce, "love", &v)) ex_field_cint_write(h, "m_nRelation", ex_t3g_feelings(v), EX_KEY_TSUMAMIGUI3);
-			if (ex_json_int(ce, "seed", &v)) ex_field_cint_write(h, "m_nSeed", vm_dd_clamp(v, 0, ex_t3g_shield_max(h)), EX_KEY_TSUMAMIGUI3);
+			if (ex_json_int(ce, "seed", &v)) ex_field_cint_write(h, "m_nSeed", vm_dd_clamp(v, 0, shield_max), EX_KEY_TSUMAMIGUI3);
 			if (ex_json_int(ce, "rival", &v)) ex_field_cint_write(h, "m_nEnemySemen", vm_dd_clamp(v, 0, 999), EX_KEY_TSUMAMIGUI3);
 		}
 	}
