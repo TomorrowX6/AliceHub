@@ -1516,6 +1516,39 @@ static bool vita_ensure_parent_dirs(const char *path)
     return vita_mkdir_p(parent);
 }
 
+/* On some consoles the System 4 engine cannot read ur0:, although the Hub can. Keep a copy
+ * of the shader compiler where the engine reads its games; vitaGL looks there last. */
+static void vita_copy_shader_compiler(const char *src)
+{
+    static const char dst[] = VITA_HUB_ROOT "/libshacccg.suprx";
+    static const char tmp[] = VITA_HUB_ROOT "/libshacccg.tmp";
+    struct stat from, to;
+    if (stat(src, &from) != 0 || from.st_size <= 0 ||
+        (stat(dst, &to) == 0 && to.st_size == from.st_size))
+        return;
+    FILE *in = fopen(src, "rb");
+    if (!in)
+        return;
+    FILE *out = fopen(tmp, "wb");
+    bool ok = out != NULL;
+    char buf[16384];
+    long long copied = 0;
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        ok = fwrite(buf, 1, n, out) == n;
+        copied += (long long)n;
+    }
+    fclose(in);
+    if (out && fclose(out) != 0)
+        ok = false;
+    if (ok && copied == (long long)from.st_size) {
+        (void)remove(dst);
+        if (rename(tmp, dst) == 0)
+            return;
+    }
+    (void)remove(tmp);
+}
+
 bool hub_launch_game(HubApp *app, const HubGame *game, char error[160])
 {
     if (!game)
@@ -1531,14 +1564,22 @@ bool hub_launch_game(HubApp *app, const HubGame *game, char error[160])
         snprintf(error, 160, "Engine SELF not found: %.110s", self_path);
         return false;
     }
-    if (game->engine == HUB_XSYSTEM4 &&
-        sceIoGetstat("ur0:/data/libshacccg.suprx", &st) < 0 &&
-        sceIoGetstat("ur0:/data/external/libshacccg.suprx", &st) < 0) {
-        snprintf(error, 160, "%s",
-                 hub_tr("缺少 ur0:data/libshacccg.suprx，请用 ShaRKBR33D 安装后再运行",
-                        "ur0:data/libshacccg.suprx がありません（ShaRKBR33D で導入）",
-                        "Missing ur0:data/libshacccg.suprx (install via ShaRKBR33D)"));
-        return false;
+    if (game->engine == HUB_XSYSTEM4) {
+        static const char *const paths[] = {
+            "ur0:/data/libshacccg.suprx", "ur0:/data/external/libshacccg.suprx",
+        };
+        const char *found = NULL;
+        for (size_t i = 0; !found && i < sizeof(paths) / sizeof(*paths); ++i)
+            if (sceIoGetstat(paths[i], &st) >= 0)
+                found = paths[i];
+        if (!found) {
+            snprintf(error, 160, "%s",
+                     hub_tr("缺少 ur0:data/libshacccg.suprx，请用 ShaRKBR33D 安装后再运行",
+                            "ur0:data/libshacccg.suprx がありません（ShaRKBR33D で導入）",
+                            "Missing ur0:data/libshacccg.suprx (install via ShaRKBR33D)"));
+            return false;
+        }
+        vita_copy_shader_compiler(found);
     }
 
     char save_dir[HUB_PATH_SIZE] = {0};

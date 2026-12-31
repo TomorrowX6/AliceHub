@@ -216,6 +216,7 @@ int main(int argc, char **argv)
 
     HubSettings settings = {0};
     (void)hub_settings_load(hub_root(), &settings);
+    hub_language_apply(settings.language, hub_system_language());
 
     char target_fps_str[16] = {0};
     if (settings.target_fps > 0)

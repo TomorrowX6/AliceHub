@@ -160,6 +160,21 @@ void __mark_rt_as_dirty(render_target *rt);
     ],
 )
 
+# The Hub keeps a copy of libshacccg.suprx in its folder for consoles where the engine cannot
+# read ur0: (vita_check_shader_compiler() in xsystem4/src/vita_glsl.c looks at the same paths).
+patch_file(
+    "source/gxm.c",
+    [
+        (
+            """\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0;
+""",
+            """\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0
+\t\t\t|| shark_init("ux0:data/AliceHub/libshacccg.suprx") >= 0;
+""",
+        ),
+    ],
+)
+
 patch_file(
     "source/gxm.c",
     [
