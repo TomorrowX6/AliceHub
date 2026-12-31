@@ -162,7 +162,7 @@ struct ModifierChecks {
 
         precondition(ModifierGamePanel.corePanels.map(\.game.id) == ["sengokurance", "rance01", "rance02", "rance03", "rance08", "rance09"])
         precondition(ModifierGamePanel.extraPanels.count == 30)
-        precondition(ModifierGamePanel.system35Panels.count == 14)
+        precondition(ModifierGamePanel.system35Panels.count == 17)
         ModifierBridge.setLockMask(gameID: "rance06", 5)
         precondition(ModifierBridge.lockMask(gameID: "rance06") == 5)
         let sr = ModifierGamePanel.all[0]
@@ -525,6 +525,15 @@ struct ModifierChecks {
         }
         for action in ["oy_gold_add=10000", "oy_heal", "oy_enemy_onehit"] {
             precondition(!s35Action("oudouyuusha", action).highRisk, action)
+        }
+        for (gid, prefix) in [("rance1classic", "r1c"), ("rance2classic", "r2c"), ("rance3classic", "r3c")] {
+            precondition(s35Panel(gid).game.locks.count == 3, gid)
+            for action in ["\(prefix)_gold_max", "\(prefix)_exp_add=5000", "\(prefix)_stats_boost"] {
+                precondition(s35Action(gid, action).highRisk, action)
+            }
+            for action in ["\(prefix)_gold_add=10000", "\(prefix)_heal", "\(prefix)_enemy_onehit"] {
+                precondition(!s35Action(gid, action).highRisk, action)
+            }
         }
 
         // Save-editor high-risk key detection helpers

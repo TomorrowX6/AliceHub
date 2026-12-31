@@ -1073,6 +1073,240 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
     ],
     "resources": [],
     "charGroups": []
+  },
+  "rance1classic": {
+    "id": "rance1classic",
+    "name": "Rance －光を求めて－ / Rance I (Classic)",
+    "engine": "xsystem35",
+    "cheatCodes": false,
+    "encounterControl": false,
+    "locksLocalized": [
+      {
+        "bit": 1,
+        "zh": "锁定满 HP 与 MP",
+        "en": "Lock Full HP & MP",
+        "ja": "HP・MP最大ロック"
+      },
+      {
+        "bit": 2,
+        "zh": "敌方 1 HP 秒杀",
+        "en": "Enemy 1 HP",
+        "ja": "敵HP1"
+      },
+      {
+        "bit": 4,
+        "zh": "无限金钱",
+        "en": "Infinite Gold",
+        "ja": "所持金無限"
+      }
+    ],
+    "locks": [
+      "Lock Full HP & MP",
+      "Enemy 1 HP",
+      "Infinite Gold"
+    ],
+    "actions": [
+      {
+        "zh": "金钱 +10000",
+        "en": "Gold +10,000",
+        "ja": "所持金 +10000",
+        "payload": "r1c_gold_add=10000",
+        "confirm": false
+      },
+      {
+        "zh": "金钱拉满",
+        "en": "Max Gold",
+        "ja": "所持金最大",
+        "payload": "r1c_gold_max",
+        "confirm": true
+      },
+      {
+        "zh": "回满 HP 与 MP",
+        "en": "Full Heal HP & MP",
+        "ja": "HP・MP全回復",
+        "payload": "r1c_heal",
+        "confirm": false
+      },
+      {
+        "zh": "敌方 HP 设为 1",
+        "en": "Enemy HP = 1",
+        "ja": "敵HPを1にする",
+        "payload": "r1c_enemy_onehit",
+        "confirm": false
+      },
+      {
+        "zh": "经验值 +5000",
+        "en": "EXP +5,000",
+        "ja": "EXP +5000",
+        "payload": "r1c_exp_add=5000",
+        "confirm": true
+      },
+      {
+        "zh": "角色属性强化",
+        "en": "Boost Stats",
+        "ja": "ステータス強化",
+        "payload": "r1c_stats_boost",
+        "confirm": true
+      }
+    ],
+    "resources": [],
+    "charGroups": []
+  },
+  "rance2classic": {
+    "id": "rance2classic",
+    "name": "ランスII －反逆の少女たち－ / Rance II (Classic)",
+    "engine": "xsystem35",
+    "cheatCodes": false,
+    "encounterControl": false,
+    "locksLocalized": [
+      {
+        "bit": 1,
+        "zh": "全员满 HP 与气力",
+        "en": "Party Full HP & SP",
+        "ja": "全員HP・気力最大"
+      },
+      {
+        "bit": 2,
+        "zh": "敌方 1 HP 秒杀",
+        "en": "Enemy 1 HP",
+        "ja": "敵HP1"
+      },
+      {
+        "bit": 4,
+        "zh": "无限金钱",
+        "en": "Infinite Gold",
+        "ja": "所持金無限"
+      }
+    ],
+    "locks": [
+      "Party Full HP & SP",
+      "Enemy 1 HP",
+      "Infinite Gold"
+    ],
+    "actions": [
+      {
+        "zh": "金钱 +10000",
+        "en": "Gold +10,000",
+        "ja": "所持金 +10000",
+        "payload": "r2c_gold_add=10000",
+        "confirm": false
+      },
+      {
+        "zh": "金钱拉满",
+        "en": "Max Gold",
+        "ja": "所持金最大",
+        "payload": "r2c_gold_max",
+        "confirm": true
+      },
+      {
+        "zh": "全员回满 HP 与气力",
+        "en": "Full Heal HP & SP",
+        "ja": "全員HP・気力全回復",
+        "payload": "r2c_heal",
+        "confirm": false
+      },
+      {
+        "zh": "敌方 HP 设为 1",
+        "en": "Enemy HP = 1",
+        "ja": "敵HPを1にする",
+        "payload": "r2c_enemy_onehit",
+        "confirm": false
+      },
+      {
+        "zh": "经验值 +5000",
+        "en": "EXP +5,000",
+        "ja": "EXP +5000",
+        "payload": "r2c_exp_add=5000",
+        "confirm": true
+      },
+      {
+        "zh": "全员属性强化",
+        "en": "Boost All Stats",
+        "ja": "全員ステータス強化",
+        "payload": "r2c_stats_boost",
+        "confirm": true
+      }
+    ],
+    "resources": [],
+    "charGroups": []
+  },
+  "rance3classic": {
+    "id": "rance3classic",
+    "name": "ランスIII －リーザス陥落－ / Rance III (Classic)",
+    "engine": "xsystem35",
+    "cheatCodes": false,
+    "encounterControl": false,
+    "locksLocalized": [
+      {
+        "bit": 1,
+        "zh": "全员满 HP 与气力",
+        "en": "Party Full HP & SP",
+        "ja": "全員HP・気力最大"
+      },
+      {
+        "bit": 2,
+        "zh": "敌方 1 HP 秒杀",
+        "en": "Enemy 1 HP",
+        "ja": "敵HP1"
+      },
+      {
+        "bit": 4,
+        "zh": "无限金钱",
+        "en": "Infinite Gold",
+        "ja": "所持金無限"
+      }
+    ],
+    "locks": [
+      "Party Full HP & SP",
+      "Enemy 1 HP",
+      "Infinite Gold"
+    ],
+    "actions": [
+      {
+        "zh": "金钱 +10000",
+        "en": "Gold +10,000",
+        "ja": "所持金 +10000",
+        "payload": "r3c_gold_add=10000",
+        "confirm": false
+      },
+      {
+        "zh": "金钱拉满",
+        "en": "Max Gold",
+        "ja": "所持金最大",
+        "payload": "r3c_gold_max",
+        "confirm": true
+      },
+      {
+        "zh": "全员回满 HP 与气力",
+        "en": "Full Heal HP & SP",
+        "ja": "全員HP・気力全回復",
+        "payload": "r3c_heal",
+        "confirm": false
+      },
+      {
+        "zh": "敌方 HP 设为 1",
+        "en": "Enemy HP = 1",
+        "ja": "敵HPを1にする",
+        "payload": "r3c_enemy_onehit",
+        "confirm": false
+      },
+      {
+        "zh": "经验值 +5000",
+        "en": "EXP +5,000",
+        "ja": "EXP +5000",
+        "payload": "r3c_exp_add=5000",
+        "confirm": true
+      },
+      {
+        "zh": "全员属性强化",
+        "en": "Boost All Stats",
+        "ja": "全員ステータス強化",
+        "payload": "r3c_stats_boost",
+        "confirm": true
+      }
+    ],
+    "resources": [],
+    "charGroups": []
   }
 });
 
