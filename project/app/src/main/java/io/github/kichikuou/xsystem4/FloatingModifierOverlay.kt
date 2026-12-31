@@ -4089,7 +4089,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("evadeMax", tr("回避计数上限", "見切り上限", "Evade Max"), c?.optInt("evadeMax", 0) ?: 999),
             Triple("fendMax", tr("招架计数上限", "弾き上限", "Fend Max"), c?.optInt("fendMax", 0) ?: 999),
             Triple("armoredMax", tr("装甲计数上限", "装甲上限", "Armored Max"), c?.optInt("armoredMax", 0) ?: 999),
-            Triple("skillBonus", tr("技能强化点", "スキル強化P", "Skill Bonus"), c?.optInt("skillBonus", 0) ?: 9999)
+            Triple("skillBonus", tr("熟练度奖励阶段 (0~4)", "熟練度ボーナス (0~4)", "Skill Bonus Stage (0-4)"), c?.optInt("skillBonus", 0) ?: 4)
         )
         val neutralLabel = tr("一键强化并回满", "最大強化・全回復", "Max Boost & Heal")
         showDohnaFormDialog(

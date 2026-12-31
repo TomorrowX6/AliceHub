@@ -216,7 +216,7 @@ struct ModifierGamePanel {
         .init("atkMin", "最小破坏力"), .init("atkMax", "最大破坏力"), .init("magic", "魔力"), .init("resist", "异常耐性"),
         .init("move", "移动力"), .init("range", "射程"), .init("critical", "必杀率"), .init("speed", "行动速度"),
         .init("evadeMax", "回避上限"), .init("fendMax", "招架上限"), .init("armoredMax", "装甲上限"),
-        .init("skillBonus", "技能强化点"),
+        .init("skillBonus", "熟练度奖励阶段"),
     ], boost: ["hp": 9999, "hpMax": 9999, "atkMin": 5000, "atkMax": 9999, "magic": 9999, "resist": 999,
                "move": 12, "critical": 100, "speed": 999, "evadeMax": 999, "fendMax": 999, "armoredMax": 999, "fullHeal": true])
 

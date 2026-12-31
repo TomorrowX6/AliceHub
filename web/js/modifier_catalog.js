@@ -3159,12 +3159,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "ja": "キャラ属性",
         "fields": [
           {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
             "key": "hp",
             "zh": "当前 HP",
             "en": "Current HP",
@@ -3177,52 +3171,76 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "ja": "最大 HP"
           },
           {
-            "key": "atk",
-            "zh": "攻击",
-            "en": "ATK",
-            "ja": "攻撃"
+            "key": "atkMin",
+            "zh": "最小破坏力",
+            "en": "Min ATK",
+            "ja": "最小破壊力"
           },
           {
-            "key": "def",
-            "zh": "防御",
-            "en": "DEF",
-            "ja": "防御"
+            "key": "atkMax",
+            "zh": "最大破坏力",
+            "en": "Max ATK",
+            "ja": "最大破壊力"
           },
           {
-            "key": "mag",
-            "zh": "魔力",
-            "en": "MAG",
-            "ja": "魔力"
+            "key": "magic",
+            "zh": "魔法力",
+            "en": "Magic",
+            "ja": "魔法力"
           },
           {
-            "key": "res",
-            "zh": "魔防",
-            "en": "RES",
-            "ja": "魔防"
+            "key": "resist",
+            "zh": "异常耐性",
+            "en": "Resist",
+            "ja": "状態耐性"
           },
           {
-            "key": "hit",
-            "zh": "命中",
-            "en": "HIT",
-            "ja": "命中"
+            "key": "move",
+            "zh": "移动力",
+            "en": "Move",
+            "ja": "移動力"
           },
           {
-            "key": "eva",
-            "zh": "回避",
-            "en": "EVA",
-            "ja": "回避"
+            "key": "range",
+            "zh": "射程",
+            "en": "Range",
+            "ja": "射程"
           },
           {
-            "key": "mov",
-            "zh": "移动",
-            "en": "MOV",
-            "ja": "移動"
+            "key": "critical",
+            "zh": "必杀率",
+            "en": "Critical",
+            "ja": "クリティカル"
           },
           {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
+            "key": "speed",
+            "zh": "行动速度",
+            "en": "Speed",
+            "ja": "行動速度"
+          },
+          {
+            "key": "evadeMax",
+            "zh": "回避计数上限",
+            "en": "Evade Max",
+            "ja": "見切り上限"
+          },
+          {
+            "key": "fendMax",
+            "zh": "招架计数上限",
+            "en": "Fend Max",
+            "ja": "弾き上限"
+          },
+          {
+            "key": "armoredMax",
+            "zh": "装甲计数上限",
+            "en": "Armored Max",
+            "ja": "装甲上限"
+          },
+          {
+            "key": "skillBonus",
+            "zh": "熟练度奖励阶段 (0~4)",
+            "en": "Skill Bonus Stage (0-4)",
+            "ja": "熟練度ボーナス (0~4)"
           }
         ]
       }

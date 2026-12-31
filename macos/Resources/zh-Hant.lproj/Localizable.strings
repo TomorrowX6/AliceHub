@@ -1220,8 +1220,8 @@
 	<string>技術</string>
 	<key>技术 +10 万</key>
 	<string>技術 +10 萬</string>
-	<key>技能强化点</key>
-	<string>技能強化點</string>
+	<key>熟练度奖励阶段</key>
+	<string>熟練度獎勵階段</string>
 	<key>技能无限使用次数</key>
 	<string>技能無限使用次數</string>
 	<key>技能点</key>

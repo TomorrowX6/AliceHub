@@ -742,7 +742,10 @@ public static class ModifierGameCatalog
                     "角色属性",
                     "Characters",
                     "キャラ属性",
-                    [FLv, FHp, FHpMax, FAtk, FDef, FMag, FRes, FHit, FEva, F("mov", "移动", "移動", "MOV"), FExp]),
+                    [FHp, FHpMax, F("atkMin", "最小破坏力", "最小破壊力", "Min ATK"), F("atkMax", "最大破坏力", "最大破壊力", "Max ATK"),
+                        F("magic", "魔法力", "魔法力", "Magic"), F("resist", "异常耐性", "状態耐性", "Resist"), F("move", "移动力", "移動力", "Move"), F("range", "射程", "射程", "Range"), F("critical", "必杀率", "クリティカル", "Critical"),
+                        F("speed", "行动速度", "行動速度", "Speed"), F("evadeMax", "回避计数上限", "見切り上限", "Evade Max"), F("fendMax", "招架计数上限", "弾き上限", "Fend Max"),
+                        F("armoredMax", "装甲计数上限", "装甲上限", "Armored Max"), F("skillBonus", "熟练度奖励阶段 (0~4)", "熟練度ボーナス (0~4)", "Skill Bonus Stage (0-4)")]),
             ]),
 
         new("escalayer", "超昂天使 エスカレイヤー", GameEngine.System35, System35EscalayerLocks, []),
