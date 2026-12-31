@@ -3594,6 +3594,11 @@ static void ex_mm_populate(cJSON *root)
 	cJSON_AddNumberToObject(root, "humor", ex_field_cint_read(gp, "m_nHumor", 0));
 }
 
+/* C_FONDNESS_PARAMETER holds how much the heroine loves the hero, and after him three rivals.
+ * The final battle is won when the hero is ahead of them. Values go from 0 to 1000. */
+#define MM_LOVE_HERO 0
+#define MM_LOVE_MAX 1000
+
 static void ex_mm_locks(int mask)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
@@ -3610,11 +3615,10 @@ static void ex_mm_locks(int mask)
 	if (mask & (1 << 2)) {
 		struct page *fp = vm_get_global_page("g_cFondnessParam", NULL);
 		struct page *arr = vm_get_field_page(fp, "m_anValue", NULL);
-		for (int i = 0; i < vm_dd_array_len(arr); i++) {
-			struct page *ci = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
-			if (ci && ex_cint_read(ci, 0) < 100)
-				ex_cint_write_xor(ci, 100, EX_KEY_MAMAN, 0);
-		}
+		struct page *ci = vm_dd_array_len(arr) > MM_LOVE_HERO
+			? vm_safe_get_page(vm_dd_array_elem_slot(arr, MM_LOVE_HERO)) : NULL;
+		if (ci && ex_cint_read(ci, 0) < MM_LOVE_MAX)
+			ex_cint_write_xor(ci, MM_LOVE_MAX, EX_KEY_MAMAN, 0);
 	}
 }
 
@@ -3624,8 +3628,18 @@ static void ex_mm_action(cJSON *act)
 	if (!gp) return;
 	int32_t v;
 	if (ex_json_int(act, "condom", &v)) ex_field_cint_write(gp, "m_nCondom", vm_dd_clamp(v, 0, 5), EX_KEY_MAMAN);
-	if (ex_json_int(act, "wild", &v)) ex_field_cint_write(gp, "m_nWild", vm_dd_clamp(v, 0, 100), EX_KEY_MAMAN);
-	if (ex_json_int(act, "mcon", &v)) ex_field_cint_write(gp, "m_nMotherComplex", vm_dd_clamp(v, 0, 100), EX_KEY_MAMAN);
+	if (ex_json_int(act, "mcon", &v) && v != ex_field_cint_read(gp, "m_nMotherComplex", 0)) {
+		/* The script raises the level, and with it the limit of the wildness, only while
+		 * the value grows. Without this, 100 would stay at level 0 for good. */
+		int32_t level = vm_dd_clamp(v, 0, 100) / 20;
+		ex_field_cint_write(gp, "m_nMotherComplex", vm_dd_clamp(v, 0, 100), EX_KEY_MAMAN);
+		ex_field_cint_write(gp, "m_nMotherComplexLevel", level, EX_KEY_MAMAN);
+		ex_field_cint_write(gp, "m_nWildLimit", vm_dd_clamp(20 * (level + 1), 0, 100), EX_KEY_MAMAN);
+	}
+	if (ex_json_int(act, "wild", &v)) {
+		int32_t limit = vm_dd_clamp(ex_field_cint_read(gp, "m_nWildLimit", 100), 0, 100);
+		ex_field_cint_write(gp, "m_nWild", vm_dd_clamp(v, 0, limit), EX_KEY_MAMAN);
+	}
 	if (ex_json_int(act, "humor", &v)) ex_field_cint_write(gp, "m_nHumor", vm_dd_clamp(v, 0, 5), EX_KEY_MAMAN);
 	if (ex_json_cheat_is(act, "fullHeal")) ex_mm_locks((1 << 0) | (1 << 1));
 	if (ex_json_cheat_is(act, "boostAll")) ex_mm_locks(0x07);

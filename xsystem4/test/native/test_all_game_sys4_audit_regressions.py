@@ -706,6 +706,7 @@ int main(int argc, char **argv) {
         defines = "\n".join([
             _extract_defines(extra, "DP_F_"),
             _extract_defines(extra, "EX_KEY_"),
+            _extract_defines(extra, "MM_"),
         ])
         funcs = "\n\n".join(extract_function(extra, fn) for fn in (
             "ex_arr_int_get",
