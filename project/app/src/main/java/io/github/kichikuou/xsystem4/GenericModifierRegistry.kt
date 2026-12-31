@@ -141,7 +141,7 @@ object GenericModifierRegistry {
     )
 
     private val okusamaBoost = mapOf(
-        "lv" to 99, "hp" to 9999, "hpMax" to 9999, "mp" to 999, "mpMax" to 999,
+        "hp" to 9999, "hpMax" to 9999, "mp" to 999, "mpMax" to 999,
         "atk" to 999, "def" to 999, "fullHeal" to true
     )
 
@@ -149,19 +149,14 @@ object GenericModifierRegistry {
         id = id,
         name = name,
         locks = listOf(
-            lock(0, "无限金钱", "所持金無限", "Infinite Gold"),
-            lock(1, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP")
+            lock(0, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP")
         ),
-        resources = listOf(fGold),
         cheats = listOf(
-            cheat("金钱 +10 万", "所持金 +10万", "Gold +100K", "addGold" to 100_000),
-            cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
             cheat("全员回满 HP 与 MP", "全員HP・MP全回復", "Full Heal HP & MP", "cheat" to "fullHeal"),
             boostCheat(okusamaBoost)
         ),
-        charFields = listOf(fLv, fExp, fHp, fHpMax, fMp, fMpMax, fAtk, fDef),
-        charBoost = okusamaBoost,
-        summaryFields = listOf("gold" to t("金", "金", "Gold"))
+        charFields = listOf(fHp, fHpMax, fMp, fMpMax, fAtk, fDef),
+        charBoost = okusamaBoost
     )
 
     private val pc2Boost = mapOf(

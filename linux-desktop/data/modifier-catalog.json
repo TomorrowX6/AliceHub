@@ -6009,44 +6009,12 @@
       "locks": [
         {
           "bit": 1,
-          "zh": "无限金钱",
-          "en": "Infinite Gold",
-          "ja": "所持金無限"
-        },
-        {
-          "bit": 2,
           "zh": "全员满 HP 与 MP",
           "en": "Party Full HP & MP",
           "ja": "全員HP・MP最大"
         }
       ],
       "actions": [
-        {
-          "zh": "金钱 +10 万",
-          "en": "Gold +100K",
-          "ja": "所持金 +10万",
-          "doneZh": "已执行：金钱 +10 万",
-          "doneEn": "Applied: Gold +100K",
-          "doneJa": "適用しました：所持金 +10万",
-          "system4": {
-            "addGold": 100000
-          },
-          "system35": null,
-          "highRisk": false
-        },
-        {
-          "zh": "金钱设为 9999999",
-          "en": "Set Gold 9,999,999",
-          "ja": "所持金 9999999",
-          "doneZh": "已执行：金钱设为 9999999",
-          "doneEn": "Applied: Set Gold 9,999,999",
-          "doneJa": "適用しました：所持金 9999999",
-          "system4": {
-            "gold": 9999999
-          },
-          "system35": null,
-          "highRisk": true
-        },
         {
           "zh": "全员回满 HP 与 MP",
           "en": "Full Heal HP & MP",
@@ -6070,7 +6038,6 @@
           "system4": {
             "exCharEdit": {
               "target": -1,
-              "lv": 99,
               "hp": 9999,
               "hpMax": 9999,
               "mp": 999,
@@ -6084,28 +6051,8 @@
           "highRisk": true
         }
       ],
-      "resources": [
-        {
-          "key": "gold",
-          "stateKey": "gold",
-          "zh": "金钱",
-          "en": "Gold",
-          "ja": "所持金"
-        }
-      ],
+      "resources": [],
       "charFields": [
-        {
-          "key": "lv",
-          "zh": "等级",
-          "en": "Level",
-          "ja": "レベル"
-        },
-        {
-          "key": "exp",
-          "zh": "经验",
-          "en": "EXP",
-          "ja": "経験値"
-        },
         {
           "key": "hp",
           "zh": "当前 HP",
@@ -6154,18 +6101,6 @@
           "ja": "キャラ属性",
           "fields": [
             {
-              "key": "lv",
-              "zh": "等级",
-              "en": "Level",
-              "ja": "レベル"
-            },
-            {
-              "key": "exp",
-              "zh": "经验",
-              "en": "EXP",
-              "ja": "経験値"
-            },
-            {
               "key": "hp",
               "zh": "当前 HP",
               "en": "Current HP",
@@ -6205,7 +6140,6 @@
         }
       ],
       "charBoost": {
-        "lv": 99,
         "hp": 9999,
         "hpMax": 9999,
         "mp": 999,
@@ -6214,14 +6148,7 @@
         "def": 999,
         "fullHeal": true
       },
-      "summary": [
-        {
-          "key": "gold",
-          "zh": "金",
-          "en": "Gold",
-          "ja": "金"
-        }
-      ]
+      "summary": []
     },
     {
       "id": "okusamantr",
@@ -6231,44 +6158,12 @@
       "locks": [
         {
           "bit": 1,
-          "zh": "无限金钱",
-          "en": "Infinite Gold",
-          "ja": "所持金無限"
-        },
-        {
-          "bit": 2,
           "zh": "全员满 HP 与 MP",
           "en": "Party Full HP & MP",
           "ja": "全員HP・MP最大"
         }
       ],
       "actions": [
-        {
-          "zh": "金钱 +10 万",
-          "en": "Gold +100K",
-          "ja": "所持金 +10万",
-          "doneZh": "已执行：金钱 +10 万",
-          "doneEn": "Applied: Gold +100K",
-          "doneJa": "適用しました：所持金 +10万",
-          "system4": {
-            "addGold": 100000
-          },
-          "system35": null,
-          "highRisk": false
-        },
-        {
-          "zh": "金钱设为 9999999",
-          "en": "Set Gold 9,999,999",
-          "ja": "所持金 9999999",
-          "doneZh": "已执行：金钱设为 9999999",
-          "doneEn": "Applied: Set Gold 9,999,999",
-          "doneJa": "適用しました：所持金 9999999",
-          "system4": {
-            "gold": 9999999
-          },
-          "system35": null,
-          "highRisk": true
-        },
         {
           "zh": "全员回满 HP 与 MP",
           "en": "Full Heal HP & MP",
@@ -6292,7 +6187,6 @@
           "system4": {
             "exCharEdit": {
               "target": -1,
-              "lv": 99,
               "hp": 9999,
               "hpMax": 9999,
               "mp": 999,
@@ -6306,28 +6200,8 @@
           "highRisk": true
         }
       ],
-      "resources": [
-        {
-          "key": "gold",
-          "stateKey": "gold",
-          "zh": "金钱",
-          "en": "Gold",
-          "ja": "所持金"
-        }
-      ],
+      "resources": [],
       "charFields": [
-        {
-          "key": "lv",
-          "zh": "等级",
-          "en": "Level",
-          "ja": "レベル"
-        },
-        {
-          "key": "exp",
-          "zh": "经验",
-          "en": "EXP",
-          "ja": "経験値"
-        },
         {
           "key": "hp",
           "zh": "当前 HP",
@@ -6376,18 +6250,6 @@
           "ja": "キャラ属性",
           "fields": [
             {
-              "key": "lv",
-              "zh": "等级",
-              "en": "Level",
-              "ja": "レベル"
-            },
-            {
-              "key": "exp",
-              "zh": "经验",
-              "en": "EXP",
-              "ja": "経験値"
-            },
-            {
               "key": "hp",
               "zh": "当前 HP",
               "en": "Current HP",
@@ -6427,7 +6289,6 @@
         }
       ],
       "charBoost": {
-        "lv": 99,
         "hp": 9999,
         "hpMax": 9999,
         "mp": 999,
@@ -6436,14 +6297,7 @@
         "def": 999,
         "fullHeal": true
       },
-      "summary": [
-        {
-          "key": "gold",
-          "zh": "金",
-          "en": "Gold",
-          "ja": "金"
-        }
-      ]
+      "summary": []
     },
     {
       "id": "escalayer_reboot",

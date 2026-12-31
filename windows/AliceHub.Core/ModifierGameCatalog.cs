@@ -218,7 +218,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> OkusamaBoost = new()
     {
-        ["lv"] = 99, ["hp"] = 9999, ["hpMax"] = 9999, ["mp"] = 999, ["mpMax"] = 999,
+        ["hp"] = 9999, ["hpMax"] = 9999, ["mp"] = 999, ["mpMax"] = 999,
         ["atk"] = 999, ["def"] = 999, ["fullHeal"] = true,
     };
 
@@ -227,19 +227,14 @@ public static class ModifierGameCatalog
         displayName,
         GameEngine.System4,
         [
-            L(0, "无限金钱", "所持金無限", "Infinite Gold"),
-            L(1, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP"),
+            L(0, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP"),
         ],
         [
-            S4("金钱 +10 万", "所持金 +10万", "Gold +100K", new() { ["addGold"] = 100_000 }),
-            S4("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", new() { ["gold"] = 9_999_999 }, highRisk: true),
             S4("全员回满 HP 与 MP", "全員HP・MP全回復", "Full Heal HP & MP", new() { ["cheat"] = "fullHeal" }),
             Boost(OkusamaBoost),
         ],
-        Resources: [FGold],
-        CharFields: [FLv, FExp, FHp, FHpMax, FMp, FMpMax, FAtk, FDef],
-        CharBoost: OkusamaBoost,
-        SummaryFields: [F("gold", "金", "金", "Gold")]);
+        CharFields: [FHp, FHpMax, FMp, FMpMax, FAtk, FDef],
+        CharBoost: OkusamaBoost);
 
     private static readonly Dictionary<string, object?> Pc2Boost = new()
     {

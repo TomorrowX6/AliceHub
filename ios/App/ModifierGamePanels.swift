@@ -282,9 +282,9 @@ struct ModifierGamePanel {
         .init("hp", "防卫值"), .init("star", "星级"), .init("fert", "受孕槽"),
     ], boost: ["hp": 999, "star": 99, "fert": 0])
 
-    private static let exOk = ModifierCharacters(prefix: "ex", fields: [level, experience] + hp + [
+    private static let exOk = ModifierCharacters(prefix: "ex", fields: hp + [
         .init("mp", "当前 MP"), .init("mpMax", "最大 MP"), .init("atk", "攻击"), .init("def", "防御"),
-    ], boost: ["lv": 99, "hp": 9999, "hpMax": 9999, "mp": 999, "mpMax": 999, "atk": 999, "def": 999, "fullHeal": true])
+    ], boost: ["hp": 9999, "hpMax": 9999, "mp": 999, "mpMax": 999, "atk": 999, "def": 999, "fullHeal": true])
 
     private static let exIx = ModifierCharacters(prefix: "ex", fields: hp + [
         .init("atk", "攻击"), .init("def", "防御"), .init("spd", "速度"),
@@ -363,12 +363,12 @@ struct ModifierGamePanel {
 
     private static func okusamaPanel(_ id: String, _ name: String) -> ModifierGamePanel {
         ModifierGamePanel(id, name,
-            locks: ["无限金钱", "我方满 HP 与 MP"],
-            cheats: exGoldCheats() + [
+            locks: ["我方满 HP 与 MP"],
+            cheats: [
                 cheat("恢复满 HP", ["cheat": "fullHeal"]),
                 boostAll(exOk),
             ],
-            resources: [ModifierField("gold", "金钱")], characters: exOk)
+            characters: exOk)
     }
 
     static let extraPanels: [ModifierGamePanel] = [

@@ -2907,24 +2907,14 @@ static struct page *ex_ok_charas(void)
 	return vm_get_field_page(res, "Charas", NULL);
 }
 
-static struct page *ex_ok_money_page(struct page *cm)
-{
-	struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-	if (vm_dd_array_len(plist) <= 0) return NULL;
-	struct page *pos0 = vm_safe_get_page(vm_dd_array_elem_slot(plist, 0));
-	return vm_get_field_page(pos0, "m_Money", NULL);
-}
-
 static void ex_ok_populate(cJSON *root)
 {
 	struct page *cm = ex_ok_charas();
 	struct page *slist = vm_get_field_page(cm, "m_statusList", NULL);
 	struct page *arr = vm_get_field_page(slist, "m_list", NULL);
-	struct page *mp = ex_ok_money_page(cm);
 	int n = vm_dd_array_len(arr);
 	cJSON_AddBoolToObject(root, "inGame", cm != NULL && n > 0);
 	cJSON_AddBoolToObject(root, "inBattle", false);
-	cJSON_AddNumberToObject(root, "gold", vm_get_field_int(mp, "<Value>", NULL, 0));
 
 	cJSON *chars = cJSON_CreateArray();
 	for (int i = 0; i < n && i < 24; i++) {
@@ -2935,8 +2925,6 @@ static void ex_ok_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "index", i);
 		cJSON_AddStringToObject(jc, "name", nm);
 		free(nm);
-		cJSON_AddNumberToObject(jc, "lv", vm_get_field_int(c, "<Level>", NULL, 1));
-		cJSON_AddNumberToObject(jc, "exp", vm_get_field_int(c, "<ExpNow>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(c, "<HpNow>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(c, "<HpMax>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "mp", vm_get_field_int(c, "<MpNow>", NULL, 0));
@@ -2952,16 +2940,8 @@ static void ex_ok_locks(int mask)
 {
 	struct page *cm = ex_ok_charas();
 	if (!cm) return;
-	if (mask & (1 << 0)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp && vm_get_field_int(mp, "<Value>", NULL, 0) < 999999)
-				vm_set_field_int(mp, "<Value>", NULL, 999999);
-		}
-	}
-	if (mask & (1 << 1)) {
+	/* This was bit 1. Bit 0 was the money, which exists in the data, but no script reads it. */
+	if (mask & 3) {
 		struct page *slist = vm_get_field_page(cm, "m_statusList", NULL);
 		struct page *arr = vm_get_field_page(slist, "m_list", NULL);
 		for (int i = 0; i < vm_dd_array_len(arr); i++) {
@@ -2980,28 +2960,7 @@ static void ex_ok_action(cJSON *act)
 	struct page *cm = ex_ok_charas();
 	if (!cm) return;
 	int32_t v;
-	if (ex_json_int(act, "gold", &v)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		int32_t clamped = vm_dd_clamp(v, 0, 999999999);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp) vm_set_field_int(mp, "<Value>", NULL, clamped);
-		}
-	}
-	if (ex_json_int(act, "addGold", &v)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp) {
-				int64_t _s = (int64_t)(vm_get_field_int(mp, "<Value>", NULL, 0)) + v;
-				int _c = _s < 0 ? 0 : (_s > 999999999 ? 999999999 : (int)_s);
-				vm_set_field_int(mp, "<Value>", NULL, _c);
-			}
-		}
-	}
-	if (ex_json_cheat_is(act, "fullHeal")) ex_ok_locks(1 << 1);
+	if (ex_json_cheat_is(act, "fullHeal")) ex_ok_locks(1 << 0);
 	cJSON *ce = cJSON_GetObjectItemCaseSensitive(act, "exCharEdit");
 	if (ce && cJSON_IsObject(ce)) {
 		struct page *arr = vm_get_field_page(vm_get_field_page(cm, "m_statusList", NULL), "m_list", NULL);
@@ -3011,8 +2970,6 @@ static void ex_ok_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!c) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(c, "<Level>", NULL, vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(c, "<ExpNow>", NULL, vm_dd_clamp(v, 0, 9999999));
 			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(c, "<HpMax>", NULL, vm_dd_clamp(v, 1, 99999));
 			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, "<HpNow>", NULL, vm_dd_clamp(v, 0, 99999));
 			if (ex_json_int(ce, "mpMax", &v)) vm_set_field_int(c, "<MpMax>", NULL, vm_dd_clamp(v, 1, 99999));

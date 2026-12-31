@@ -5771,40 +5771,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     "locksLocalized": [
       {
         "bit": 1,
-        "zh": "无限金钱",
-        "en": "Infinite Gold",
-        "ja": "所持金無限"
-      },
-      {
-        "bit": 2,
         "zh": "全员满 HP 与 MP",
         "en": "Party Full HP & MP",
         "ja": "全員HP・MP最大"
       }
     ],
     "locks": [
-      "Infinite Gold",
       "Party Full HP & MP"
     ],
     "actions": [
-      {
-        "zh": "金钱 +10 万",
-        "en": "Gold +100K",
-        "ja": "所持金 +10万",
-        "payload": {
-          "addGold": 100000
-        },
-        "confirm": false
-      },
-      {
-        "zh": "金钱设为 9999999",
-        "en": "Set Gold 9,999,999",
-        "ja": "所持金 9999999",
-        "payload": {
-          "gold": 9999999
-        },
-        "confirm": true
-      },
       {
         "zh": "全员回满 HP 与 MP",
         "en": "Full Heal HP & MP",
@@ -5821,7 +5796,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
             "hp": 9999,
             "hpMax": 9999,
             "mp": 999,
@@ -5834,16 +5808,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": true
       }
     ],
-    "resources": [
-      {
-        "key": "gold",
-        "actionKey": "gold",
-        "stateKey": "gold",
-        "zh": "金钱",
-        "en": "Gold",
-        "ja": "所持金"
-      }
-    ],
+    "resources": [],
     "charGroups": [
       {
         "listKey": "exCharacters",
@@ -5854,18 +5819,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "en": "Characters",
         "ja": "キャラ属性",
         "fields": [
-          {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
-          },
           {
             "key": "hp",
             "zh": "当前 HP",
@@ -5915,40 +5868,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     "locksLocalized": [
       {
         "bit": 1,
-        "zh": "无限金钱",
-        "en": "Infinite Gold",
-        "ja": "所持金無限"
-      },
-      {
-        "bit": 2,
         "zh": "全员满 HP 与 MP",
         "en": "Party Full HP & MP",
         "ja": "全員HP・MP最大"
       }
     ],
     "locks": [
-      "Infinite Gold",
       "Party Full HP & MP"
     ],
     "actions": [
-      {
-        "zh": "金钱 +10 万",
-        "en": "Gold +100K",
-        "ja": "所持金 +10万",
-        "payload": {
-          "addGold": 100000
-        },
-        "confirm": false
-      },
-      {
-        "zh": "金钱设为 9999999",
-        "en": "Set Gold 9,999,999",
-        "ja": "所持金 9999999",
-        "payload": {
-          "gold": 9999999
-        },
-        "confirm": true
-      },
       {
         "zh": "全员回满 HP 与 MP",
         "en": "Full Heal HP & MP",
@@ -5965,7 +5893,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
             "hp": 9999,
             "hpMax": 9999,
             "mp": 999,
@@ -5978,16 +5905,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": true
       }
     ],
-    "resources": [
-      {
-        "key": "gold",
-        "actionKey": "gold",
-        "stateKey": "gold",
-        "zh": "金钱",
-        "en": "Gold",
-        "ja": "所持金"
-      }
-    ],
+    "resources": [],
     "charGroups": [
       {
         "listKey": "exCharacters",
@@ -5998,18 +5916,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "en": "Characters",
         "ja": "キャラ属性",
         "fields": [
-          {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
-          },
           {
             "key": "hp",
             "zh": "当前 HP",

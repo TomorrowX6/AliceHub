@@ -321,22 +321,20 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   ], [
   ], false),
   new CatalogGameEntry('okusamajun', 'system4', [
-    new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '全员满 HP 与 MP')
+    new CatalogLockSpec(1, '全员满 HP 与 MP')
   ], [
-    new CatalogActionSpec('okusamajun_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('okusamajun_a1', '金钱设为 9999999', '{"gold":9999999}', true), new CatalogActionSpec('okusamajun_a2', '全员回满 HP 与 MP', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('okusamajun_a3', '全员一键强化', '{"exCharEdit":{"target":-1,"lv":99,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}}', true)
+    new CatalogActionSpec('okusamajun_a0', '全员回满 HP 与 MP', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('okusamajun_a1', '全员一键强化', '{"exCharEdit":{"target":-1,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}}', true)
   ], [
-    new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0)
   ], [
-    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('exp', 'exp', '经验', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mp', 'mp', '当前 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mpMax', 'mpMax', '最大 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~9999999', 0, 9999999, 0)], '{"lv":99,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}')
+    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mp', 'mp', '当前 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mpMax', 'mpMax', '最大 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~9999999', 0, 9999999, 0)], '{"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}')
   ], false),
   new CatalogGameEntry('okusamantr', 'system4', [
-    new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '全员满 HP 与 MP')
+    new CatalogLockSpec(1, '全员满 HP 与 MP')
   ], [
-    new CatalogActionSpec('okusamantr_a0', '金钱 +10 万', '{"addGold":100000}', false), new CatalogActionSpec('okusamantr_a1', '金钱设为 9999999', '{"gold":9999999}', true), new CatalogActionSpec('okusamantr_a2', '全员回满 HP 与 MP', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('okusamantr_a3', '全员一键强化', '{"exCharEdit":{"target":-1,"lv":99,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}}', true)
+    new CatalogActionSpec('okusamantr_a0', '全员回满 HP 与 MP', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('okusamantr_a1', '全员一键强化', '{"exCharEdit":{"target":-1,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}}', true)
   ], [
-    new CatalogFieldSpec('gold', 'gold', '金钱', '0~99999999', 0, 99999999, 0)
   ], [
-    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('lv', 'lv', '等级', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('exp', 'exp', '经验', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mp', 'mp', '当前 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mpMax', 'mpMax', '最大 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~9999999', 0, 9999999, 0)], '{"lv":99,"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}')
+    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('hpMax', 'hpMax', '最大 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mp', 'mp', '当前 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('mpMax', 'mpMax', '最大 MP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('atk', 'atk', '攻击', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('def', 'def', '防御', '0~9999999', 0, 9999999, 0)], '{"hp":9999,"hpMax":9999,"mp":999,"mpMax":999,"atk":999,"def":999,"fullHeal":true}')
   ], false),
   new CatalogGameEntry('escalayer_reboot', 'system4', [
     new CatalogLockSpec(1, '满能量与 Libido'), new CatalogLockSpec(2, '满和平点与爱情'), new CatalogLockSpec(4, '常驻 Boost 强化'), new CatalogLockSpec(8, '强化护盾与攻防速')
