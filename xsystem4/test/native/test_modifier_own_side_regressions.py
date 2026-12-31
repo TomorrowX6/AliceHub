@@ -83,9 +83,9 @@ static bool ex_arr_int_set(struct page *p, int i, int32_t v) { if (p) p->f[i].v 
 """
 
 DAITEIKOKU = r"""
-static struct page star[6], admiral[5], ship[1], atk[1];
+static struct page star[6], admiral[5], ship[3], atk[1];
 static struct page stars = { .len = 6, .elem = star }, admirals = { .len = 5, .elem = admiral };
-static struct page ships = { .len = 1, .elem = ship };
+static struct page ships = { .len = 3, .elem = ship };
 static struct page context = {
     .f = { {"myNation", 2}, {"resource", 5}, {"technology", 5}, {"turn", 1}, {"japanize", 0}, {"admiralMaxLevel", 10} },
     .sub = { {"star", &stars}, {"admiral", &admirals}, {"ship", &ships} },
@@ -166,6 +166,18 @@ int main(void)
     reset(0);
     send("{\"cheat\":\"fullHeal\"}");
     assert(GET(admiral[0], "hp_") == 90 && GET(admiral[1], "hp_") == 10);
+
+    /* Unlocked ships are developed ones: buildable, off the development list, and with a turn,
+     * without which the equipment lists leave them out. Unused entries stay unused. */
+    static const int id[3] = { 7, 8, -1 }, turn[3] = { -1, 0, -1 };
+    for (int i = 0; i < 3; i++)
+        ship[i] = (struct page){ .f = { {"id_", id[i]}, {"count_", i ? 120 : 0}, {"isMakable_", 0}, {"isDevelopEnable_", 1}, {"getTurn_", turn[i]} } };
+    send("{\"cheat\":\"unlockShips\"}");
+    for (int i = 0; i < 2; i++)
+        assert(GET(ship[i], "isMakable_") == 1 && GET(ship[i], "isDevelopEnable_") == 0);
+    assert(GET(ship[0], "count_") == 99 && GET(ship[0], "getTurn_") == 1);
+    assert(GET(ship[1], "count_") == 120 && GET(ship[1], "getTurn_") == 0);
+    assert(GET(ship[2], "isMakable_") == 0 && GET(ship[2], "getTurn_") == -1);
 
     /* A fleet shot down in one attack is restored before the script looks for survivors. */
     reset(0);

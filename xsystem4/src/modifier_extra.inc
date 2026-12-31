@@ -1492,9 +1492,14 @@ static void ex_dt_action(cJSON *act)
 		struct page *ships = vm_get_field_page(ctx, "ship", NULL);
 		for (int i = 0; i < vm_dd_array_len(ships); i++) {
 			struct page *sh = vm_safe_get_page(vm_dd_array_elem_slot(ships, i));
-			if (!sh) continue;
+			if (!sh || vm_get_field_int(sh, "id_", NULL, -1) == -1) continue;
+			/* As SceneDevelop@developShip does: the ship can be built, is no longer
+			 * offered for development, and has a turn in which it was obtained. The
+			 * lists for equipping fleets leave out ships without one. */
 			vm_set_field_int(sh, "isMakable_", NULL, 1);
-			vm_set_field_int(sh, "isDevelopEnable_", NULL, 1);
+			vm_set_field_int(sh, "isDevelopEnable_", NULL, 0);
+			if (vm_get_field_int(sh, "getTurn_", NULL, 0) == -1)
+				vm_set_field_int(sh, "getTurn_", NULL, vm_get_field_int(ctx, "turn", NULL, 0));
 			if (vm_get_field_int(sh, "count_", NULL, 0) < 99)
 				vm_set_field_int(sh, "count_", NULL, 99);
 		}
