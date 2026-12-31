@@ -844,8 +844,8 @@
 "技巧" = "Technique";
 "魅力" = "Visual";
 "防卫值" = "Love Guard";
-"星级" = "Win Stars";
-"受孕槽" = "Fertilization Gauge";
+"爱情等级" = "Love Level";
+"主角受孕槽" = "Hero's Fertilization Gauge";
 "当前 MP" = "Current MP";
 "最大 MP" = "Max MP";
 "能量" = "Energy";
@@ -887,9 +887,9 @@
 "上缴额度" = "Quota";
 "母女乱馆" = "Oyakorankan";
 "满爱情防卫值" = "Max Love Guard";
-"满星级评价" = "Max Win Stars";
-"清空受孕槽" = "Zero Fertilization Gauge";
-"敌方能力清零" = "Zero Enemy Power";
+"满爱情等级" = "Max Love Level";
+"清空敌方受孕槽" = "Zero Rivals' Gauges";
+"敌方攻击次数最少" = "Fewest Enemy Attacks";
 "榨精人妻" = "Tsumashibori";
 "情敌精力清零" = "Zero Rival Stamina";
 "人妻管理员 纯爱篇" = "Okusama Junai";
@@ -1621,3 +1621,5 @@
 "敌方兵力/个人HP设为 1" = "Set Enemy Troops / Solo HP to 1";
 "无限迷宫时间" = "Infinite Dungeon Time";
 "剩余时间" = "Time Left";
+"全员满防卫与爱情等级并清空敌方受孕槽" = "Full Guard & Love, Zero Rivals' Gauges";
+"敌方攻击次数降为 1" = "Reduce Enemies to 1 Attack";

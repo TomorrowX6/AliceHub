@@ -2705,10 +2705,13 @@ static void ex_hu_action(cJSON *act)
 #define OY_F_FERT    "m_n\x8e\xf3\x90\xb8\x83\x51\x81\x5b\x83\x57"
 #define OY_F_GUARD   "m_n\x83\x89\x83\x75\x83\x4b\x81\x5b\x83\x68"
 #define OY_F_GMAX    "m_n\x83\x89\x83\x75\x83\x4b\x81\x5b\x83\x68\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c"
-#define OY_F_STAR    "m_n\x8f\x9f\x82\xbf\x90\xaf"
-#define OY_F_SMAX    "m_n\x8f\x9f\x82\xbf\x90\xaf\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c"
-#define OY_F_EATK    "m_n\x8d\x55\x8c\x82\x97\xcd"
-#define OY_F_ESTAM   "m_n\x90\xb8\x97\xcd"
+#define OY_F_FMAX    "m_n\x8e\xf3\x90\xb8\x83\x51\x81\x5b\x83\x57\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c" /* 受精ゲージ／上限値 */
+#define OY_F_LOVE    "m_n\x90\xab\x8a\x69\x83\x51\x81\x5b\x83\x57" /* 性格ゲージ */
+#define OY_F_ECOUNT  "m_n\x8d\x55\x8c\x82\x89\xf1\x90\x94" /* 攻撃回数 */
+#define OY_LOVE_MAX  9
+
+/* Both tables have a field for the gauge. In the heroines' it counts for the hero: he needs
+ * it full for his endings. In the opponents' it counts for them, and a full one is a bad end. */
 
 static void ex_oy_populate(cJSON *root)
 {
@@ -2731,7 +2734,7 @@ static void ex_oy_populate(cJSON *root)
 		free(nm);
 		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(c, OY_F_GUARD, NULL, 0));
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(c, OY_F_GMAX, NULL, 0));
-		cJSON_AddNumberToObject(jc, "star", vm_get_field_int(c, OY_F_STAR, NULL, 0));
+		cJSON_AddNumberToObject(jc, "love", vm_get_field_int(c, OY_F_LOVE, NULL, 0));
 		cJSON_AddNumberToObject(jc, "fert", vm_get_field_int(c, OY_F_FERT, NULL, 0));
 		cJSON_AddItemToArray(chars, jc);
 	}
@@ -2750,20 +2753,24 @@ static void ex_oy_locks(int mask)
 			if (gmax > 0) vm_set_field_int(c, OY_F_GUARD, NULL, gmax);
 		}
 		if (mask & (1 << 1)) {
-			int smax = vm_get_field_int(c, OY_F_SMAX, NULL, 0);
-			if (smax > 0) vm_set_field_int(c, OY_F_STAR, NULL, smax);
+			/* The script counts won fights too, but never looks at them. The love level
+			 * is what the fights and the events depend on. The helpers have none. */
+			if (vm_get_field_int(c, OY_F_LOVE, NULL, 0) > 0)
+				vm_set_field_int(c, OY_F_LOVE, NULL, OY_LOVE_MAX);
 		}
-		if (mask & (1 << 2))
-			vm_set_field_int(c, OY_F_FERT, NULL, 0);
 	}
-	if (mask & (1 << 3)) {
+	if (mask & ((1 << 2) | (1 << 3))) {
 		struct page *ed = vm_get_global_page(OY_G_EDATA, NULL);
 		struct page *earr = vm_get_field_page(ed, "m_acBase", NULL);
 		for (int i = 0; i < vm_dd_array_len(earr); i++) {
 			struct page *e = vm_safe_get_page(vm_dd_array_elem_slot(earr, i));
 			if (!e) continue;
-			vm_set_field_int(e, OY_F_EATK, NULL, 0);
-			vm_set_field_int(e, OY_F_ESTAM, NULL, 0);
+			if (mask & (1 << 2))
+				vm_set_field_int(e, OY_F_FERT, NULL, 0);
+			/* A fight is won when the count, reduced after each blow, is exactly 0,
+			 * so 1 is the least. The strength of a blow is fixed in the script. */
+			if ((mask & (1 << 3)) && vm_get_field_int(e, OY_F_ECOUNT, NULL, 0) > 1)
+				vm_set_field_int(e, OY_F_ECOUNT, NULL, 1);
 		}
 	}
 }
@@ -2782,9 +2789,13 @@ static void ex_oy_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!c) continue;
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, OY_F_GUARD, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "star", &v)) vm_set_field_int(c, OY_F_STAR, NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "fert", &v)) vm_set_field_int(c, OY_F_FERT, NULL, vm_dd_clamp(v, 0, 99999));
+			if (ex_json_int(ce, "hp", &v))
+				vm_set_field_int(c, OY_F_GUARD, NULL, vm_dd_clamp(v, 0, vm_get_field_int(c, OY_F_GMAX, NULL, 0)));
+			if (ex_json_int(ce, "love", &v) && vm_get_field_int(c, OY_F_LOVE, NULL, 0) > 0)
+				vm_set_field_int(c, OY_F_LOVE, NULL, vm_dd_clamp(v, 1, OY_LOVE_MAX));
+			/* The guard is perfect while the gauge equals its limit, not above it. */
+			if (ex_json_int(ce, "fert", &v))
+				vm_set_field_int(c, OY_F_FERT, NULL, vm_dd_clamp(v, 0, vm_get_field_int(c, OY_F_FMAX, NULL, 0)));
 		}
 	}
 }

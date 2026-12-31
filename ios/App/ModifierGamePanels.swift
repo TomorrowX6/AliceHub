@@ -279,8 +279,8 @@ struct ModifierGamePanel {
     ], boost: ["hp": 100, "skill": 999, "visual": 999])
 
     private static let exOy = ModifierCharacters(prefix: "ex", fields: [
-        .init("hp", "防卫值"), .init("star", "星级"), .init("fert", "受孕槽"),
-    ], boost: ["hp": 999, "star": 99, "fert": 0])
+        .init("hp", "防卫值"), .init("love", "爱情等级"), .init("fert", "主角受孕槽"),
+    ], boost: ["hp": 999, "love": 9])
 
     private static let exOk = ModifierCharacters(prefix: "ex", fields: hp + [
         .init("mp", "当前 MP"), .init("mpMax", "最大 MP"), .init("atk", "攻击"), .init("def", "防御"),
@@ -471,10 +471,10 @@ struct ModifierGamePanel {
                 ModifierField("gold", "金钱"), ModifierField("credit", "信用等级（最高 3）"), ModifierField("quota", "上缴额度"),
             ], characters: exHu),
         ModifierGamePanel("oyakorankan", "母女乱馆",
-            locks: ["满爱情防卫值", "满星级评价", "清空受孕槽", "敌方能力清零"],
+            locks: ["满爱情防卫值", "满爱情等级", "清空敌方受孕槽", "敌方攻击次数最少"],
             cheats: [
-                cheat("恢复满 HP", ["cheat": "fullHeal"]),
-                cheat("敌方攻防清零", ["cheat": "weakenEnemy"]),
+                cheat("全员满防卫与爱情等级并清空敌方受孕槽", ["cheat": "fullHeal"]),
+                cheat("敌方攻击次数降为 1", ["cheat": "weakenEnemy"]),
             ], characters: exOy),
         ModifierGamePanel("tsumashibori", "榨精人妻",
             locks: ["无限金钱", "我方满 HP 与 SP", "女主满好感零嫉妒", "情敌精力清零", "无限消耗品"],

@@ -340,7 +340,7 @@ public static class ModifierGameCatalog
 
     private static readonly Dictionary<string, object?> OyakorankanBoost = new()
     {
-        ["hp"] = 999, ["star"] = 99, ["fert"] = 0,
+        ["hp"] = 999, ["love"] = 9,
     };
 
     private static readonly Dictionary<string, object?> IxsealBoost = new()
@@ -994,15 +994,15 @@ public static class ModifierGameCatalog
             GameEngine.System4,
             [
                 L(0, "满爱情防卫值", "ラブガード最大", "Max Love Guard"),
-                L(1, "满星级评价", "勝ち星最大", "Max Stars"),
-                L(2, "清空受孕槽", "受精ゲージ0", "Zero Fertilization"),
-                L(3, "敌方能力清零", "敵能力ゼロ", "Weaken Enemies"),
+                L(1, "满爱情等级", "愛情レベル最大", "Max Love Level"),
+                L(2, "清空敌方受孕槽", "敵の受精ゲージ0", "Zero Rivals' Gauges"),
+                L(3, "敌方攻击次数最少", "敵の攻撃回数最少", "Fewest Enemy Attacks"),
             ],
             [
-                S4("全员满防卫与星级并清零受孕槽", "全員全回復・受精ゼロ", "Full Guard & Clear Fert", new() { ["cheat"] = "fullHeal" }),
-                S4("敌方攻击与精力清零", "敵の攻撃・精力ゼロ", "Weaken Enemies", new() { ["cheat"] = "weakenEnemy" }),
+                S4("全员满防卫与爱情等级并清空敌方受孕槽", "ガード・愛情レベル最大、敵の受精ゲージ0", "Full Guard & Love, Zero Rivals' Gauges", new() { ["cheat"] = "fullHeal" }),
+                S4("敌方攻击次数降为 1", "敵の攻撃回数を1にする", "Reduce Enemies to 1 Attack", new() { ["cheat"] = "weakenEnemy" }),
             ],
-            CharFields: [F("hp", "防卫值", "ラブガード", "Love Guard"), F("star", "星级", "勝ち星", "Stars"), F("fert", "受孕槽", "受精ゲージ", "Fert Gauge")],
+            CharFields: [F("hp", "防卫值", "ラブガード", "Love Guard"), F("love", "爱情等级", "愛情レベル", "Love Level"), F("fert", "主角受孕槽", "主人公の受精ゲージ", "Hero's Fert Gauge")],
             CharBoost: OyakorankanBoost,
             SummaryFields: [F("day", "第", "日", "Day")]),
 
