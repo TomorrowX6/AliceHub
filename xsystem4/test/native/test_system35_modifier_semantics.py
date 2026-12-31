@@ -5,6 +5,7 @@ ranges taken from the scenario files) and checks that a lock or an action does w
 """
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -367,6 +368,21 @@ class Toushin2Test(System35ModifierTest):
     def test_enemy_hp(self):
         self.assertEqual(self.battle(last_boss=1), [1, 1, 1, 1])
         self.assertEqual(self.battle(last_boss=0), [1, 3, 3, 3], "general flags of the scripts")
+
+
+class AppleLabelTest(unittest.TestCase):
+    def test_labels_of_the_panels_are_translated(self):
+        """A label is the key of its translations: a new wording needs new entries in every table.
+
+        (macOS shows the same panels; its zh-Hant table is generated from the zh-Hans one.)"""
+        source = (REPO_ROOT / "ios/App/ModifierGamePanels.swift").read_text(encoding="utf-8")
+        panels = source[source.index("static let escalayer = "):]
+        labels = {t for t in re.findall(r'"([^"\\\n]*)"', panels) if re.search("[\u4e00-\u9fff]", t)}
+        self.assertIn("无限迷宫时间", labels)
+        tables = [REPO_ROOT / f"ios/App/{language}.lproj/Localizable.strings" for language in ("en", "ja", "zh-Hans")]
+        for table in tables:
+            keys = set(re.findall(r'^"(.*)" = ".*";$', table.read_text(encoding="utf-8"), re.M))
+            self.assertEqual(sorted(labels - keys), [], table.parent.name)
 
 
 if __name__ == "__main__":

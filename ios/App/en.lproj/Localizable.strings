@@ -744,7 +744,7 @@
 "防御 +100" = "Defense +100";
 "反应 +50" = "Reaction +50";
 "清除 D2 污染" = "Clear D2 Contamination";
-"和平度设为 100" = "Set Peace to 100";
+"和平度设为 99" = "Set Peace to 99";
 "爱情与调教强化" = "Boost Affection and Training";
 "主播模式 · 已开启" = "Streamer Mode · On";
 "主播模式 · 已关闭" = "Streamer Mode · Off";
@@ -926,12 +926,12 @@
 "爱情与人气拉满" = "Max Affection and Popularity";
 "治安拉满" = "Max Security";
 "解锁 EX 道具" = "Unlock EX Items";
-"道具满耐久" = "Max Item Durability";
-"金块与经验玉满额" = "Max Gold Bars and EXP Orbs";
+"武器防具满耐久" = "Max Equipment Durability";
+"背包常备金块与超经验玉" = "Keep Gold Bar & Super EXP Orb";
 "金块" = "Gold Bars";
-"经验玉" = "EXP Orbs";
-"补满金块与经验玉" = "Refill Gold Bars and EXP Orbs";
-"补满道具耐久" = "Restore Item Durability";
+"超经验玉" = "Super EXP Orb";
+"获得金块与超经验玉" = "Get Gold Bar & Super EXP Orb";
+"补满武器防具耐久" = "Restore Equipment Durability";
 "技巧等级全满" = "Max All Technique Levels";
 "耐久力" = "Stamina";
 "香苗等级" = "Kanae Level";
@@ -1617,3 +1617,5 @@
 "全军一键强化 (含个人战LV99)" = "Boost All Forces (incl. Solo LV99)";
 "我方回满兵力/个人HP与技数" = "Heal Ally Troops, Solo HP & Skills";
 "敌方兵力/个人HP设为 1" = "Set Enemy Troops / Solo HP to 1";
+"无限迷宫时间" = "Infinite Dungeon Time";
+"剩余时间" = "Time Left";

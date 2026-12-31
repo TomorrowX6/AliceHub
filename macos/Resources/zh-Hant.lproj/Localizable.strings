@@ -574,8 +574,8 @@
 	<string>和平度</string>
 	<key>和平度 100 且鬼畜度清零</key>
 	<string>和平度 100 且鬼畜度清零</string>
-	<key>和平度设为 100</key>
-	<string>和平度設為 100</string>
+	<key>和平度设为 99</key>
+	<string>和平度設為 99</string>
 	<key>和平度锁定 100</key>
 	<string>和平度鎖定 100</string>
 	<key>和平点 +50000</key>
@@ -1884,8 +1884,8 @@
 	<string>經驗 +500</string>
 	<key>经验加成 %</key>
 	<string>經驗加成 %</string>
-	<key>经验玉</key>
-	<string>經驗玉</string>
+	<key>超经验玉</key>
+	<string>超經驗玉</string>
 	<key>继承卡张数</key>
 	<string>繼承卡張數</string>
 	<key>继续下载</key>
@@ -1972,10 +1972,10 @@
 	<string>補滿行動次數</string>
 	<key>补满道具并回血</key>
 	<string>補滿道具並回血</string>
-	<key>补满道具耐久</key>
-	<string>補滿道具耐久</string>
-	<key>补满金块与经验玉</key>
-	<string>補滿金塊與經驗玉</string>
+	<key>补满武器防具耐久</key>
+	<string>補滿武器防具耐久</string>
+	<key>获得金块与超经验玉</key>
+	<string>獲得金塊與超經驗玉</string>
 	<key>装备星级</key>
 	<string>裝備星級</string>
 	<key>装备星级上限</key>
@@ -2156,8 +2156,8 @@
 	<string>遇敵率 50%</string>
 	<key>道具数</key>
 	<string>道具數</string>
-	<key>道具满耐久</key>
-	<string>道具滿耐久</string>
+	<key>武器防具满耐久</key>
+	<string>武器防具滿耐久</string>
 	<key>遗物图鉴全展示</key>
 	<string>遺物圖鑒全展示</string>
 	<key>邪夜将至 Remastered</key>
@@ -2200,8 +2200,8 @@
 	<string>野性度</string>
 	<key>金块</key>
 	<string>金塊</string>
-	<key>金块与经验玉满额</key>
-	<string>金塊與經驗玉滿額</string>
+	<key>背包常备金块与超经验玉</key>
+	<string>背包常備金塊與超經驗玉</string>
 	<key>金币与因果律</key>
 	<string>金幣與因果律</string>
 	<key>金币必掉</key>
@@ -2920,5 +2920,9 @@
 	<string>我方回滿兵力/個人HP與技數</string>
 	<key>敌方兵力/个人HP设为 1</key>
 	<string>敵方兵力/個人HP設為 1</string>
+	<key>无限迷宫时间</key>
+	<string>無限迷宮時間</string>
+	<key>剩余时间</key>
+	<string>剩餘時間</string>
 </dict>
 </plist>
