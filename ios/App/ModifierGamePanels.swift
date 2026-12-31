@@ -279,7 +279,7 @@ struct ModifierGamePanel {
     ], boost: ["hp": 100, "skill": 999, "visual": 999])
 
     private static let exOy = ModifierCharacters(prefix: "ex", fields: [
-        .init("hp", "防卫值"), .init("love", "爱情等级"), .init("fert", "主角受孕槽"),
+        .init("hp", "防卫值"), .init("love", "贞操观念"), .init("fert", "主角受孕槽"),
     ], boost: ["hp": 999, "love": 9])
 
     private static let exOk = ModifierCharacters(prefix: "ex", fields: hp + [
@@ -471,9 +471,9 @@ struct ModifierGamePanel {
                 ModifierField("gold", "金钱"), ModifierField("credit", "信用等级（最高 3）"), ModifierField("quota", "上缴额度"),
             ], characters: exHu),
         ModifierGamePanel("oyakorankan", "母女乱馆",
-            locks: ["满爱情防卫值", "满爱情等级", "清空敌方受孕槽", "敌方攻击次数最少"],
+            locks: ["满爱情防卫值", "满贞操观念", "清空敌方受孕槽", "敌方攻击次数最少"],
             cheats: [
-                cheat("全员满防卫与爱情等级并清空敌方受孕槽", ["cheat": "fullHeal"]),
+                cheat("全员满防卫与贞操观念并清空敌方受孕槽", ["cheat": "fullHeal"]),
                 cheat("敌方攻击次数降为 1", ["cheat": "weakenEnemy"]),
             ], characters: exOy),
         ModifierGamePanel("tsumashibori", "榨精人妻",

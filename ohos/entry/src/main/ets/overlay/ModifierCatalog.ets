@@ -305,12 +305,12 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
     new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('hp', 'hp', '当前 HP', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('skill', 'skill', '技巧', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('visual', 'visual', '魅力', '0~9999999', 0, 9999999, 0)], '{"hp":100,"skill":999,"visual":999}')
   ], false),
   new CatalogGameEntry('oyakorankan', 'system4', [
-    new CatalogLockSpec(1, '满爱情防卫值'), new CatalogLockSpec(2, '满爱情等级'), new CatalogLockSpec(4, '清空敌方受孕槽'), new CatalogLockSpec(8, '敌方攻击次数最少')
+    new CatalogLockSpec(1, '满爱情防卫值'), new CatalogLockSpec(2, '满贞操观念'), new CatalogLockSpec(4, '清空敌方受孕槽'), new CatalogLockSpec(8, '敌方攻击次数最少')
   ], [
-    new CatalogActionSpec('oyakorankan_a0', '全员满防卫与爱情等级并清空敌方受孕槽', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('oyakorankan_a1', '敌方攻击次数降为 1', '{"cheat":"weakenEnemy"}', false)
+    new CatalogActionSpec('oyakorankan_a0', '全员满防卫与贞操观念并清空敌方受孕槽', '{"cheat":"fullHeal"}', false), new CatalogActionSpec('oyakorankan_a1', '敌方攻击次数降为 1', '{"cheat":"weakenEnemy"}', false)
   ], [
   ], [
-    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('hp', 'hp', '防卫值', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('love', 'love', '爱情等级', '1~9', 1, 9, 1), new CatalogFieldSpec('fert', 'fert', '主角受孕槽', '0~300', 0, 300, 0)], '{"hp":999,"love":9}')
+    new CatalogCharGroupSpec('chars', '角色属性编辑', 'exCharacters', 'exCharEdit', 'target', 'index', [new CatalogFieldSpec('hp', 'hp', '防卫值', '0~9999999', 0, 9999999, 0), new CatalogFieldSpec('love', 'love', '贞操观念', '1~9', 1, 9, 1), new CatalogFieldSpec('fert', 'fert', '主角受孕槽', '0~300', 0, 300, 0)], '{"hp":999,"love":9}')
   ], false),
   new CatalogGameEntry('tsumashibori', 'system4', [
     new CatalogLockSpec(1, '无限金钱'), new CatalogLockSpec(2, '满体力与精力'), new CatalogLockSpec(4, '女主满好感零嫉妒'), new CatalogLockSpec(8, '情敌精力清零'), new CatalogLockSpec(16, '无限消耗品')
