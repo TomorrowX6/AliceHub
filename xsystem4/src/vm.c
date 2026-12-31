@@ -853,13 +853,57 @@ static void function_call(int fno, int return_address)
 	}
 }
 
+/*
+ * Static functions can call methods of their class that never look at the object; `this` is
+ * null then. In Rance X, the check whether a leader is immune to stun and DOWN is such a
+ * method. It only hands `this` on to a lambda, whose code is part of the scanned range.
+ */
+static bool method_ignores_this(int fno)
+{
+	if (ain->version < 11)
+		return false;
+	size_t lambda_end = 0;
+	for (size_t addr = ain->functions[fno].address; addr + 2 <= ain->code_size;) {
+		unsigned op = LittleEndian_getW(ain->code, addr) & ~OPTYPE_MASK;
+		if (op >= NR_OPCODES)
+			return false;
+		size_t next = addr + instruction_width(op);
+		if (next > ain->code_size)
+			return false;
+		// Only free functions and lambdas end with ENDFUNC. Methods end at the next FUNC.
+		if (op == FUNC && addr >= lambda_end)
+			return true;
+		if (op == ENDFUNC && LittleEndian_getDW(ain->code, addr + 2) == fno)
+			return true;
+		if (op == JUMP && next + 2 <= ain->code_size
+				&& (LittleEndian_getW(ain->code, next) & ~OPTYPE_MASK) == FUNC) {
+			// The code of a lambda is within the function, behind a jump.
+			size_t target = (uint32_t)LittleEndian_getDW(ain->code, addr + 2);
+			if (target > next)
+				lambda_end = max(lambda_end, target);
+		} else if (op == PUSHSTRUCTPAGE) {
+			size_t callback = next + instruction_width(PUSH);
+			if (callback + 2 > ain->code_size
+					|| (LittleEndian_getW(ain->code, next) & ~OPTYPE_MASK) != PUSH)
+				return false;
+			unsigned bind = LittleEndian_getW(ain->code, callback) & ~OPTYPE_MASK;
+			if (bind >= NR_OPCODES || callback + instruction_width(bind) > ain->code_size
+					|| !is_callback_binding_op(bind, callback))
+				return false;
+		}
+		addr = next;
+	}
+	return true;
+}
+
 static void method_call(int fno, int return_address)
 {
 	function_call(fno, return_address);
 	int struct_page = stack_pop().i;
 	if (unlikely(struct_page <= 0 || !page_index_valid(struct_page) ||
 	             heap[struct_page].type != VM_PAGE || !heap[struct_page].page ||
-	             heap[struct_page].page->type != STRUCT_PAGE)) {
+	             heap[struct_page].page->type != STRUCT_PAGE) &&
+	    !(struct_page == -1 && method_ignores_this(fno))) {
 		const struct ain_function *f = (ain && fno >= 0 && fno < ain->nr_functions)
 			? &ain->functions[fno] : NULL;
 		if (invalid_var_warn_count++ < INVALID_VAR_WARN_LIMIT)
