@@ -3192,17 +3192,39 @@ static void ex_ix_populate(cJSON *root)
 	cJSON_AddItemToObject(root, "exCharacters", chars);
 }
 
+#define IX_MAX_FAVORABILITY 10 /* "初期値.好感度上限" of both heroines */
+
+static int32_t ex_ix_energy_limit(struct page *gp)
+{
+	return vm_dd_clamp(ex_field_cint_read(gp, "m_nEnergyLimit", 100), 20, 999);
+}
+
+/*
+ * A heroine whose HP reach 0 is marked as well, and the battle is lost by that
+ * mark: restoring only the HP does not save her.
+ */
+static void ex_ix_revive(void)
+{
+	struct page *arr = vm_get_field_page(vm_get_global_page("g_cBattleHeroineParam", NULL), "m_acBase", NULL);
+	for (int i = 0; i < vm_dd_array_len(arr); i++) {
+		struct page *b = vm_get_field_page(vm_safe_get_page(vm_dd_array_elem_slot(arr, i)), "m_bInactive", NULL);
+		if (b && b->values[0].i)
+			ex_cbool_write(b, false, EX_KEY_IXSEAL);
+	}
+}
+
 static void ex_ix_locks(int mask)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
 	struct page *hp = vm_get_global_page("g_cHeroineParam", NULL);
 	struct page *arr = vm_get_field_page(hp, "m_acBase", NULL);
 	if ((mask & (1 << 0)) && gp) {
-		int elim = ex_field_cint_read(gp, "m_nEnergyLimit", 100);
-		if (elim <= 0) elim = 100;
-		if (ex_field_cint_read(gp, "m_nEnergy", 0) < elim)
+		int elim = ex_ix_energy_limit(gp);
+		if (ex_field_cint_read(gp, "m_nEnergy", 0) != elim)
 			ex_field_cint_write(gp, "m_nEnergy", elim, EX_KEY_IXSEAL);
 	}
+	if (mask & (1 << 0))
+		ex_ix_revive();
 	for (int i = 0; i < vm_dd_array_len(arr); i++) {
 		struct page *h = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 		if (!h) continue;
@@ -3215,8 +3237,8 @@ static void ex_ix_locks(int mask)
 		}
 		if (mask & (1 << 1))
 			ex_field_cint_write(h, "m_cPollution", 0, EX_KEY_IXSEAL);
-		if ((mask & (1 << 2)) && ex_field_cint_read(h, "m_nFavorability", 0) < 999)
-			ex_field_cint_write(h, "m_nFavorability", 999, EX_KEY_IXSEAL);
+		if ((mask & (1 << 2)) && ex_field_cint_read(h, "m_nFavorability", 0) != IX_MAX_FAVORABILITY)
+			ex_field_cint_write(h, "m_nFavorability", IX_MAX_FAVORABILITY, EX_KEY_IXSEAL);
 	}
 	if ((mask & (1 << 3)) && gp && ex_field_cint_read(gp, "m_nMagicPlate", 0) < 12)
 		ex_field_cint_write(gp, "m_nMagicPlate", 12, EX_KEY_IXSEAL);
@@ -3233,17 +3255,13 @@ static void ex_ix_action(cJSON *act)
 			int _c = _s < 1 ? 1 : (_s > 12 ? 12 : (int)_s);
 			ex_field_cint_write(gp, "m_nMagicPlate", _c, EX_KEY_IXSEAL);
 		}
-		if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 9999), EX_KEY_IXSEAL);
+		if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, ex_ix_energy_limit(gp)), EX_KEY_IXSEAL);
 	}
 	if (ex_json_cheat_is(act, "fullHeal")) ex_ix_locks((1 << 0) | (1 << 1));
 	if (ex_json_cheat_is(act, "maxItems")) {
 		ex_ix_locks(1 << 3);
-		if (gp) {
-			int elim = ex_field_cint_read(gp, "m_nEnergyLimit", 100);
-			int target = elim > 999 ? elim : 999;
-			if (ex_field_cint_read(gp, "m_nEnergy", 0) < target)
-				ex_field_cint_write(gp, "m_nEnergy", target, EX_KEY_IXSEAL);
-		}
+		if (gp)
+			ex_field_cint_write(gp, "m_nEnergy", ex_ix_energy_limit(gp), EX_KEY_IXSEAL);
 	}
 	cJSON *ce = cJSON_GetObjectItemCaseSensitive(act, "exCharEdit");
 	if (ce && cJSON_IsObject(ce)) {
@@ -3256,12 +3274,12 @@ static void ex_ix_action(cJSON *act)
 			if (!h) continue;
 			struct page *fac = vm_get_field_page(h, "m_cFaculty", NULL);
 			if (ex_json_int(ce, "hpMax", &v)) ex_ix_write_fac(fac, "m_nHitPointLimit", "m_nHitPointLimitKey", vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "hp", &v)) ex_ix_write_fac(fac, "m_nHitPoint", "m_nHitPointKey", vm_dd_clamp(v, 0, 999));
+			if (ex_json_int(ce, "hp", &v)) ex_ix_write_fac(fac, "m_nHitPoint", "m_nHitPointKey", vm_dd_clamp(v, 0, ex_field_cint_read(fac, "m_nHitPointLimit", 999)));
 			if (ex_json_int(ce, "atk", &v)) ex_ix_write_fac(fac, "m_nAttack", "m_nAttackKey", vm_dd_clamp(v, 1, 999));
 			if (ex_json_int(ce, "def", &v)) ex_ix_write_fac(fac, "m_nDefense", "m_nDefenseKey", vm_dd_clamp(v, 1, 999));
 			if (ex_json_int(ce, "spd", &v)) ex_ix_write_fac(fac, "m_nReaction", "m_nReactionKey", vm_dd_clamp(v, 1, 999));
 			if (ex_json_int(ce, "energy", &v)) ex_field_cint_write(h, "m_nEnergy", vm_dd_clamp(v, 0, 999), EX_KEY_IXSEAL);
-			if (ex_json_int(ce, "love", &v)) ex_field_cint_write(h, "m_nFavorability", vm_dd_clamp(v, 0, 9999), EX_KEY_IXSEAL);
+			if (ex_json_int(ce, "love", &v)) ex_field_cint_write(h, "m_nFavorability", vm_dd_clamp(v, 0, IX_MAX_FAVORABILITY), EX_KEY_IXSEAL);
 			if (ex_json_int(ce, "pollute", &v)) ex_field_cint_write(h, "m_cPollution", vm_dd_clamp(v, 0, 999), EX_KEY_IXSEAL);
 		}
 	}

@@ -257,7 +257,7 @@ int main(void)
 """, [])
 
     def test_ixseal_and_escalayer_clamps_and_boost_guard(self):
-        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_)")
+        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_|IX_)")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_cint_read",
             "ex_cint_write_xor",
@@ -271,6 +271,8 @@ int main(void)
             "ex_er_locks",
             "ex_er_action",
             "ex_ix_write_fac",
+            "ex_ix_energy_limit",
+            "ex_ix_revive",
             "ex_ix_locks",
             "ex_ix_action",
         ))
@@ -283,7 +285,7 @@ int main(void)
 #include "cJSON.h"
 
 enum page_type { STRUCT_PAGE = 1, ARRAY_PAGE = 2 };
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 struct page {
     enum page_type type;
     int nr_vars;
@@ -316,6 +318,7 @@ static struct page c_peace, c_love, c_love_level, c_libido, c_libido_lim, c_ener
 static struct page c_shield, c_atk, c_def, c_spd, c_boost;
 static struct page c_plate, c_ix_hp, c_ix_hpmax, c_ix_atk, c_ix_def, c_ix_spd;
 static struct page c_h_energy, c_h_love, c_h_pollute;
+static struct page g_battle, g_battle_arr, g_b0, c_inactive;
 
 static int cbool_write_calls = 0;
 static void ex_cbool_write(struct page *cbool, bool b, uint32_t key_seed)
@@ -331,6 +334,7 @@ static struct page *vm_get_global_page(const char *n1, const char *n2)
     if (!strcmp(n1, "g_cGameParam")) return &g_gp;
     if (!strcmp(n1, "g_cCustomizeParam")) return &g_cp;
     if (!strcmp(n1, "g_cHeroineParam")) return &g_hp;
+    if (!strcmp(n1, "g_cBattleHeroineParam")) return &g_battle;
     return NULL;
 }
 
@@ -354,6 +358,10 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
         if (!strcmp(n1, "m_nSpeed")) return &c_spd;
     } else if (p == &g_hp) {
         if (!strcmp(n1, "m_acBase")) return &g_arr;
+    } else if (p == &g_battle) {
+        if (!strcmp(n1, "m_acBase")) return &g_battle_arr;
+    } else if (p == &g_b0) {
+        if (!strcmp(n1, "m_bInactive")) return &c_inactive;
     } else if (p == &g_h0) {
         if (!strcmp(n1, "m_cFaculty")) return &g_fac;
         if (!strcmp(n1, "m_nEnergy")) return &c_h_energy;
@@ -376,9 +384,9 @@ static int32_t vm_get_field_int(struct page *p, const char *n1, const char *n2, 
     return def;
 }
 
-static int vm_dd_array_len(struct page *p) { return p == &g_arr ? 1 : 0; }
-static int vm_dd_array_elem_slot(struct page *p, int i) { (void)p; return i; }
-static struct page *vm_safe_get_page(int slot) { return slot == 0 ? &g_h0 : NULL; }
+static int vm_dd_array_len(struct page *p) { return p == &g_arr || p == &g_battle_arr ? 1 : 0; }
+static int vm_dd_array_elem_slot(struct page *p, int i) { return p == &g_battle_arr ? 5 + i : i; }
+static struct page *vm_safe_get_page(int slot) { return slot == 0 ? &g_h0 : slot == 5 ? &g_b0 : NULL; }
 
 """ + defines + "\n" + funcs + r"""
 
@@ -495,6 +503,27 @@ int main(void)
     assert(c_ix_atk.values[0].i == 999 && c_ix_atk.values[3].i == 0x00070007);
     assert(c_ix_def.values[0].i == 1 && c_ix_def.values[3].i == 0x00070007);
     assert(c_ix_spd.values[0].i == 999 && c_ix_spd.values[3].i == 0x00070007);
+    send(ex_ix_action, "{\"exCharEdit\":{\"target\":0,\"hpMax\":20,\"hp\":50}}");
+    assert(c_ix_hp.values[0].i == 20);
+
+    /* Ixseal: a heroine who was shot down is not lost, and only the HP lock saves her. */
+    init_cint(&c_ix_hp, 0); init_cint(&c_inactive, 1);
+    cbool_write_calls = 0;
+    ex_ix_locks((1 << 1) | (1 << 2) | (1 << 3));
+    assert(c_ix_hp.values[0].i == 0 && c_inactive.values[0].i == 1);
+    ex_ix_locks(1 << 0);
+    ex_ix_locks(1 << 0);
+    assert(c_ix_hp.values[0].i == 20 && c_inactive.values[0].i == 0 && cbool_write_calls == 1);
+
+    /* Ixseal: favorability ends at 10, the energy at its limit. */
+    init_cint(&c_h_love, 999);
+    ex_ix_locks(1 << 2);
+    assert(c_h_love.values[0].i == 10);
+    send(ex_ix_action, "{\"energy\":5000,\"exCharEdit\":{\"target\":-1,\"love\":999}}");
+    assert(c_energy.values[0].i == 100 && c_h_love.values[0].i == 10);
+    init_cint(&c_energy, 7);
+    send(ex_ix_action, "{\"cheat\":\"maxItems\"}");
+    assert(c_energy.values[0].i == 100);
     return 0;
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])
