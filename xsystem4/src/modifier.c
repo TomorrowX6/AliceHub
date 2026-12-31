@@ -7254,12 +7254,7 @@ static bool vm_ev_is_on_title_screen(void)
  */
 static bool vm_ev_game_loop_running(void)
 {
-	static struct ain *inspected;
-	static int fno = -1;
-	if (inspected != ain) {
-		inspected = ain;
-		fno = ain_get_function(ain, "CGame@Run");
-	}
+	int fno = ain_get_function(ain, "CGame@Run");
 	for (int i = 0; fno >= 0 && i < call_stack_ptr; i++) {
 		if (call_stack[i].fno == fno)
 			return true;
@@ -7415,16 +7410,11 @@ static void vm_ev_set_stat_with_base(struct page *st, const char *eff_f1, const 
  */
 static int32_t vm_ev_full_hp(struct page *st, int32_t chara_no)
 {
-	static struct ain *inspected;
-	static int fno = -1;
-	if (inspected != ain) {
-		inspected = ain;
-		fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP);
-		if (fno < 0)
-			fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP_CN);
-		if (fno >= 0 && ain->functions[fno].nr_args != 1)
-			fno = -1;
-	}
+	int fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP);
+	if (fno < 0)
+		fno = ain_get_function(ain, EV_FN_FINAL_MAX_HP_CN);
+	if (fno >= 0 && ain->functions[fno].nr_args != 1)
+		fno = -1;
 	int32_t hp = 0;
 	if (fno >= 0 && call_stack_ptr > 0) {
 		bool saved_dg = dg_callbegin_pending;

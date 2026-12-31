@@ -74,19 +74,6 @@ enum r5d_var {
 	R5D_BTL_HP, R5D_BTL_HPMAX, R5D_BTL_POS, R5D_POS_HP,
 	R5D_VAR_COUNT
 };
-/* The second name is the one of a translated variable table, where it differs. */
-static const char *const r5d_var_names[R5D_VAR_COUNT][2] = {
-	{"☆ＴＩＭＥ"}, {"☆現体力", "☆现体力"}, {"☆ＬＶＡ"}, {"☆ＬＶＢ"},
-	{"☆体力０"}, {"☆攻撃力０", "☆攻击力０"}, {"☆防御力０"}, {"☆魔法力０"}, {"☆魔抵力０"}, {"☆回避力０"},
-	{"☆体力１"}, {"☆攻撃力１", "☆攻击力１"}, {"☆防御力１"}, {"☆魔法力１"}, {"☆魔抵力１"}, {"☆回避力１"},
-	{"☆体力２"}, {"☆攻撃力２", "☆攻击力２"}, {"☆防御力２"}, {"☆魔法力２"}, {"☆魔抵力２"}, {"☆回避力２"},
-	{"☆持ち物", "☆持有物"}, {"☆持ち物数", "☆持有物数"}, {"☆持ち物／種類", "☆持有物／种类"},
-	{"☆持ち物／耐久度", "☆持有物／耐久度"}, {"☆装備Ａ／耐久度", "☆装备Ａ／耐久度"}, {"☆装備Ｂ／耐久度", "☆装备Ｂ／耐久度"},
-	{"☆海苔子／愛Ｐ", "☆海苔子／爱Ｐ"}, {"☆あてな／愛Ｐ", "☆あてな／爱Ｐ"},
-	{"☆リズナ／愛Ｐ", "☆リズナ／爱Ｐ"}, {"☆コパンドン／愛Ｐ", "☆コパンドン／爱Ｐ"},
-	{"B_HP"}, {"B_MHP"}, {"B_POS"}, {"POS_HP"},
-};
-
 static pthread_mutex_t live_state_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t live_state_cond = PTHREAD_COND_INITIALIZER;
 static char *live_state_json;
@@ -581,6 +568,19 @@ static void oyr_apply_fixed_indices_locked(void) {
 	if (esc_cache.oyr_spd < 0) esc_cache.oyr_spd = 708;
 	if (esc_cache.oyr_enemy_hp < 0) esc_cache.oyr_enemy_hp = 729;
 }
+
+/* The second name is the one of a translated variable table, where it differs. */
+static const char *const r5d_var_names[R5D_VAR_COUNT][2] = {
+	{"☆ＴＩＭＥ"}, {"☆現体力", "☆现体力"}, {"☆ＬＶＡ"}, {"☆ＬＶＢ"},
+	{"☆体力０"}, {"☆攻撃力０", "☆攻击力０"}, {"☆防御力０"}, {"☆魔法力０"}, {"☆魔抵力０"}, {"☆回避力０"},
+	{"☆体力１"}, {"☆攻撃力１", "☆攻击力１"}, {"☆防御力１"}, {"☆魔法力１"}, {"☆魔抵力１"}, {"☆回避力１"},
+	{"☆体力２"}, {"☆攻撃力２", "☆攻击力２"}, {"☆防御力２"}, {"☆魔法力２"}, {"☆魔抵力２"}, {"☆回避力２"},
+	{"☆持ち物", "☆持有物"}, {"☆持ち物数", "☆持有物数"}, {"☆持ち物／種類", "☆持有物／种类"},
+	{"☆持ち物／耐久度", "☆持有物／耐久度"}, {"☆装備Ａ／耐久度", "☆装备Ａ／耐久度"}, {"☆装備Ｂ／耐久度", "☆装备Ｂ／耐久度"},
+	{"☆海苔子／愛Ｐ", "☆海苔子／爱Ｐ"}, {"☆あてな／愛Ｐ", "☆あてな／爱Ｐ"},
+	{"☆リズナ／愛Ｐ", "☆リズナ／爱Ｐ"}, {"☆コパンドン／愛Ｐ", "☆コパンドン／爱Ｐ"},
+	{"B_HP"}, {"B_MHP"}, {"B_POS"}, {"POS_HP"},
+};
 
 static void refresh_escalayer_cache_locked(void) {
 	int st = atomic_load_explicit(&session_state, memory_order_acquire);
