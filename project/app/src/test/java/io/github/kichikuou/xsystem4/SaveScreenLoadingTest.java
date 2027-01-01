@@ -45,6 +45,38 @@ public class SaveScreenLoadingTest {
     }
 
     @Test
+    public void saveManagerReenablesActionsWhenExportFinishesAfterDisabledLoad() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File target = new File(context.getFilesDir(), "saves/Rance10ExportBtn");
+        assertTrue(target.mkdirs());
+        File slot = new File(target, "LocalSave101.asd");
+        assertTrue(slot.createNewFile());
+        Intent intent = new Intent(context, SaveManagerActivity.class)
+                .putExtra(SaveManagerActivity.EXTRA_GAME_ID, GameCatalog.ID_RANCE10)
+                .putExtra(SaveManagerActivity.EXTRA_DIR_NAME, target.getName());
+        ActivityController<SaveManagerActivity> controller = Robolectric.buildActivity(SaveManagerActivity.class, intent).create();
+        try {
+            SaveManagerActivity activity = controller.get();
+            controller.start().resume();
+            View exportBtn = activity.findViewById(R.id.btn_export_saves);
+            View importBtn = activity.findViewById(R.id.btn_import_saves);
+            await(exportBtn::isEnabled);
+
+            // Simulate loadFileList() completing while an export job was active (leaving buttons disabled),
+            // followed by the export job finishing via onSaveOpFinished().
+            activity.setSaveActionsEnabled$app_debug(false);
+            assertFalse(exportBtn.isEnabled());
+            assertFalse(importBtn.isEnabled());
+
+            activity.onSaveOpFinished$app_debug();
+            assertTrue(exportBtn.isEnabled());
+            assertTrue(importBtn.isEnabled());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
     public void modifierLoadsProgressSlotsForScopedTarget() throws Exception {
         verifyLoad(GameModifierActivity.class, R.id.btn_mod_switch_dir, R.id.mod_save_list, R.id.mod_empty_view, true);
     }

@@ -904,7 +904,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                         tmpZip.delete()
                     }
                 }
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 hostMessage(
                     appCtx,
                     appCtx.getString(R.string.save_export_done_title),
@@ -917,7 +917,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                 )
             } catch (e: Exception) {
                 Log.e("SaveManager", "Failed to export saves to ZIP", e)
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 hostMessage(
                     appCtx,
                     appCtx.getString(R.string.save_export_failed_title),
@@ -1066,7 +1066,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                     }
                     ExportResult(exported, convCount, xsystem4OnlyFiles)
                 }
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 hostMessage(
                     appCtx,
                     appCtx.getString(R.string.save_export_done_title),
@@ -1079,7 +1079,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                 )
             } catch (e: Exception) {
                 Log.e("SaveManager", "Failed to export saves to directory", e)
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 hostMessage(
                     appCtx,
                     appCtx.getString(R.string.save_export_failed_title),
@@ -1117,7 +1117,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                         staged?.first?.delete()
                     }
                 }
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 if (hasXSystem4OnlyState) {
                     hostMessage(
                         appCtx,
@@ -1132,7 +1132,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
                     ).show()
                 }
             } catch (e: Exception) {
-                onHost { it.dismissProgress() }
+                onHost { it.onSaveOpFinished() }
                 hostMessage(
                     appCtx,
                     appCtx.getString(R.string.save_export_failed_title),
@@ -1575,7 +1575,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
         )
     }
 
-    private fun setSaveActionsEnabled(enabled: Boolean) {
+    internal fun setSaveActionsEnabled(enabled: Boolean) {
         listOf(R.id.btn_switch_game, R.id.btn_import_saves, R.id.btn_export_saves, R.id.btn_clear_saves)
             .forEach { findViewById<View>(it).isEnabled = enabled }
         listOf(R.id.btn_webdav_conflicts, R.id.btn_online_all_cg_save).forEach { id ->
@@ -2537,6 +2537,13 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
             }
         }
         progressDialog?.findViewById<TextView>(R.id.text)?.text = message
+    }
+
+    internal fun onSaveOpFinished() {
+        dismissProgress()
+        if (::currentTarget.isInitialized && !loader.isLoading) {
+            setSaveActionsEnabled(true)
+        }
     }
 
     private fun dismissProgress() {

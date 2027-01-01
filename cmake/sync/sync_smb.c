@@ -198,7 +198,7 @@ static AliceSyncResult smb_download(AliceSyncSession *sess,
 
     struct smb2fh *fh = smb2_open(impl->smb2, path, O_RDONLY);
     if (!fh)
-        return smb_map_err(impl->smb2, -ENOENT, "open", err, err_cap);
+        return smb_map_err(impl->smb2, -EIO, "open", err, err_cap);
 
     struct smb2_stat_64 st;
     memset(&st, 0, sizeof(st));

@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -12,6 +13,15 @@ typedef struct {
     AliceSyncSession *sess;
     atomic_bool cancelled;
 } JniSyncHandle;
+
+static bool clear_pending_jni_exception(JNIEnv *env)
+{
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return true;
+    }
+    return false;
+}
 
 static bool jni_cancel_cb(void *ctx)
 {
@@ -29,9 +39,13 @@ static void copy_jstring(JNIEnv *env, jstring jstr, char *dst, size_t dst_cap)
     dst[0] = '\0';
     if (!jstr)
         return;
-    const jchar *src = (*env)->GetStringChars(env, jstr, NULL);
-    if (!src)
+    if ((*env)->ExceptionCheck(env))
         return;
+    const jchar *src = (*env)->GetStringChars(env, jstr, NULL);
+    if (!src) {
+        clear_pending_jni_exception(env);
+        return;
+    }
     jsize len = (*env)->GetStringLength(env, jstr);
     size_t pos = 0;
     for (jsize i = 0; i < len && src[i]; ++i) {
@@ -104,25 +118,32 @@ static jstring new_jstring(JNIEnv *env, const char *text)
     return result;
 }
 
-static void set_out_string(JNIEnv *env, jobjectArray arr, jsize index, const char *text)
+static bool set_out_string(JNIEnv *env, jobjectArray arr, jsize index, const char *text)
 {
     if (!arr || !text)
-        return;
+        return true;
+    if ((*env)->ExceptionCheck(env))
+        return false;
     if ((*env)->GetArrayLength(env, arr) <= index)
-        return;
+        return false;
     jstring js = new_jstring(env, text);
-    if (js) {
-        (*env)->SetObjectArrayElement(env, arr, index, js);
-        (*env)->DeleteLocalRef(env, js);
+    if (!js) {
+        clear_pending_jni_exception(env);
+        return false;
     }
+    (*env)->SetObjectArrayElement(env, arr, index, js);
+    bool threw = clear_pending_jni_exception(env);
+    (*env)->DeleteLocalRef(env, js);
+    return !threw;
 }
 
 static void set_err_code_msg(JNIEnv *env, jobjectArray err_out, AliceSyncResult code, const char *err_msg)
 {
+    clear_pending_jni_exception(env);
     char formatted[ALICE_SYNC_ERR_SIZE + 32];
     snprintf(formatted, sizeof(formatted), "%d:%s", (int)code,
              (err_msg && err_msg[0]) ? err_msg : "Sync operation failed");
-    set_out_string(env, err_out, 0, formatted);
+    (void)set_out_string(env, err_out, 0, formatted);
 }
 
 static void fill_endpoint(JNIEnv *env,
@@ -232,12 +253,27 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
     fill_endpoint(env, protocol, server_url, username, password, remote_path,
                   smb_domain, ssh_key, tls_insecure, timeout_ms, &ep);
     char err[ALICE_SYNC_ERR_SIZE] = {0};
-    h->sess = alice_sync_session_open(&ep, jni_cancel_cb, h, err, sizeof(err));
+    int out_rc = (int)ALICE_SYNC_ERR_IO;
+    h->sess = alice_sync_session_open_params(
+        ep.protocol,
+        ep.server_url,
+        ep.username,
+        ep.password,
+        ep.remote_path,
+        ep.smb_domain,
+        ep.ssh_private_key,
+        ep.tls_insecure,
+        ep.timeout_ms,
+        jni_cancel_cb,
+        h,
+        &out_rc,
+        err,
+        sizeof(err));
+    memset(&ep, 0, sizeof(ep));
     if (!h->sess) {
-        /* Heuristic code detection for auth failures from session_open error message */
-        AliceSyncResult code = ALICE_SYNC_ERR_IO;
-        if (strstr(err, "auth") || strstr(err, "Auth") || strstr(err, "530") || strstr(err, "password"))
-            code = ALICE_SYNC_ERR_AUTH;
+        AliceSyncResult code = (out_rc != (int)ALICE_SYNC_OK)
+            ? (AliceSyncResult)out_rc
+            : ALICE_SYNC_ERR_IO;
         set_err_code_msg(env, err_out, code, err[0] ? err : "Failed to connect to sync server");
         free(h);
         return 0;
@@ -320,17 +356,25 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(
         return NULL;
     }
 
+    if (list.count > (size_t)INT32_MAX / 6u) {
+        alice_sync_entry_list_free(&list);
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Directory listing too large");
+        return NULL;
+    }
+
     jclass str_cls = (*env)->FindClass(env, "java/lang/String");
     if (!str_cls) {
+        clear_pending_jni_exception(env);
         alice_sync_entry_list_free(&list);
         set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "String class lookup failed");
         return NULL;
     }
 
-    jsize total = (jsize)(list.count * 6);
+    jsize total = (jsize)(list.count * 6u);
     jobjectArray arr = (*env)->NewObjectArray(env, total, str_cls, NULL);
     (*env)->DeleteLocalRef(env, str_cls);
     if (!arr) {
+        clear_pending_jni_exception(env);
         alice_sync_entry_list_free(&list);
         set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Failed to allocate directory listing");
         return NULL;
@@ -339,18 +383,28 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(
     char num_buf[64];
     for (size_t i = 0; i < list.count; ++i) {
         const AliceSyncEntry *e = &list.items[i];
-        jsize base = (jsize)(i * 6);
-        set_out_string(env, arr, base + 0, e->name);
-        set_out_string(env, arr, base + 1, e->rel_path);
-        set_out_string(env, arr, base + 2, e->is_dir ? "1" : "0");
-        snprintf(num_buf, sizeof(num_buf), "%lld", (long long)e->size);
-        set_out_string(env, arr, base + 3, num_buf);
-        set_out_string(env, arr, base + 4, e->meta_tag);
-        if (e->mtime_sec > 0)
-            snprintf(num_buf, sizeof(num_buf), "%lld", (long long)e->mtime_sec);
-        else
-            num_buf[0] = '\0';
-        set_out_string(env, arr, base + 5, num_buf);
+        jsize base = (jsize)(i * 6u);
+        bool ok = set_out_string(env, arr, base + 0, e->name) &&
+                  set_out_string(env, arr, base + 1, e->rel_path) &&
+                  set_out_string(env, arr, base + 2, e->is_dir ? "1" : "0");
+        if (ok) {
+            snprintf(num_buf, sizeof(num_buf), "%lld", (long long)e->size);
+            ok = set_out_string(env, arr, base + 3, num_buf) &&
+                 set_out_string(env, arr, base + 4, e->meta_tag);
+        }
+        if (ok) {
+            if (e->mtime_sec > 0)
+                snprintf(num_buf, sizeof(num_buf), "%lld", (long long)e->mtime_sec);
+            else
+                num_buf[0] = '\0';
+            ok = set_out_string(env, arr, base + 5, num_buf);
+        }
+        if (!ok) {
+            (*env)->DeleteLocalRef(env, arr);
+            alice_sync_entry_list_free(&list);
+            set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory building directory listing");
+            return NULL;
+        }
     }
 
     alice_sync_entry_list_free(&list);
@@ -380,8 +434,14 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDownload(
         set_err_code_msg(env, err_out, rc, err);
         return NULL;
     }
+    if (len > (size_t)INT32_MAX) {
+        alice_sync_free(data);
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_TOO_LARGE, "Downloaded file exceeds array size limit");
+        return NULL;
+    }
     jbyteArray out = (*env)->NewByteArray(env, (jsize)len);
     if (!out) {
+        clear_pending_jni_exception(env);
         alice_sync_free(data);
         set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory allocating download buffer");
         return NULL;
@@ -417,6 +477,7 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeUpload(
     jsize len = data ? (*env)->GetArrayLength(env, data) : 0;
     jbyte *bytes = (data && len > 0) ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
     if (data && len > 0 && !bytes) {
+        clear_pending_jni_exception(env);
         set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Failed to read upload buffer");
         return (jint)ALICE_SYNC_ERR_IO;
     }

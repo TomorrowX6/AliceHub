@@ -493,6 +493,8 @@ static int ftp_read_reply(FtpImpl *impl, char *msg_out, size_t msg_cap,
 static int ftp_cmd(FtpImpl *impl, const char *cmd, char *reply, size_t reply_cap,
                    AliceSyncCancelFn cancel_fn, void *cancel_ctx)
 {
+    if (reply && reply_cap > 0)
+        reply[0] = '\0';
     if (alice_sync_has_crlf(cmd))
         return -1;
     char wire[1280];

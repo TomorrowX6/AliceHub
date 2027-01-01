@@ -283,7 +283,10 @@ object DeveloperConfig {
             extraEngineArgs = config.extraEngineArgs.trim()
         )
         val file = configFile(context)
-        val tmp = File(file.parentFile, "$CONFIG_FILE_NAME.tmp")
+        val tmp = File(
+            file.parentFile,
+            "$CONFIG_FILE_NAME.${android.os.Process.myPid()}.${Thread.currentThread().id}.${System.nanoTime()}.tmp"
+        )
         try {
             file.parentFile?.mkdirs()
             tmp.writeText(toJson(normalized).toString(2), Charsets.UTF_8)

@@ -36,7 +36,7 @@ class AppLockActivity : ThemedActivity() {
         PrivacyPreferences.setWindowSecure(window, true)
 
         if (!PrivacyPreferences.isAppLockEnabled(this)) {
-            PrivacySessionController.markUnlocked()
+            PrivacySessionController.markUnlocked(this)
             finish()
             return
         }
@@ -119,7 +119,7 @@ class AppLockActivity : ThemedActivity() {
                         return
                     }
                     if (PrivacyPreferences.verifyPattern(this@AppLockActivity, pattern)) {
-                        PrivacySessionController.markUnlocked()
+                        PrivacySessionController.markUnlocked(this@AppLockActivity)
                         finish()
                         @Suppress("DEPRECATION")
                         overridePendingTransition(0, android.R.anim.fade_out)

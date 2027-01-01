@@ -958,6 +958,482 @@ class SyncJniTests(unittest.TestCase):
             self.assertIn("entry \\ufffd\\ufffd\\u02f9.asd", run.stdout)
             self.assertIn("error -8:FTP RETR failed (450): 450 \\u627e\\u4e0d\\ufffd", run.stdout)
 
+    def test_upload_racy_window_empty_meta_tag_returns_conflict(self) -> None:
+        harness = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "sync_transport.h"
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    AliceSyncEndpoint ep;
+    alice_sync_endpoint_init(&ep, ALICE_SYNC_PROTO_FTP, argv[1], "alice", "s3cr3t", "", "", "", false, 5000);
+    char err[ALICE_SYNC_ERR_SIZE] = {0};
+    AliceSyncSession *sess = alice_sync_session_open(&ep, NULL, NULL, err, sizeof(err));
+    assert(sess != NULL);
+    /* Remote file was just written within +/-2s of now, so stat_file produces an empty meta_tag.
+       An upload supplying an expected_meta_tag must treat empty existing meta_tag as CONFLICT. */
+    AliceSyncEntry out;
+    const unsigned char payload[] = "OVERWRITE";
+    AliceSyncResult rc = alice_sync_upload(
+        sess, "slot1.asd", payload, sizeof(payload) - 1,
+        "m:1700000000:3", false, &out, NULL, NULL, err, sizeof(err));
+    alice_sync_session_close(sess);
+    if (rc != ALICE_SYNC_ERR_CONFLICT) {
+        fprintf(stderr, "expected ALICE_SYNC_ERR_CONFLICT (%d), got %d (%s)\n",
+                (int)ALICE_SYNC_ERR_CONFLICT, (int)rc, err);
+        return 1;
+    }
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            root = tmp / "srv"
+            root.mkdir()
+            target = root / "slot1.asd"
+            target.write_bytes(b"NEW")
+            # Ensure mtime is right now (within +/-2s racy window)
+            now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+            os.utime(target, (now, now))
+            src = tmp / "racy_test.c"
+            exe = tmp / "racy_test"
+            src.write_text(harness, encoding="utf-8")
+            subprocess.run(
+                ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DALICEHUB_SYNC_HAS_FTP=1",
+                 f"-I{SYNC_DIR}", str(src), str(SYNC_DIR / "sync_common.c"),
+                 str(SYNC_DIR / "sync_hostkey.c"), str(SYNC_DIR / "sync_ftp.c"),
+                 "-lpthread", "-o", str(exe)],
+                check=True,
+            )
+            srv = _MiniFtpServer(root)
+            try:
+                res = subprocess.run([str(exe), f"ftp://127.0.0.1:{srv.port}"],
+                                     capture_output=True, text=True, timeout=30)
+            finally:
+                srv.close()
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(target.read_bytes(), b"NEW")
+
+    def test_smb_download_open_maps_errors_without_hardcoded_enoent(self) -> None:
+        fake_smb_hdr = r"""
+#pragma once
+#include <stdint.h>
+struct smb2_context { const char *err; };
+struct smb2fh { int dummy; };
+struct smb2dir { int dummy; };
+struct smb2_url { const char *share; const char *path; };
+enum { SMB2_TYPE_FILE = 0, SMB2_TYPE_DIRECTORY = 1 };
+struct smb2_stat_64 {
+    uint32_t smb2_type;
+    uint64_t smb2_size;
+    uint64_t smb2_mtime;
+    uint64_t smb2_mtime_nsec;
+    uint64_t smb2_ino;
+};
+struct smb2dirent { const char *name; struct smb2_stat_64 st; };
+static inline const char *smb2_get_error(struct smb2_context *c) { return c ? c->err : ""; }
+static inline struct smb2fh *smb2_open(struct smb2_context *c, const char *p, int f) { (void)c; (void)p; (void)f; return NULL; }
+static inline int smb2_fstat(struct smb2_context *c, struct smb2fh *fh, struct smb2_stat_64 *st) { (void)c;(void)fh;(void)st; return -1; }
+static inline int smb2_close(struct smb2_context *c, struct smb2fh *fh) { (void)c;(void)fh; return 0; }
+static inline int smb2_read(struct smb2_context *c, struct smb2fh *fh, uint8_t *b, uint32_t n) { (void)c;(void)fh;(void)b;(void)n; return -1; }
+static inline int smb2_pread(struct smb2_context *c, struct smb2fh *fh, uint8_t *b, uint32_t n, uint64_t o) { (void)c;(void)fh;(void)b;(void)n;(void)o; return -1; }
+static inline int smb2_write(struct smb2_context *c, struct smb2fh *fh, const uint8_t *b, uint32_t n) { (void)c;(void)fh;(void)b;(void)n; return -1; }
+static inline int smb2_pwrite(struct smb2_context *c, struct smb2fh *fh, const uint8_t *b, uint32_t n, uint64_t o) { (void)c;(void)fh;(void)b;(void)n;(void)o; return -1; }
+static inline int smb2_stat(struct smb2_context *c, const char *p, struct smb2_stat_64 *st) { (void)c;(void)p;(void)st; return -1; }
+static inline struct smb2dir *smb2_opendir(struct smb2_context *c, const char *p) { (void)c;(void)p; return NULL; }
+static inline struct smb2dirent *smb2_readdir(struct smb2_context *c, struct smb2dir *d) { (void)c;(void)d; return NULL; }
+static inline void smb2_closedir(struct smb2_context *c, struct smb2dir *d) { (void)c;(void)d; }
+static inline int smb2_mkdir(struct smb2_context *c, const char *p) { (void)c;(void)p; return -1; }
+static inline int smb2_rename(struct smb2_context *c, const char *a, const char *b) { (void)c;(void)a;(void)b; return -1; }
+static inline int smb2_unlink(struct smb2_context *c, const char *p) { (void)c;(void)p; return -1; }
+static inline struct smb2_context *smb2_init_context(void) { return NULL; }
+static inline void smb2_destroy_context(struct smb2_context *c) { (void)c; }
+static inline void smb2_set_security_mode(struct smb2_context *c, uint16_t m) { (void)c;(void)m; }
+static inline void smb2_set_timeout(struct smb2_context *c, int t) { (void)c;(void)t; }
+static inline void smb2_set_user(struct smb2_context *c, const char *u) { (void)c;(void)u; }
+static inline void smb2_set_password(struct smb2_context *c, const char *p) { (void)c;(void)p; }
+static inline void smb2_set_domain(struct smb2_context *c, const char *d) { (void)c;(void)d; }
+static inline int smb2_connect_share(struct smb2_context *c, const char *s, const char *sh, const char *u) { (void)c;(void)s;(void)sh;(void)u; return -1; }
+static inline int smb2_disconnect_share(struct smb2_context *c) { (void)c; return 0; }
+static inline uint32_t smb2_get_max_read_size(struct smb2_context *c) { (void)c; return 65536; }
+static inline uint32_t smb2_get_max_write_size(struct smb2_context *c) { (void)c; return 65536; }
+static inline void smb2_set_authentication(struct smb2_context *c, int m) { (void)c;(void)m; }
+#define SMB2_NEGOTIATE_SIGNING_ENABLED 0x0001
+#define SMB2_SEC_NTLMSSP 0x0002
+"""
+        harness = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "sync_smb.c"
+
+int main(void) {
+    struct smb2_context ctx = {0};
+    SmbImpl impl = { .smb2 = &ctx, .max_read = 65536, .max_write = 65536 };
+    AliceSyncSession sess;
+    memset(&sess, 0, sizeof(sess));
+    sess.impl = &impl;
+
+    unsigned char *data = NULL;
+    size_t len = 0;
+    char err[ALICE_SYNC_ERR_SIZE] = {0};
+
+    ctx.err = "STATUS_ACCESS_DENIED (0xc0000022)";
+    assert(smb_download(&sess, "save.asd", 1024, &data, &len, NULL, NULL, err, sizeof(err)) == ALICE_SYNC_ERR_AUTH);
+
+    ctx.err = "STATUS_SHARING_VIOLATION (0xc0000043)";
+    assert(smb_download(&sess, "save.asd", 1024, &data, &len, NULL, NULL, err, sizeof(err)) == ALICE_SYNC_ERR_IO);
+
+    ctx.err = "STATUS_OBJECT_NAME_NOT_FOUND (0xc0000034)";
+    assert(smb_download(&sess, "save.asd", 1024, &data, &len, NULL, NULL, err, sizeof(err)) == ALICE_SYNC_ERR_NOT_FOUND);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "smb2").mkdir()
+            (tmp / "smb2/smb2.h").write_text(fake_smb_hdr, encoding="utf-8")
+            (tmp / "smb2/libsmb2.h").write_text("/* stub */\n", encoding="utf-8")
+            src = tmp / "smb_test.c"
+            exe = tmp / "smb_test"
+            src.write_text(harness, encoding="utf-8")
+            subprocess.run(
+                ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DALICEHUB_SYNC_HAS_SMB=1",
+                 f"-I{tmp}", f"-I{SYNC_DIR}", str(src), str(SYNC_DIR / "sync_common.c"),
+                 str(SYNC_DIR / "sync_hostkey.c"), "-o", str(exe)],
+                check=True,
+            )
+            res = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_sync_jni_clears_pending_exceptions_guards_overflow_and_forwards_open_codes(self) -> None:
+        harness = r"""
+#include <assert.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Minimal strict mock JNI layer that aborts if any JNI call runs with a pending exception. */
+typedef uint8_t jboolean;
+typedef int8_t jbyte;
+typedef uint16_t jchar;
+typedef int32_t jint;
+typedef int64_t jlong;
+typedef int32_t jsize;
+typedef void *jobject;
+typedef jobject jclass;
+typedef jobject jstring;
+typedef jobject jarray;
+typedef jobject jobjectArray;
+typedef jobject jbyteArray;
+#define JNI_TRUE 1
+#define JNI_FALSE 0
+#define JNI_ABORT 2
+#define JNIEXPORT
+#define JNICALL
+
+typedef struct MockString {
+    char utf8[512];
+    jchar utf16[512];
+    jsize len;
+} MockString;
+
+typedef struct MockObjArray {
+    jsize len;
+    MockString *items[16];
+} MockObjArray;
+
+typedef struct MockByteArray {
+    jsize len;
+    jbyte data[16];
+} MockByteArray;
+
+typedef struct MockEnvState {
+    bool exception_pending;
+    bool fail_find_class;
+    bool fail_new_object_array;
+    bool fail_new_byte_array;
+    bool fail_get_byte_array_elements;
+    int fail_new_string_at;
+    int new_string_calls;
+} MockEnvState;
+
+static MockEnvState g_env;
+
+static void check_no_pending(const char *fn) {
+    if (g_env.exception_pending) {
+        fprintf(stderr, "ART JNI FATAL: %s called with pending exception!\n", fn);
+        abort();
+    }
+}
+
+struct JNINativeInterface_;
+typedef const struct JNINativeInterface_ *JNIEnv;
+
+struct JNINativeInterface_ {
+    jboolean (*ExceptionCheck)(JNIEnv *);
+    void (*ExceptionClear)(JNIEnv *);
+    const jchar *(*GetStringChars)(JNIEnv *, jstring, jboolean *);
+    jsize (*GetStringLength)(JNIEnv *, jstring);
+    void (*ReleaseStringChars)(JNIEnv *, jstring, const jchar *);
+    jstring (*NewString)(JNIEnv *, const jchar *, jsize);
+    jstring (*NewStringUTF)(JNIEnv *, const char *);
+    jsize (*GetArrayLength)(JNIEnv *, jarray);
+    void (*SetObjectArrayElement)(JNIEnv *, jobjectArray, jsize, jobject);
+    void (*DeleteLocalRef)(JNIEnv *, jobject);
+    jclass (*FindClass)(JNIEnv *, const char *);
+    jobjectArray (*NewObjectArray)(JNIEnv *, jsize, jclass, jobject);
+    jbyteArray (*NewByteArray)(JNIEnv *, jsize);
+    void (*SetByteArrayRegion)(JNIEnv *, jbyteArray, jsize, jsize, const jbyte *);
+    jbyte *(*GetByteArrayElements)(JNIEnv *, jbyteArray, jboolean *);
+    void (*ReleaseByteArrayElements)(JNIEnv *, jbyteArray, jbyte *, jint);
+};
+
+static jboolean m_ExceptionCheck(JNIEnv *e) { (void)e; return g_env.exception_pending ? JNI_TRUE : JNI_FALSE; }
+static void m_ExceptionClear(JNIEnv *e) { (void)e; g_env.exception_pending = false; }
+static const jchar *m_GetStringChars(JNIEnv *e, jstring s, jboolean *ic) {
+    (void)e; (void)ic; check_no_pending("GetStringChars");
+    return s ? ((MockString *)s)->utf16 : NULL;
+}
+static jsize m_GetStringLength(JNIEnv *e, jstring s) {
+    (void)e; check_no_pending("GetStringLength");
+    return s ? ((MockString *)s)->len : 0;
+}
+static void m_ReleaseStringChars(JNIEnv *e, jstring s, const jchar *c) {
+    (void)e; (void)s; (void)c; check_no_pending("ReleaseStringChars");
+}
+static jstring m_NewString(JNIEnv *e, const jchar *chars, jsize len) {
+    (void)e; check_no_pending("NewString");
+    g_env.new_string_calls++;
+    if (g_env.fail_new_string_at > 0 && g_env.new_string_calls == g_env.fail_new_string_at) {
+        g_env.exception_pending = true;
+        return NULL;
+    }
+    MockString *ms = calloc(1, sizeof(*ms));
+    jsize n = len < 511 ? len : 511;
+    for (jsize i = 0; i < n; ++i) {
+        ms->utf16[i] = chars[i];
+        ms->utf8[i] = chars[i] < 128 ? (char)chars[i] : '?';
+    }
+    ms->len = n;
+    return (jstring)ms;
+}
+static jstring m_NewStringUTF(JNIEnv *e, const char *s) {
+    (void)e; check_no_pending("NewStringUTF");
+    MockString *ms = calloc(1, sizeof(*ms));
+    snprintf(ms->utf8, sizeof(ms->utf8), "%s", s ? s : "");
+    ms->len = (jsize)strlen(ms->utf8);
+    return (jstring)ms;
+}
+static jsize m_GetArrayLength(JNIEnv *e, jarray a) {
+    (void)e; check_no_pending("GetArrayLength");
+    return a ? ((MockObjArray *)a)->len : 0;
+}
+static void m_SetObjectArrayElement(JNIEnv *e, jobjectArray a, jsize idx, jobject v) {
+    (void)e; check_no_pending("SetObjectArrayElement");
+    MockObjArray *arr = (MockObjArray *)a;
+    if (idx >= 0 && idx < arr->len && idx < 16) {
+        MockString *copy = calloc(1, sizeof(*copy));
+        *copy = *(MockString *)v;
+        arr->items[idx] = copy;
+    }
+}
+static void m_DeleteLocalRef(JNIEnv *e, jobject o) { (void)e; free(o); }
+static jclass m_FindClass(JNIEnv *e, const char *name) {
+    (void)e; (void)name; check_no_pending("FindClass");
+    if (g_env.fail_find_class) { g_env.exception_pending = true; return NULL; }
+    return calloc(1, 1);
+}
+static jobjectArray m_NewObjectArray(JNIEnv *e, jsize len, jclass cls, jobject init) {
+    (void)e; (void)cls; (void)init; check_no_pending("NewObjectArray");
+    if (g_env.fail_new_object_array) { g_env.exception_pending = true; return NULL; }
+    MockObjArray *arr = calloc(1, sizeof(*arr));
+    arr->len = len;
+    return (jobjectArray)arr;
+}
+static jbyteArray m_NewByteArray(JNIEnv *e, jsize len) {
+    (void)e; check_no_pending("NewByteArray");
+    if (g_env.fail_new_byte_array) { g_env.exception_pending = true; return NULL; }
+    MockByteArray *arr = calloc(1, sizeof(*arr));
+    arr->len = len;
+    return (jbyteArray)arr;
+}
+static void m_SetByteArrayRegion(JNIEnv *e, jbyteArray a, jsize s, jsize l, const jbyte *b) {
+    (void)e; (void)a; (void)s; (void)l; (void)b; check_no_pending("SetByteArrayRegion");
+}
+static jbyte *m_GetByteArrayElements(JNIEnv *e, jbyteArray a, jboolean *ic) {
+    (void)e; (void)ic; check_no_pending("GetByteArrayElements");
+    if (g_env.fail_get_byte_array_elements) { g_env.exception_pending = true; return NULL; }
+    return ((MockByteArray *)a)->data;
+}
+static void m_ReleaseByteArrayElements(JNIEnv *e, jbyteArray a, jbyte *b, jint m) {
+    (void)e; (void)a; (void)b; (void)m; check_no_pending("ReleaseByteArrayElements");
+}
+
+static const struct JNINativeInterface_ g_vtable = {
+    .ExceptionCheck = m_ExceptionCheck,
+    .ExceptionClear = m_ExceptionClear,
+    .GetStringChars = m_GetStringChars,
+    .GetStringLength = m_GetStringLength,
+    .ReleaseStringChars = m_ReleaseStringChars,
+    .NewString = m_NewString,
+    .NewStringUTF = m_NewStringUTF,
+    .GetArrayLength = m_GetArrayLength,
+    .SetObjectArrayElement = m_SetObjectArrayElement,
+    .DeleteLocalRef = m_DeleteLocalRef,
+    .FindClass = m_FindClass,
+    .NewObjectArray = m_NewObjectArray,
+    .NewByteArray = m_NewByteArray,
+    .SetByteArrayRegion = m_SetByteArrayRegion,
+    .GetByteArrayElements = m_GetByteArrayElements,
+    .ReleaseByteArrayElements = m_ReleaseByteArrayElements,
+};
+
+#include "sync_transport.h"
+
+/* Stubbed sync_transport entry points */
+static int g_stub_open_rc = ALICE_SYNC_OK;
+static const char *g_stub_open_err = "";
+static size_t g_stub_list_count = 0;
+
+bool alice_sync_protocol_is_supported(AliceSyncProtocol p) { (void)p; return true; }
+bool alice_sync_normalize_url(AliceSyncProtocol p, const char *r, char *o, size_t c) { (void)p;(void)r;(void)o;(void)c; return false; }
+void alice_sync_set_known_hosts_file(const char *p) { (void)p; }
+AliceSyncResult alice_sync_test(const AliceSyncEndpoint *ep, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)ep;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+}
+AliceSyncSession *alice_sync_session_open_params(AliceSyncProtocol p, const char *u, const char *us, const char *pw,
+    const char *rp, const char *sd, const char *sk, bool ti, int to,
+    AliceSyncCancelFn cf, void *cc, int *out_rc, char *err, size_t err_cap) {
+    (void)p;(void)u;(void)us;(void)pw;(void)rp;(void)sd;(void)sk;(void)ti;(void)to;(void)cf;(void)cc;
+    if (out_rc) *out_rc = g_stub_open_rc;
+    if (err && err_cap > 0) snprintf(err, err_cap, "%s", g_stub_open_err);
+    return g_stub_open_rc == ALICE_SYNC_OK ? (AliceSyncSession *)0x1 : NULL;
+}
+void alice_sync_session_close(AliceSyncSession *s) { (void)s; }
+AliceSyncResult alice_sync_ensure_dir(AliceSyncSession *s, const char *d, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)s;(void)d;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+}
+AliceSyncResult alice_sync_list_dir(AliceSyncSession *s, const char *d, const char *p, AliceSyncEntryList *out,
+    AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)s;(void)d;(void)p;(void)cf;(void)cc;(void)e;(void)ec;
+    out->count = g_stub_list_count;
+    if (g_stub_list_count > 0 && g_stub_list_count <= 4) {
+        out->items = calloc(g_stub_list_count, sizeof(AliceSyncEntry));
+        for (size_t i = 0; i < g_stub_list_count; ++i) {
+            snprintf(out->items[i].name, sizeof(out->items[i].name), "a.asd");
+            snprintf(out->items[i].rel_path, sizeof(out->items[i].rel_path), "a.asd");
+        }
+    }
+    return ALICE_SYNC_OK;
+}
+void alice_sync_entry_list_free(AliceSyncEntryList *l) { free(l->items); l->items = NULL; l->count = 0; }
+AliceSyncResult alice_sync_download(AliceSyncSession *s, const char *p, size_t m, unsigned char **od, size_t *ol,
+    AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)s;(void)p;(void)m;(void)cf;(void)cc;(void)e;(void)ec;
+    *od = malloc(4); memcpy(*od, "DATA", 4); *ol = 4; return ALICE_SYNC_OK;
+}
+void alice_sync_free(void *p) { free(p); }
+AliceSyncResult alice_sync_upload(AliceSyncSession *s, const char *p, const unsigned char *d, size_t l,
+    const char *em, bool co, AliceSyncEntry *oe, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)s;(void)p;(void)d;(void)l;(void)em;(void)co;(void)oe;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+}
+AliceSyncResult alice_sync_delete(AliceSyncSession *s, const char *p, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
+    (void)s;(void)p;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+}
+
+#define _JNI_H_
+#include "sync_jni.c"
+
+int main(void) {
+    JNIEnv env = &g_vtable;
+    MockObjArray err_out = { .len = 1 };
+
+    /* 1. Exact open error codes forwarded without fragile substring heuristics */
+    g_stub_open_rc = ALICE_SYNC_ERR_AUTH;
+    g_stub_open_err = "SMB connect failed: STATUS_LOGON_FAILURE";
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
+        &env, NULL, 1, NULL, NULL, NULL, NULL, NULL, NULL, JNI_FALSE, 1000, &err_out) == 0);
+    assert(strncmp(err_out.items[0]->utf8, "-3:", 3) == 0);
+
+    g_stub_open_rc = ALICE_SYNC_ERR_HOST_KEY;
+    g_stub_open_err = "SSH host key changed";
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
+        &env, NULL, 2, NULL, NULL, NULL, NULL, NULL, NULL, JNI_FALSE, 1000, &err_out) == 0);
+    assert(strncmp(err_out.items[0]->utf8, "-9:", 3) == 0);
+
+    g_stub_open_rc = ALICE_SYNC_ERR_CANCELLED;
+    g_stub_open_err = "Sync cancelled";
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
+        &env, NULL, 2, NULL, NULL, NULL, NULL, NULL, NULL, JNI_FALSE, 1000, &err_out) == 0);
+    assert(strncmp(err_out.items[0]->utf8, "-6:", 3) == 0);
+
+    /* Open a live handle for subsequent checks */
+    g_stub_open_rc = ALICE_SYNC_OK;
+    jlong handle = Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
+        &env, NULL, 1, NULL, NULL, NULL, NULL, NULL, NULL, JNI_FALSE, 1000, &err_out);
+    assert(handle != 0);
+
+    /* 2. nativeDownload OOM in NewByteArray clears pending exception cleanly */
+    memset(&g_env, 0, sizeof(g_env));
+    g_env.fail_new_byte_array = true;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDownload(&env, NULL, handle, NULL, &err_out) == NULL);
+    assert(!g_env.exception_pending);
+    assert(strncmp(err_out.items[0]->utf8, "-8:", 3) == 0);
+
+    /* 3. nativeListDir rejects list.count overflow without allocating */
+    memset(&g_env, 0, sizeof(g_env));
+    g_stub_list_count = (size_t)INT32_MAX / 6u + 1u;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(&env, NULL, handle, NULL, NULL, &err_out) == NULL);
+    assert(strstr(err_out.items[0]->utf8, "too large") != NULL);
+
+    /* 4. nativeListDir OOM in NewObjectArray & NewString clears exception cleanly */
+    memset(&g_env, 0, sizeof(g_env));
+    g_stub_list_count = 1;
+    g_env.fail_new_object_array = true;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(&env, NULL, handle, NULL, NULL, &err_out) == NULL);
+    assert(!g_env.exception_pending);
+
+    memset(&g_env, 0, sizeof(g_env));
+    g_stub_list_count = 1;
+    g_env.fail_new_string_at = 2;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(&env, NULL, handle, NULL, NULL, &err_out) == NULL);
+    assert(!g_env.exception_pending);
+
+    /* 5. nativeUpload OOM in GetByteArrayElements clears exception cleanly */
+    memset(&g_env, 0, sizeof(g_env));
+    g_env.fail_get_byte_array_elements = true;
+    MockByteArray upload_arr = { .len = 4, .data = {1, 2, 3, 4} };
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeUpload(
+        &env, NULL, handle, NULL, &upload_arr, NULL, JNI_FALSE, NULL, &err_out) == ALICE_SYNC_ERR_IO);
+    assert(!g_env.exception_pending);
+
+    Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeCloseSession(&env, NULL, handle);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # Shadow <jni.h> with an empty header because harness defines JNI types directly
+            (tmp / "jni.h").write_text("/* mock jni.h */\n", encoding="utf-8")
+            src = tmp / "sync_jni_mock_test.c"
+            exe = tmp / "sync_jni_mock_test"
+            src.write_text(harness, encoding="utf-8")
+            subprocess.run(
+                ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                 f"-I{tmp}", f"-I{SYNC_DIR}", f"-I{REPO_ROOT / 'sync_jni'}",
+                 str(src), "-o", str(exe)],
+                check=True,
+            )
+            res = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
