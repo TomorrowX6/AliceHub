@@ -1788,7 +1788,9 @@ static void ex_gz_locks(int mask, bool one_shot)
 			ex_sticky_locks.gz_orig_drop = ex_get_global_int(GZ_G_DROP_CN, GZ_G_DROP_JP, 0);
 			ex_sticky_locks.gz_active |= (1 << 2);
 		}
-		ex_set_global_int(GZ_G_DROP_CN, GZ_G_DROP_JP, 100);
+		/* Drop check is `drop_rate > RAND(100 - bonus)` where RAND returns 1..n inclusive,
+		 * so 101 (not 100) is required for a strict 100% drop rate. */
+		ex_set_global_int(GZ_G_DROP_CN, GZ_G_DROP_JP, 101);
 	} else if (!one_shot && (ex_sticky_locks.gz_active & (1 << 2))) {
 		ex_set_global_int(GZ_G_DROP_CN, GZ_G_DROP_JP, ex_sticky_locks.gz_orig_drop);
 		ex_sticky_locks.gz_active &= ~(1 << 2);
@@ -1937,12 +1939,20 @@ static void ex_t3_locks(int mask, bool one_shot)
 		ex_sticky_locks.t3_noenc_active = false;
 	}
 	if (mask & (1 << 4)) {
-		struct page *gi = vm_get_global_page("gi", NULL);
-		for (int i = 0; i < vm_dd_array_len(gi); i++) {
-			struct page *it = vm_safe_get_page(vm_dd_array_elem_slot(gi, i));
-			if (it && vm_get_field_int(it, R06_F_ITEM_CNT, NULL, 0) > 0 &&
-			    vm_get_field_int(it, R06_F_ITEM_CNT, NULL, 0) < 99)
-				vm_set_field_int(it, R06_F_ITEM_CNT, NULL, 99);
+		/* Real consumables live in g_anItemCount[itemNo - 1001] (NOT gi[], which holds
+		 * story/key/passive items): [1] = 1002 (世色癌 HP pill, hard-mode cap 1000+bonus),
+		 * [4..8] = 1005..1009 (mushrooms / golden apple / pistol / haniwa charm, m_nMax = 99). */
+		struct page *cnt = vm_get_global_page("g_anItemCount", NULL);
+		int clen = vm_dd_array_len(cnt);
+		if (clen > 1) {
+			int32_t pill = ex_arr_int_get(cnt, 1, 0);
+			if (pill > 0 && pill < 999)
+				ex_arr_int_set(cnt, 1, 999);
+		}
+		for (int i = 4; i <= 8 && i < clen; i++) {
+			int32_t cur = ex_arr_int_get(cnt, i, 0);
+			if (cur > 0 && cur < 99)
+				ex_arr_int_set(cnt, i, 99);
 		}
 	}
 }
@@ -3529,6 +3539,15 @@ static struct page *ex_p3_unit_list(void)
 	return vm_get_field_page(c0, "m_acBase", NULL);
 }
 
+static int32_t ex_p3_cap_total(struct page *u, int idx)
+{
+	struct page *cap = vm_get_field_page(u, "m_cCapacity", NULL);
+	struct page *arr = vm_get_field_page(cap, "m_acBase", NULL);
+	if (idx < 0 || idx >= vm_dd_array_len(arr)) return 0;
+	struct page *elem = vm_safe_get_page(vm_dd_array_elem_slot(arr, idx));
+	return ex_field_cint_read(elem, "m_nTotalValue", 0);
+}
+
 static void ex_p3_populate(cJSON *root)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
@@ -3553,7 +3572,9 @@ static void ex_p3_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "exp", ex_field_cint_read(u, "m_nExp", 0));
 		cJSON_AddNumberToObject(jc, "bp", ex_field_cint_read(u, "m_nBp", 0));
 		cJSON_AddNumberToObject(jc, "hp", ex_field_cint_read(u, "m_nHp", 0));
+		cJSON_AddNumberToObject(jc, "hpMax", ex_p3_cap_total(u, 0));
 		cJSON_AddNumberToObject(jc, "sp", ex_field_cint_read(u, "m_nSp", 0));
+		cJSON_AddNumberToObject(jc, "spMax", ex_p3_cap_total(u, 1));
 		cJSON_AddItemToArray(chars, jc);
 	}
 	cJSON_AddItemToObject(root, "exCharacters", chars);
@@ -3566,9 +3587,10 @@ static void ex_p3_locks(int mask)
 	if ((mask & (1 << 0)) && ex_field_cint_read(gp, "m_nMoney", 0) < 999999)
 		ex_field_cint_write(gp, "m_nMoney", 999999, EX_KEY_PASCHA3);
 	if (mask & (1 << 1)) {
-		int apm = ex_field_cint_read(gp, "m_nActionPointLimit", 10);
-		if (apm < 10) apm = 10;
-		if (ex_field_cint_read(gp, "m_nActionPoint", 0) < apm)
+		/* C_GAME_PARAMETER@SetActionPointLimit caps AP limit at 9. */
+		int apm = ex_field_cint_read(gp, "m_nActionPointLimit", 0);
+		if (apm > 9) apm = 9;
+		if (apm > 0 && ex_field_cint_read(gp, "m_nActionPoint", 0) < apm)
 			ex_field_cint_write(gp, "m_nActionPoint", apm, EX_KEY_PASCHA3);
 	}
 	if (mask & (1 << 2)) {
@@ -3580,9 +3602,14 @@ static void ex_p3_locks(int mask)
 			bool empty = !nm[0];
 			free(nm);
 			if (empty) continue;
-			if (ex_field_cint_read(u, "m_nHp", 0) < 9999) ex_field_cint_write(u, "m_nHp", 9999, EX_KEY_PASCHA3);
-			if (ex_field_cint_read(u, "m_nSp", 0) < 999) ex_field_cint_write(u, "m_nSp", 999, EX_KEY_PASCHA3);
-			if (ex_field_cint_read(u, "m_nTension", 0) < 100) ex_field_cint_write(u, "m_nTension", 100, EX_KEY_PASCHA3);
+			int32_t hp_max = ex_p3_cap_total(u, 0);
+			int32_t sp_max = ex_p3_cap_total(u, 1);
+			if (hp_max > 0 && ex_field_cint_read(u, "m_nHp", 0) < hp_max)
+				ex_field_cint_write(u, "m_nHp", hp_max, EX_KEY_PASCHA3);
+			if (sp_max > 0 && ex_field_cint_read(u, "m_nSp", 0) < sp_max)
+				ex_field_cint_write(u, "m_nSp", sp_max, EX_KEY_PASCHA3);
+			if (ex_field_cint_read(u, "m_nTension", 0) < 100)
+				ex_field_cint_write(u, "m_nTension", 100, EX_KEY_PASCHA3);
 		}
 	}
 	if (mask & (1 << 3)) {
@@ -3591,8 +3618,9 @@ static void ex_p3_locks(int mask)
 		for (int i = 0; i < vm_dd_array_len(arr); i++) {
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!c) continue;
-			int fl = ex_field_cint_read(c, "m_nFavorabilityLimit", 100);
-			if (fl > 0) ex_field_cint_write(c, "m_nFavorability", fl, EX_KEY_PASCHA3);
+			int fl = vm_dd_clamp(ex_field_cint_read(c, "m_nFavorabilityLimit", 100), 0, 999);
+			if (fl > 0 && ex_field_cint_read(c, "m_nFavorability", 0) < fl)
+				ex_field_cint_write(c, "m_nFavorability", fl, EX_KEY_PASCHA3);
 		}
 	}
 	if (mask & (1 << 4)) {
@@ -3612,13 +3640,16 @@ static void ex_p3_action(cJSON *act)
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
 	if (!gp) return;
 	int32_t v;
-	if (ex_json_int(act, "gold", &v)) ex_field_cint_write(gp, "m_nMoney", vm_dd_clamp(v, 0, 99999999), EX_KEY_PASCHA3);
+	if (ex_json_int(act, "gold", &v)) ex_field_cint_write(gp, "m_nMoney", vm_dd_clamp(v, 0, 999999), EX_KEY_PASCHA3);
 	if (ex_json_int(act, "addGold", &v)) {
 		int64_t _s = (int64_t)(ex_field_cint_read(gp, "m_nMoney", 0)) + v;
-		int _c = _s < 0 ? 0 : (_s > 99999999 ? 99999999 : (int)_s);
+		int _c = _s < 0 ? 0 : (_s > 999999 ? 999999 : (int)_s);
 		ex_field_cint_write(gp, "m_nMoney", _c, EX_KEY_PASCHA3);
 	}
-	if (ex_json_int(act, "ap", &v)) ex_field_cint_write(gp, "m_nActionPoint", vm_dd_clamp(v, 0, 999), EX_KEY_PASCHA3);
+	if (ex_json_int(act, "ap", &v)) {
+		int apm = vm_dd_clamp(ex_field_cint_read(gp, "m_nActionPointLimit", 9), 0, 9);
+		ex_field_cint_write(gp, "m_nActionPoint", vm_dd_clamp(v, 0, apm), EX_KEY_PASCHA3);
+	}
 	if (ex_json_cheat_is(act, "fullHeal")) ex_p3_locks((1 << 1) | (1 << 2));
 	if (ex_json_cheat_is(act, "maxItems")) ex_p3_locks(1 << 4);
 	cJSON *ce = cJSON_GetObjectItemCaseSensitive(act, "exCharEdit");
@@ -3631,10 +3662,19 @@ static void ex_p3_action(cJSON *act)
 			struct page *u = vm_safe_get_page(vm_dd_array_elem_slot(units, i));
 			if (!u) continue;
 			if (ex_json_int(ce, "lv", &v)) ex_field_cint_write(u, "m_nLevel", vm_dd_clamp(v, 1, 99), EX_KEY_PASCHA3);
-			if (ex_json_int(ce, "exp", &v)) ex_field_cint_write(u, "m_nExp", vm_dd_clamp(v, 0, 9999999), EX_KEY_PASCHA3);
+			if (ex_json_int(ce, "exp", &v)) {
+				int32_t exp_lim = vm_dd_clamp(ex_field_cint_read(u, "m_nExpLimit", 999), 0, 999);
+				ex_field_cint_write(u, "m_nExp", vm_dd_clamp(v, 0, exp_lim), EX_KEY_PASCHA3);
+			}
 			if (ex_json_int(ce, "bp", &v)) ex_field_cint_write(u, "m_nBp", vm_dd_clamp(v, 0, 9999), EX_KEY_PASCHA3);
-			if (ex_json_int(ce, "hp", &v)) ex_field_cint_write(u, "m_nHp", vm_dd_clamp(v, 1, 99999), EX_KEY_PASCHA3);
-			if (ex_json_int(ce, "sp", &v)) ex_field_cint_write(u, "m_nSp", vm_dd_clamp(v, 0, 9999), EX_KEY_PASCHA3);
+			if (ex_json_int(ce, "hp", &v)) {
+				int32_t hp_max = ex_p3_cap_total(u, 0);
+				ex_field_cint_write(u, "m_nHp", vm_dd_clamp(v, 0, hp_max > 0 ? hp_max : 99999), EX_KEY_PASCHA3);
+			}
+			if (ex_json_int(ce, "sp", &v)) {
+				int32_t sp_max = ex_p3_cap_total(u, 1);
+				ex_field_cint_write(u, "m_nSp", vm_dd_clamp(v, 0, sp_max > 0 ? sp_max : 9999), EX_KEY_PASCHA3);
+			}
 		}
 	}
 }
@@ -3706,16 +3746,39 @@ static void ex_hhr_config_assists(int mask, bool one_shot)
 		hhr_assists.active_mask = mask & 0x0C;
 }
 
+static int32_t ex_hhr_ap_limit(struct page *hp)
+{
+	/* CHeroParam@ActionPointLimit: Clamp(5 + Level, 0, 25) + m_nAddActionPointLimit */
+	int32_t lv = vm_dd_clamp(ex_hhr_read(hp, "m_nLevel", 0), 0, 15);
+	int32_t add = ex_hhr_read(hp, "m_nAddActionPointLimit", 0);
+	if (add < 0) add = 0;
+	return vm_dd_clamp(5 + lv, 0, 25) + add;
+}
+
+static int32_t ex_hhr_exp_limit(struct page *hp)
+{
+	/* HaharanmanEX.ex "主人公.経験値" table (15 entries; Lv 0..15). */
+	static const int32_t tbl[16] = {
+		10, 20, 30, 40, 50, 55, 60, 65,
+		70, 75, 80, 85, 90, 95, 100, 100,
+	};
+	int32_t lv = vm_dd_clamp(ex_hhr_read(hp, "m_nLevel", 0), 0, 15);
+	return tbl[lv];
+}
+
 static void ex_hhr_refill(int mask)
 {
 	struct page *gp = vm_get_global_page("g_cGameParam", NULL);
 	struct page *hp = vm_get_global_page("g_cHeroParam", NULL);
 	if (!gp || !hp) return;
-	if ((mask & (1 << 0)) && ex_hhr_read(hp, "m_nActionPoint", 0) < 99)
-		ex_hhr_write(hp, "m_nActionPoint", 99);
+	if (mask & (1 << 0)) {
+		int32_t apm = ex_hhr_ap_limit(hp);
+		if (ex_hhr_read(hp, "m_nActionPoint", 0) < apm)
+			ex_hhr_write(hp, "m_nActionPoint", apm);
+	}
 	if (mask & (1 << 1)) {
 		if (ex_hhr_read(gp, "m_nMental", 0) < 100) ex_hhr_write(gp, "m_nMental", 100);
-		if (ex_hhr_read(gp, "m_nRefreshPoint", 0) < 99) ex_hhr_write(gp, "m_nRefreshPoint", 99);
+		if (ex_hhr_read(gp, "m_nRefreshPoint", 0) < 3) ex_hhr_write(gp, "m_nRefreshPoint", 3);
 	}
 }
 
@@ -3725,11 +3788,11 @@ static void ex_hhr_action(cJSON *act)
 	struct page *hp = vm_get_global_page("g_cHeroParam", NULL);
 	if (!gp || !hp) return;
 	int32_t v;
-	if (ex_json_int(act, "ap", &v)) ex_hhr_write(hp, "m_nActionPoint", vm_dd_clamp(v, 0, 999));
-	if (ex_json_int(act, "lv", &v)) ex_hhr_write(hp, "m_nLevel", vm_dd_clamp(v, 1, 99));
-	if (ex_json_int(act, "exp", &v)) ex_hhr_write(hp, "m_nExp", vm_dd_clamp(v, 0, 999999));
-	if (ex_json_int(act, "mental", &v)) ex_hhr_write(gp, "m_nMental", vm_dd_clamp(v, 0, 999));
-	if (ex_json_int(act, "refresh", &v)) ex_hhr_write(gp, "m_nRefreshPoint", vm_dd_clamp(v, 0, 999));
+	if (ex_json_int(act, "lv", &v)) ex_hhr_write(hp, "m_nLevel", vm_dd_clamp(v, 0, 15));
+	if (ex_json_int(act, "ap", &v)) ex_hhr_write(hp, "m_nActionPoint", vm_dd_clamp(v, 0, ex_hhr_ap_limit(hp)));
+	if (ex_json_int(act, "exp", &v)) ex_hhr_write(hp, "m_nExp", vm_dd_clamp(v, 0, ex_hhr_exp_limit(hp)));
+	if (ex_json_int(act, "mental", &v)) ex_hhr_write(gp, "m_nMental", vm_dd_clamp(v, 0, 100));
+	if (ex_json_int(act, "refresh", &v)) ex_hhr_write(gp, "m_nRefreshPoint", vm_dd_clamp(v, 0, 3));
 	if (ex_json_int(act, "days", &v)) ex_hhr_write(gp, "m_nLimitOfDays", vm_dd_clamp(v, 1, 999));
 	if (ex_json_cheat_is(act, "fullHeal") || ex_json_cheat_is(act, "boostAll"))
 		ex_hhr_refill((1 << 0) | (1 << 1));
@@ -4306,11 +4369,13 @@ static void ex_hk_action(cJSON *act)
 #define PC2_G_BTYPE      "\x67\x5f\x90\xed\x93\xac\x89\xe6\x96\xca\x83\x5e\x83\x43\x83\x76" /* g_戦闘画面タイプ */
 #define PC2_G_DTIME      "\x44\x8c\x6f\x89\xdf\x8e\x9e\x8a\xd4" /* D経過時間 */
 #define PC2_G_BCHR       "\x42\x83\x4c\x83\x83\x83\x89" /* Bキャラ */
+#define PC2_G_MAXITEM    "\x8d\xc5\x91\xe5\x8c\xc2\x90\x94" /* 最大個数 */
 #define PC2_F_NAME       "\x63\x96\xbc\x91\x4f" /* c名前 */
 #define PC2_F_JOIN       "\x63\x93\x6f\x8f\xea" /* c登場 */
 #define PC2_F_LV         "\x63\x82\x6b\x82\x75" /* cＬＶ */
 #define PC2_F_EXP        "\x63\x8c\x6f\x8c\xb1\x92\x6c" /* c経験値 */
 #define PC2_F_UNIT       "\x63\x92\x50\x88\xca" /* c単位 */
+#define PC2_F_LIKE_LV    "\x63\x8d\x44\x8a\xb4\x83\x8c\x83\x78\x83\x8b" /* c好感レベル */
 #define PC2_F_LIKE       "\x63\x8d\x44\x8a\xb4\x92\x6c" /* c好感値 */
 #define PC2_F_LOVE       "\x63\x97\xf6\x88\xa4\x92\x6c" /* c恋愛値 */
 #define PC2_F_GOLD       "\x63\x83\x55\x83\x62\x83\x4a" /* cザッカ */
@@ -4510,6 +4575,8 @@ static void ex_pc2_action(cJSON *act, bool is_plus)
 	if (ex_json_cheat_is(act, "fullHeal") || ex_json_cheat_is(act, "healAll")) ex_pc2_heal_all();
 	if (ex_json_cheat_is(act, "enemy1Hp") || ex_json_cheat_is(act, "oneHitEnemy")) ex_pc2_onehit_enemies();
 	if (ex_json_cheat_is(act, "maxItems")) {
+		/* カバンに入れる clamps stackable items to global 最大個数 (default 10). */
+		int32_t max_cnt = vm_dd_clamp(ex_get_global_int(PC2_G_MAXITEM, NULL, 10), 1, 99);
 		struct page *items = vm_get_global_page("ITEM", NULL);
 		int in = vm_dd_array_len(items);
 		for (int i = 0; i < in; i++) {
@@ -4517,17 +4584,24 @@ static void ex_pc2_action(cJSON *act, bool is_plus)
 			if (!it) continue;
 			if (vm_get_field_int(it, PC2_IF_NO, NULL, 0) > 0 &&
 			    vm_get_field_int(it, PC2_IF_STACK, NULL, 0) == 1) {
-				vm_set_field_int(it, PC2_IF_CNT, NULL, 99);
+				vm_set_field_int(it, PC2_IF_CNT, NULL, max_cnt);
 			}
 		}
 	}
 	if (ex_json_cheat_is(act, "maxAffection")) {
-		for (int i = 2; i < n; i++) {
+		/* 好感＋/恋愛＋ skip CHR[i] for i < 10 (male classmates/non-heroines);
+		 * 必要好感度ゲット(c好感レベル) gives 500..650 and ＰＧ恋愛度取得 warns above 999. */
+		static const int32_t like_req[8] = { 500, 500, 520, 540, 560, 580, 600, 650 };
+		for (int i = 10; i < n; i++) {
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(chr, i));
 			if (!c) continue;
 			struct page *mx = vm_get_field_page(c, PC2_F_MAX, NULL);
 			if (ex_arr_int_get(mx, 1, 0) <= 0) continue;
-			vm_set_field_int(c, PC2_F_LIKE, NULL, 999);
+			int32_t llv = vm_get_field_int(c, PC2_F_LIKE_LV, NULL, 1);
+			int32_t req = (llv >= 1 && llv <= 7) ? like_req[llv] : 500;
+			int32_t cur_like = vm_get_field_int(c, PC2_F_LIKE, NULL, 0);
+			if (cur_like < req || cur_like > 999)
+				vm_set_field_int(c, PC2_F_LIKE, NULL, req);
 			vm_set_field_int(c, PC2_F_LOVE, NULL, 999);
 		}
 	}
@@ -4641,8 +4715,8 @@ static void ex_pc2_action(cJSON *act, bool is_plus)
 				vm_set_field_int(c, PC2_F_HIT, NULL, nv * 10);
 				bp.set_hit = true; bp.hit = nv;
 			}
-			if (ex_json_int(ce, "love", &v)) vm_set_field_int(c, PC2_F_LIKE, NULL, vm_dd_clamp(v, 0, 9999));
-			if (ex_json_int(ce, "romance", &v)) vm_set_field_int(c, PC2_F_LOVE, NULL, vm_dd_clamp(v, 0, 9999));
+			if (ex_json_int(ce, "love", &v)) vm_set_field_int(c, PC2_F_LIKE, NULL, vm_dd_clamp(v, 0, 999));
+			if (ex_json_int(ce, "romance", &v)) vm_set_field_int(c, PC2_F_LOVE, NULL, vm_dd_clamp(v, 0, 999));
 			if (ex_json_int(ce, "credits", &v)) vm_set_field_int(c, PC2_F_UNIT, NULL, vm_dd_clamp(v, 0, 9999));
 			ex_pc2_sync_battle_ally(i, &bp);
 		}
@@ -5246,13 +5320,30 @@ static struct page *ex_hn_indexed_elem(struct page *holder, const char *idx_name
 	struct page *idx  = vm_get_field_page(holder, idx_name, NULL);
 	int blen = vm_dd_array_len(base);
 	if (!base || blen <= 0) return NULL;
-	int pos = slot;
-	if (idx && slot >= 0 && slot < vm_dd_array_len(idx)) {
-		int mapped = ex_arr_int_get(idx, slot, -1);
-		if (mapped >= 0 && mapped < blen) pos = mapped;
+	int pos = -1;
+	if (idx) {
+		/* C_PLAYER_PARAMETER@GetIndex & C_BATTLE_UNIT_PARAMATER@GetIndex use A_FIND
+		 * (find k where idx[k] == slot, then index m_acBase[k]). */
+		int ilen = vm_dd_array_len(idx);
+		for (int k = 0; k < ilen && k < blen; k++) {
+			if (ex_arr_int_get(idx, k, -1) == slot) {
+				pos = k;
+				break;
+			}
+		}
+	} else {
+		pos = slot;
 	}
 	if (pos < 0 || pos >= blen) return NULL;
 	return vm_safe_get_page(vm_dd_array_elem_slot(base, pos));
+}
+
+static int32_t ex_hn_lerp_stat(int32_t lv, int32_t mn, int32_t mx, int32_t max_lv, int32_t cap)
+{
+	/* Matches レベル補正計算(lv, min, max, max_lv) + プレーヤー補正*取得 clamp. */
+	int32_t step = vm_dd_clamp(lv - 1, 0, max_lv - 1);
+	int32_t val = mn + (int32_t)((float)(mx - mn) / (float)(max_lv - 1) * (float)step);
+	return vm_dd_clamp(val, 0, cap);
 }
 
 static void ex_hn_heal_all(void)
@@ -5305,8 +5396,34 @@ static void ex_hn_populate(cJSON *root)
 		struct page *p = ex_hn_indexed_elem(pp, "m_acIndex", i);
 		struct page *u = ex_hn_indexed_elem(bu, "m_anIndex", i);
 		if (!p && !u) continue;
-		int32_t mhp = u ? ex_hn_field_read(u, "m_nMaxHitPoint", 0) : 0;
-		if (mhp <= 0 && p) mhp = ex_hn_field_read(p, "m_nMaxHitPoint", 0);
+		bool u_active = u && ex_hn_field_read(u, "m_nMaxHitPoint", 0) > 0;
+		int32_t lv = u_active ? ex_hn_field_read(u, "m_nLevel", 1)
+		                      : (p ? ex_hn_field_read(p, "m_cLevel", 1) : 1);
+		int32_t mhp, hp, msp, sp, atk, def, spd;
+		if (u_active) {
+			mhp = ex_hn_field_read(u, "m_nMaxHitPoint", 0);
+			hp  = ex_hn_field_read(u, "m_nHitPoint", mhp);
+			msp = ex_hn_field_read(u, "m_nMaxSkillPoint", 0);
+			sp  = ex_hn_field_read(u, "m_nSkillPoint", msp);
+			atk = ex_hn_field_read(u, "m_nAttack", 0);
+			def = ex_hn_field_read(u, "m_nDefense", 0);
+			spd = ex_hn_field_read(u, "m_nSpeed", 0);
+		} else if (p) {
+			mhp = ex_hn_lerp_stat(lv, ex_hn_field_read(p, "m_nMinHitPoint", 0),
+			                      ex_hn_field_read(p, "m_nMaxHitPoint", 0), 999, 99999);
+			hp  = mhp;
+			msp = ex_hn_lerp_stat(lv, ex_hn_field_read(p, "m_nMinSkillPoint", 0),
+			                      ex_hn_field_read(p, "m_nMaxSkillPoint", 0), 500, 9999);
+			sp  = msp;
+			atk = ex_hn_lerp_stat(lv, ex_hn_field_read(p, "m_nMinAttack", 0),
+			                      ex_hn_field_read(p, "m_nMaxAttack", 0), 999, 9999);
+			def = ex_hn_lerp_stat(lv, ex_hn_field_read(p, "m_nMinDefense", 0),
+			                      ex_hn_field_read(p, "m_nMaxDefense", 0), 999, 9999);
+			spd = ex_hn_lerp_stat(lv, ex_hn_field_read(p, "m_nMinSpeed", 0),
+			                      ex_hn_field_read(p, "m_nMaxSpeed", 0), 999, 9999);
+		} else {
+			continue;
+		}
 		if (mhp <= 0) continue;
 		char *nm = p ? ex_get_cstring_utf8(p, "m_szName") : NULL;
 		if ((!nm || !nm[0]) && u) { free(nm); nm = ex_get_cstring_utf8(u, "m_szName"); }
@@ -5314,13 +5431,6 @@ static void ex_hn_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "index", i);
 		cJSON_AddStringToObject(jc, "name", (nm && nm[0]) ? nm : "Ninja");
 		free(nm);
-		int32_t lv = p ? ex_hn_field_read(p, "m_cLevel", 1) : ex_hn_field_read(u, "m_nLevel", 1);
-		int32_t hp = u ? ex_hn_field_read(u, "m_nHitPoint", mhp) : mhp;
-		int32_t msp = u ? ex_hn_field_read(u, "m_nMaxSkillPoint", 0) : ex_hn_field_read(p, "m_nMaxSkillPoint", 0);
-		int32_t sp = u ? ex_hn_field_read(u, "m_nSkillPoint", msp) : msp;
-		int32_t atk = u ? ex_hn_field_read(u, "m_nAttack", 0) : ex_hn_field_read(p, "m_nMaxAttack", 0);
-		int32_t def = u ? ex_hn_field_read(u, "m_nDefense", 0) : ex_hn_field_read(p, "m_nMaxDefense", 0);
-		int32_t spd = u ? ex_hn_field_read(u, "m_nSpeed", 0) : ex_hn_field_read(p, "m_nMaxSpeed", 0);
 		cJSON_AddNumberToObject(jc, "lv", lv);
 		cJSON_AddNumberToObject(jc, "exp", p ? ex_hn_field_read(p, "m_nExp", 0) : 0);
 		cJSON_AddNumberToObject(jc, "hp", hp);
@@ -5376,32 +5486,36 @@ static void ex_hn_action(cJSON *act)
 		}
 	}
 	if (ex_json_cheat_is(act, "boostAll") || ex_json_cheat_is(act, "boostParty")) {
+		/* プレーヤー補正*取得 caps HP at 99999, SP/ATK/DEF/SPD at 9999; スキル装備枠取得 caps at 18. */
 		for (int i = 0; i < 3; i++) {
 			struct page *p = ex_hn_indexed_elem(pp, "m_acIndex", i);
 			struct page *u = ex_hn_indexed_elem(bu, "m_anIndex", i);
+			bool u_active = u && ex_hn_field_read(u, "m_nMaxHitPoint", 0) > 0;
 			if (p) {
-				ex_hn_field_write(p, "m_cLevel", 99);
-				ex_hn_field_write(p, "m_nMinHitPoint", 9999);
-				ex_hn_field_write(p, "m_nMaxHitPoint", 9999);
-				ex_hn_field_write(p, "m_nMinSkillPoint", 999);
-				ex_hn_field_write(p, "m_nMaxSkillPoint", 999);
-				ex_hn_field_write(p, "m_nMinAttack", 999);
-				ex_hn_field_write(p, "m_nMaxAttack", 999);
-				ex_hn_field_write(p, "m_nMinDefense", 999);
-				ex_hn_field_write(p, "m_nMaxDefense", 999);
-				ex_hn_field_write(p, "m_nMinSpeed", 999);
-				ex_hn_field_write(p, "m_nMaxSpeed", 999);
-				ex_hn_field_write(p, "m_nSkillSpace", 99);
+				if (ex_hn_field_read(p, "m_cLevel", 1) < 99)
+					ex_hn_field_write(p, "m_cLevel", 99);
+				ex_hn_field_write(p, "m_nMinHitPoint", 99999);
+				ex_hn_field_write(p, "m_nMaxHitPoint", 99999);
+				ex_hn_field_write(p, "m_nMinSkillPoint", 9999);
+				ex_hn_field_write(p, "m_nMaxSkillPoint", 9999);
+				ex_hn_field_write(p, "m_nMinAttack", 9999);
+				ex_hn_field_write(p, "m_nMaxAttack", 9999);
+				ex_hn_field_write(p, "m_nMinDefense", 9999);
+				ex_hn_field_write(p, "m_nMaxDefense", 9999);
+				ex_hn_field_write(p, "m_nMinSpeed", 9999);
+				ex_hn_field_write(p, "m_nMaxSpeed", 9999);
+				ex_hn_field_write(p, "m_nSkillSpace", 18);
 			}
-			if (u) {
-				ex_hn_field_write(u, "m_nLevel", 99);
-				ex_hn_field_write(u, "m_nMaxHitPoint", 9999);
-				ex_hn_field_write(u, "m_nHitPoint", 9999);
-				ex_hn_field_write(u, "m_nMaxSkillPoint", 999);
-				ex_hn_field_write(u, "m_nSkillPoint", 999);
-				ex_hn_field_write(u, "m_nAttack", 999);
-				ex_hn_field_write(u, "m_nDefense", 999);
-				ex_hn_field_write(u, "m_nSpeed", 999);
+			if (u_active) {
+				if (ex_hn_field_read(u, "m_nLevel", 1) < 99)
+					ex_hn_field_write(u, "m_nLevel", 99);
+				ex_hn_field_write(u, "m_nMaxHitPoint", 99999);
+				ex_hn_field_write(u, "m_nHitPoint", 99999);
+				ex_hn_field_write(u, "m_nMaxSkillPoint", 9999);
+				ex_hn_field_write(u, "m_nSkillPoint", 9999);
+				ex_hn_field_write(u, "m_nAttack", 9999);
+				ex_hn_field_write(u, "m_nDefense", 9999);
+				ex_hn_field_write(u, "m_nSpeed", 9999);
 			}
 		}
 	}
@@ -5415,45 +5529,46 @@ static void ex_hn_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *p = ex_hn_indexed_elem(pp, "m_acIndex", i);
 			struct page *u = ex_hn_indexed_elem(bu, "m_anIndex", i);
-			if (!p && !u) continue;
+			bool u_active = u && ex_hn_field_read(u, "m_nMaxHitPoint", 0) > 0;
+			if (!p && !u_active) continue;
 			if (ex_json_int(ce, "lv", &v)) {
 				int32_t nv = vm_dd_clamp(v, 1, 999);
 				if (p) ex_hn_field_write(p, "m_cLevel", nv);
-				if (u) ex_hn_field_write(u, "m_nLevel", nv);
+				if (u_active) ex_hn_field_write(u, "m_nLevel", nv);
 			}
 			if (ex_json_int(ce, "exp", &v) && p)
 				ex_hn_field_write(p, "m_nExp", vm_dd_clamp(v, 0, 99999999));
 			if (ex_json_int(ce, "hpMax", &v)) {
 				int32_t nv = vm_dd_clamp(v, 1, 99999);
 				if (p) { ex_hn_field_write(p, "m_nMinHitPoint", nv); ex_hn_field_write(p, "m_nMaxHitPoint", nv); }
-				if (u) ex_hn_field_write(u, "m_nMaxHitPoint", nv);
+				if (u_active) ex_hn_field_write(u, "m_nMaxHitPoint", nv);
 			}
-			if (ex_json_int(ce, "hp", &v) && u)
+			if (ex_json_int(ce, "hp", &v) && u_active)
 				ex_hn_field_write(u, "m_nHitPoint", vm_dd_clamp(v, 0, 99999));
 			if (ex_json_int(ce, "spMax", &v)) {
 				int32_t nv = vm_dd_clamp(v, 0, 9999);
 				if (p) { ex_hn_field_write(p, "m_nMinSkillPoint", nv); ex_hn_field_write(p, "m_nMaxSkillPoint", nv); }
-				if (u) ex_hn_field_write(u, "m_nMaxSkillPoint", nv);
+				if (u_active) ex_hn_field_write(u, "m_nMaxSkillPoint", nv);
 			}
-			if (ex_json_int(ce, "sp", &v) && u)
+			if (ex_json_int(ce, "sp", &v) && u_active)
 				ex_hn_field_write(u, "m_nSkillPoint", vm_dd_clamp(v, 0, 9999));
 			if (ex_json_int(ce, "atk", &v)) {
 				int32_t nv = vm_dd_clamp(v, 1, 9999);
 				if (p) { ex_hn_field_write(p, "m_nMinAttack", nv); ex_hn_field_write(p, "m_nMaxAttack", nv); }
-				if (u) ex_hn_field_write(u, "m_nAttack", nv);
+				if (u_active) ex_hn_field_write(u, "m_nAttack", nv);
 			}
 			if (ex_json_int(ce, "def", &v)) {
 				int32_t nv = vm_dd_clamp(v, 1, 9999);
 				if (p) { ex_hn_field_write(p, "m_nMinDefense", nv); ex_hn_field_write(p, "m_nMaxDefense", nv); }
-				if (u) ex_hn_field_write(u, "m_nDefense", nv);
+				if (u_active) ex_hn_field_write(u, "m_nDefense", nv);
 			}
 			if (ex_json_int(ce, "spd", &v)) {
 				int32_t nv = vm_dd_clamp(v, 1, 9999);
 				if (p) { ex_hn_field_write(p, "m_nMinSpeed", nv); ex_hn_field_write(p, "m_nMaxSpeed", nv); }
-				if (u) ex_hn_field_write(u, "m_nSpeed", nv);
+				if (u_active) ex_hn_field_write(u, "m_nSpeed", nv);
 			}
 			if (ex_json_int(ce, "skillSpace", &v) && p)
-				ex_hn_field_write(p, "m_nSkillSpace", vm_dd_clamp(v, 1, 99));
+				ex_hn_field_write(p, "m_nSkillSpace", vm_dd_clamp(v, 1, 18));
 		}
 	}
 }
