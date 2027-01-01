@@ -194,6 +194,7 @@ static void parts_list_remove(struct parts *parts)
 }
 
 void parts_list_resort(struct parts *parts) { (void)parts; }
+void scene_set_sprite_z2(struct sprite *sp, int z, int z2) { (void)sp; (void)z; (void)z2; }
 static void dirty_list_remove(struct parts *parts) { (void)parts; }
 
 struct parts *parts_try_get(int parts_no)
@@ -732,6 +733,7 @@ class DohnaActivityPartReuseRegressionTests(unittest.TestCase):
             "parts_release",
             "parts_release_keep_activity",
             "PE_ReleaseParts",
+            "parts_raise_above_parent",
             "PE_SetParentPartsNumber",
             "PE_GetComponentType",
             "PE_GetFreeNumber",
