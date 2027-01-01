@@ -617,7 +617,7 @@ internal static class OverlayChecks
             Encoding.GetEncoding(936).GetBytes($"CodeName = \"{gbkCodeFile}\"\r\nGameName = \"兰斯10中文版\"\r\n"));
         var gbkOptions = System4BootEntryManager.ListEntries(gbkBootDir);
         check(gbkOptions.Any(o => o.FileName.Equals("AliceStart.ini", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(o.CodeName, gbkCodeFile, StringComparison.Ordinal)),
+                string.Equals(o.TargetAinName, gbkCodeFile, StringComparison.Ordinal)),
             "System4BootEntryManager decodes GBK CodeName in Chinese System 4 INI");
 
         // OverlayManager.ValidateTarListing blocks links, special files, and traversal
