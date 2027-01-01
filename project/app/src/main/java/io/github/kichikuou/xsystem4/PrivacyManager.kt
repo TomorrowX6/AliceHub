@@ -313,7 +313,7 @@ object PrivacySessionController {
     private val sessionLock = Any()
     private val liveActivities = ArrayList<WeakReference<Activity>>()
     private var appContext: Context? = null
-    private var installed = false
+    private var installedAppRef: WeakReference<Application>? = null
     private var startedCount = 0
     private var configChangeInProgress = false
     private var failedAttempts = 0
@@ -342,7 +342,7 @@ object PrivacySessionController {
         }
     }
 
-    private fun isPidAlive(context: Context, pid: Int, livePids: Set<Int>?): Boolean {
+    private fun isPidAlive(pid: Int, livePids: Set<Int>?): Boolean {
         if (pid <= 0) return false
         if (pid == processIdProvider()) return true
         if (livePids != null) return pid in livePids
@@ -399,7 +399,7 @@ object PrivacySessionController {
         }
 
         val livePids = liveProcessIdsProvider(context)
-        state.activePids.removeAll { !isPidAlive(context, it, livePids) }
+        state.activePids.removeAll { !isPidAlive(it, livePids) }
 
         if (state.unlocked) {
             val rebooted = state.unlockedElapsedMs > nowElapsed
@@ -472,8 +472,8 @@ object PrivacySessionController {
 
     fun install(app: Application) {
         appContext = app.applicationContext
-        if (installed) return
-        installed = true
+        if (installedAppRef?.get() === app) return
+        installedAppRef = WeakReference(app)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 appContext = activity.applicationContext
