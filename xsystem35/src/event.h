@@ -47,5 +47,8 @@ void event_handle_event(SDL_Event *e);
 #ifdef ALICEHUB_VITA
 bool event_get_vita_cursor(int *x, int *y, bool *clicking);
 #endif
+#ifdef __SWITCH__
+bool event_switch_hold_ctrl_skip(void);
+#endif
 
 #endif // __EVENT_H__

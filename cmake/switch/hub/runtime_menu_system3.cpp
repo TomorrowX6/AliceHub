@@ -1,6 +1,7 @@
 #include "runtime_menu.h"
 #include "ags.h"
 #include "msgskip.h"
+#include "controller_profile.h"
 #include "../../system3/system3_modifier.h"
 
 #include <cstdio>
@@ -351,7 +352,16 @@ void activate(void *context, int action, int direction, char *status)
     SwitchMenuLang lang = switch_menu_current_lang();
     if (action == SKIP_READ_TEXT) {
         MsgSkip *skip = static_cast<Game *>(context)->skip;
-        skip->activate(!skip->is_activated());
+        bool next = !skip->is_activated();
+        skip->activate(next);
+#ifndef ALICEHUB_LINUX
+        if (next)
+            std::snprintf(status, SWITCH_MENU_STATUS, "%s",
+                          switch_menu_tr_lang(lang,
+                                              "已开启已读快进：按 B 停止，或平时按住 ZR 快进。",
+                                              "既読スキップ中：Bで停止（通常時はZR長押し）。",
+                                              "Skip on: press B to stop, or hold ZR anytime."));
+#endif
         return;
     }
     if (action == RESTART_GAME) {
@@ -402,6 +412,36 @@ constexpr SwitchMenu menu{"fonts/MTLc3m.ttf", "png", present, capture, options, 
 #else
 constexpr SwitchMenu menu{"romfs:/fonts/MTLc3m.ttf", "png", present, capture, options, activate, page_options, nullptr, nullptr, nullptr};
 #endif
+static bool g_sys3_zr_skip_active = false;
+static bool g_sys3_b_prev = false;
+static bool g_sys3_b_suppress = false;
+}
+
+bool switch_menu_system3_update_skip(MsgSkip *skip, uint32_t mapped)
+{
+    if (!skip)
+        return false;
+    bool zr_down = (mapped & (1u << CP_ZR)) != 0;
+    if (zr_down) {
+        if (!skip->is_activated()) {
+            skip->activate(true);
+            g_sys3_zr_skip_active = true;
+        }
+    } else if (g_sys3_zr_skip_active) {
+        skip->activate(false);
+        g_sys3_zr_skip_active = false;
+    }
+
+    bool b_down = (mapped & (1u << CP_B)) != 0;
+    bool b_rising = b_down && !g_sys3_b_prev;
+    g_sys3_b_prev = b_down;
+    if (!b_down)
+        g_sys3_b_suppress = false;
+    if (b_rising && skip->is_activated() && !g_sys3_zr_skip_active) {
+        skip->activate(false);
+        g_sys3_b_suppress = true;
+    }
+    return g_sys3_b_suppress;
 }
 
 bool switch_menu_system3_poll(AGS *ags, MsgSkip *skip)
@@ -412,6 +452,9 @@ bool switch_menu_system3_poll(AGS *ags, MsgSkip *skip)
     Game game{ags, skip};
     if (!switch_menu_poll(&menu, &game))
         return false;
+    g_sys3_zr_skip_active = false;
+    g_sys3_b_prev = false;
+    g_sys3_b_suppress = false;
     if (!switch_menu_lifecycle_pending()) {
         ags_request_present();
         ags->update_screen();

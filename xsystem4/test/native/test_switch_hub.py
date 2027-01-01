@@ -151,6 +151,7 @@ enum { NUM_KEYCODES = 256, KEY_CTRL = 17, KEY_A = 65 };
 enum { AGSEVENT_KEY_PRESS, AGSEVENT_KEY_RELEASE };
 enum { KEYWAIT_NONE, KEYWAIT_MESSAGE, KEYWAIT_BACKLOG, KEYWAIT_NONCANCELABLE };
 static int mouseb, joyinfo, switch_joy_buttons, ctrl_events;
+static bool switch_zr_ctrl_down, switch_skip_b_prev, switch_skip_b_suppress;
 static struct { int waittype, waitkey; bool zhiding; } sact;
 static struct { bool is_quit; } engine, *nact = &engine;
 struct markinfo { int interval, sp, cg; };
@@ -210,6 +211,10 @@ int main(void)
     assert(event_rawkey_down(KEY_CTRL) && ctrl_events == 1 && last_down);
     set_raw_key(KEY_CTRL, false);
     assert(!event_rawkey_down(KEY_CTRL) && ctrl_events == 2 && !last_down);
+    switch_zr_ctrl_down = true;
+    assert(event_rawkey_down(KEY_CTRL) && ctrl_events == 2);
+    event_reset_input_state();
+    assert(!switch_zr_ctrl_down && !event_rawkey_down(KEY_CTRL));
 }
 """, text=True, check=True,
             )
@@ -233,12 +238,13 @@ int main(void)
 enum { KEYWAIT_CANCELABLE = 1, KEYWAIT_SKIPPABLE = 2, KEYWAIT_CTRL_CANCELABLE = 4,
        KEYWAIT_MENU_SKIP = 8, MSGSKIP_STOP_ON_CLICK = 1, KEY_CTRL = 17 };
 static int ticks, polls, marks;
-static bool skip;
+static bool skip, zr_hold;
 static void callback(void) {}
 static struct { bool is_quit, messagewait_cancelled; void (*callback)(void); }
     engine = { .callback = callback }, *nact = &engine;
 static int hak_ignore_mask = -1, hak_releasewait_mask = 16;
 static bool switch_menu35_ctrl_skip(void) { return skip; }
+static bool event_switch_hold_ctrl_skip(void) { return zr_hold; }
 static bool msgskip_isSkipping(void) { return false; }
 static int msgskip_getFlags(void) { return 0; }
 static void msgskip_activate(bool enabled) { assert(!enabled); }
@@ -272,6 +278,12 @@ int main(void)
     nact->messagewait_cancelled = true;
     sys_hit_any_key();
     assert(polls == 2 && marks == 2 && skip && !nact->messagewait_cancelled);
+    polls = 0;
+    skip = false;
+    zr_hold = true;
+    sys_hit_any_key();
+    assert(polls == 0 && marks == 2);
+    zr_hold = false;
 }
 """, text=True, check=True,
             )
