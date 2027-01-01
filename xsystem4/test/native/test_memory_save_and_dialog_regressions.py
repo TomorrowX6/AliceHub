@@ -488,6 +488,7 @@ bool game_rance02 = false;
 void dbg_dap_log(const char *log, const char *fmt, va_list ap) { (void)log; (void)fmt; (void)ap; }
 void modifier_on_config_loaded(void) {}
 void modifier_on_globals_loaded(void) {}
+void modifier_on_r10_party_loaded(void) {}
 _Noreturn void _vm_error(const char *fmt, ...) { (void)fmt; abort(); }
 union vm_value global_get(int i) { return heap[0].page->values[i]; }
 void global_set(int i, union vm_value val, bool dtors) { (void)dtors; heap[0].page->values[i] = val; }

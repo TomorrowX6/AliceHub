@@ -775,6 +775,7 @@ union vm_value global_get(int varno) { (void)varno; return vm_int(0); }
 void global_set(int varno, union vm_value val, bool call_dtors) { (void)varno; (void)val; (void)call_dtors; }
 void modifier_on_config_loaded(void) {}
 void modifier_on_globals_loaded(void) {}
+void modifier_on_r10_party_loaded(void) {}
 const char *display_utf0(const char *s) { return s ? s : ""; }
 const char *display_sjis0(const char *s) { return s ? s : ""; }
 const char *display_sjis1(const char *s) { return s ? s : ""; }
