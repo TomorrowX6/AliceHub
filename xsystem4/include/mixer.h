@@ -96,14 +96,24 @@ void mixer_stream_stop(int voice);
 void mixer_stream_stop_stream(struct sts_mixer_stream_t *stream);
 
 struct archive_data;
+struct audio_pcm_buf;
 struct channel;
 enum asset_type;
+
+struct audio_pcm_buf *audio_pcm_buf_create(float *samples, uint_least32_t frames, int samplerate);
+struct audio_pcm_buf *audio_pcm_buf_ref(struct audio_pcm_buf *buf);
+void audio_pcm_buf_unref(struct audio_pcm_buf *buf);
 
 struct channel *channel_open(enum asset_type type, int no);
 // Takes ownership of dfile. Metadata is not applied if metadata_no is negative.
 struct channel *channel_open_archive_data(struct archive_data *dfile,
 					  enum asset_type type, int metadata_no);
 struct channel *channel_open_file(const char *path);
+struct channel *channel_open_pcm_buf(struct audio_pcm_buf *pcm);
+bool channel_decode_all_stereo(struct channel *ch, float **out_samples,
+			       uint_least32_t *out_frames, int *out_samplerate,
+			       uint_least32_t max_frames);
+bool channel_attach_pcm_buf(struct channel *ch, struct audio_pcm_buf *pcm);
 void channel_close(struct channel *ch);
 int channel_play(struct channel *ch);
 int channel_stop(struct channel *ch);

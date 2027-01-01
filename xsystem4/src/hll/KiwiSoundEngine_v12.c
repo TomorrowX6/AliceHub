@@ -33,7 +33,7 @@ struct sound_row_entry {
 	unsigned nr_columns;
 };
 
-static struct id_pool sounds, sound_names, sound_file_names, effects;
+static struct id_pool sounds, sound_names, sound_filters, sound_file_names, effects;
 static bool kiwi_v12_active = false;
 static struct sound_meta *sound_metas;
 static size_t nr_sound_metas;
@@ -414,6 +414,8 @@ static char *sound_key_normalize(const char *src)
 	return out;
 }
 
+#include "kiwi_audio_filter.inc"
+
 static void kiwi_clear_timemaps(void)
 {
 	if (sound_row_index) {
@@ -574,11 +576,13 @@ static void kiwi_init(void)
 {
 	id_pool_init(&sounds, 0);
 	id_pool_init(&sound_names, 0);
+	id_pool_init(&sound_filters, 0);
 	id_pool_init(&sound_file_names, 0);
 	id_pool_init(&effects, 0);
 	kiwi_v12_active = true;
 	sound_file_names_loaded = false;
 	kiwi_clear_timemaps();
+	kiwi_filter_clear_state();
 	SDL_InitSubSystem(SDL_INIT_AUDIO);
 	audio_init();
 
@@ -615,6 +619,8 @@ static void kiwi_fini(void)
 		channel_close(id_pool_get(&sounds, i));
 	for (int i = id_pool_get_first(&sound_names); i >= 0; i = id_pool_get_next(&sound_names, i))
 		free_string(id_pool_get(&sound_names, i));
+	for (int i = id_pool_get_first(&sound_filters); i >= 0; i = id_pool_get_next(&sound_filters, i))
+		free_string(id_pool_get(&sound_filters, i));
 	for (int i = id_pool_get_first(&sound_file_names); i >= 0; i = id_pool_get_next(&sound_file_names, i))
 		free_string(id_pool_get(&sound_file_names, i));
 	for (int i = id_pool_get_first(&effects); i >= 0; i = id_pool_get_next(&effects, i)) {
@@ -624,11 +630,13 @@ static void kiwi_fini(void)
 	}
 	id_pool_delete(&sounds);
 	id_pool_delete(&sound_names);
+	id_pool_delete(&sound_filters);
 	id_pool_delete(&sound_file_names);
 	id_pool_delete(&effects);
 	kiwi_v12_active = false;
 	sound_file_names_loaded = false;
 	kiwi_clear_timemaps();
+	kiwi_filter_clear_state();
 }
 
 static struct ex_value *sound_row(const char *name, unsigned *nr_columns_out)
@@ -671,23 +679,38 @@ static int sound_group(struct string *name)
 	return row && nr_columns >= 2 && row[1].type == EX_INT ? row[1].i : 0;
 }
 
-static struct channel *open_sound(struct string *name)
+static struct channel *open_sound_filtered(struct string *name, struct string *filter)
 {
 	if (!name) return NULL;
 	struct channel *channel = NULL;
 	enum asset_type found_type = ASSET_SOUND;
-	const enum asset_type types[] = { ASSET_SOUND, ASSET_BGM, ASSET_VOICE };
-	for (unsigned i = 0; i < sizeof(types) / sizeof(*types); i++) {
-		struct archive_data *data = asset_get_by_name(types[i], name->text, NULL);
-		if (!data) continue;
-		found_type = types[i];
-		channel = channel_open_archive_data(data, types[i], AUDIO_NO_METADATA);
-		break;
+	bool from_cache = false;
+	uint_least32_t cached_orig_frames = 0;
+
+	if (filter && filter->size > 0) {
+		struct audio_pcm_buf *cached = kiwi_filter_try_cached(
+			name->text, filter, &cached_orig_frames, &found_type);
+		if (cached) {
+			channel = channel_open_pcm_buf(cached);
+			audio_pcm_buf_unref(cached);
+			from_cache = (channel != NULL);
+		}
 	}
+
 	if (!channel) {
-		char *path = gamedir_path_icase(name->text);
-		if (path && file_exists(path)) channel = channel_open_file(path);
-		free(path);
+		const enum asset_type types[] = { ASSET_SOUND, ASSET_BGM, ASSET_VOICE };
+		for (unsigned i = 0; i < sizeof(types) / sizeof(*types); i++) {
+			struct archive_data *data = asset_get_by_name(types[i], name->text, NULL);
+			if (!data) continue;
+			found_type = types[i];
+			channel = channel_open_archive_data(data, types[i], AUDIO_NO_METADATA);
+			break;
+		}
+		if (!channel) {
+			char *path = gamedir_path_icase(name->text);
+			if (path && file_exists(path)) channel = channel_open_file(path);
+			free(path);
+		}
 	}
 	if (!channel) return NULL;
 	unsigned nr_columns = 0;
@@ -699,17 +722,39 @@ static struct channel *open_sound(struct string *name)
 			return NULL;
 		}
 		if (nr_columns >= 4 && row[2].type == EX_INT && row[3].type == EX_INT &&
-				row[2].i >= 0 && row[3].i > row[2].i &&
-				row[3].i <= channel_get_sample_length(channel)) {
-			channel_set_loop_start_pos(channel, row[2].i);
-			// XXX: Evenicle EN consistently underreports LoopEndSample in voice timemap
-			if (game_evenicle_mg && found_type == ASSET_VOICE)
-				channel_set_loop_end_pos(channel, channel_get_sample_length(channel));
-			else
-				channel_set_loop_end_pos(channel, row[3].i);
+				row[2].i >= 0 && row[3].i > row[2].i) {
+			int cur_len = channel_get_sample_length(channel);
+			if (from_cache) {
+				if (cached_orig_frames > 0 && (uint_least32_t)row[3].i <= cached_orig_frames) {
+					uint64_t ls = ((uint64_t)row[2].i * (uint64_t)cur_len) / cached_orig_frames;
+					uint64_t le = (game_evenicle_mg && found_type == ASSET_VOICE)
+						? (uint64_t)cur_len
+						: ((uint64_t)row[3].i * (uint64_t)cur_len) / cached_orig_frames;
+					if (ls > (uint64_t)cur_len) ls = (uint64_t)cur_len;
+					if (le > (uint64_t)cur_len) le = (uint64_t)cur_len;
+					if (le > ls) {
+						channel_set_loop_start_pos(channel, (int)ls);
+						channel_set_loop_end_pos(channel, (int)le);
+					}
+				}
+			} else if (row[3].i <= cur_len) {
+				channel_set_loop_start_pos(channel, row[2].i);
+				// XXX: Evenicle EN consistently underreports LoopEndSample in voice timemap
+				if (game_evenicle_mg && found_type == ASSET_VOICE)
+					channel_set_loop_end_pos(channel, channel_get_sample_length(channel));
+				else
+					channel_set_loop_end_pos(channel, row[3].i);
+			}
 		}
 	}
+	if (!from_cache && filter && filter->size > 0)
+		kiwi_filter_apply_to_channel(channel, name->text, filter, found_type);
 	return channel;
+}
+
+static struct channel *open_sound(struct string *name)
+{
+	return open_sound_filtered(name, NULL);
 }
 
 static int free_id(struct id_pool *pool, int low, int high)
@@ -729,15 +774,18 @@ static bool kiwi_exists_se(int id) { return id_pool_get(&effects, id); }
 static bool kiwi_prepare(int id, struct string *name, struct string *filter, bool streaming)
 {
 	if (id < 0 || !name) return false;
-	if (filter && filter->size) WARNING("Unimplemented sound filter: %s", display_sjis0(filter->text));
 	// libsndfile streams both archive and filesystem data on demand.
 	(void)streaming;
-	struct channel *channel = open_sound(name);
+	struct channel *channel = open_sound_filtered(name, filter);
 	if (!channel) return false;
 	struct channel *old = id_pool_set(&sounds, id, channel);
 	if (old) channel_close(old);
 	struct string *old_name = id_pool_set(&sound_names, id, string_dup(name));
 	if (old_name) free_string(old_name);
+	struct string *old_filter = (filter && filter->size > 0)
+		? id_pool_set(&sound_filters, id, string_dup(filter))
+		: id_pool_release(&sound_filters, id);
+	if (old_filter) free_string(old_filter);
 	return true;
 }
 
@@ -773,6 +821,8 @@ static bool kiwi_unprepare(int id)
 {
 	struct string *old_name = id_pool_release(&sound_names, id);
 	if (old_name) free_string(old_name);
+	struct string *old_filter = id_pool_release(&sound_filters, id);
+	if (old_filter) free_string(old_filter);
 	struct channel *channel = id_pool_release(&sounds, id);
 	if (!channel) return false;
 	channel_close(channel);
@@ -881,6 +931,8 @@ bool kiwi_prepare_from_memory(int id, uint8_t *buf, size_t size, int group)
 	if (group >= 0) channel_set_group(channel, group);
 	struct string *old_name = id_pool_release(&sound_names, id);
 	if (old_name) free_string(old_name);
+	struct string *old_filter = id_pool_release(&sound_filters, id);
+	if (old_filter) free_string(old_filter);
 	struct channel *old = id_pool_set(&sounds, id, channel);
 	if (old) channel_close(old);
 	return true;
@@ -915,7 +967,7 @@ static bool kiwi_set_se(int id, int span, bool multi)
 	return true;
 }
 
-static bool play_effect(struct effect *effect, struct string *name)
+static bool play_effect(struct effect *effect, struct string *name, struct string *filter)
 {
 	if (!effect || !name) return false;
 	uint32_t now = SDL_GetTicks();
@@ -928,7 +980,7 @@ static bool play_effect(struct effect *effect, struct string *name)
 			free(voice);
 		} else p = &voice->next;
 	}
-	struct channel *channel = open_sound(name);
+	struct channel *channel = open_sound_filtered(name, filter);
 	if (!channel) return false;
 	if (!effect->multi) stop_effect(effect);
 	struct effect_voice *voice = xcalloc(1, sizeof(*voice));
@@ -944,14 +996,14 @@ static bool kiwi_play_se(int id, struct string *name)
 {
 	if (id < 0) return false;
 	if (!kiwi_exists_se(id)) kiwi_set_se(id, 0, true);
-	return play_effect(id_pool_get(&effects, id), name);
+	return play_effect(id_pool_get(&effects, id), name, NULL);
 }
 
 static bool kiwi_play_se_v14(int id, struct string *name, struct string *filter)
 {
-	if (filter && filter->size)
-		WARNING("Unimplemented SE filter: %s", display_sjis0(filter->text));
-	return kiwi_play_se(id, name);
+	if (id < 0) return false;
+	if (!kiwi_exists_se(id)) kiwi_set_se(id, 0, true);
+	return play_effect(id_pool_get(&effects, id), name, filter);
 }
 
 static void *kiwi_resolve_play_se(const struct ain_hll_function *f)
@@ -963,7 +1015,7 @@ static void *kiwi_resolve_play_se(const struct ain_hll_function *f)
 
 bool kiwi_play_system_sound(struct string *name)
 {
-	return !name || !name->size || play_effect(&system_effect, name);
+	return !name || !name->size || play_effect(&system_effect, name, NULL);
 }
 
 void kiwi_stop_non_system_sound(void)
@@ -1064,9 +1116,20 @@ uint8_t *kiwi_v12_quicksave_sounds(size_t *len_out)
 	if (!kiwi_v12_active)
 		return NULL;
 
+	bool has_filters = false;
+	for (int id = id_pool_get_first(&sounds); id >= 0; id = id_pool_get_next(&sounds, id)) {
+		struct channel *ch = id_pool_get(&sounds, id);
+		struct string *name = id_pool_get(&sound_names, id);
+		struct string *flt = id_pool_get(&sound_filters, id);
+		if (ch && name && name->size > 0 && flt && flt->size > 0) {
+			has_filters = true;
+			break;
+		}
+	}
+
 	struct buffer w;
 	buffer_init(&w, NULL, 0);
-	buffer_write_int32(&w, 1); // version
+	buffer_write_int32(&w, has_filters ? 2 : 1); // version
 	size_t count_pos = w.index;
 	buffer_write_int32(&w, 0);
 
@@ -1087,6 +1150,13 @@ uint8_t *kiwi_v12_quicksave_sounds(size_t *len_out)
 		buffer_write_int32(&w, channel_get_loop_start_pos(ch));
 		buffer_write_int32(&w, channel_get_loop_end_pos(ch));
 		buffer_write_int32(&w, channel_get_sample_pos(ch));
+		if (has_filters) {
+			struct string *flt = id_pool_get(&sound_filters, id);
+			uint32_t flen = (flt && flt->size > 0) ? (uint32_t)flt->size : 0;
+			buffer_write_int32(&w, flen);
+			if (flen > 0)
+				buffer_write_bytes(&w, (const uint8_t *)flt->text, flen);
+		}
 		count++;
 	}
 	if (count == 0) {
@@ -1111,7 +1181,7 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 			return false;
 		int32_t ver = buffer_read_int32(&vr);
 		int32_t count = buffer_read_int32(&vr);
-		if (ver != 1 || count < 0 || count > 4096)
+		if ((ver != 1 && ver != 2) || count < 0 || count > 4096)
 			return false;
 		for (int i = 0; i < count; i++) {
 			if (buffer_remaining(&vr) < 8)
@@ -1121,6 +1191,14 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 			if (nlen <= 0 || nlen > 4096 || buffer_remaining(&vr) < (size_t)nlen + 32)
 				return false;
 			buffer_skip(&vr, (size_t)nlen + 32);
+			if (ver == 2) {
+				if (buffer_remaining(&vr) < 4)
+					return false;
+				int32_t flen = buffer_read_int32(&vr);
+				if (flen < 0 || flen > 4096 || buffer_remaining(&vr) < (size_t)flen)
+					return false;
+				buffer_skip(&vr, (size_t)flen);
+			}
 		}
 		if (buffer_remaining(&vr) != 0)
 			return false;
@@ -1140,6 +1218,9 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 		struct string *old_name = id_pool_release(&sound_names, id);
 		if (old_name)
 			free_string(old_name);
+		struct string *old_filter = id_pool_release(&sound_filters, id);
+		if (old_filter)
+			free_string(old_filter);
 	}
 
 	if (!data || len == 0)
@@ -1147,7 +1228,7 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 
 	struct buffer r;
 	buffer_init(&r, (uint8_t *)data, len);
-	(void)buffer_read_int32(&r);
+	int32_t ver = buffer_read_int32(&r);
 	int32_t count = buffer_read_int32(&r);
 	for (int i = 0; i < count; i++) {
 		int32_t id = buffer_read_int32(&r);
@@ -1162,8 +1243,16 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 		int32_t loop_start = buffer_read_int32(&r);
 		int32_t loop_end = buffer_read_int32(&r);
 		int32_t sample_pos = buffer_read_int32(&r);
+		struct string *filter = NULL;
+		if (ver == 2) {
+			int32_t flen = buffer_read_int32(&r);
+			if (flen > 0) {
+				filter = make_string((const char *)buffer_data(&r), (size_t)flen);
+				buffer_skip(&r, (size_t)flen);
+			}
+		}
 
-		if (id >= 0 && kiwi_prepare(id, name, NULL, true)) {
+		if (id >= 0 && kiwi_prepare(id, name, filter, true)) {
 			struct channel *ch = id_pool_get(&sounds, id);
 			if (ch) {
 				if (group >= 0)
@@ -1183,6 +1272,8 @@ bool kiwi_v12_quickload_sounds(const uint8_t *data, size_t len)
 				}
 			}
 		}
+		if (filter)
+			free_string(filter);
 		free_string(name);
 	}
 	return true;
