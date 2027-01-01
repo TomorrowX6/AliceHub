@@ -18,6 +18,9 @@ engine NRO, including standalone launches; it is not a Hub screen.
 
 Screenshots go to `sdmc:/switch/alicehub/<engine>/screenshots/`. System 1–3
 uses the engine's read-text skip; System 3.5 and System 4 offer Ctrl skip.
+On Switch, hold **ZR** anytime for momentary fast-forward (stops immediately on
+release), or toggle persistent skip from the **L + R** menu and press **B** to
+stop it without triggering cancel.
 Live modifiers appear for supported games only. System 4 stores text and
 scrollbar scale with the current game's saves. Scaling affects screens
 rendered by the Parts Engine, not legacy sprite text or custom scrollbars.

@@ -39,6 +39,10 @@
 #define KEYWAIT_MENU_SKIP 8
 
 static bool menu_skip(void) {
+#ifdef __SWITCH__
+	if (event_switch_hold_ctrl_skip())
+		return true;
+#endif
 #if defined(ALICEHUB_RUNTIME_MENU) || defined(__SWITCH__)
 	return switch_menu35_ctrl_skip();
 #else

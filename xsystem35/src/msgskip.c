@@ -25,6 +25,7 @@
 #include "nact.h"
 #include "menu.h"
 #include "input.h"
+#include "event.h"
 #include "scenario.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -109,6 +110,10 @@ void msgskip_init(const char *msgskip_file) {
 }
 
 bool msgskip_isSkipping(void) {
+#ifdef __SWITCH__
+	if (event_switch_hold_ctrl_skip())
+		return true;
+#endif
 #ifdef ALICEHUB_RUNTIME_MENU
 	// The "Ctrl skip" switch. Games that wait for a key on their own (IK, e.g.
 	// Kichikuou Rance) do not look at the Ctrl key.

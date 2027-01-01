@@ -8936,16 +8936,21 @@ elseif(NINTENDO_SWITCH)
   string(REPLACE "if(SDL_GameControllerGetButton(" "if(!use_profile && SDL_GameControllerGetButton(" switch_input "${switch_input}")
   string(REPLACE "if(!use_profile && SDL_GameControllerGetButton(sdl_gamecontroller, SDL_CONTROLLER_BUTTON_DPAD_" "if((!use_profile && SDL_GameControllerGetButton(sdl_gamecontroller, SDL_CONTROLLER_BUTTON_DPAD_" switch_input "${switch_input}")
   string(REPLACE ") || SDL_GameControllerGetAxis" ")) || SDL_GameControllerGetAxis" switch_input "${switch_input}")
-  string(REPLACE "${return_keys}" "\tif (use_profile)\n\t\tval |= switch_controls_buttons(switch_controls_gamecontroller(sdl_gamecontroller)) & 0xff;\n${return_keys}" switch_input "${switch_input}")
+  string(REPLACE "${return_keys}" "\tif (use_profile)\n\t\tval |= switch_controls_buttons(switch_controls_gamecontroller(sdl_gamecontroller)) & 0xff;\n\tif (switch_sys3_suppress_b)\n\t\tval &= ~0x20;\n${return_keys}" switch_input "${switch_input}")
   set(input_pump "void NACT::pump_events()\n{\n")
+  set(input_pump_end "\treconcile_touch_fingers();\n}")
   string(FIND "${switch_input}" "${input_pump}" pump_offset)
-  if(pump_offset EQUAL -1)
+  string(FIND "${switch_input}" "${input_pump_end}" pump_end_offset)
+  if(pump_offset EQUAL -1 OR pump_end_offset EQUAL -1)
     message(FATAL_ERROR "Could not apply System 3 Switch runtime menu patch")
   endif()
   string(REPLACE "${input_pump}"
-    "${input_pump}\tif (switch_menu_system3_poll(ags, msgskip)) {\n\t\tclear_touch_tracking();\n\t\twheel = 0;\n\t\tags_request_present();\n\t}\n"
+    "${input_pump}\tif (switch_menu_system3_poll(ags, msgskip)) {\n\t\tclear_touch_tracking();\n\t\twheel = 0;\n\t\tswitch_sys3_suppress_b = false;\n\t\tags_request_present();\n\t}\n"
     switch_input "${switch_input}")
-  file(CONFIGURE OUTPUT nact_input.cpp CONTENT "#include \"controller.h\"\n#include \"hub/controller_runtime.h\"\nclass AGS;\nclass MsgSkip;\nbool switch_menu_system3_poll(AGS *, MsgSkip *);\n${switch_input}" @ONLY)
+  string(REPLACE "${input_pump_end}"
+    "\treconcile_touch_fingers();\n\t{\n\t\tuint32_t sw_phys = sdl_gamecontroller ? switch_controls_gamecontroller(sdl_gamecontroller) : 0;\n\t\tuint32_t sw_mapped = switch_controls_remapping() ? switch_controls_peek_buttons(sw_phys) : sw_phys;\n\t\tswitch_sys3_suppress_b = switch_menu_system3_update_skip(msgskip, sw_mapped);\n\t}\n}"
+    switch_input "${switch_input}")
+  file(CONFIGURE OUTPUT nact_input.cpp CONTENT "#include \"controller.h\"\n#include \"hub/controller_runtime.h\"\nclass AGS;\nclass MsgSkip;\nbool switch_menu_system3_poll(AGS *, MsgSkip *);\nbool switch_menu_system3_update_skip(MsgSkip *, uint32_t);\nstatic bool switch_sys3_suppress_b = false;\n${switch_input}" @ONLY)
   list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/nact_input.cpp")
   set(switch_ags "${patched_ags_cpp}")
   set(present "\tSDL_RenderPresent(g_renderer);")

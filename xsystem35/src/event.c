@@ -215,6 +215,29 @@ static SDL_GameController *gc;
 #if defined(ALICEHUB_CONTROLS) || defined(__SWITCH__)
 static uint32_t switch_joy_buttons;
 #endif
+#ifdef __SWITCH__
+static bool switch_zr_ctrl_down;
+static bool switch_skip_b_prev;
+static bool switch_skip_b_suppress;
+
+bool event_switch_hold_ctrl_skip(void) {
+	return switch_zr_ctrl_down;
+}
+
+static bool switch_handle_skip_buttons(uint32_t mapped) {
+	switch_zr_ctrl_down = (mapped & (1u << CP_ZR)) != 0;
+	bool b_down = (mapped & (1u << CP_B)) != 0;
+	bool b_rising = b_down && !switch_skip_b_prev;
+	switch_skip_b_prev = b_down;
+	if (!b_down)
+		switch_skip_b_suppress = false;
+	if (b_rising && switch_menu35_ctrl_skip()) {
+		switch_menu35_release_skip();
+		switch_skip_b_suppress = true;
+	}
+	return switch_skip_b_suppress;
+}
+#endif
 
 // id is a device index in SDL2, and an instance ID in SDL3.
 static bool joy_open(int id) {
@@ -1420,7 +1443,25 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 			if (gc && js && SDL_JoystickInstanceID(js) == e->jbutton.which)
 				break;
 #endif
-#if defined(ALICEHUB_CONTROLS) || defined(__SWITCH__)
+#ifdef __SWITCH__
+			if (js && SDL_JoystickInstanceID(js) == e->jbutton.which) {
+				uint32_t button = switch_controls_joystick_button(e->jbutton.button);
+				if (e->type == SDL_EVENT_JOYSTICK_BUTTON_DOWN)
+					switch_joy_buttons |= button;
+				else
+					switch_joy_buttons &= ~button;
+				uint32_t mapped = switch_controls_remapping()
+					? switch_controls_peek_buttons(switch_joy_buttons)
+					: switch_joy_buttons;
+				bool suppress_b = switch_handle_skip_buttons(mapped);
+				if (switch_controls_remapping())
+					break;
+				if (suppress_b && (button & (1u << CP_B))) {
+					joyinfo &= ~SYS35KEY_SPC;
+					break;
+				}
+			}
+#elif defined(ALICEHUB_CONTROLS)
 			if (switch_controls_remapping()) {
 				if (js && SDL_JoystickInstanceID(js) == e->jbutton.which) {
 					uint32_t button = switch_controls_joystick_button(e->jbutton.button);
@@ -1578,6 +1619,10 @@ bool event_rawkey_down(unsigned code) {
 	if (code == KEY_CTRL && msgskip_isSkipping())
 		return true;
 #endif
+#ifdef __SWITCH__
+	if (code == KEY_CTRL && switch_zr_ctrl_down)
+		return true;
+#endif
 	bool down = code < NUM_KEYCODES && RawKeyInfo[code];
 	if (touch_phase_active && touch_applied_button &&
 	    code == (unsigned)mouse_to_rawkey(touch_applied_button) && down) {
@@ -1593,6 +1638,11 @@ void event_reset_input_state(void) {
 	joyinfo = 0;
 #if defined(ALICEHUB_CONTROLS) || defined(__SWITCH__)
 	switch_joy_buttons = 0;
+#endif
+#ifdef __SWITCH__
+	switch_zr_ctrl_down = false;
+	switch_skip_b_prev = false;
+	switch_skip_b_suppress = false;
 #endif
 #ifdef ALICEHUB_VITA
 	vita_release_injected_inputs();
@@ -1703,8 +1753,14 @@ static int event_get_joy_nopump(void) {
 	}
 #endif
 #if defined(ALICEHUB_CONTROLS) || defined(__SWITCH__)
-	if (switch_controls_remapping())
-		return joyinfo | (switch_controls_buttons(switch_joy_buttons) & 0xff);
+	if (switch_controls_remapping()) {
+		uint32_t mapped = switch_controls_buttons(switch_joy_buttons);
+#ifdef __SWITCH__
+		if (switch_skip_b_suppress)
+			mapped &= ~(1u << CP_B);
+#endif
+		return joyinfo | (mapped & 0xff);
+	}
 #endif
 	return joyinfo;
 }

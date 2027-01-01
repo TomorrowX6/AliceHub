@@ -5,6 +5,9 @@
 
 #include <cstdio>
 #include <cstring>
+#ifdef __SWITCH__
+#include "controller_profile.h"
+#endif
 
 extern SDL_Renderer *g_renderer;
 extern void ags_request_present();
@@ -345,13 +348,34 @@ size_t page_options(void *, SwitchMenuPage page, SwitchMenuRow *rows)
     return n;
 }
 
+constexpr unsigned SYS3_CP_B = 5;
+constexpr unsigned SYS3_CP_ZR = 11;
+#ifdef __SWITCH__
+static_assert(SYS3_CP_B == CP_B && SYS3_CP_ZR == CP_ZR,
+              "Switch button indices must match controller_profile.h");
+#endif
+
+bool g_sys3_zr_skip_active = false;
+bool g_sys3_b_prev = false;
+bool g_sys3_b_suppress = false;
+
 void activate(void *context, int action, int direction, char *status)
 {
     (void)direction;
     SwitchMenuLang lang = switch_menu_current_lang();
     if (action == SKIP_READ_TEXT) {
         MsgSkip *skip = static_cast<Game *>(context)->skip;
-        skip->activate(!skip->is_activated());
+        bool next = !skip->is_activated();
+        g_sys3_zr_skip_active = false;
+        skip->activate(next);
+#ifndef ALICEHUB_LINUX
+        if (next)
+            std::snprintf(status, SWITCH_MENU_STATUS, "%s",
+                          switch_menu_tr_lang(lang,
+                                              "已开启已读快进：按 B 停止，或平时按住 ZR 快进。",
+                                              "既読スキップ中：Bで停止（通常時はZR長押し）。",
+                                              "Skip on: press B to stop, or hold ZR anytime."));
+#endif
         return;
     }
     if (action == RESTART_GAME) {
@@ -404,6 +428,33 @@ constexpr SwitchMenu menu{"romfs:/fonts/MTLc3m.ttf", "png", present, capture, op
 #endif
 }
 
+bool switch_menu_system3_update_skip(MsgSkip *skip, uint32_t mapped)
+{
+    if (!skip)
+        return false;
+    bool zr_down = (mapped & (1u << SYS3_CP_ZR)) != 0;
+    if (zr_down) {
+        if (!skip->is_activated()) {
+            skip->activate(true);
+            g_sys3_zr_skip_active = true;
+        }
+    } else if (g_sys3_zr_skip_active) {
+        skip->activate(false);
+        g_sys3_zr_skip_active = false;
+    }
+
+    bool b_down = (mapped & (1u << SYS3_CP_B)) != 0;
+    bool b_rising = b_down && !g_sys3_b_prev;
+    g_sys3_b_prev = b_down;
+    if (!b_down)
+        g_sys3_b_suppress = false;
+    if (b_rising && skip->is_activated() && !g_sys3_zr_skip_active) {
+        skip->activate(false);
+        g_sys3_b_suppress = true;
+    }
+    return g_sys3_b_suppress;
+}
+
 bool switch_menu_system3_poll(AGS *ags, MsgSkip *skip)
 {
     if (!ags || !skip || !g_renderer)
@@ -412,6 +463,12 @@ bool switch_menu_system3_poll(AGS *ags, MsgSkip *skip)
     Game game{ags, skip};
     if (!switch_menu_poll(&menu, &game))
         return false;
+    if (g_sys3_zr_skip_active) {
+        skip->activate(false);
+        g_sys3_zr_skip_active = false;
+    }
+    g_sys3_b_prev = false;
+    g_sys3_b_suppress = false;
     if (!switch_menu_lifecycle_pending()) {
         ags_request_present();
         ags->update_screen();

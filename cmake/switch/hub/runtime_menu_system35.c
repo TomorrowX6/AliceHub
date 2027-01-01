@@ -790,6 +790,14 @@ static void activate(void *context, int action, int direction, char *status)
     SwitchMenuLang lang = switch_menu_current_lang();
     if (action == CTRL_SKIP) {
         ctrl_skip = !ctrl_skip;
+#ifndef ALICEHUB_LINUX
+        if (ctrl_skip)
+            snprintf(status, SWITCH_MENU_STATUS, "%s",
+                     switch_menu_tr_lang(lang,
+                                         "已开启常驻快进：按 B 停止，或平时按住 ZR 快进。",
+                                         "スキップ中：Bで停止（通常時はZR長押し）。",
+                                         "Skip on: press B to stop, or hold ZR anytime."));
+#endif
         return;
     }
     if (action == GAME_SPEED) {

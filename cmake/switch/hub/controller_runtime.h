@@ -17,6 +17,7 @@ float switch_controls_deadzone(void);
 float switch_controls_sensitivity(void);
 uint32_t switch_controls_stick(int x, int y);
 uint32_t switch_controls_buttons(uint32_t physical);
+uint32_t switch_controls_peek_buttons(uint32_t physical);
 uint32_t switch_controls_gamecontroller(SDL_GameController *);
 uint32_t switch_controls_joystick_button(unsigned index);
 bool switch_controls_touch(const SDL_Event *);

@@ -78,6 +78,10 @@ static unsigned pending_close_requests = 0;
 static uint32_t first_unpopped_close_tick = 0;
 static bool kbd_ctrl_down = false;
 static atomic_bool touch_ctrl_skip = false;
+#ifdef __SWITCH__
+static bool switch_skip_b_prev = false;
+static atomic_bool switch_skip_b_suppress = false;
+#endif
 static atomic_bool long_press_ctrl_enabled = false;
 static bool long_touch_armed = false;
 static uint32_t long_touch_start_tick;
@@ -1588,6 +1592,11 @@ bool joy_is_button_down(int controller, int code)
 {
 	if (controller < 0)
 		return false;
+#ifdef __SWITCH__
+	// ZR drives momentary Ctrl skip; B is suppressed while cancelling persistent Ctrl skip.
+	if (code == 21 || (code == 6 && atomic_load(&switch_skip_b_suppress)))
+		return false;
+#endif
 	if (controller == 0 && code >= 1 && code <= 21 && joy_key_is_down((uint8_t)code))
 		return true;
 #ifdef ALICEHUB_CONTROLS
@@ -2709,10 +2718,39 @@ static void reset_gamepad_transient_state(bool focus_lost)
 	memset(vpad_vk_down, 0, sizeof(vpad_vk_down));
 	memset(pad_vk_down, 0, sizeof(pad_vk_down));
 	memset(prev_gamepad_mouse, 0, sizeof(prev_gamepad_mouse));
+#ifdef __SWITCH__
+	switch_skip_b_prev = false;
+	atomic_store(&switch_skip_b_suppress, false);
+#endif
 	movie_pad_holding = false;
 	vpad_cursor_btn_down = false;
 	gp_mark_dirty();
 }
+
+#ifdef __SWITCH__
+static bool switch_apply_skip_controls(bool b_down, bool b_pending, bool zr_down,
+		bool *rbutton_out, bool *ctrl_out)
+{
+	bool b_pressed = b_down || b_pending;
+	bool b_rising = b_pressed && !switch_skip_b_prev;
+	switch_skip_b_prev = b_down;
+	bool suppress = atomic_load(&switch_skip_b_suppress);
+	if (!b_down)
+		suppress = false;
+	bool cancelled = false;
+	if (b_rising && atomic_load(&touch_ctrl_skip)) {
+		atomic_store(&touch_ctrl_skip, false);
+		sync_ctrl_key_state();
+		cancelled = true;
+		if (b_down)
+			suppress = true;
+	}
+	atomic_store(&switch_skip_b_suppress, suppress);
+	*rbutton_out = b_down && !suppress;
+	*ctrl_out = zr_down;
+	return cancelled || suppress;
+}
+#endif
 
 static void process_gamepad_frame(void)
 {
@@ -3092,8 +3130,19 @@ static void process_gamepad_frame(void)
 		pad_vk_down[VK_ESCAPE] = raw_phys[PAD_SLOT_START];
 		pad_vk_down[VK_CONTROL] = raw_phys[PAD_SLOT_BACK];
 #else
+		bool sw_b_pending = !use_switch_profile && ((pending_presses & (1u << PAD_SLOT_B)) != 0);
+		bool sw_rbutton = false;
+		bool sw_ctrl = false;
+		bool sw_suppress_b = switch_apply_skip_controls(
+			raw_phys[PAD_SLOT_B], sw_b_pending, raw_phys[PAD_SLOT_RT],
+			&sw_rbutton, &sw_ctrl);
+		if (sw_suppress_b)
+			joybutton_state[PAD_SLOT_B] = false;
+		if (sw_ctrl)
+			joybutton_state[PAD_SLOT_RT] = false;
 		pad_vk_down[VK_LBUTTON] = raw_phys[PAD_SLOT_A];
-		pad_vk_down[VK_RBUTTON] = raw_phys[PAD_SLOT_B];
+		pad_vk_down[VK_RBUTTON] = sw_rbutton;
+		pad_vk_down[VK_CONTROL] = sw_ctrl;
 #endif
 		pad_vk_down[VK_UP] = raw_phys[PAD_SLOT_DPAD_UP];
 		pad_vk_down[VK_DOWN] = raw_phys[PAD_SLOT_DPAD_DOWN];
@@ -4629,6 +4678,9 @@ void input_reset_after_runtime_menu(void)
 		memset(pad_slots[i].btn_down, 0, sizeof(pad_slots[i].btn_down));
 		memset(pad_slots[i].hat_dir, 0, sizeof(pad_slots[i].hat_dir));
 		memset(pad_slots[i].axes, 0, sizeof(pad_slots[i].axes));
+		pad_slots[i].trigger_latched[0] = false;
+		pad_slots[i].trigger_latched[1] = false;
+		pad_slots[i].pending_presses = 0;
 	}
 	pthread_mutex_unlock(&gp_mutex);
 	gp_mark_dirty();
