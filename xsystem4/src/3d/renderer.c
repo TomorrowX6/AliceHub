@@ -424,6 +424,7 @@ static void init_reign_program(struct reign_program *p, enum RE_plugin_version v
 	p->specular_light_dir = glGetUniformLocation(p->program, "specular_light_dir");
 	p->specular_color = glGetUniformLocation(p->program, "specular_color");
 	p->specular_shininess = glGetUniformLocation(p->program, "specular_shininess");
+	p->fresnel_reflect_rate = glGetUniformLocation(p->program, "fresnel_reflect_rate");
 	p->use_specular_map = glGetUniformLocation(p->program, "use_specular_map");
 	p->specular_texture = glGetUniformLocation(p->program, "specular_texture");
 	p->rim_exponent = glGetUniformLocation(p->program, "rim_exponent");
@@ -828,6 +829,7 @@ enum re_uniform_bit {
 	RE_U_USE_BLEND_TEXTURE  = 1u << 17,
 	RE_U_UV_SCROLL          = 1u << 18,
 	RE_U_UV_TILING          = 1u << 19,
+	RE_U_FRESNEL_REFLECT_RATE = 1u << 20,
 };
 
 static bool floats_equal(const float *a, const float *b, int n)
@@ -1202,15 +1204,21 @@ static void render_model(struct RE_instance *inst, struct RE_renderer *r, enum d
 
 		GLboolean use_specular_map = GL_FALSE;
 		float shininess = (mesh->flags & MESH_HAS_SPECULAR_POWER) ? mesh->specular_power : material->specular_shininess;
-		if (inst->plugin->specular_mode && !nolighting && shininess > 0.0f) {
+		float spec_rate = fmaxf(0.0f, inst->specular_reflect_rate);
+		float fresnel_rate = fmaxf(0.0f, inst->fresnel_reflect_rate);
+		if (inst->plugin->specular_mode && !nolighting && shininess > 0.0f && spec_rate > 0.0f) {
 			if (mesh->flags & MESH_HAS_SPECULAR_COLOR) {
 				re_set_u3f(r, p->specular_color, RE_U_SPECULAR_COLOR, uc->specular_color,
-					mesh->specular_color[0], mesh->specular_color[1], mesh->specular_color[2]);
+					mesh->specular_color[0] * spec_rate,
+					mesh->specular_color[1] * spec_rate,
+					mesh->specular_color[2] * spec_rate);
 			} else {
+				float s_val = material->specular_strength * spec_rate;
 				re_set_u3f(r, p->specular_color, RE_U_SPECULAR_COLOR, uc->specular_color,
-					material->specular_strength, material->specular_strength, material->specular_strength);
+					s_val, s_val, s_val);
 			}
 			re_set_u1f(r, p->specular_shininess, RE_U_SPECULAR_SHININESS, &uc->specular_shininess, shininess);
+			re_set_u1f(r, p->fresnel_reflect_rate, RE_U_FRESNEL_REFLECT_RATE, &uc->fresnel_reflect_rate, fresnel_rate);
 			if (material->specular_map) {
 				re_bind_texture(r, SPECULAR_TEXTURE_UNIT, material->specular_map);
 				use_specular_map = GL_TRUE;
@@ -1218,6 +1226,7 @@ static void render_model(struct RE_instance *inst, struct RE_renderer *r, enum d
 		} else {
 			re_set_u3f(r, p->specular_color, RE_U_SPECULAR_COLOR, uc->specular_color, 0.0f, 0.0f, 0.0f);
 			re_set_u1f(r, p->specular_shininess, RE_U_SPECULAR_SHININESS, &uc->specular_shininess, 0.0f);
+			re_set_u1f(r, p->fresnel_reflect_rate, RE_U_FRESNEL_REFLECT_RATE, &uc->fresnel_reflect_rate, 0.0f);
 		}
 		re_set_u1i(r, p->use_specular_map, RE_U_USE_SPECULAR_MAP, &uc->use_specular_map, use_specular_map);
 
@@ -1335,6 +1344,7 @@ static void reset_draw_uniforms(struct RE_renderer *r, struct RE_plugin *plugin)
 	re_set_u1i(r, p->has_bones, RE_U_HAS_BONES, &uc->has_bones, GL_FALSE);
 	re_set_u3f(r, p->specular_color, RE_U_SPECULAR_COLOR, uc->specular_color, 0.0f, 0.0f, 0.0f);
 	re_set_u1f(r, p->specular_shininess, RE_U_SPECULAR_SHININESS, &uc->specular_shininess, 0.0f);
+	re_set_u1f(r, p->fresnel_reflect_rate, RE_U_FRESNEL_REFLECT_RATE, &uc->fresnel_reflect_rate, 0.0f);
 	re_set_u1i(r, p->use_specular_map, RE_U_USE_SPECULAR_MAP, &uc->use_specular_map, GL_FALSE);
 	re_set_u1f(r, p->rim_exponent, RE_U_RIM_EXPONENT, &uc->rim_exponent, 0.0f);
 	re_set_u3f(r, p->rim_color, RE_U_RIM_COLOR, uc->rim_color, 0.0f, 0.0f, 0.0f);

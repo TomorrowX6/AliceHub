@@ -130,6 +130,8 @@ static struct RE_instance *create_instance(struct RE_plugin *plugin)
 		instance->target[i] = -1;
 	glm_vec3_one(instance->scale);
 	instance->alpha = 1.0f;
+	instance->specular_reflect_rate = 1.0f;
+	instance->fresnel_reflect_rate = 0.0f;
 	glm_vec3_one(instance->diffuse);
 	instance->shadow_volume_bone_radius = 0.1f;
 	instance->draw_bump = true;

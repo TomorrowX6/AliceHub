@@ -213,6 +213,8 @@ struct RE_instance {
 	vec3 scale;
 	float alpha;
 	float grayscale_rate;
+	float specular_reflect_rate;
+	float fresnel_reflect_rate;
 	bool draw;
 	bool draw_edge;
 	bool draw_shadow;

@@ -1483,14 +1483,66 @@ static void ex_dt_populate(cJSON *root)
 	cJSON_AddItemToObject(root, "exCharacters", chars);
 }
 
+/* SceneMap, SceneArmament2, and SceneDevelop each own a StatusBar (statusBar_ or stb_)
+ * whose countNum() pushes context.turn / resource / technology into its Number widgets. */
+static void ex_dt_refresh_status_bar(void)
+{
+	int fno = ain_get_function(ain, "StatusBar@countNum");
+	int fno_cv = ain_get_function(ain, "Number@countVal");
+	if (fno < 0 || ain->functions[fno].nr_args != 0 || vm_callstack_has_fno(fno))
+		return;
+	if (fno_cv >= 0 && vm_callstack_has_fno(fno_cv))
+		return;
+	struct page *app = ex_running_object("App@run");
+	if (!app)
+		app = ex_running_object("App@runDebug");
+	if (!app || app->type != STRUCT_PAGE)
+		return;
+	static const struct { const char *scene; const char *bar; } holders[] = {
+		{ "map_", "statusBar_" },
+		{ "armament_", "statusBar_" },
+		{ "develop_", "stb_" },
+	};
+	for (size_t i = 0; i < sizeof(holders) / sizeof(holders[0]); i++) {
+		struct page *sc = vm_get_field_page(app, holders[i].scene, NULL);
+		if (!sc || sc->type != STRUCT_PAGE)
+			continue;
+		union vm_value *sb_v = vm_get_struct_member(sc, holders[i].bar, NULL);
+		if (!sb_v)
+			continue;
+		int sb_slot = sb_v->i;
+		struct page *sb = vm_safe_get_page(sb_slot);
+		if (!sb || sb->type != STRUCT_PAGE)
+			continue;
+		struct page *nums = vm_get_field_page(sb, "num_", NULL);
+		if (vm_dd_array_len(nums) < 3)
+			continue;
+		bool ready = true;
+		for (int k = 0; k < 3; k++) {
+			struct page *num = vm_safe_get_page(vm_dd_array_elem_slot(nums, k));
+			if (!num || num->type != STRUCT_PAGE) {
+				ready = false;
+				break;
+			}
+		}
+		if (ready)
+			vm_dd_call_void_0(fno, sb_slot);
+	}
+}
+
 static void ex_dt_locks(int mask)
 {
 	struct page *ctx = vm_get_global_page("context", NULL);
 	if (!ctx) return;
-	if ((mask & (1 << 0)) && vm_get_field_int(ctx, "resource", NULL, 0) < 999999)
+	bool hud_dirty = false;
+	if ((mask & (1 << 0)) && vm_get_field_int(ctx, "resource", NULL, 0) < 999999) {
 		vm_set_field_int(ctx, "resource", NULL, 999999);
-	if ((mask & (1 << 1)) && vm_get_field_int(ctx, "technology", NULL, 0) < 999999)
+		hud_dirty = true;
+	}
+	if ((mask & (1 << 1)) && vm_get_field_int(ctx, "technology", NULL, 0) < 999999) {
 		vm_set_field_int(ctx, "technology", NULL, 999999);
+		hud_dirty = true;
+	}
 	if (mask & ((1 << 2) | (1 << 3))) {
 		struct page *adms = vm_get_field_page(ctx, "admiral", NULL);
 		for (int i = 0; i < vm_dd_array_len(adms); i++) {
@@ -1505,6 +1557,8 @@ static void ex_dt_locks(int mask)
 		}
 	}
 	ex_dt_fix_peace(ctx, mask & (1 << 4));
+	if (hud_dirty)
+		ex_dt_refresh_status_bar();
 }
 
 /* Called when the script has applied the damage of an attack. It looks for destroyed
@@ -1522,10 +1576,39 @@ static void ex_dt_action(cJSON *act)
 	struct page *ctx = vm_get_global_page("context", NULL);
 	if (!ctx) return;
 	int32_t v;
-	if (ex_json_int(act, "resource", &v)) vm_set_field_int(ctx, "resource", NULL, vm_dd_clamp(v, 0, 99999999));
-	if (ex_json_int(act, "addResource", &v)) vm_set_field_int(ctx, "resource", NULL, vm_dd_clamp(vm_get_field_int(ctx, "resource", NULL, 0) + v, 0, 99999999));
-	if (ex_json_int(act, "technology", &v)) vm_set_field_int(ctx, "technology", NULL, vm_dd_clamp(v, 0, 99999999));
-	if (ex_json_int(act, "addTechnology", &v)) vm_set_field_int(ctx, "technology", NULL, vm_dd_clamp(vm_get_field_int(ctx, "technology", NULL, 0) + v, 0, 99999999));
+	bool hud_dirty = false;
+	if (ex_json_int(act, "resource", &v)) {
+		int32_t nv = vm_dd_clamp(v, 0, 99999999);
+		if (nv != vm_get_field_int(ctx, "resource", NULL, 0)) {
+			vm_set_field_int(ctx, "resource", NULL, nv);
+			hud_dirty = true;
+		}
+	}
+	if (ex_json_int(act, "addResource", &v)) {
+		int32_t cur = vm_get_field_int(ctx, "resource", NULL, 0);
+		int32_t nv = vm_dd_clamp(cur + v, 0, 99999999);
+		if (nv != cur) {
+			vm_set_field_int(ctx, "resource", NULL, nv);
+			hud_dirty = true;
+		}
+	}
+	if (ex_json_int(act, "technology", &v)) {
+		int32_t nv = vm_dd_clamp(v, 0, 99999999);
+		if (nv != vm_get_field_int(ctx, "technology", NULL, 0)) {
+			vm_set_field_int(ctx, "technology", NULL, nv);
+			hud_dirty = true;
+		}
+	}
+	if (ex_json_int(act, "addTechnology", &v)) {
+		int32_t cur = vm_get_field_int(ctx, "technology", NULL, 0);
+		int32_t nv = vm_dd_clamp(cur + v, 0, 99999999);
+		if (nv != cur) {
+			vm_set_field_int(ctx, "technology", NULL, nv);
+			hud_dirty = true;
+		}
+	}
+	if (hud_dirty)
+		ex_dt_refresh_status_bar();
 	if (ex_json_cheat_is(act, "fullHeal")) ex_dt_locks((1 << 2) | (1 << 3));
 	if (ex_json_cheat_is(act, "unlockShips")) {
 		struct page *ships = vm_get_field_page(ctx, "ship", NULL);
@@ -2160,6 +2243,48 @@ static int32_t ex_yk_fill_hp(int slot)
 	return hp;
 }
 
+/* Sidebar portraits/HP/LV/status icons are cached in L_StatusFace::m_pStatusFace and
+ * redrawn by L_StatusFace::UpdateAll(); training money is cached in
+ * C_SceneTraining.m_TraingingView (retail spelling in nightRemaster.ain). */
+static void ex_yk_refresh_hud(bool face_changed, bool money_changed, int32_t money_val)
+{
+	if (face_changed) {
+		struct page *face_set = vm_get_global_page("L_StatusFace::m_pStatusFace", NULL);
+		if (face_set && face_set->type == STRUCT_PAGE) {
+			int fno = ain_get_function(ain, "L_StatusFace::UpdateAll");
+			int fno_set = ain_get_function(ain, "C_StatusFaceSet@UpdateAll");
+			int fno_cell = ain_get_function(ain, "C_StatusFaceCell@UpdateAll");
+			if (fno >= 0 && ain->functions[fno].nr_args == 0 &&
+			    !vm_callstack_has_fno(fno) &&
+			    (fno_set < 0 || !vm_callstack_has_fno(fno_set)) &&
+			    (fno_cell < 0 || !vm_callstack_has_fno(fno_cell))) {
+				int32_t saved_sp = stack_ptr;
+				bool saved_dg = dg_callbegin_pending;
+				dg_callbegin_pending = false;
+				vm_call(fno, -1);
+				vm_mod_discard_return(fno, saved_sp);
+				dg_callbegin_pending = saved_dg;
+			}
+		}
+	}
+	if (money_changed) {
+		struct page *tr = ex_running_object("C_SceneTraining@Run");
+		if (!tr)
+			tr = ex_running_object("C_SceneTraining@RunSelect");
+		if (tr && tr->type == STRUCT_PAGE) {
+			union vm_value *vv = vm_get_struct_member(tr, "m_TraingingView", "m_TrainingView");
+			int view_slot = vv ? vv->i : 0;
+			struct page *view = vm_safe_get_page(view_slot);
+			int fno_money = ain_get_function(ain, "C_SceneTrainingView@SetNumMoney");
+			if (view && view->type == STRUCT_PAGE && fno_money >= 0 &&
+			    ain->functions[fno_money].nr_args == 1 &&
+			    !vm_callstack_has_fno(fno_money)) {
+				vm_dd_call_void_1i(fno_money, view_slot, money_val);
+			}
+		}
+	}
+}
+
 static void ex_yk_locks(int mask, bool one_shot)
 {
 	static uint32_t yk_hp_tick;
@@ -2167,12 +2292,18 @@ static void ex_yk_locks(int mask, bool one_shot)
 	bool refresh_revised = one_shot || ((yk_hp_tick++ & 31u) == 0);
 	struct page *abs = vm_get_global_page("LAbility::m_pAbilities", NULL);
 	int n = vm_dd_array_len(abs);
+	bool face_changed = false;
+	bool money_changed = false;
+	int32_t latest_money = 0;
 	for (int i = 0; i < n; i++) {
 		int slot = vm_dd_array_elem_slot(abs, i);
 		struct page *a = vm_safe_get_page(slot);
 		if (!a) continue;
-		if ((mask & (1 << 0)) && vm_get_field_int(a, "money", NULL, 0) < 999999)
+		if ((mask & (1 << 0)) && vm_get_field_int(a, "money", NULL, 0) < 999999) {
 			vm_set_field_int(a, "money", NULL, 999999);
+			money_changed = true;
+			latest_money = 999999;
+		}
 		if (mask & (1 << 1)) {
 			int32_t hp_max = vm_get_field_int(a, "hp_max", NULL, 0);
 			int32_t hp = vm_get_field_int(a, "hp", NULL, 0);
@@ -2188,16 +2319,22 @@ static void ex_yk_locks(int mask, bool one_shot)
 					yk_hp_cache[i].hp_max = hp_max;
 					yk_hp_cache[i].revised = full;
 				}
+				if (full > 0 && (full != hp || down != 0))
+					face_changed = true;
 				if (!a) continue;
 			}
 		}
 		if (mask & (1 << 2)) {
-			vm_set_field_int(a, "m_nDown", NULL, 0);
-			vm_set_field_int(a, "m_nPoison", NULL, 0);
-			vm_set_field_int(a, "m_nParalysis", NULL, 0);
-			vm_set_field_int(a, "m_nSleep", NULL, 0);
-			vm_set_field_int(a, "m_nBound", NULL, 0);
-			vm_set_field_int(a, "m_nConfusion", NULL, 0);
+			static const char *const ailment_fields[] = {
+				"m_nDown", "m_nPoison", "m_nParalysis",
+				"m_nSleep", "m_nBound", "m_nConfusion",
+			};
+			for (size_t k = 0; k < sizeof(ailment_fields) / sizeof(ailment_fields[0]); k++) {
+				if (vm_get_field_int(a, ailment_fields[k], NULL, 0) != 0) {
+					vm_set_field_int(a, ailment_fields[k], NULL, 0);
+					face_changed = true;
+				}
+			}
 		}
 	}
 	if (mask & (1 << 3)) {
@@ -2216,6 +2353,8 @@ static void ex_yk_locks(int mask, bool one_shot)
 		ex_set_global_int("L_CasualMode::IsExpandConsumeItem", NULL, ex_sticky_locks.yk_orig_expand);
 		ex_sticky_locks.yk_casual_active = false;
 	}
+	if (face_changed || money_changed)
+		ex_yk_refresh_hud(face_changed, money_changed, latest_money);
 }
 
 static void ex_yk_action(cJSON *act)
@@ -2223,19 +2362,32 @@ static void ex_yk_action(cJSON *act)
 	struct page *abs = vm_get_global_page("LAbility::m_pAbilities", NULL);
 	int n = vm_dd_array_len(abs);
 	int32_t v;
+	bool face_changed = false;
+	bool money_changed = false;
+	int32_t latest_money = 0;
 	if (ex_json_int(act, "gold", &v)) {
+		int32_t nv = vm_dd_clamp(v, 0, 999999);
 		for (int i = 0; i < n; i++) {
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(abs, i));
-			if (a) vm_set_field_int(a, "money", NULL, vm_dd_clamp(v, 0, 999999));
+			if (a && vm_get_field_int(a, "money", NULL, 0) != nv) {
+				vm_set_field_int(a, "money", NULL, nv);
+				money_changed = true;
+				latest_money = nv;
+			}
 		}
 	}
 	if (ex_json_int(act, "addGold", &v)) {
 		for (int i = 0; i < n; i++) {
 			struct page *a = vm_safe_get_page(vm_dd_array_elem_slot(abs, i));
 			if (a) {
-				int64_t _s = (int64_t)(vm_get_field_int(a, "money", NULL, 0)) + v;
+				int32_t cur = vm_get_field_int(a, "money", NULL, 0);
+				int64_t _s = (int64_t)cur + v;
 				int _c = _s < 0 ? 0 : (_s > 999999 ? 999999 : (int)_s);
-				vm_set_field_int(a, "money", NULL, _c);
+				if (_c != cur) {
+					vm_set_field_int(a, "money", NULL, _c);
+					money_changed = true;
+					latest_money = _c;
+				}
 			}
 		}
 	}
@@ -2250,14 +2402,31 @@ static void ex_yk_action(cJSON *act)
 			int slot = vm_dd_array_elem_slot(abs, i);
 			struct page *a = vm_safe_get_page(slot);
 			if (!a) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(a, "level", NULL, vm_dd_clamp(v, 1, 99));
-			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(a, "hp_max", NULL, vm_dd_clamp(v, 1, YK_MAX_HPMAX));
+			if (ex_json_int(ce, "lv", &v)) {
+				int32_t nv = vm_dd_clamp(v, 1, 99);
+				if (nv != vm_get_field_int(a, "level", NULL, 1)) {
+					vm_set_field_int(a, "level", NULL, nv);
+					face_changed = true;
+				}
+			}
+			if (ex_json_int(ce, "hpMax", &v)) {
+				int32_t nv = vm_dd_clamp(v, 1, YK_MAX_HPMAX);
+				if (nv != vm_get_field_int(a, "hp_max", NULL, 0)) {
+					vm_set_field_int(a, "hp_max", NULL, nv);
+					face_changed = true;
+				}
+			}
 			if (ex_json_int(ce, "hp", &v)) {
 				int32_t max_hp = ex_yk_full_hp(slot);
 				a = vm_safe_get_page(slot);
 				if (!a) continue;
-				if (max_hp > 0)
-					vm_set_field_int(a, "hp", NULL, vm_dd_clamp(v, 1, max_hp));
+				if (max_hp > 0) {
+					int32_t nv = vm_dd_clamp(v, 1, max_hp);
+					if (nv != vm_get_field_int(a, "hp", NULL, 0)) {
+						vm_set_field_int(a, "hp", NULL, nv);
+						face_changed = true;
+					}
+				}
 			}
 			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(a, "experience", NULL, vm_dd_clamp(v, 0, 9999999));
 			/* "strength", ... are the training towards the next point, not the base value. */
@@ -2265,10 +2434,17 @@ static void ex_yk_action(cJSON *act)
 			if (ex_json_int(ce, "spd", &v)) vm_set_field_int(a, "QIK", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
 			if (ex_json_int(ce, "hit", &v)) vm_set_field_int(a, "DEX", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
 			if (ex_json_int(ce, "mag", &v)) vm_set_field_int(a, "SPR", NULL, vm_dd_clamp(v, 0, YK_MAX_STAT));
-			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal")))
-				ex_yk_fill_hp(slot);
+			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ce, "fullHeal"))) {
+				int32_t prev_hp = vm_get_field_int(a, "hp", NULL, 0);
+				int32_t prev_down = vm_get_field_int(a, "m_nDown", NULL, 0);
+				int32_t full = ex_yk_fill_hp(slot);
+				if (full > 0 && (full != prev_hp || prev_down != 0))
+					face_changed = true;
+			}
 		}
 	}
+	if (face_changed || money_changed)
+		ex_yk_refresh_hud(face_changed, money_changed, latest_money);
 }
 
 /* =========================================================================

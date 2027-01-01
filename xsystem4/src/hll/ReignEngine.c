@@ -1859,10 +1859,35 @@ HLL_QUIET_UNIMPLEMENTED(false, bool, ReignEngine, IsLoading, int plugin);
 //bool ReignEngine_SetDebugInfoMode(int plugin, int nMode);
 HLL_WARN_UNIMPLEMENTED(30, int, ReignEngine, GetVertexShaderVersion, void);
 HLL_WARN_UNIMPLEMENTED(30, int, ReignEngine, GetPixelShaderVersion, void);
-HLL_QUIET_UNIMPLEMENTED(false, bool, ReignEngine, SetInstanceSpecularReflectRate, int plugin, int instance, float rate);  // the value is unused?
-HLL_WARN_UNIMPLEMENTED(false, bool, ReignEngine, SetInstanceFresnelReflectRate, int plugin, int instance, float rate);
-//float ReignEngine_GetInstanceSpecularReflectRate(int plugin, int instance);
-//float ReignEngine_GetInstanceFresnelReflectRate(int plugin, int instance);
+static bool ReignEngine_SetInstanceSpecularReflectRate(int plugin, int instance, float rate)
+{
+	struct RE_instance *ri = get_instance(plugin, instance);
+	if (!ri)
+		return false;
+	ri->specular_reflect_rate = rate;
+	return true;
+}
+
+static bool ReignEngine_SetInstanceFresnelReflectRate(int plugin, int instance, float rate)
+{
+	struct RE_instance *ri = get_instance(plugin, instance);
+	if (!ri)
+		return false;
+	ri->fresnel_reflect_rate = rate;
+	return true;
+}
+
+static float ReignEngine_GetInstanceSpecularReflectRate(int plugin, int instance)
+{
+	struct RE_instance *ri = get_instance(plugin, instance);
+	return ri ? ri->specular_reflect_rate : 0.0f;
+}
+
+static float ReignEngine_GetInstanceFresnelReflectRate(int plugin, int instance)
+{
+	struct RE_instance *ri = get_instance(plugin, instance);
+	return ri ? ri->fresnel_reflect_rate : 0.0f;
+}
 //float ReignEngine_StringToFloat(struct string *pIText);
 static bool ReignEngine_DrawToMainSurface(int plugin)
 {
@@ -2401,8 +2426,8 @@ static void ReignEngine_ModuleFini(void)
 	    HLL_EXPORT(GetPixelShaderVersion, ReignEngine_GetPixelShaderVersion), \
 	    HLL_EXPORT(SetInstanceSpecularReflectRate, ReignEngine_SetInstanceSpecularReflectRate), \
 	    HLL_EXPORT(SetInstanceFresnelReflectRate, ReignEngine_SetInstanceFresnelReflectRate), \
-	    HLL_TODO_EXPORT(GetInstanceSpecularReflectRate, ReignEngine_GetInstanceSpecularReflectRate), \
-	    HLL_TODO_EXPORT(GetInstanceFresnelReflectRate, ReignEngine_GetInstanceFresnelReflectRate), \
+	    HLL_EXPORT(GetInstanceSpecularReflectRate, ReignEngine_GetInstanceSpecularReflectRate), \
+	    HLL_EXPORT(GetInstanceFresnelReflectRate, ReignEngine_GetInstanceFresnelReflectRate), \
 	    HLL_TODO_EXPORT(StringToFloat, ReignEngine_StringToFloat), \
 	    HLL_EXPORT(DrawToMainSurface, ReignEngine_DrawToMainSurface)
 
