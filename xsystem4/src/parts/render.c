@@ -1565,6 +1565,7 @@ struct mixed_char_item {
 	struct parts *p;
 	struct parts_text *t;
 	struct parts_construction_process *cproc;
+	int layer_z;
 	float sx, sy;
 	float orig_x0, orig_y0, orig_x1, orig_y1;
 	float orig_h;
@@ -1620,8 +1621,8 @@ static bool mixed_extract_text_part(const struct parts_text *t, char raw[16],
 
 static int mixed_cmp_layer_key(const struct mixed_char_item *a, const struct mixed_char_item *b)
 {
-	if (a->p->sp.z != b->p->sp.z)
-		return a->p->sp.z < b->p->sp.z ? -1 : 1;
+	if (a->layer_z != b->layer_z)
+		return a->layer_z < b->layer_z ? -1 : 1;
 	if (a->p->controller_no != b->p->controller_no)
 		return a->p->controller_no < b->p->controller_no ? -1 : 1;
 	if (a->p->message_window != b->p->message_window)
@@ -1651,6 +1652,19 @@ static int mixed_cmp_layer_key(const struct mixed_char_item *a, const struct mix
 	if (qsy_a != qsy_b)
 		return qsy_a < qsy_b ? -1 : 1;
 	return 0;
+}
+
+static int mixed_cmp_parent_z(const void *va, const void *vb)
+{
+	const struct mixed_char_item *a = va;
+	const struct mixed_char_item *b = vb;
+	uintptr_t pa = (uintptr_t)a->p->parent;
+	uintptr_t pb = (uintptr_t)b->p->parent;
+	if (pa != pb)
+		return pa < pb ? -1 : 1;
+	if (a->p->sp.z != b->p->sp.z)
+		return a->p->sp.z < b->p->sp.z ? -1 : 1;
+	return a->p->no < b->p->no ? -1 : (a->p->no > b->p->no ? 1 : 0);
 }
 
 static int mixed_cmp_item_group(const void *va, const void *vb)
@@ -1967,6 +1981,7 @@ static void parts_ensure_mixed_char_run_display(void)
 		it->p = p;
 		it->t = t;
 		it->cproc = cproc;
+		it->layer_z = p->sp.z;
 		it->sx = sx;
 		it->sy = sy;
 		it->orig_h = (float)orig_h * sy;
@@ -1983,8 +1998,33 @@ static void parts_ensure_mixed_char_run_display(void)
 		return;
 
 	struct mixed_char_item *items = mixed_scratch_items;
-	if (count > 1)
+	if (count > 1) {
+		// Rance 01's createPartsGroup() attaches per-character parts under a shared
+		// container parent with monotonically incrementing Z (baseZ + 1, baseZ + 2, ...).
+		// Collapse contiguous Z staircases (step <= 2) under the same non-NULL parent
+		// into a shared layer_z so per-char mixed-encoding runs can still merge while
+		// keeping distinct UI planes (distant Z) separated.
+		qsort(items, (size_t)count, sizeof(*items), mixed_cmp_parent_z);
+		int s0 = 0;
+		while (s0 < count) {
+			struct parts *parent = items[s0].p->parent;
+			int s1 = s0 + 1;
+			while (s1 < count && items[s1].p->parent == parent)
+				s1++;
+			if (parent && s1 - s0 > 1) {
+				int cluster_z = items[s0].p->sp.z;
+				items[s0].layer_z = cluster_z;
+				for (int k = s0 + 1; k < s1; k++) {
+					int64_t dz = (int64_t)items[k].p->sp.z - (int64_t)items[k - 1].p->sp.z;
+					if (dz > 2)
+						cluster_z = items[k].p->sp.z;
+					items[k].layer_z = cluster_z;
+				}
+			}
+			s0 = s1;
+		}
 		qsort(items, (size_t)count, sizeof(*items), mixed_cmp_item_group);
+	}
 
 	bool pass_suspended = false;
 	bool resume_pass = false;

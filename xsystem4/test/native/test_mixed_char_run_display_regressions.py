@@ -191,6 +191,13 @@ static inline void glm_vec3_copy(vec3 a, vec3 d) { d[0]=a[0]; d[1]=a[1]; d[2]=a[
 static inline void glm_vec4_copy(vec4 a, vec4 d) { d[0]=a[0]; d[1]=a[1]; d[2]=a[2]; d[3]=a[3]; }
 static inline void glm_vec3_add(vec3 a, vec3 b, vec3 d) { d[0]=a[0]+b[0]; d[1]=a[1]+b[1]; d[2]=a[2]+b[2]; }
 static inline void glm_vec3_mul(vec3 a, vec3 b, vec3 d) { d[0]=a[0]*b[0]; d[1]=a[1]*b[1]; d[2]=a[2]*b[2]; }
+static inline float glm_mat4_det(mat4 m) {
+    (void)m;
+    return 1.0f;
+}
+static inline void glm_mat4_zero(mat4 m) {
+    memset(m, 0, sizeof(mat4));
+}
 static inline void glm_mat4_inv(mat4 m, mat4 dst) {
     (void)m;
     glm_mat4_identity(dst);
@@ -874,6 +881,47 @@ static void test_multi_op_cproc_and_single_char_cproc(void) {
     collect_displayed_utf8(&cp_parts[excl_idx], 1, got, sizeof(got));
     assert(strcmp(got, "両") == 0);
 
+    // C) Rance 01 ConfigSampleMessage: 15 single-char PARTS_CONSTRUCTION_PROCESS parts
+    //    attached under a shared dummy container parent via createPartsGroup(), with
+    //    monotonically incrementing Z (baseZ+1 .. baseZ+15) and x = i * 25, w = 30.
+    clear_all_parts();
+    const char *r01_sample_utf8 = "これはサンプルメッセージです。";
+    char *r01_sample_sjis = utf2cjk(r01_sample_utf8, 0, false);
+    struct parts *group_parent = alloc_base_part(750, 120.0f, 320.0f, 100, PARTS_UNINITIALIZED);
+    struct parts *r01_parts[32] = {0};
+    int nr01 = 0;
+    for (const char *p = r01_sample_sjis; *p; p += 2) {
+        struct parts *part = alloc_base_part(751 + nr01, (float)(nr01 * 25), 0.0f,
+                101 + nr01, PARTS_CONSTRUCTION_PROCESS);
+        part->parent = group_parent;
+        struct string *ch = make_string(p, 2);
+        assert(PE_AddCreateToPartsConstructionProcess(part->no, 30, 30, 1));
+        assert(PE_AddCopyTextToPartsConstructionProcess(part->no, 0, 0, ch,
+                0, 30, 255, 255, 255, 0.0f, 0, 0, 0, 0.0f, 0, 0, 1));
+        assert(PE_BuildPartsConstructionProcess(part->no, 1));
+        free_string(ch);
+        r01_parts[nr01++] = part;
+    }
+    // Also place an unrelated GBK single-char part under the SAME parent at a distant Z (500)
+    // on the same row to verify distant Z layers are NOT merged into the staircase!
+    char *distant_gbk = utf2cjk("両", 0, true);
+    struct parts *distant_part = alloc_base_part(790, (float)(nr01 * 25), 0.0f, 500, PARTS_CONSTRUCTION_PROCESS);
+    distant_part->parent = group_parent;
+    struct string *dch = make_string(distant_gbk, 2);
+    assert(PE_AddCreateToPartsConstructionProcess(distant_part->no, 30, 30, 1));
+    assert(PE_AddCopyTextToPartsConstructionProcess(distant_part->no, 0, 0, dch,
+            0, 30, 255, 255, 255, 0.0f, 0, 0, 0, 0.0f, 0, 0, 1));
+    assert(PE_BuildPartsConstructionProcess(distant_part->no, 1));
+    free_string(dch);
+
+    parts_render_state(r01_parts[0], &r01_parts[0]->states[0], false);
+    collect_displayed_utf8(r01_parts, nr01, got, sizeof(got));
+    assert(strcmp(got, r01_sample_utf8) == 0);
+    collect_displayed_utf8(&distant_part, 1, got, sizeof(got));
+    assert(strcmp(got, "両") == 0);
+
+    free(distant_gbk);
+    free(r01_sample_sjis);
     free(cn_gbk);
     free(jp_sjis);
 }

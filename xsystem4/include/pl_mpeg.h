@@ -3210,8 +3210,8 @@ void plm_video_predict_macroblock(plm_video_t *self) {
 	int fw_v = self->motion_forward.v;
 
 	if (self->motion_forward.full_px) {
-		fw_h <<= 1;
-		fw_v <<= 1;
+		fw_h *= 2;
+		fw_v *= 2;
 	}
 
 	if (self->picture_type == PLM_VIDEO_PICTURE_TYPE_B) {
@@ -3219,8 +3219,8 @@ void plm_video_predict_macroblock(plm_video_t *self) {
 		int bw_v = self->motion_backward.v;
 
 		if (self->motion_backward.full_px) {
-			bw_h <<= 1;
-			bw_v <<= 1;
+			bw_h *= 2;
+			bw_v *= 2;
 		}
 
 		if (self->motion_forward.is_set) {
@@ -3336,7 +3336,7 @@ void plm_video_decode_block(plm_video_t *self, int block) {
 		self->dc_predictor[plane_index] = self->block_data[0];
 
 		// Dequantize + premultiply
-		self->block_data[0] <<= (3 + 5);
+		self->block_data[0] *= 256;
 
 		quant_matrix = self->intra_quant_matrix;
 		n = 1;
