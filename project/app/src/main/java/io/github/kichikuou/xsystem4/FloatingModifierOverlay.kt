@@ -2121,7 +2121,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("itemStar", tr("装备星级加成", "装備★加算", "Item Star"), j.optInt("itemStar", 0)),
             Triple("hannyZippo", tr("悔棋打火机次数", "ジッポ回数", "Zippo Count"), j.optInt("hannyZippo", 0))
         )
-        showNumberInputDialog(tr("修改资源与回合", "リソース・ターン", "Edit Resources"), fields)
+        showNumberInputDialog(tr("修改资源与回合", "リソース・ターン", "Edit Resources"), fields, onlyChanged = true)
     }
 
     private fun showEditPartyDialog(j: JSONObject) {
@@ -2140,7 +2140,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("perExpUp", tr("经验加成%", "経験値%", "EXP %"), j.optInt("perExpUp", 0)),
             Triple("perFindTreasure", tr("宝箱掉落率%", "宝箱発見率%", "Treasure Drop %"), j.optInt("perFindTreasure", 0))
         )
-        showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields)
+        showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, onlyChanged = true)
     }
 
     private fun showEditWorldDialog(j: JSONObject) {
@@ -2157,7 +2157,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("zethEArmy", tr("赛斯魔军兵力", "ゼス魔軍兵力", "Zeth Enemy Army"), j.optInt("zethEArmy", 500)),
             Triple("freeCitiesEArmy", tr("自由都市魔军兵力", "自由都市魔軍兵力", "Free Cities Enemy Army"), j.optInt("freeCitiesEArmy", 500))
         )
-        showNumberInputDialog(tr("修改四国兵力与人口", "四国・人口", "Edit World & Armies"), fields)
+        showNumberInputDialog(tr("修改四国兵力与人口", "四国・人口", "Edit World & Armies"), fields, onlyChanged = true)
     }
 
     private fun showEditCardsDialog() {
@@ -4792,7 +4792,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
     private fun showNumberInputDialog(
         title: String,
         fields: List<Triple<String, String, Int>>,
-        confirmHighRisk: Boolean = false
+        confirmHighRisk: Boolean = false,
+        onlyChanged: Boolean = false
     ) {
         val uiCtx = AppSettings.wrapDialogContext(activity)
         val scroll = ScrollView(uiCtx)
@@ -4800,7 +4801,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             orientation = LinearLayout.VERTICAL
             setPaddingRelative(dp(24), dp(8), dp(20), dp(4))
         }
-        val inputs = LinkedHashMap<String, EditText>()
+        val inputs = LinkedHashMap<String, Pair<EditText, Int>>()
         for ((key, label, defVal) in fields) {
             val row = LinearLayout(uiCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -4825,7 +4826,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
                     marginStart = dp(12)
                 }
             }
-            inputs[key] = et
+            inputs[key] = Pair(et, defVal)
             row.addView(tv)
             row.addView(et)
             container.addView(row)
@@ -4840,9 +4841,10 @@ class FloatingModifierOverlay(private val activity: Activity) {
             .show()
         dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val act = JSONObject()
-            for ((key, et) in inputs) {
+            for ((key, pair) in inputs) {
+                val (et, defVal) = pair
                 val v = et.text.toString().trim().toIntOrNull()
-                if (v != null) act.put(key, v)
+                if (v != null && (!onlyChanged || v != defVal)) act.put(key, v)
             }
             if (act.length() == 0) {
                 dlg.dismiss()

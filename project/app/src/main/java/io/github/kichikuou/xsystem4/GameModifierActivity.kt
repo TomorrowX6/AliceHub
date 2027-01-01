@@ -1884,8 +1884,8 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             Triple("treasureNotGetCount", tr("稀有保底计数", "レア宝箱カウント", "Rare Pity Count"), info.optInt("treasureNotGetCount", 0)),
             Triple("hannyZippo", tr("悔棋打火机次数", "ジッポ回数", "Zippo Count"), info.optInt("hannyZippo", 0))
         )
-        showNumberEditDialog("${entry.file.name} - ${tr("资源与进度", "リソース・進行", "Resources")}", fields) { mod ->
-            applyLocalSaveMod(entry, mod)
+        showNumberEditDialog("${entry.file.name} - ${tr("资源与进度", "リソース・進行", "Resources")}", fields, onlyChanged = true) { mod ->
+            if (mod.length() > 0) applyLocalSaveMod(entry, mod)
         }
     }
 
@@ -1905,8 +1905,8 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             Triple("perExpUp", tr("经验获取加成%", "経験値%", "EXP Bonus %"), info.optInt("perExpUp", 0)),
             Triple("perFindTreasure", tr("宝箱掉落率%", "宝箱発見率%", "Treasure Drop %"), info.optInt("perFindTreasure", 0))
         )
-        showNumberEditDialog("${entry.file.name} - ${tr("部队与属性", "部隊・ステータス", "Party & Stats")}", fields) { mod ->
-            applyLocalSaveMod(entry, mod)
+        showNumberEditDialog("${entry.file.name} - ${tr("部队与属性", "部隊・ステータス", "Party & Stats")}", fields, onlyChanged = true) { mod ->
+            if (mod.length() > 0) applyLocalSaveMod(entry, mod)
         }
     }
 
@@ -1926,8 +1926,8 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             Triple("zethEArmy", tr("赛斯魔军兵力", "ゼス魔軍兵力", "Zeth Enemy Army"), info.optInt("zethEArmy", 500)),
             Triple("freeCitiesEArmy", tr("自由都市魔军兵力", "自由都市魔軍兵力", "Free Cities Enemy Army"), info.optInt("freeCitiesEArmy", 500))
         )
-        showNumberEditDialog("${entry.file.name} - ${tr("四国与人口", "四国・人口", "World & Armies")}", fields) { mod ->
-            applyLocalSaveMod(entry, mod)
+        showNumberEditDialog("${entry.file.name} - ${tr("四国与人口", "四国・人口", "World & Armies")}", fields, onlyChanged = true) { mod ->
+            if (mod.length() > 0) applyLocalSaveMod(entry, mod)
         }
     }
 
@@ -1979,6 +1979,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
         title: String,
         fields: List<Triple<String, String, Int>>,
         confirmHighRiskDetail: String? = null,
+        onlyChanged: Boolean = false,
         onConfirm: (JSONObject) -> Unit
     ) {
         val scroll = ScrollView(this)
@@ -1988,7 +1989,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             orientation = LinearLayout.VERTICAL
             setPaddingRelative(dp(24), dp(8), dp(20), dp(4))
         }
-        val inputs = LinkedHashMap<String, EditText>()
+        val inputs = LinkedHashMap<String, Pair<EditText, Int>>()
         for ((key, label, defVal) in fields) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2009,7 +2010,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
                     marginStart = dp(12)
                 }
             }
-            inputs[key] = et
+            inputs[key] = Pair(et, defVal)
             row.addView(tv)
             row.addView(et)
             container.addView(row)
@@ -2024,9 +2025,10 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             .show()
         dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val mod = JSONObject()
-            for ((key, et) in inputs) {
+            for ((key, pair) in inputs) {
+                val (et, defVal) = pair
                 val v = et.text.toString().trim().toIntOrNull()
-                if (v != null) mod.put(key, v)
+                if (v != null && (!onlyChanged || v != defVal)) mod.put(key, v)
             }
             if (confirmHighRiskDetail != null && mod.length() > 0) {
                 confirmHighRiskSaveAction(

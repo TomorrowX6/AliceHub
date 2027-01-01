@@ -168,6 +168,297 @@ class Rance10ModifierTests(unittest.TestCase):
             for root in ("mod", "act"):
                 self.assertIn(f'json_clamp_int({root}, "{key}", 0, R10_MAX_{limit});', source)
 
+    def test_party_status_exp_override_persistence_and_uncap(self):
+        """Rance X party edits (e.g. perExpUp) survive Party@RecalcStatus, post-battle reset, and >100% clamp."""
+        src_text = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
+        # Extract the Rance 10 party override declarations + functions directly from modifier.c.
+        decl_start = src_text.index("enum r10_cs_field {")
+        decl_end = src_text.index("static void vm_r10_free_ex_catalog(void)")
+        decls = src_text[decl_start:decl_end]
+
+        funcs = "\n\n".join(extract_function(MODIFIER_C, name) for name in (
+            "vm_r10_apply_party_overrides",
+            "vm_r10_refresh_party_param_view",
+            "vm_r10_on_bp_total_status_return",
+            "vm_r10_after_method_return",
+        ))
+        defines = extract_defines(MODIFIER_C, r"LOCK_TREASURE_100")
+
+        party_harness = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <assert.h>
+
+enum { STRUCT_PAGE = 1, LOCAL_PAGE = 2, ARRAY_PAGE = 3 };
+struct field { const char *name; int32_t value; };
+struct subpage { const char *name; struct page *page; };
+union vm_value { int32_t i; float f; void *ref; };
+struct page {
+    int type;
+    struct field f[24];
+    struct subpage sub[8];
+    union vm_value hp_ratio;
+    int view_slot;
+};
+
+static int32_t *find_field_ptr(struct page *p, const char *n)
+{
+    if (!p || !n) return NULL;
+    for (int i = 0; i < 24 && p->f[i].name; i++)
+        if (!strcmp(p->f[i].name, n)) return &p->f[i].value;
+    return NULL;
+}
+static int32_t vm_get_field_int(struct page *p, const char *n1, const char *n2, int32_t def)
+{
+    int32_t *v = find_field_ptr(p, n1);
+    if (!v && n2) v = find_field_ptr(p, n2);
+    return v ? *v : def;
+}
+static void vm_set_field_int(struct page *p, const char *n1, const char *n2, int32_t val)
+{
+    int32_t *v = find_field_ptr(p, n1);
+    if (!v && n2) v = find_field_ptr(p, n2);
+    if (v) *v = val;
+}
+static struct page *vm_get_field_page(struct page *p, const char *n1, const char *n2)
+{
+    if (!p || !n1) return NULL;
+    for (int i = 0; i < 8 && p->sub[i].name; i++)
+        if (!strcmp(p->sub[i].name, n1) || (n2 && !strcmp(p->sub[i].name, n2)))
+            return p->sub[i].page;
+    return NULL;
+}
+static union vm_value *vm_get_struct_member(struct page *p, const char *n1, const char *n2)
+{
+    (void)n2;
+    if (p && n1 && !strcmp(n1, "m_hpRatio"))
+        return &p->hp_ratio;
+    return NULL;
+}
+
+static bool game_rance10 = true;
+static struct ain { int dummy; } g_ain_obj, *ain = &g_ain_obj;
+static bool vm_globals_ready(void) { return true; }
+static void vm_inspect_mod_streamer_ain(void) {}
+static int vm_find_global_idx(const char *a, const char *b) { (void)a; (void)b; return 0; }
+static int s_glob_party = 0;
+static int s_r10_fno_party_recalc = 100;
+static int s_r10_fno_party_post_battle = 101;
+static int s_r10_fno_bp_total_status[4] = { 102, 103, -1, -1 };
+static int s_r10_nr_bp_total_status = 2;
+static int s_r10_fno_scene_party_run = 104;
+static int s_r10_fno_party_param_view_update = 105;
+static void vm_r10_ensure_card_fns(void) {}
+
+static struct { int r10_lock_mask; } s_mod_snap = { 0 };
+
+enum {
+    SLOT_PARTY = 10,
+    SLOT_PARTY_2 = 11,
+    SLOT_SCENE_PARTY = 12,
+    SLOT_PARAM_VIEW = 13,
+    SLOT_BP_PLAYER = 14,
+    SLOT_BP_ENEMY = 15,
+    SLOT_TOTAL_CS = 16,
+};
+
+static struct page g_cs, g_ps, g_party, g_scene_party, g_bp_player, g_bp_enemy, g_total_cs;
+static int32_t g_party_slot = SLOT_PARTY;
+static struct page *vm_get_global_page_idx(int idx) { assert(idx == 0); return &g_party; }
+static struct page *vm_get_global_page(const char *a, const char *b) { (void)a; (void)b; return &g_party; }
+static union vm_value global_get(int idx) { assert(idx == 0); return (union vm_value){ .i = g_party_slot }; }
+static bool page_index_valid(int slot) { return slot > 0; }
+static struct page *vm_safe_get_page(int slot)
+{
+    switch (slot) {
+    case SLOT_PARTY: case SLOT_PARTY_2: return &g_party;
+    case SLOT_SCENE_PARTY: return &g_scene_party;
+    case SLOT_BP_PLAYER: return &g_bp_player;
+    case SLOT_BP_ENEMY: return &g_bp_enemy;
+    case SLOT_TOTAL_CS: return &g_total_cs;
+    default: return NULL;
+    }
+}
+static int vm_dd_get_field_slot(struct page *p, const char *n1, const char *n2)
+{
+    (void)n2;
+    assert(p == &g_scene_party && !strcmp(n1, "m_commonParamView"));
+    return p->view_slot;
+}
+static struct { int fno, struct_page; } call_stack[8];
+static int call_stack_ptr = 0;
+static union vm_value vm_stack[8];
+static int stack_ptr = 0;
+static union vm_value stack_peek(int off) { return vm_stack[stack_ptr - 1 - off]; }
+
+static int param_view_updates = 0;
+static void vm_dd_call_void_0(int fno, int slot)
+{
+    assert(fno == s_r10_fno_party_param_view_update && slot == SLOT_PARAM_VIEW);
+    param_view_updates++;
+}
+
+DEFINES
+DECLS
+FUNCS
+
+static void init_common_status(struct page *p, int atk, int phys, int exp_up, int treasure, int max_per)
+{
+    *p = (struct page){
+        .type = STRUCT_PAGE,
+        .f = {
+            { "<Atk>", atk },
+            { "m_AtkPerPhysical", phys },
+            { "m_AtkPerMagical", 0 },
+            { "m_DefPerPhysical", 0 },
+            { "m_DefPerMagical", 0 },
+            { "m_PerAvoidance", 0 },
+            { "m_DecPerBadCondition", 0 },
+            { "m_perAutoBattleAtk", 0 },
+            { "m_PerCritical", 0 },
+            { "m_PerMultiAttack", 0 },
+            { "m_PerExpUp", exp_up },
+            { "m_PerHpUp", 0 },
+            { "m_PerAutoHeal", 0 },
+            { "m_PerFindTreasure", treasure },
+            { "m_PerInjection", 0 },
+            { "m_AddPerHit", 0 },
+            { "StatusMaxPer", max_per },
+        },
+    };
+}
+
+static void simulate_party_recalc(int natural_atk, int natural_phys, int natural_exp, int natural_hp)
+{
+    if (vm_get_field_int(&g_party, "<IsFixStatus>", NULL, 0) != 0)
+        return;
+    init_common_status(&g_cs, natural_atk, natural_phys, natural_exp, 10, 49);
+    vm_set_field_int(&g_ps, "m_totalHp", NULL, natural_hp);
+    vm_set_field_int(&g_party, "m_hp", NULL, (int32_t)(g_party.hp_ratio.f * (float)natural_hp));
+    vm_r10_after_method_return(s_r10_fno_party_recalc, g_party_slot);
+}
+
+int main(void)
+{
+    init_common_status(&g_cs, 500, 15, 10, 5, 49);
+    g_ps = (struct page){ .type = STRUCT_PAGE, .f = { { "m_totalHp", 2000 } }, .sub = { { "m_status", &g_cs } } };
+    g_party = (struct page){
+        .type = STRUCT_PAGE,
+        .f = { { "m_hp", 2000 }, { "m_availableCount", 4 }, { "<IsFixStatus>", 0 } },
+        .sub = { { "m_status", &g_ps } },
+        .hp_ratio = { .f = 1.0f },
+    };
+    g_scene_party = (struct page){ .type = STRUCT_PAGE, .view_slot = SLOT_PARAM_VIEW };
+    g_bp_player = (struct page){ .type = STRUCT_PAGE, .f = { { "m_side", 0 } } };
+    g_bp_enemy = (struct page){ .type = STRUCT_PAGE, .f = { { "m_side", 1 } } };
+
+    /* 1. User edits only perExpUp = 500 (partyIsFixStatus remains 0). */
+    vm_r10_clear_party_overrides();
+    s_r10_party_ov.cs_mask = 1u << R10_CS_PER_EXP_UP;
+    s_r10_party_ov.cs_val[R10_CS_PER_EXP_UP] = 500;
+    s_r10_party_ov.party_page_slot = SLOT_PARTY;
+    vm_r10_apply_party_overrides();
+    assert(vm_get_field_int(&g_cs, "m_PerExpUp", NULL, 0) == 500);
+    assert(vm_get_field_int(&g_cs, "StatusMaxPer", NULL, 0) == 500);
+
+    /* Card swap triggers Party@RecalcStatus: ATK/Phys/HP recalculate naturally, perExpUp stays 500! */
+    simulate_party_recalc(880, 35, 10, 3400);
+    assert(vm_get_field_int(&g_cs, "<Atk>", NULL, 0) == 880);
+    assert(vm_get_field_int(&g_cs, "m_AtkPerPhysical", NULL, 0) == 35);
+    assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == 3400);
+    assert(vm_get_field_int(&g_cs, "m_PerExpUp", NULL, 0) == 500);
+    assert(vm_get_field_int(&g_cs, "StatusMaxPer", NULL, 0) == 500);
+
+    /* 2. BattlePlayer@TotalStatus::get clamps new CommonStatus to 100%; return hook uncamps player only! */
+    init_common_status(&g_total_cs, 880, 35, 100, 10, 100);
+    vm_stack[0].i = SLOT_TOTAL_CS;
+    stack_ptr = 1;
+    vm_r10_after_method_return(s_r10_fno_bp_total_status[0], SLOT_BP_PLAYER);
+    assert(vm_get_field_int(&g_total_cs, "m_PerExpUp", NULL, 0) == 500);
+    assert(vm_get_field_int(&g_total_cs, "StatusMaxPer", NULL, 0) == 500);
+
+    /* Second overload (const getter) + LOCK_TREASURE_100 also uncamps treasure drop to 999% */
+    init_common_status(&g_total_cs, 880, 35, 100, 100, 100);
+    s_mod_snap.r10_lock_mask = LOCK_TREASURE_100;
+    vm_r10_after_method_return(s_r10_fno_bp_total_status[1], SLOT_BP_PLAYER);
+    assert(vm_get_field_int(&g_total_cs, "m_PerExpUp", NULL, 0) == 500);
+    assert(vm_get_field_int(&g_total_cs, "m_PerFindTreasure", NULL, 0) == 999);
+    assert(vm_get_field_int(&g_total_cs, "StatusMaxPer", NULL, 0) == 999);
+    s_mod_snap.r10_lock_mask = 0;
+
+    /* In-battle buff above a smaller override (50% override + 20% skill buff = 70%) is preserved */
+    s_r10_party_ov.cs_val[R10_CS_PER_EXP_UP] = 50;
+    init_common_status(&g_total_cs, 880, 35, 70, 10, 100);
+    vm_r10_after_method_return(s_r10_fno_bp_total_status[0], SLOT_BP_PLAYER);
+    assert(vm_get_field_int(&g_total_cs, "m_PerExpUp", NULL, 0) == 70);
+
+    /* Enemy side (m_side == 1) is never modified */
+    s_r10_party_ov.cs_val[R10_CS_PER_EXP_UP] = 500;
+    init_common_status(&g_total_cs, 999, 10, 0, 0, 100);
+    vm_r10_after_method_return(s_r10_fno_bp_total_status[0], SLOT_BP_ENEMY);
+    assert(vm_get_field_int(&g_total_cs, "m_PerExpUp", NULL, 0) == 0);
+    assert(vm_get_field_int(&g_total_cs, "StatusMaxPer", NULL, 0) == 100);
+
+    /* 3. Party@ProcessPostBattle unconditionally clears <IsFixStatus>=0; pin_fix_status restores it! */
+    s_r10_party_ov.pin_fix_status = true;
+    s_r10_party_ov.has_max_hp = true;
+    s_r10_party_ov.max_hp = 999999;
+    vm_r10_apply_party_overrides();
+    assert(vm_get_field_int(&g_party, "<IsFixStatus>", NULL, 0) == 1);
+    assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == 999999);
+    assert(vm_get_field_int(&g_party, "m_hp", NULL, 0) == 999999);
+    /* Simulate ProcessPostBattle setting <IsFixStatus> = 0, then return hook, then RecalcStatus */
+    vm_set_field_int(&g_party, "<IsFixStatus>", NULL, 0);
+    vm_r10_after_method_return(s_r10_fno_party_post_battle, SLOT_PARTY);
+    assert(vm_get_field_int(&g_party, "<IsFixStatus>", NULL, 0) == 1);
+    simulate_party_recalc(400, 5, 0, 1500);
+    assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == 999999);
+    assert(vm_get_field_int(&g_cs, "m_PerExpUp", NULL, 0) == 500);
+
+    /* 4. Live PartyCommonParamView refresh triggers only when SceneParty@Run is on call_stack */
+    call_stack_ptr = 0;
+    vm_r10_refresh_party_param_view();
+    assert(param_view_updates == 0);
+    call_stack[0].fno = s_r10_fno_scene_party_run;
+    call_stack[0].struct_page = SLOT_SCENE_PARTY;
+    call_stack_ptr = 1;
+    vm_r10_refresh_party_param_view();
+    assert(param_view_updates == 1);
+
+    /* 5. Auxiliary group load (same g_party slot) keeps overrides; full save load (new slot) clears them */
+    vm_r10_on_globals_loaded();
+    assert(vm_r10_has_party_overrides());
+    g_party_slot = SLOT_PARTY_2;
+    vm_r10_on_globals_loaded();
+    assert(!vm_r10_has_party_overrides());
+
+    return 0;
+}
+"""
+        code = (
+            party_harness
+            .replace("DEFINES", defines)
+            .replace("DECLS", decls)
+            .replace("FUNCS", funcs)
+        )
+        compile_and_run(code, [], ["-lm"])
+
+    def test_r10_vm_return_hook_and_android_diff_only_dialogs(self):
+        repo = ROOT.parent
+        vm_c = (ROOT / "src/vm.c").read_text(encoding="utf-8")
+        self.assertIn("game_rance10 || game_daiteikoku", vm_c)
+
+        overlay = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/FloatingModifierOverlay.kt").read_text(encoding="utf-8")
+        self.assertIn('showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, onlyChanged = true)', overlay)
+        self.assertIn("if (v != null && (!onlyChanged || v != defVal)) act.put(key, v)", overlay)
+
+        mod_act = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/GameModifierActivity.kt").read_text(encoding="utf-8")
+        self.assertIn('showNumberEditDialog("${entry.file.name} - ${tr("部队与属性", "部隊・ステータス", "Party & Stats")}", fields, onlyChanged = true)', mod_act)
+        self.assertIn("if (v != null && (!onlyChanged || v != defVal)) mod.put(key, v)", mod_act)
+
 
 if __name__ == "__main__":
     unittest.main()
