@@ -177,16 +177,31 @@ def check_version_code_monotonic(
     and "main-<sha>" / "<sha>" count as the same tag)."""
     try:
         raw = fetcher(live_index_url, timeout=30.0)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            print(f"::warning::live F-Droid index not found ({live_index_url}); skipping monotonic check for first release")
+            return
+        raise SystemExit(f"cannot fetch live F-Droid index {live_index_url} for monotonic check: HTTP {exc.code}") from exc
+    except Exception as exc:
+        raise SystemExit(f"cannot fetch live F-Droid index {live_index_url} for monotonic check: {exc}") from exc
+    try:
         live = json.loads(raw.decode("utf-8"))
-        pkgs = live["packages"][apk_info["packageName"]]
-    except Exception as exc:  # first release, repo offline: nothing to compare with
-        print(f"::warning::cannot compare versionCode with live repo ({exc}); skipping monotonic check")
+    except Exception as exc:
+        raise SystemExit(f"live F-Droid index {live_index_url} is not valid JSON: {exc}") from exc
+    pkgs = (live.get("packages") or {}).get(apk_info["packageName"])
+    if not pkgs:
+        print(f"::warning::package {apk_info['packageName']} absent from live repo; skipping monotonic check")
         return
     live_code = max((int(p.get("versionCode", 0)) for p in pkgs), default=0)
     live_tags = {version_tag(p.get("versionName", "")) for p in pkgs if int(p.get("versionCode", 0)) == live_code}
     new_code = int(apk_info["versionCode"])
     same_release = tag.lower() in live_tags or version_tag(apk_info["versionName"]) in live_tags
     if same_release:
+        if new_code < live_code:
+            raise SystemExit(
+                f"APK versionCode {new_code} for {tag} is lower than live F-Droid repo ({live_code}); "
+                "refusing versionCode downgrade even when re-publishing the same tag."
+            )
         if new_code != live_code:
             print(f"::warning::re-publishing {tag} with versionCode {new_code} (live: {live_code})")
         return

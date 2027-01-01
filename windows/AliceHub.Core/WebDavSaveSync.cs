@@ -174,8 +174,9 @@ public sealed class WebDavSaveSync(string dataRoot)
                 ambiguous.AddRange(ex.Collections);
                 results.Add(new(game, null, Error: ex.Message) { Failure = ex });
             }
-            catch (Exception ex) when (ex is IOException or HttpRequestException or
-                UnauthorizedAccessException or InvalidOperationException or ArgumentException or JsonException)
+            catch (Exception ex) when (ex is IOException or HttpRequestException or TimeoutException or
+                System.Xml.XmlException or UnauthorizedAccessException or InvalidOperationException or
+                ArgumentException or JsonException)
             {
                 results.Add(new(game, null, Error: ex.Message) { Failure = ex });
             }

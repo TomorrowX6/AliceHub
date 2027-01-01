@@ -382,28 +382,83 @@ public sealed class OverlayManager
             if (!extractedWithLibarchive)
             {
                 // Fallback to Windows bsdtar when bundled libarchive-13.dll is unavailable.
-                var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"))
-                {
-                    CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true,
-                };
-                foreach (string arg in new[] { "--no-same-owner", "--no-same-permissions", "-xf", Path.GetFullPath(archive), "-C", extract })
-                    start.ArgumentList.Add(arg);
-                using var process = Process.Start(start) ?? throw new IOException("Could not start the Windows archive extractor.");
-                Task<string> error = process.StandardError.ReadToEndAsync();
-                try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
-                catch (OperationCanceledException)
-                {
-                    try { process.Kill(entireProcessTree: true); }
-                    catch (InvalidOperationException) { }
-                    await process.WaitForExitAsync().ConfigureAwait(false);
-                    throw;
-                }
-                if (process.ExitCode != 0)
-                    throw new InvalidDataException(await error.ConfigureAwait(false));
+                // Pre-validate every archive member before extracting so symlinks, hardlinks,
+                // special files, absolute paths, drive letters, and path traversal cannot escape.
+                string tarExe = Path.Combine(Environment.SystemDirectory, "tar.exe");
+                string fullArchive = Path.GetFullPath(archive);
+                await ValidateTarArchiveMembersAsync(tarExe, fullArchive, ct).ConfigureAwait(false);
+                await RunTarAsync(tarExe, ["--no-same-owner", "--no-same-permissions", "-xf", fullArchive, "-C", extract], ct)
+                    .ConfigureAwait(false);
             }
         }
 
         CollectPayloadFiles(extract, files, ct);
+    }
+
+    private static async Task<string> RunTarAsync(string tarExe, string[] args, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(tarExe)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string arg in args)
+            start.ArgumentList.Add(arg);
+        using var process = Process.Start(start) ?? throw new IOException("Could not start the Windows archive extractor.");
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            throw;
+        }
+        string output = await stdout.ConfigureAwait(false);
+        string error = await stderr.ConfigureAwait(false);
+        if (process.ExitCode != 0)
+            throw new InvalidDataException(string.IsNullOrWhiteSpace(error) ? "Archive extraction failed." : error);
+        return output;
+    }
+
+    private static async Task ValidateTarArchiveMembersAsync(string tarExe, string fullArchive, CancellationToken ct)
+    {
+        string verbose = await RunTarAsync(tarExe, ["-tvf", fullArchive], ct).ConfigureAwait(false);
+        string names = await RunTarAsync(tarExe, ["-tf", fullArchive], ct).ConfigureAwait(false);
+        ValidateTarListing(verbose, names);
+    }
+
+    internal static void ValidateTarListing(string verboseListing, string nameListing)
+    {
+        foreach (string raw in verboseListing.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0)
+                continue;
+            char kind = line[0];
+            if (kind is not ('-' or 'd'))
+                throw new InvalidDataException($"Unsupported archive entry (only files and directories can be imported): '{line}'.");
+            if (line.Contains(" -> ", StringComparison.Ordinal) || line.Contains(" link to ", StringComparison.Ordinal))
+                throw new InvalidDataException($"Archive links are not supported: '{line}'.");
+        }
+        foreach (string raw in nameListing.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string path = raw.Replace('\\', '/');
+            if (path.Length == 0 || path.Contains('\0') || path.StartsWith('/') || path.Contains(':'))
+                throw new InvalidDataException($"Unsafe overlay path: '{raw}'.");
+            bool isDir = path.EndsWith('/');
+            string trimmed = isDir ? path[..^1] : path;
+            if (trimmed.Length == 0)
+                continue;
+            foreach (string part in trimmed.Split('/'))
+            {
+                if (part.Length == 0 || part == "..")
+                    throw new InvalidDataException($"Unsafe overlay path: '{raw}'.");
+            }
+        }
     }
 
     private void CollectPayloadFiles(string sourceRoot, Dictionary<string, string> files, CancellationToken ct)

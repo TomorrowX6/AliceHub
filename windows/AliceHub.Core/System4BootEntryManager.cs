@@ -249,16 +249,7 @@ public static class System4BootEntryManager
         try
         {
             byte[] bytes = File.ReadAllBytes(iniPath);
-            string text;
-            try
-            {
-                text = new UTF8Encoding(false, true).GetString(bytes);
-            }
-            catch
-            {
-                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-                text = Encoding.GetEncoding(932).GetString(bytes);
-            }
+            string text = GameLibrary.DecodeIniBytes(bytes);
 
             string? lastVal = null;
             foreach (string rawLine in text.Split('\n'))

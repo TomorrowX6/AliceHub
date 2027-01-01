@@ -856,9 +856,9 @@ class StoreAndSiteScriptTests(unittest.TestCase):
             ):
                 self.assertEqual(vs.main(), 0)
             self.assertEqual(len(fetched_urls), 3)
-            self.assertTrue(fetched_urls[0].startswith("https://alice.000.moe/site.js?cb=abc1234"))
-            self.assertTrue(fetched_urls[1].startswith("https://alice.000.moe/assets/guides/guide.js?cb=abc1234"))
-            self.assertTrue(fetched_urls[2].startswith("https://alice.000.moe/latest-release.json?cb=abc1234"))
+            self.assertRegex(fetched_urls[0], r"^https://alice\.000\.moe/site\.js\?cb=abc1234-\d+$")
+            self.assertRegex(fetched_urls[1], r"^https://alice\.000\.moe/assets/guides/guide\.js\?cb=abc1234-\d+$")
+            self.assertRegex(fetched_urls[2], r"^https://alice\.000\.moe/latest-release\.json\?cb=abc1234-\d+$")
 
             def fake_fetch_stale_guide(url: str) -> bytes:
                 if "assets/guides/guide.js" in url:
@@ -943,7 +943,34 @@ class StoreAndSiteScriptTests(unittest.TestCase):
         ):
             opt.validate_rar_archive_members("7z", Path("/tmp/a.rar"))
 
-        # 3. bsdtar rejects both 'l' (symlink) and 'h' (hardlink) entries
+        # 3. unrar uses technical listing (`unrar lt`) and rejects symlinks, hardlinks, and unsafe paths
+        for bad_unrar in (
+            "        Name: evil.afa\n        Type: Symbolic link\n      Target: /etc/passwd\n",
+            "        Name: hard.afa\n        Type: Hard link\n      Target: other.afa\n",
+            "        Name: ok.afa\n        Type: File\n  Attributes: lrwxrwxrwx\n",
+            "        Name: ../escape.afa\n        Type: File\n",
+        ):
+            with mock.patch.object(
+                opt.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess(["unrar", "lt"], 0, stdout=bad_unrar),
+            ) as m_run:
+                with self.assertRaises(RuntimeError):
+                    opt.validate_rar_archive_members("unrar", Path("/tmp/a.rar"))
+                self.assertEqual(m_run.call_args[0][0][:2], ["unrar", "lt"])
+
+        with mock.patch.object(
+            opt.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(
+                ["unrar", "lt"],
+                0,
+                stdout="        Name: Data/ok.afa\n        Type: File\n  Attributes: -rw-r--r--\n",
+            ),
+        ):
+            opt.validate_rar_archive_members("unrar", Path("/tmp/a.rar"))
+
+        # 4. bsdtar rejects both 'l' (symlink) and 'h' (hardlink) entries
         for bad_tar in (
             "lrwxrwxrwx  0 root root 0 Jan  1 00:00 link -> /etc/passwd\n",
             "hrw-r--r--  0 root root 0 Jan  1 00:00 hard link to other\n",

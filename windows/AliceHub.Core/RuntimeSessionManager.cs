@@ -298,9 +298,26 @@ public sealed class RuntimeSessionManager
                     return;
                 }
             }
+            catch (ObjectDisposedException)
+            {
+                EndSession(session.LaunchId);
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                EndSession(session.LaunchId);
+                return;
+            }
             catch
             {
-                // Ignore if process already exited or cannot raise events.
+                bool dead = false;
+                try { dead = session.Process.HasExited; }
+                catch { dead = true; }
+                if (dead)
+                {
+                    EndSession(session.LaunchId);
+                    return;
+                }
             }
         }
 

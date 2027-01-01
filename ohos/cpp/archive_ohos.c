@@ -1396,6 +1396,7 @@ static int extract_archive_from_owned_fd(
 
         mode_t ftype = archive_entry_filetype(entry);
         if ((ftype != AE_IFREG && ftype != AE_IFDIR && ftype != 0) ||
+            archive_entry_symlink_utf8(entry) != NULL ||
             archive_entry_symlink(entry) != NULL) {
             if (skip_entry(a, progress_cb, userdata, cancel_flag, files_done, bytes_done,
                            NULL, &last_progress_ms, &cancelled) < 0) {

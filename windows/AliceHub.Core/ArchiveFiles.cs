@@ -122,7 +122,11 @@ internal static class ArchiveFiles
                 string name = EntryName(entry);
                 string dest = OutputPath(root, name);
                 uint type = Native.archive_entry_filetype(entry) & 0xF000;
-                if (Native.archive_entry_hardlink(entry) != IntPtr.Zero || type is not (0x4000 or 0x8000))
+                if (Native.archive_entry_hardlink_utf8(entry) != IntPtr.Zero ||
+                    Native.archive_entry_hardlink(entry) != IntPtr.Zero ||
+                    Native.archive_entry_symlink_utf8(entry) != IntPtr.Zero ||
+                    Native.archive_entry_symlink(entry) != IntPtr.Zero ||
+                    type is not (0x4000 or 0x8000))
                     throw new InvalidDataException($"Unsupported archive entry (only files and directories can be imported): {name}");
                 if (type == 0x4000)
                 {
@@ -183,7 +187,10 @@ internal static class ArchiveFiles
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int archive_read_open_filename_w(IntPtr archive, [MarshalAs(UnmanagedType.LPWStr)] string path, nuint blockSize);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int archive_read_next_header(IntPtr archive, out IntPtr entry);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern uint archive_entry_filetype(IntPtr entry);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_hardlink_utf8(IntPtr entry);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_hardlink(IntPtr entry);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_symlink_utf8(IntPtr entry);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_symlink(IntPtr entry);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_pathname_utf8(IntPtr entry);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr archive_entry_pathname(IntPtr entry);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern nint archive_read_data(IntPtr archive, byte[] buffer, nuint length);

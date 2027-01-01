@@ -149,10 +149,11 @@ static bool sanitize_rel_entry(struct archive_entry *entry, char out[HUB_PATH_SI
 {
     *is_dir_out = false;
     *skip_out = false;
-    if (archive_entry_symlink(entry) || archive_entry_hardlink(entry))
+    if (archive_entry_symlink_utf8(entry) || archive_entry_symlink(entry) ||
+        archive_entry_hardlink_utf8(entry) || archive_entry_hardlink(entry))
         return false;
     mode_t ftype = archive_entry_filetype(entry);
-    if (ftype == AE_IFLNK)
+    if (ftype != AE_IFREG && ftype != AE_IFDIR && ftype != 0)
         return false;
     bool is_dir = (ftype == AE_IFDIR);
     bool utf8 = true;

@@ -443,11 +443,25 @@ def find_rar_extractor() -> list[str]:
 def validate_rar_archive_members(tool: str, rar_path: Path) -> None:
     """Reject traversal, absolute paths, and symlink/hardlink entries before extracting a remote .rar."""
     if tool == "unrar":
-        res = subprocess.run(["unrar", "lb", str(rar_path)], check=True, capture_output=True, text=True)
+        res = subprocess.run(["unrar", "lt", str(rar_path)], check=True, capture_output=True, text=True)
         for line in res.stdout.splitlines():
-            line = line.strip()
-            if line and not sanitize_rel_path(line):
-                raise RuntimeError(f"Refusing unsafe RAR member path: {line!r}")
+            stripped = line.strip()
+            if not stripped or ":" not in stripped:
+                continue
+            key, val = stripped.split(":", 1)
+            key = key.strip()
+            val = val.strip()
+            if key == "Name":
+                if val and not sanitize_rel_path(val):
+                    raise RuntimeError(f"Refusing unsafe RAR member path: {val!r}")
+            elif key == "Type":
+                if val.lower() not in ("file", "directory"):
+                    raise RuntimeError(f"Refusing unsupported RAR member type: {stripped}")
+            elif key in ("Target", "Hard link", "Symbolic link") and val:
+                raise RuntimeError(f"Refusing link entry inside RAR archive: {stripped}")
+            elif key == "Attributes":
+                if any(tok.startswith("l") for tok in val.split()):
+                    raise RuntimeError(f"Refusing symlink attributes inside RAR archive: {stripped}")
     elif tool == "7z":
         res = subprocess.run(["7z", "l", "-slt", str(rar_path)], check=True, capture_output=True, text=True)
         for line in res.stdout.splitlines():

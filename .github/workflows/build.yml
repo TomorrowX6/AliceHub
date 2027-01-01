@@ -1488,7 +1488,7 @@ jobs:
   # are wired up explicitly below.
   release:
     name: Publish GitHub Release
-    needs: [android, switch, psvita, ios, harmonyos, steamdeck, macos, macos-intel, windows, linux-test, linux-flatpak, wasm]
+    needs: [android, android-tests, native-tests, switch, psvita, ios, harmonyos, steamdeck, macos, macos-intel, windows, linux-test, linux-flatpak, wasm]
     if: >-
       always() && !cancelled() &&
       ((github.event_name == 'workflow_dispatch' && inputs.release) ||
@@ -1600,22 +1600,48 @@ jobs:
             done
           }
           VIEW_ERR=$(mktemp)
-          EXISTS=0
-          if retry gh release view "$TAG" --json tagName >/dev/null 2>"$VIEW_ERR"; then
-            EXISTS=1
-          elif ! grep -qi "release not found" "$VIEW_ERR"; then
-            cat "$VIEW_ERR" >&2
+          check_release_exists() {
+            local attempt=1 max=5 delay=2
+            while true; do
+              : >"$VIEW_ERR"
+              if gh release view "$TAG" --json tagName >/dev/null 2>"$VIEW_ERR"; then
+                return 0
+              fi
+              if grep -qi "release not found" "$VIEW_ERR"; then
+                return 1
+              fi
+              if [ "$attempt" -ge "$max" ]; then
+                cat "$VIEW_ERR" >&2
+                return 2
+              fi
+              sleep "$delay"
+              delay=$((delay * 2))
+              attempt=$((attempt + 1))
+            done
+          }
+          set +e
+          check_release_exists
+          RC=$?
+          set -e
+          if [ "$RC" -eq 2 ]; then
             rm -f "$VIEW_ERR"
             exit 1
           fi
-          rm -f "$VIEW_ERR"
-          if [ "$EXISTS" -eq 1 ]; then
+          if [ "$RC" -eq 0 ]; then
             echo "Release $TAG exists: updating assets and notes"
             retry gh release edit "$TAG" --title "AliceHub $TAG" --notes-file release-notes.md
           else
-            retry gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "AliceHub $TAG" --notes-file release-notes.md
+            create_or_edit_draft() {
+              if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+                gh release edit "$TAG" --title "AliceHub $TAG" --notes-file release-notes.md
+              else
+                gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+                  --title "AliceHub $TAG" --notes-file release-notes.md
+              fi
+            }
+            retry create_or_edit_draft
           fi
+          rm -f "$VIEW_ERR"
           for asset in release-assets/*; do
             [ -f "$asset" ] || continue
             echo "Uploading $asset..."
