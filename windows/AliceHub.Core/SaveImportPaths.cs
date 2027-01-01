@@ -52,7 +52,9 @@ internal sealed class SaveImportPaths
 
     internal bool IsLooseSave(string name) => GameLibrary.IsLooseSaveFileName(name, engine) ||
         name.EndsWith(".comment", StringComparison.OrdinalIgnoreCase) &&
-        GameLibrary.IsLooseSaveFileName(name[..^8], engine);
+        GameLibrary.IsLooseSaveFileName(name[..^8], engine) ||
+        name.EndsWith(".xvars", StringComparison.OrdinalIgnoreCase) &&
+        GameLibrary.IsLooseSaveFileName(name[..^6], engine);
 
     internal string Normalize(string relative)
     {

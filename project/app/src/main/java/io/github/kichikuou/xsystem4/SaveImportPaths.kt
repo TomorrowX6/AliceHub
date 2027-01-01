@@ -326,7 +326,7 @@ class SaveImportPaths @JvmOverloads constructor(
         val slotFile = Regex("^(.*)(s[a-z]\\.asd)$", RegexOption.IGNORE_CASE)
         val system35MapFile = Regex("王子_M-?\\d+\\.asd", RegexOption.IGNORE_CASE)
         val saveExtension = Regex(".*\\.(asd|sav|rsm|msgskip)$", RegexOption.IGNORE_CASE)
-        val system3SaveFile = Regex("^(?:ASLEEP(?:_[A-Z])?|PSLEEP)\\.DAT$", RegexOption.IGNORE_CASE)
+        val system3SaveFile = Regex("^(?:ASLEEP(?:_[A-Z])?|PSLEEP)\\.DAT(?:\\.xvars)?$", RegexOption.IGNORE_CASE)
         val msgskipDatFile = Regex("^MSGSKIP\\.DAT$", RegexOption.IGNORE_CASE)
         val numberedSlot = Regex("(?:.*[ _.-])?(?:(?:save(?:data)?|slot)[ _.-]*)?\\d+", RegexOption.IGNORE_CASE)
         val namedState = Regex(
@@ -346,11 +346,13 @@ class SaveImportPaths @JvmOverloads constructor(
         fun isArchiveSave(name: String): Boolean = isSaveFile(name) || isArchiveMarker(name)
 
         fun isPotentialSlot(name: String): Boolean = isSaveFile(name) &&
-            !name.endsWith(".msgskip", true) && !msgskipDatFile.matches(name) &&
+            !name.endsWith(".msgskip", true) && !name.endsWith(".xvars", true) &&
+            !msgskipDatFile.matches(name) &&
             !namedState.matches(name.substringBeforeLast('.'))
 
         fun isFallbackState(name: String): Boolean = isArchiveMarker(name) ||
             name.endsWith(".msgskip", true) ||
+            name.endsWith(".xvars", true) ||
             msgskipDatFile.matches(name) ||
             name.endsWith(".sav", true) && !numberedSlot.matches(name.substringBeforeLast('.')) ||
             saveExtension.matches(name) && namedState.matches(name.substringBeforeLast('.'))

@@ -69,7 +69,7 @@ final class SaveManager {
     static func isExcludedFromPcExport(_ fileName: String) -> Bool {
         let lower = fileName.lowercased()
         let ext = (lower as NSString).pathExtension
-        return ["bak", "log", "comment"].contains(ext) || lower.hasSuffix(".mod.absent")
+        return ["bak", "log", "comment", "xvars"].contains(ext) || lower.hasSuffix(".mod.absent")
     }
 
     private static func repairSjisAsGbkMojibake(_ input: String) -> String {
@@ -326,6 +326,9 @@ final class SaveManager {
     static func isLooseSaveFileName(_ name: String) -> Bool {
         let lower = name.lowercased()
         let ext = (lower as NSString).pathExtension
+        if ext == "xvars", lower.count > 6, !lower.dropLast(6).hasSuffix(".xvars") {
+            return isLooseSaveFileName(String(name.dropLast(6)))
+        }
         if ["asd", "sav", "rsm", "vsf", "msgskip"].contains(ext) {
             return true
         }
