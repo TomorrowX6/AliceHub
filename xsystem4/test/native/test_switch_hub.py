@@ -5247,8 +5247,8 @@ class OpenSourceLicensesCompletenessTest(unittest.TestCase):
                 self.assertGreater(f.stat().st_size, 0, f"Empty license file: {f.name}")
             self.assertIn("0BSD full text", (android_dest / "xz").read_text(encoding="utf-8"))
             self.assertIn("kotlin", android_files)
-            self.assertNotIn("TinySoundFont", android_files)
-            self.assertNotIn("TimGM6mb", android_files)
+            self.assertIn("TinySoundFont", android_files)
+            self.assertIn("TimGM6mb", android_files)
 
             android_kt = (
                 REPO / "project/app/src/main/java/io/github/kichikuou/xsystem4/LicensesMenuActivity.kt"

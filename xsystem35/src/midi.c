@@ -43,7 +43,7 @@ extern mididevice_t midi_emscripten;
 #ifdef __ANDROID__
 extern mididevice_t midi_android;
 #endif
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
 extern mididevice_t midi_tsf;
 #endif
 
@@ -60,17 +60,21 @@ bool midi_init(mididevice_t *midi) {
 
 	switch(default_mode) {
 	case 'e':
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
+#if defined(__ANDROID__)
+		if (midi_tsf.init(0)) {
+			memcpy(midi, &midi_tsf, sizeof(mididevice_t));
+			ret = true;
+		} else {
+			ret = midi_android.init(0);
+			memcpy(midi, &midi_android, sizeof(mididevice_t));
+		}
+#elif defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
 		ret = midi_tsf.init(0);
 		memcpy(midi, &midi_tsf, sizeof(mididevice_t));
 #endif
 #ifdef __EMSCRIPTEN__
 		ret = midi_emscripten.init(0);
 		memcpy(midi, &midi_emscripten, sizeof(mididevice_t));
-#endif
-#ifdef __ANDROID__
-		ret = midi_android.init(0);
-		memcpy(midi, &midi_android, sizeof(mididevice_t));
 #endif
 #ifdef ENABLE_MIDI_SDLMIXER
 		ret = midi_sdlmixer.init(0);

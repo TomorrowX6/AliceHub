@@ -491,14 +491,19 @@ public class MonetThemeAndSettingsTest {
         boolean hasSystem3 = false;
         boolean hasLibarchive = false;
         boolean hasKotlin = false;
+        boolean hasTinySoundFont = false;
+        boolean hasTimGm6mb = false;
         for (LicensesMenuActivity.Entry e : full) {
             if ("AliceHub".equals(e.getFileName())) hasAliceHub = true;
             if ("xsystem35".equals(e.getFileName())) hasXsystem35 = true;
             if ("system3-sdl2".equals(e.getFileName())) hasSystem3 = true;
             if ("libarchive".equals(e.getFileName())) hasLibarchive = true;
             if ("kotlin".equals(e.getFileName())) hasKotlin = true;
+            if ("TinySoundFont".equals(e.getFileName())) hasTinySoundFont = true;
+            if ("TimGM6mb".equals(e.getFileName())) hasTimGm6mb = true;
         }
-        assertTrue(hasAliceHub && hasXsystem35 && hasSystem3 && hasLibarchive && hasKotlin);
+        assertTrue(hasAliceHub && hasXsystem35 && hasSystem3 && hasLibarchive && hasKotlin
+                && hasTinySoundFont && hasTimGm6mb);
 
         // Filters to present files in curated order and appends unexpected bundled files.
         List<LicensesMenuActivity.Entry> resolved = LicensesMenuActivity.resolveDisplayEntries(

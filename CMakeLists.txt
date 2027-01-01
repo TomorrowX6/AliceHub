@@ -423,5 +423,9 @@ install(
   FILES xsystem35/fonts/MTLc3m.ttf
   DESTINATION ${androidProjectDir}/app/src/main/assets/fonts)
 
+install(
+  FILES xsystem35/soundfonts/TimGM6mb.sf2
+  DESTINATION ${androidProjectDir}/app/src/main/assets/soundfonts)
+
 install(DIRECTORY ${stagingDir}/share/system3/mda
   DESTINATION ${androidProjectDir}/app/src/main/assets)

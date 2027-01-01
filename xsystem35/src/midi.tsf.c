@@ -182,7 +182,7 @@ static void postmix(void *unused, Uint8 *stream, int len) {
 }
 
 void midi_tsf_audio_ready(void) {
-	if (!synth)
+	if (!synth || !mutex)
 		return;
 	int frequency, channels;
 	Uint16 format;
@@ -199,17 +199,12 @@ void midi_tsf_audio_ready(void) {
 	Mix_SetPostMix(postmix, NULL);
 }
 
-static bool initialize(int subdev) {
-	(void)subdev;
-	const char *path = getenv("XSYSTEM35_SOUNDFONT");
-#ifdef ALICEHUB_OHOS
+static tsf *load_soundfont(const char *path) {
 	if (!path || !*path)
-		path = "soundfonts/TimGM6mb.sf2";
-#endif
-	if (path && *path)
-		synth = tsf_load_filename(path);
-#ifdef ALICEHUB_OHOS
-	if (!synth && path && *path) {
+		return NULL;
+	tsf *loaded = tsf_load_filename(path);
+#if defined(ALICEHUB_OHOS) || defined(__ANDROID__)
+	if (!loaded) {
 		SDL_IOStream *rw = SDL_IOFromFile(path, "rb");
 		if (rw) {
 			Sint64 sz = SDL_GetIOSize(rw);
@@ -218,18 +213,39 @@ static bool initialize(int subdev) {
 				if (buf) {
 					size_t total = 0;
 					while (total < (size_t)sz) {
-						size_t n = SDL_ReadIO(rw, (uint8_t *)buf + total, (size_t)sz - total);
+						size_t chunk = (size_t)sz - total;
+						if (chunk > 64 * 1024)
+							chunk = 64 * 1024;
+						size_t n = SDL_ReadIO(rw, (uint8_t *)buf + total, chunk);
 						if (n == 0)
 							break;
 						total += n;
 					}
 					if (total == (size_t)sz)
-						synth = tsf_load_memory(buf, (int)total);
+						loaded = tsf_load_memory(buf, (int)total);
 					free(buf);
 				}
 			}
 			SDL_CloseIO(rw);
 		}
+	}
+#endif
+	return loaded;
+}
+
+static bool initialize(int subdev) {
+	(void)subdev;
+	const char *path = getenv("XSYSTEM35_SOUNDFONT");
+#if defined(ALICEHUB_OHOS) || defined(__ANDROID__)
+	static const char bundled_sf2[] = "soundfonts/TimGM6mb.sf2";
+	if (!path || !*path)
+		path = bundled_sf2;
+#endif
+	synth = load_soundfont(path);
+#if defined(ALICEHUB_OHOS) || defined(__ANDROID__)
+	if (!synth && path && strcmp(path, bundled_sf2) != 0) {
+		WARNING("Cannot load MIDI soundfont '%s'; falling back to bundled %s", path, bundled_sf2);
+		synth = load_soundfont(bundled_sf2);
 	}
 #endif
 	if (!synth) {
@@ -247,7 +263,7 @@ static bool initialize(int subdev) {
 	fade_left = fade_total = 0;
 	fade_stop = false;
 	paused = backgrounded = playing = releasing = false;
-	balance = prv.volval[BGM_VOLVAL_CH] / 100.0f;
+	balance = clamp_balance_pct(prv.volval[BGM_VOLVAL_CH]) / 100.0f;
 	midi_tsf_audio_ready();
 	return true;
 }

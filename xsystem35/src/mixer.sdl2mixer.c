@@ -331,7 +331,7 @@ bool mixer_init(int num_channels, int buffer_size) {
 	Mix_QuerySpec(&output_rate, &fmt, NULL);
 	atomic_store_explicit(&output_format_atomic, fmt, memory_order_relaxed);
 	Mix_AllocateChannels(num_channels);
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
 	extern void midi_tsf_audio_ready(void);
 	midi_tsf_audio_ready();
 #endif
@@ -540,7 +540,7 @@ static bool mixer_reopen_device(void) {
 		atomic_store_explicit(&channel_effect_active[i], false, memory_order_relaxed);
 	atomic_store_explicit(&post_effect_active, false, memory_order_relaxed);
 	Mix_AllocateChannels(saved_num_channels);
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
 	extern void midi_tsf_audio_ready(void);
 	midi_tsf_audio_ready();
 #endif
@@ -562,7 +562,7 @@ void mixer_pause_all(bool paused) {
 	mixer_paused = paused;
 	if (!paused && !mixer_initialized && saved_num_channels > 0)
 		mixer_reopen_device();
-#if defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
+#if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(__SWITCH__) || defined(ALICEHUB_LINUX) || defined(ALICEHUB_OHOS)
 	extern void midi_tsf_pause_all(bool paused);
 	midi_tsf_pause_all(paused);
 #endif

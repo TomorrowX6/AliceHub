@@ -92,11 +92,17 @@ cp "$source_dir/licenses/vendored/bsd-queue.txt" "$dest_dir/bsd-queue"
 cp "$source_dir/xsystem35/licenses/nanojpeg.txt" "$dest_dir/nanojpeg"
 cp "$source_dir/xsystem35/licenses/microui.txt" "$dest_dir/microui"
 
-# Bundled fonts
+# Bundled fonts & MIDI soundfont
 cp "$source_dir/xsystem4/fonts/VL-Gothic-Regular.license" "$dest_dir/VL-Gothic-Regular"
 cp "$source_dir/xsystem4/fonts/HanaMinA.license" "$dest_dir/HanaMinA"
 cp "$source_dir/xsystem35/licenses/MTLc3m.txt" "$dest_dir/MTLc3m"
 cp "$source_dir/xsystem35/licenses/mincho.txt" "$dest_dir/mincho"
+cp "$source_dir/xsystem35/vendor/tinysoundfont/LICENSE" "$dest_dir/TinySoundFont"
+{
+  cat "$source_dir/xsystem35/soundfonts/README.md"
+  printf '\n========================================================================\n\n'
+  cat "$source_dir/xsystem35/soundfonts/COPYING"
+} > "$dest_dir/TimGM6mb"
 
 # Platform-specific components
 case "$platform" in
@@ -106,12 +112,6 @@ case "$platform" in
     cp "$source_dir/licenses/third_party/commonmark.txt" "$dest_dir/commonmark"
     ;;
   ios)
-    cp "$source_dir/xsystem35/vendor/tinysoundfont/LICENSE" "$dest_dir/TinySoundFont"
-    {
-      cat "$source_dir/xsystem35/soundfonts/README.md"
-      printf '\n========================================================================\n\n'
-      cat "$source_dir/xsystem35/soundfonts/COPYING"
-    } > "$dest_dir/TimGM6mb"
     ;;
   *)
     echo "Unknown platform: $platform (expected android or ios)" >&2

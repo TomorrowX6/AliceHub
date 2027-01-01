@@ -524,7 +524,9 @@ class XSystem4Activity : SDLActivity() {
     private var nativePadCount: Int = 0
     private var lastReportedConnectedPads: Int = 0
     private var inputDeviceListener: InputManager.InputDeviceListener? = null
-    private val xsystem35Midi by lazy { XSystem35MidiPlayer(this) }
+    private val xsystem35MidiLazy = lazy { XSystem35MidiPlayer(this) }
+    private val xsystem35Midi: XSystem35MidiPlayer
+        get() = xsystem35MidiLazy.value
     private val motionAxesScratch = FloatArray(8)
 
     private var cachedEngineRootPath: String? = null
@@ -2184,7 +2186,7 @@ class XSystem4Activity : SDLActivity() {
         aiTranslatorOverlay?.onActivityPause()
         releaseActiveInputs()
         resetMovieSkipOverlay()
-        if (!isLegacySystem3Game && isSystem3xGame()) {
+        if (!isLegacySystem3Game && isSystem3xGame() && xsystem35MidiLazy.isInitialized()) {
             xsystem35Midi.onActivityPause()
         }
         if (launchedGameRoot != null && !isLegacySystem3Game) {
@@ -2247,7 +2249,7 @@ class XSystem4Activity : SDLActivity() {
             }
             return
         }
-        if (isSystem3xGame()) {
+        if (isSystem3xGame() && xsystem35MidiLazy.isInitialized()) {
             xsystem35Midi.onActivityResume()
         }
         try {
@@ -3057,7 +3059,7 @@ class XSystem4Activity : SDLActivity() {
             syncLockMasksFromNativeForExit()
         }
         try {
-            if (!isLegacySystem3Game && isSystem3xGame()) {
+            if (!isLegacySystem3Game && isSystem3xGame() && xsystem35MidiLazy.isInitialized()) {
                 xsystem35Midi.release()
             }
         } catch (_: Throwable) {
