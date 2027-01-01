@@ -173,7 +173,7 @@ class Rance10ModifierTests(unittest.TestCase):
         src_text = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
         # Extract the Rance 10 party override declarations + functions directly from modifier.c.
         decl_start = src_text.index("enum r10_cs_field {")
-        decl_end = src_text.index("static void vm_r10_free_ex_catalog(void)")
+        decl_end = src_text.index("static void vm_r10_apply_party_overrides(void)")
         decls = src_text[decl_start:decl_end]
 
         funcs = "\n\n".join(extract_function(MODIFIER_C, name) for name in (
@@ -418,7 +418,22 @@ int main(void)
     assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == 999999);
     assert(vm_get_field_int(&g_cs, "m_PerExpUp", NULL, 0) == 500);
 
-    /* 4. Live PartyCommonParamView refresh triggers only when SceneParty@Run is on call_stack */
+    /* 4. Defeated party (hp_ratio == 0) stays at 0 HP; INT32_MAX max HP at full ratio avoids float UB */
+    g_party.hp_ratio.f = 0.0f;
+    vm_set_field_int(&g_ps, "m_totalHp", NULL, 1000);
+    s_r10_party_ov.has_max_hp = true;
+    s_r10_party_ov.max_hp = 50000;
+    vm_r10_apply_party_overrides();
+    assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == 50000);
+    assert(vm_get_field_int(&g_party, "m_hp", NULL, -1) == 0);
+
+    g_party.hp_ratio.f = 1.0f;
+    s_r10_party_ov.max_hp = INT32_MAX;
+    vm_r10_apply_party_overrides();
+    assert(vm_get_field_int(&g_ps, "m_totalHp", NULL, 0) == INT32_MAX);
+    assert(vm_get_field_int(&g_party, "m_hp", NULL, 0) == INT32_MAX);
+
+    /* 5. Live PartyCommonParamView refresh triggers only when SceneParty@Run is on call_stack */
     call_stack_ptr = 0;
     vm_r10_refresh_party_param_view();
     assert(param_view_updates == 0);
@@ -428,7 +443,7 @@ int main(void)
     vm_r10_refresh_party_param_view();
     assert(param_view_updates == 1);
 
-    /* 5. Loading g_party clears overrides even when move_into_live_struct reuses the same slot. */
+    /* 6. Loading g_party clears overrides even when move_into_live_struct reuses the same slot. */
     assert(vm_r10_has_party_overrides());
     modifier_on_r10_party_loaded();
     assert(!vm_r10_has_party_overrides());
@@ -456,8 +471,13 @@ int main(void)
         self.assertGreaterEqual(resume_c.count("modifier_on_r10_party_loaded();"), 2)
 
         overlay = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/FloatingModifierOverlay.kt").read_text(encoding="utf-8")
-        self.assertIn('showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, confirmHighRisk = false, onlyChanged = true)', overlay)
+        self.assertIn('JSONObject().put("resetPartyOverrides", true)', overlay)
+        self.assertIn('neutralAction = resetAction', overlay)
         self.assertIn("if (v != null && (!onlyChanged || v != defVal)) act.put(key, v)", overlay)
+
+        mod_c = (ROOT / MODIFIER_C).read_text(encoding="utf-8")
+        self.assertIn('cJSON_AddBoolToObject(root, "hasPartyOverrides", vm_r10_has_party_overrides());', mod_c)
+        self.assertIn('cJSON_IsTrue(cJSON_GetObjectItem(act, "resetPartyOverrides"))', mod_c)
 
         mod_act = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/GameModifierActivity.kt").read_text(encoding="utf-8")
         self.assertIn('showNumberEditDialog("${entry.file.name} - ${tr("部队与属性", "部隊・ステータス", "Party & Stats")}", fields, onlyChanged = true)', mod_act)

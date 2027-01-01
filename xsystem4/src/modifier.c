@@ -4324,95 +4324,6 @@ static int s_r10_nr_bp_total_status = 0;
 static int s_r10_fno_scene_party_run = -1;
 static int s_r10_fno_party_param_view_update = -1;
 
-enum r10_cs_field {
-	R10_CS_ATK = 0,
-	R10_CS_ATK_PER_PHYS,
-	R10_CS_ATK_PER_MAG,
-	R10_CS_DEF_PER_PHYS,
-	R10_CS_DEF_PER_MAG,
-	R10_CS_PER_AVOID,
-	R10_CS_DEC_BAD_COND,
-	R10_CS_PER_AUTO_ATK,
-	R10_CS_PER_CRIT,
-	R10_CS_PER_MULTI,
-	R10_CS_PER_EXP_UP,
-	R10_CS_PER_HP_UP,
-	R10_CS_PER_AUTO_HEAL,
-	R10_CS_PER_TREASURE,
-	R10_CS_PER_INJECTION,
-	R10_CS_ADD_PER_HIT,
-	R10_CS_STATUS_MAX_PER,
-	NR_R10_CS_FIELDS
-};
-
-static const struct {
-	const char *json_key;
-	const char *field_name;
-	bool is_percent;
-} s_r10_cs_fields[NR_R10_CS_FIELDS] = {
-	[R10_CS_ATK]            = { "partyAtk",        "<Atk>",                false },
-	[R10_CS_ATK_PER_PHYS]   = { "atkPerPhys",      "m_AtkPerPhysical",     true  },
-	[R10_CS_ATK_PER_MAG]    = { "atkPerMag",       "m_AtkPerMagical",      true  },
-	[R10_CS_DEF_PER_PHYS]   = { "defPerPhys",      "m_DefPerPhysical",     true  },
-	[R10_CS_DEF_PER_MAG]    = { "defPerMag",       "m_DefPerMagical",      true  },
-	[R10_CS_PER_AVOID]      = { "perAvoid",        "m_PerAvoidance",       true  },
-	[R10_CS_DEC_BAD_COND]   = { "decBadCond",      "m_DecPerBadCondition", true  },
-	[R10_CS_PER_AUTO_ATK]   = { "perAutoAtk",      "m_perAutoBattleAtk",   true  },
-	[R10_CS_PER_CRIT]       = { "perCrit",         "m_PerCritical",        true  },
-	[R10_CS_PER_MULTI]      = { "perMulti",        "m_PerMultiAttack",     true  },
-	[R10_CS_PER_EXP_UP]     = { "perExpUp",        "m_PerExpUp",           true  },
-	[R10_CS_PER_HP_UP]      = { "perHpUp",         "m_PerHpUp",            true  },
-	[R10_CS_PER_AUTO_HEAL]  = { "perAutoHeal",     "m_PerAutoHeal",        true  },
-	[R10_CS_PER_TREASURE]   = { "perFindTreasure", "m_PerFindTreasure",    true  },
-	[R10_CS_PER_INJECTION]  = { "perInjection",    "m_PerInjection",       true  },
-	[R10_CS_ADD_PER_HIT]    = { "addPerHit",       "m_AddPerHit",          true  },
-	[R10_CS_STATUS_MAX_PER] = { "statusMaxPer",    "StatusMaxPer",         false },
-};
-
-/*
- * Persistent live overrides for Rance 10 party stats & CommonStatus multipliers.
- * Party@RecalcStatus() resets CommonStatus whenever g_party.<IsFixStatus> == 0,
- * Party@ProcessPostBattle() unconditionally clears <IsFixStatus> to 0 after each
- * battle, and BattlePlayer@TotalStatus::get() allocates a fresh CommonStatus with
- * StatusMaxPer = 100 that clamps every percentage stat to 100%. Tracking the
- * player's edited fields here lets non-edited stats recalculate normally on card
- * swaps while keeping edited fields (e.g. perExpUp) intact across Party screen
- * re-entry, card changes, battles, and >100% battle calculations.
- */
-struct r10_party_overrides {
-	uint32_t cs_mask;
-	int32_t  cs_val[NR_R10_CS_FIELDS];
-	bool     has_max_hp;
-	int32_t  max_hp;
-	bool     has_avail_count;
-	int32_t  avail_count;
-	bool     pin_fix_status;
-};
-static struct r10_party_overrides s_r10_party_ov;
-static bool s_r10_in_party_hook = false;
-
-static void vm_r10_clear_party_overrides(void)
-{
-	memset(&s_r10_party_ov, 0, sizeof(s_r10_party_ov));
-}
-
-static bool vm_r10_has_party_overrides(void)
-{
-	return s_r10_party_ov.cs_mask != 0 ||
-	       s_r10_party_ov.has_max_hp ||
-	       s_r10_party_ov.has_avail_count ||
-	       s_r10_party_ov.pin_fix_status;
-}
-
-static int32_t vm_r10_current_party_slot(void)
-{
-	vm_inspect_mod_streamer_ain();
-	int idx = s_glob_party >= 0 ? s_glob_party : vm_find_global_idx("g_party", NULL);
-	if (idx < 0 || !vm_globals_ready())
-		return -1;
-	return global_get(idx).i;
-}
-
 static void vm_r10_free_ex_catalog(void)
 {
 	for (int i = 0; i < s_r10_ex_card_count; i++) {
@@ -4458,7 +4369,6 @@ static void vm_r10_free_card_meta(void)
 	s_r10_nr_bp_total_status = 0;
 	s_r10_fno_scene_party_run = -1;
 	s_r10_fno_party_param_view_update = -1;
-	vm_r10_clear_party_overrides();
 }
 
 static void vm_r10_ensure_card_fns(void)
@@ -5159,6 +5069,95 @@ static int vm_dd_array_len(struct page *arr);
 static int vm_dd_array_elem_slot(struct page *arr, int idx);
 static int vm_dd_get_field_slot(struct page *page, const char *name1, const char *name2);
 
+enum r10_cs_field {
+	R10_CS_ATK = 0,
+	R10_CS_ATK_PER_PHYS,
+	R10_CS_ATK_PER_MAG,
+	R10_CS_DEF_PER_PHYS,
+	R10_CS_DEF_PER_MAG,
+	R10_CS_PER_AVOID,
+	R10_CS_DEC_BAD_COND,
+	R10_CS_PER_AUTO_ATK,
+	R10_CS_PER_CRIT,
+	R10_CS_PER_MULTI,
+	R10_CS_PER_EXP_UP,
+	R10_CS_PER_HP_UP,
+	R10_CS_PER_AUTO_HEAL,
+	R10_CS_PER_TREASURE,
+	R10_CS_PER_INJECTION,
+	R10_CS_ADD_PER_HIT,
+	R10_CS_STATUS_MAX_PER,
+	NR_R10_CS_FIELDS
+};
+
+static const struct {
+	const char *json_key;
+	const char *field_name;
+	bool is_percent;
+} s_r10_cs_fields[NR_R10_CS_FIELDS] = {
+	[R10_CS_ATK]            = { "partyAtk",        "<Atk>",                false },
+	[R10_CS_ATK_PER_PHYS]   = { "atkPerPhys",      "m_AtkPerPhysical",     true  },
+	[R10_CS_ATK_PER_MAG]    = { "atkPerMag",       "m_AtkPerMagical",      true  },
+	[R10_CS_DEF_PER_PHYS]   = { "defPerPhys",      "m_DefPerPhysical",     true  },
+	[R10_CS_DEF_PER_MAG]    = { "defPerMag",       "m_DefPerMagical",      true  },
+	[R10_CS_PER_AVOID]      = { "perAvoid",        "m_PerAvoidance",       true  },
+	[R10_CS_DEC_BAD_COND]   = { "decBadCond",      "m_DecPerBadCondition", true  },
+	[R10_CS_PER_AUTO_ATK]   = { "perAutoAtk",      "m_perAutoBattleAtk",   true  },
+	[R10_CS_PER_CRIT]       = { "perCrit",         "m_PerCritical",        true  },
+	[R10_CS_PER_MULTI]      = { "perMulti",        "m_PerMultiAttack",     true  },
+	[R10_CS_PER_EXP_UP]     = { "perExpUp",        "m_PerExpUp",           true  },
+	[R10_CS_PER_HP_UP]      = { "perHpUp",         "m_PerHpUp",            true  },
+	[R10_CS_PER_AUTO_HEAL]  = { "perAutoHeal",     "m_PerAutoHeal",        true  },
+	[R10_CS_PER_TREASURE]   = { "perFindTreasure", "m_PerFindTreasure",    true  },
+	[R10_CS_PER_INJECTION]  = { "perInjection",    "m_PerInjection",       true  },
+	[R10_CS_ADD_PER_HIT]    = { "addPerHit",       "m_AddPerHit",          true  },
+	[R10_CS_STATUS_MAX_PER] = { "statusMaxPer",    "StatusMaxPer",         false },
+};
+
+/*
+ * Persistent live overrides for Rance 10 party stats & CommonStatus multipliers.
+ * Party@RecalcStatus() resets CommonStatus whenever g_party.<IsFixStatus> == 0,
+ * Party@ProcessPostBattle() unconditionally clears <IsFixStatus> to 0 after each
+ * battle, and BattlePlayer@TotalStatus::get() allocates a fresh CommonStatus with
+ * StatusMaxPer = 100 that clamps every percentage stat to 100%. Tracking the
+ * player's edited fields here lets non-edited stats recalculate normally on card
+ * swaps while keeping edited fields (e.g. perExpUp) intact across Party screen
+ * re-entry, card changes, battles, and >100% battle calculations.
+ */
+struct r10_party_overrides {
+	uint32_t cs_mask;
+	int32_t  cs_val[NR_R10_CS_FIELDS];
+	bool     has_max_hp;
+	int32_t  max_hp;
+	bool     has_avail_count;
+	int32_t  avail_count;
+	bool     pin_fix_status;
+};
+static struct r10_party_overrides s_r10_party_ov;
+static bool s_r10_in_party_hook = false;
+
+static void vm_r10_clear_party_overrides(void)
+{
+	memset(&s_r10_party_ov, 0, sizeof(s_r10_party_ov));
+}
+
+static bool vm_r10_has_party_overrides(void)
+{
+	return s_r10_party_ov.cs_mask != 0 ||
+	       s_r10_party_ov.has_max_hp ||
+	       s_r10_party_ov.has_avail_count ||
+	       s_r10_party_ov.pin_fix_status;
+}
+
+static int32_t vm_r10_current_party_slot(void)
+{
+	vm_inspect_mod_streamer_ain();
+	int idx = s_glob_party >= 0 ? s_glob_party : vm_find_global_idx("g_party", NULL);
+	if (idx < 0 || !vm_globals_ready())
+		return -1;
+	return global_get(idx).i;
+}
+
 static void vm_r10_apply_party_overrides(void)
 {
 	if (!game_rance10 || !ain || !vm_globals_ready() || !vm_r10_has_party_overrides())
@@ -5180,11 +5179,19 @@ static void vm_r10_apply_party_overrides(void)
 			vm_set_field_int(ps, "m_totalHp", NULL, s_r10_party_ov.max_hp);
 			union vm_value *hr = vm_get_struct_member(party, "m_hpRatio", NULL);
 			if (hr && s_r10_party_ov.max_hp > 0) {
-				float ratio = hr->f;
-				if (ratio < 0.0f) ratio = 0.0f;
-				if (ratio > 1.0f) ratio = 1.0f;
-				int32_t scaled_hp = (int32_t)(ratio * (float)s_r10_party_ov.max_hp);
-				if (scaled_hp < 1) scaled_hp = 1;
+				double ratio = (double)hr->f;
+				int32_t scaled_hp;
+				if (ratio <= 0.0) {
+					scaled_hp = 0;
+				} else if (ratio >= 1.0) {
+					scaled_hp = s_r10_party_ov.max_hp;
+				} else {
+					double scaled = ratio * (double)s_r10_party_ov.max_hp;
+					scaled_hp = scaled >= (double)s_r10_party_ov.max_hp
+						? s_r10_party_ov.max_hp
+						: (int32_t)scaled;
+					if (scaled_hp < 1) scaled_hp = 1;
+				}
 				vm_set_field_int(party, "m_hp", NULL, scaled_hp);
 			}
 		}
@@ -5505,8 +5512,45 @@ static void vm_execute_pending_action(const char *json_str)
 
 	/* Party & CommonStatus */
 	bool party_edited = false;
-	bool party_non_fix_edited = false;
 	bool single_field_act = (cJSON_GetArraySize(act) == 1);
+	bool reset_overrides_req = cJSON_IsTrue(cJSON_GetObjectItem(act, "resetPartyOverrides"));
+	bool has_fix_key = false;
+	int32_t fix_req_val = 0;
+	int32_t cur_fix_val = party ? vm_get_field_int(party, "<IsFixStatus>", NULL, 0) : 0;
+	bool was_pinned_fix = s_r10_party_ov.pin_fix_status;
+	if ((it = cJSON_GetObjectItem(act, "partyIsFixStatus")) && cJSON_IsNumber(it) && party) {
+		has_fix_key = true;
+		fix_req_val = it->valueint ? 1 : 0;
+	}
+	bool has_other_party_edit =
+		cJSON_GetObjectItem(act, "partyMaxHp") != NULL ||
+		cJSON_GetObjectItem(act, "partyAvailCount") != NULL ||
+		cJSON_GetObjectItem(act, "allStatusPer") != NULL;
+	if (!has_other_party_edit) {
+		for (int i = 0; i < NR_R10_CS_FIELDS; i++) {
+			if (cJSON_GetObjectItem(act, s_r10_cs_fields[i].json_key) != NULL) {
+				has_other_party_edit = true;
+				break;
+			}
+		}
+	}
+	/* Process explicit override reset / Lock Stats disable BEFORE applying any
+	 * newly submitted stat edits in the same payload so simultaneous edits survive. */
+	if (reset_overrides_req ||
+	    (has_fix_key && fix_req_val == 0 &&
+	     (cur_fix_val != 0 || was_pinned_fix || !has_other_party_edit))) {
+		vm_r10_clear_party_overrides();
+		if (party)
+			vm_set_field_int(party, "<IsFixStatus>", NULL, 0);
+		vm_r10_ensure_card_fns();
+		int32_t cur_party_slot = vm_r10_current_party_slot();
+		if (party && s_r10_fno_party_recalc >= 0 && page_index_valid(cur_party_slot) && call_stack_ptr > 0) {
+			s_r10_in_party_hook = true;
+			vm_dd_call_void_0(s_r10_fno_party_recalc, cur_party_slot);
+			s_r10_in_party_hook = false;
+		}
+		party_edited = true;
+	}
 
 	if ((it = cJSON_GetObjectItem(act, "partyHp")) && cJSON_IsNumber(it) && party) {
 		int32_t cur = vm_get_field_int(party, "m_hp", NULL, 0);
@@ -5521,7 +5565,6 @@ static void vm_execute_pending_action(const char *json_str)
 			s_r10_party_ov.has_max_hp = true;
 			s_r10_party_ov.max_hp = it->valueint;
 			party_edited = true;
-			party_non_fix_edited = true;
 		}
 	}
 	if ((it = cJSON_GetObjectItem(act, "partyAvailCount")) && cJSON_IsNumber(it) && party) {
@@ -5531,23 +5574,12 @@ static void vm_execute_pending_action(const char *json_str)
 			s_r10_party_ov.has_avail_count = true;
 			s_r10_party_ov.avail_count = it->valueint;
 			party_edited = true;
-			party_non_fix_edited = true;
 		}
 	}
-	bool has_fix_key = false;
-	int32_t fix_req_val = 0;
-	int32_t cur_fix_val = party ? vm_get_field_int(party, "<IsFixStatus>", NULL, 0) : 0;
-	bool was_pinned_fix = s_r10_party_ov.pin_fix_status;
-	if ((it = cJSON_GetObjectItem(act, "partyIsFixStatus")) && cJSON_IsNumber(it) && party) {
-		has_fix_key = true;
-		fix_req_val = it->valueint ? 1 : 0;
-		vm_set_field_int(party, "<IsFixStatus>", NULL, fix_req_val);
-		if (fix_req_val != 0) {
-			s_r10_party_ov.pin_fix_status = true;
-			party_edited = true;
-		} else {
-			s_r10_party_ov.pin_fix_status = false;
-		}
+	if (has_fix_key && fix_req_val != 0 && party) {
+		vm_set_field_int(party, "<IsFixStatus>", NULL, 1);
+		s_r10_party_ov.pin_fix_status = true;
+		party_edited = true;
 	}
 	if (party && ps) {
 		int32_t cur_hp = vm_get_field_int(party, "m_hp", NULL, 1);
@@ -5560,15 +5592,25 @@ static void vm_execute_pending_action(const char *json_str)
 	}
 	if ((it = cJSON_GetObjectItem(act, "allStatusPer")) && cJSON_IsNumber(it) && cs) {
 		int32_t v = it->valueint;
-		for (int i = R10_CS_ATK_PER_PHYS; i < NR_R10_CS_FIELDS; i++) {
+		int32_t cur_max_per = vm_get_field_int(cs, "StatusMaxPer", NULL, 0);
+		for (int i = 0; i < NR_R10_CS_FIELDS; i++) {
+			if (!s_r10_cs_fields[i].is_percent)
+				continue;
 			vm_set_field_int(cs, s_r10_cs_fields[i].field_name, NULL, v);
 			s_r10_party_ov.cs_mask |= (1u << i);
 			s_r10_party_ov.cs_val[i] = v;
 		}
+		if (v > cur_max_per)
+			vm_set_field_int(cs, "StatusMaxPer", NULL, v);
 		party_edited = true;
-		party_non_fix_edited = true;
 	}
 	if (cs) {
+		pthread_mutex_lock(&g_mod_mutex);
+		bool treasure_lock_active = (g_live_lock_mask & LOCK_TREASURE_100) != 0;
+		pthread_mutex_unlock(&g_mod_mutex);
+		bool is_treasure_lock_bundle = treasure_lock_active &&
+			cJSON_GetObjectItem(act, "treasureNotGetCount") != NULL &&
+			cJSON_GetObjectItem(act, "rareLuck") != NULL;
 		int32_t cur_max_per = vm_get_field_int(cs, "StatusMaxPer", NULL, 0);
 		int32_t needed_max_per = cur_max_per;
 		bool explicit_max_per = false;
@@ -5579,6 +5621,12 @@ static void vm_execute_pending_action(const char *json_str)
 			int32_t cur = vm_get_field_int(cs, s_r10_cs_fields[i].field_name, NULL, 0);
 			int32_t v = it->valueint;
 			vm_set_field_int(cs, s_r10_cs_fields[i].field_name, NULL, v);
+			if (i == R10_CS_PER_TREASURE && is_treasure_lock_bundle) {
+				if (v > needed_max_per)
+					needed_max_per = v;
+				party_edited = true;
+				continue;
+			}
 			if (v != cur || (s_r10_party_ov.cs_mask & (1u << i)) || single_field_act) {
 				s_r10_party_ov.cs_mask |= (1u << i);
 				s_r10_party_ov.cs_val[i] = v;
@@ -5587,25 +5635,14 @@ static void vm_execute_pending_action(const char *json_str)
 				else if (s_r10_cs_fields[i].is_percent && v > needed_max_per)
 					needed_max_per = v;
 				party_edited = true;
-				party_non_fix_edited = true;
 			}
 		}
-		if (!explicit_max_per && needed_max_per > cur_max_per)
+		if (!explicit_max_per && needed_max_per > cur_max_per) {
 			vm_set_field_int(cs, "StatusMaxPer", NULL, needed_max_per);
-	}
-	if (has_fix_key && fix_req_val == 0 &&
-	    ((cur_fix_val != 0 || was_pinned_fix) || !party_non_fix_edited)) {
-		/* Explicitly turning off Lock Stats clears sticky party overrides and
-		 * recalculates natural party values immediately. */
-		vm_r10_clear_party_overrides();
-		vm_r10_ensure_card_fns();
-		int32_t cur_party_slot = vm_r10_current_party_slot();
-		if (party && s_r10_fno_party_recalc >= 0 && page_index_valid(cur_party_slot) && call_stack_ptr > 0) {
-			s_r10_in_party_hook = true;
-			vm_dd_call_void_0(s_r10_fno_party_recalc, cur_party_slot);
-			s_r10_in_party_hook = false;
+			if ((s_r10_party_ov.cs_mask & (1u << R10_CS_STATUS_MAX_PER)) &&
+			    s_r10_party_ov.cs_val[R10_CS_STATUS_MAX_PER] < needed_max_per)
+				s_r10_party_ov.cs_val[R10_CS_STATUS_MAX_PER] = needed_max_per;
 		}
-		party_edited = true;
 	}
 	if (party_edited)
 		vm_r10_refresh_party_param_view();
@@ -13073,6 +13110,7 @@ static char *vm_build_live_state_json(int lock_mask)
 	cJSON_AddNumberToObject(root, "partyMaxHp", vm_get_field_int(ps, "m_totalHp", NULL, 0));
 	cJSON_AddNumberToObject(root, "partyAvailCount", vm_get_field_int(party, "m_availableCount", NULL, 4));
 	cJSON_AddNumberToObject(root, "partyIsFixStatus", vm_get_field_int(party, "<IsFixStatus>", NULL, 0));
+	cJSON_AddBoolToObject(root, "hasPartyOverrides", vm_r10_has_party_overrides());
 	cJSON_AddNumberToObject(root, "partyAtk", vm_get_field_int(cs, "<Atk>", NULL, 0));
 	cJSON_AddNumberToObject(root, "atkPerPhys", vm_get_field_int(cs, "m_AtkPerPhysical", NULL, 0));
 	cJSON_AddNumberToObject(root, "atkPerMag", vm_get_field_int(cs, "m_AtkPerMagical", NULL, 0));

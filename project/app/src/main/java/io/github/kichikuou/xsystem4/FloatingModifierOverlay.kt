@@ -2140,7 +2140,21 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("perExpUp", tr("经验加成%", "経験値%", "EXP %"), j.optInt("perExpUp", 0)),
             Triple("perFindTreasure", tr("宝箱掉落率%", "宝箱発見率%", "Treasure Drop %"), j.optInt("perFindTreasure", 0))
         )
-        showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, confirmHighRisk = false, onlyChanged = true)
+        val resetAction = if (j.optBoolean("hasPartyOverrides", false) || j.optInt("partyIsFixStatus", 0) != 0) {
+            tr("恢复自动重算", "自動再計算に戻す", "Reset Overrides") to {
+                sendAction(
+                    JSONObject().put("resetPartyOverrides", true),
+                    tr("已恢复部队属性自动重算", "部隊ステータスの自動再計算に戻しました", "Party overrides cleared")
+                )
+            }
+        } else null
+        showNumberInputDialog(
+            tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"),
+            fields,
+            confirmHighRisk = false,
+            onlyChanged = true,
+            neutralAction = resetAction
+        )
     }
 
     private fun showEditWorldDialog(j: JSONObject) {
@@ -4799,7 +4813,8 @@ class FloatingModifierOverlay(private val activity: Activity) {
         title: String,
         fields: List<Triple<String, String, Int>>,
         confirmHighRisk: Boolean,
-        onlyChanged: Boolean
+        onlyChanged: Boolean,
+        neutralAction: Pair<String, () -> Unit>? = null
     ) {
         val uiCtx = AppSettings.wrapDialogContext(activity)
         val scroll = ScrollView(uiCtx)
@@ -4839,12 +4854,15 @@ class FloatingModifierOverlay(private val activity: Activity) {
         }
         scroll.addView(container)
 
-        val dlg = dialogBuilder()
+        val builder = dialogBuilder()
             .setTitle(title)
             .setView(scroll)
             .setPositiveButton(R.string.ok, null)
             .setNegativeButton(R.string.cancel, null)
-            .show()
+        if (neutralAction != null) {
+            builder.setNeutralButton(neutralAction.first) { _, _ -> neutralAction.second() }
+        }
+        val dlg = builder.show()
         dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val act = JSONObject()
             for ((key, pair) in inputs) {
