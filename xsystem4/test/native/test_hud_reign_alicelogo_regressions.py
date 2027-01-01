@@ -346,6 +346,14 @@ int main(void) {
         self.assertIn("fresnel_term * fresnel_reflect_rate", frag)
         self.assertIn("HLL_EXPORT(GetInstanceFresnelReflectRate, ReignEngine_GetInstanceFresnelReflectRate)", reign_hll)
         self.assertIn("HLL_EXPORT(GetInstanceSpecularReflectRate, ReignEngine_GetInstanceSpecularReflectRate)", reign_hll)
+        save_c = (XSYS4 / "src" / "parts" / "save.c").read_text(encoding="utf-8")
+        reign_c = (XSYS4 / "src" / "3d" / "reign.c").read_text(encoding="utf-8")
+        self.assertIn("#define CURRENT_SAVE_VERSION 44", save_c)
+        self.assertIn("RE_plugin_load(p, r, version);", save_c)
+        self.assertIn("iarray_write_float(w, inst->specular_reflect_rate);", reign_c)
+        self.assertIn("iarray_write_float(w, inst->fresnel_reflect_rate);", reign_c)
+        self.assertIn("float spec_reflect = version >= 44 ? iarray_read_float(r) : 1.0f;", reign_c)
+        self.assertIn("float fresnel_reflect = version >= 44 ? iarray_read_float(r) : 0.0f;", reign_c)
 
         harness = r"""
 #include <assert.h>
