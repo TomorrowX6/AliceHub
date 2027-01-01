@@ -2222,7 +2222,8 @@ alicehub_patch_replace(patched_fileio_h
   [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);]=]
   [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);
 	static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
-	static void remove_save_sidecar(int index, const char *suffix);]=]
+	static void remove_save_sidecar(int index, const char *suffix);
+	bool close();]=]
   "fileio.h save sidecar helpers")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fileio.h" CONTENT "${patched_fileio_h}" @ONLY)
 
@@ -2607,14 +2608,18 @@ int FILEIO::stat_save(int index, struct stat* buf)
 	return -1;
 }
 
-FILEIO::~FILEIO(void)
+bool FILEIO::close(void)
 {
+	if (!fp)
+		return true;
+	FILE *cur = fp;
+	fp = nullptr;
 #ifndef __EMSCRIPTEN__
 	StagedSave staged;
 	bool is_staged = false;
-	if (fp) {
+	{
 		std::lock_guard<std::mutex> lock(g_staged_saves_mutex);
-		auto it = g_staged_saves.find(fp);
+		auto it = g_staged_saves.find(cur);
 		if (it != g_staged_saves.end()) {
 			staged = std::move(it->second);
 			g_staged_saves.erase(it);
@@ -2622,35 +2627,43 @@ FILEIO::~FILEIO(void)
 		}
 	}
 	if (is_staged) {
-		bool ok = !ferror(fp) && fflush(fp) == 0;
+		bool ok = !ferror(cur) && fflush(cur) == 0;
 #ifdef _WIN32
-		if (ok && _commit(_fileno(fp)) != 0)
+		if (ok && _commit(_fileno(cur)) != 0)
 			ok = false;
 #elif !defined(__SWITCH__) && !defined(__vita__) && !defined(ALICEHUB_VITA)
-		if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
+		if (ok && fsync(fileno(cur)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
 			ok = false;
 #endif
-		if (fclose(fp) != 0)
+		if (fclose(cur) != 0)
 			ok = false;
 		if (ok) {
 			if (atomic_replace_save(staged.tmp_path, staged.final_path)) {
 #ifndef _WIN32
 				RecordCreatedFile(staged.dir, staged.final_path);
 #endif
-			} else {
-				remove_staged_tmp(staged.tmp_path);
+				return true;
 			}
-		} else {
 			remove_staged_tmp(staged.tmp_path);
+			return false;
 		}
-		return;
+		remove_staged_tmp(staged.tmp_path);
+		return false;
 	}
 #endif
-	fclose(fp);
+	bool ok = !ferror(cur) && fflush(cur) == 0;
+	if (fclose(cur) != 0)
+		ok = false;
 #ifdef __EMSCRIPTEN__
-	if (mode_ & FILEIO_WRITE_BINARY)
+	if (ok && (mode_ & FILEIO_WRITE_BINARY))
 		EM_ASM({ if (globalThis.xsystem35?.shell?.syncfs) globalThis.xsystem35.shell.syncfs(); });
 #endif
+	return ok;
+}
+
+FILEIO::~FILEIO(void)
+{
+	(void)close();
 }
 
 // static
@@ -5149,6 +5162,9 @@ bool NACT::save(int index, const char header[112])
 	}
 
 	if (fio->tell() != 9510)
+		return false;
+	// Commit main save explicitly and abort before touching the sidecar if flush/fsync/rename fails.
+	if (!fio->close())
 		return false;
 	fio.reset();
 	// Persist extended variables (var[512..MAX_VAR-1], e.g. Rance 4.1/4.2 VAR999 manual battle)

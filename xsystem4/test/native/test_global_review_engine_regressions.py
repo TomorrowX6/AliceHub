@@ -2270,8 +2270,8 @@ int main(void) {{
         fio_body = m_fio.group(1)
         self.assertIn("MoveFileExW", fio_body)
         self.assertIn("MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH", fio_body)
-        self.assertIn("fsync(fileno(fp))", fio_body)
-        self.assertIn("_commit(_fileno(fp))", fio_body)
+        self.assertIn("fsync(fileno(cur))", fio_body)
+        self.assertIn("_commit(_fileno(cur))", fio_body)
 
         sys3_harness = f"""
 #include <assert.h>
@@ -2307,9 +2307,12 @@ public:
     static std::string savedir;
     FILEIO(FILE *f, int m) : fp(f), mode_(m) {{}}
     ~FILEIO();
+    bool close();
     static void set_savedir(const std::string& dir);
     static int stat_save(int index, struct stat* buf);
     static std::unique_ptr<FILEIO> open(const char *file_name, int mode);
+    static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
+    static void remove_save_sidecar(int index, const char *suffix);
     static std::string savefile_name(int index) {{ return "SAVE" + std::to_string(index) + ".DAT"; }}
 }};
 std::string FILEIO::savedir = ".";
@@ -2337,12 +2340,13 @@ int main() {{
     assert(access(final_p.c_str(), F_OK) == 0);
     assert(access(tmp_p.c_str(), F_OK) != 0);
 
-    // 2. When rename fails on overwrite, SAVE_V1 survives intact and .tmp is unlinked!
+    // 2. When rename fails on overwrite, close() returns false, SAVE_V1 survives intact and .tmp is unlinked!
     g_fail_rename = 1;
     {{
         auto fio = FILEIO::open("SAVE0.DAT", FILEIO_SAVEDATA | FILEIO_WRITE_BINARY);
         assert(fio != nullptr);
         assert(fwrite("SAVE_V2_BROKEN", 1, 14, fio->fp) == 14);
+        assert(fio->close() == false);
     }}
     g_fail_rename = 0;
     assert(access(tmp_p.c_str(), F_OK) != 0);
@@ -2422,9 +2426,12 @@ public:
     static std::string savedir;
     FILEIO(FILE *f, int m) : fp(f), mode_(m) {{}}
     ~FILEIO();
+    bool close();
     static void set_savedir(const std::string& dir);
     static int stat_save(int index, struct stat* buf);
     static std::unique_ptr<FILEIO> open(const char *file_name, int mode);
+    static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
+    static void remove_save_sidecar(int index, const char *suffix);
     static std::string savefile_name(int index) {{ return "SAVE" + std::to_string(index) + ".DAT"; }}
 }};
 std::string FILEIO::savedir = ".";

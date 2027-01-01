@@ -326,7 +326,8 @@ class SaveImportPaths @JvmOverloads constructor(
         val slotFile = Regex("^(.*)(s[a-z]\\.asd)$", RegexOption.IGNORE_CASE)
         val system35MapFile = Regex("王子_M-?\\d+\\.asd", RegexOption.IGNORE_CASE)
         val saveExtension = Regex(".*\\.(asd|sav|rsm|msgskip)$", RegexOption.IGNORE_CASE)
-        val system3SaveFile = Regex("^(?:ASLEEP(?:_[A-Z])?|PSLEEP)\\.DAT(?:\\.xvars)?$", RegexOption.IGNORE_CASE)
+        val system3SaveFile = Regex("^(?:ASLEEP(?:_[A-Z])?|PSLEEP)\\.DAT$", RegexOption.IGNORE_CASE)
+        val system3SidecarFile = Regex("^(?:ASLEEP(?:_[A-Z])?|PSLEEP)\\.DAT\\.xvars$", RegexOption.IGNORE_CASE)
         val msgskipDatFile = Regex("^MSGSKIP\\.DAT$", RegexOption.IGNORE_CASE)
         val numberedSlot = Regex("(?:.*[ _.-])?(?:(?:save(?:data)?|slot)[ _.-]*)?\\d+", RegexOption.IGNORE_CASE)
         val namedState = Regex(
@@ -338,7 +339,8 @@ class SaveImportPaths @JvmOverloads constructor(
         val gbk = Charset.forName("GBK")
 
         fun isSaveFile(name: String): Boolean =
-            saveExtension.matches(name) || system3SaveFile.matches(name) || msgskipDatFile.matches(name)
+            saveExtension.matches(name) || system3SaveFile.matches(name) ||
+                system3SidecarFile.matches(name) || msgskipDatFile.matches(name)
 
         fun isArchiveMarker(name: String): Boolean =
             name.endsWith(".vsf", true) || name.equals("keyfile.dat", true)
