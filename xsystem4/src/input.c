@@ -80,7 +80,7 @@ static bool kbd_ctrl_down = false;
 static atomic_bool touch_ctrl_skip = false;
 #ifdef __SWITCH__
 static bool switch_skip_b_prev = false;
-static bool switch_skip_b_suppress = false;
+static atomic_bool switch_skip_b_suppress = false;
 #endif
 static atomic_bool long_press_ctrl_enabled = false;
 static bool long_touch_armed = false;
@@ -1592,6 +1592,11 @@ bool joy_is_button_down(int controller, int code)
 {
 	if (controller < 0)
 		return false;
+#ifdef __SWITCH__
+	// ZR drives momentary Ctrl skip; B is suppressed while cancelling persistent Ctrl skip.
+	if (code == 21 || (code == 6 && atomic_load(&switch_skip_b_suppress)))
+		return false;
+#endif
 	if (controller == 0 && code >= 1 && code <= 21 && joy_key_is_down((uint8_t)code))
 		return true;
 #ifdef ALICEHUB_CONTROLS
@@ -2715,7 +2720,7 @@ static void reset_gamepad_transient_state(bool focus_lost)
 	memset(prev_gamepad_mouse, 0, sizeof(prev_gamepad_mouse));
 #ifdef __SWITCH__
 	switch_skip_b_prev = false;
-	switch_skip_b_suppress = false;
+	atomic_store(&switch_skip_b_suppress, false);
 #endif
 	movie_pad_holding = false;
 	vpad_cursor_btn_down = false;
@@ -2729,19 +2734,21 @@ static bool switch_apply_skip_controls(bool b_down, bool b_pending, bool zr_down
 	bool b_pressed = b_down || b_pending;
 	bool b_rising = b_pressed && !switch_skip_b_prev;
 	switch_skip_b_prev = b_down;
+	bool suppress = atomic_load(&switch_skip_b_suppress);
 	if (!b_down)
-		switch_skip_b_suppress = false;
+		suppress = false;
 	bool cancelled = false;
 	if (b_rising && atomic_load(&touch_ctrl_skip)) {
 		atomic_store(&touch_ctrl_skip, false);
 		sync_ctrl_key_state();
 		cancelled = true;
 		if (b_down)
-			switch_skip_b_suppress = true;
+			suppress = true;
 	}
-	*rbutton_out = b_down && !switch_skip_b_suppress;
+	atomic_store(&switch_skip_b_suppress, suppress);
+	*rbutton_out = b_down && !suppress;
 	*ctrl_out = zr_down;
-	return cancelled || switch_skip_b_suppress;
+	return cancelled || suppress;
 }
 #endif
 
