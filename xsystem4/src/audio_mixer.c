@@ -1874,11 +1874,11 @@ bool channel_attach_pcm_buf(struct channel *ch, struct audio_pcm_buf *pcm)
 	ch->info.samplerate = pcm->samplerate;
 	ch->stream.sample.frequency = pcm->samplerate;
 	ch->frame = 0;
-	if (old_frames > 0 && ch->loop_end == (uint_least32_t)old_frames) {
-		ch->loop_end = pcm->frames;
-	} else if (old_frames > 0 && old_frames != (sf_count_t)pcm->frames) {
+	if (old_frames > 0 && old_frames != (sf_count_t)pcm->frames) {
 		uint64_t ls = ((uint64_t)ch->loop_start * pcm->frames) / (uint64_t)old_frames;
-		uint64_t le = ((uint64_t)ch->loop_end * pcm->frames) / (uint64_t)old_frames;
+		uint64_t le = (ch->loop_end == (uint_least32_t)old_frames)
+			? (uint64_t)pcm->frames
+			: ((uint64_t)ch->loop_end * pcm->frames) / (uint64_t)old_frames;
 		ch->loop_start = ls > pcm->frames ? pcm->frames : (uint_least32_t)ls;
 		ch->loop_end = le > pcm->frames ? pcm->frames : (uint_least32_t)le;
 	}

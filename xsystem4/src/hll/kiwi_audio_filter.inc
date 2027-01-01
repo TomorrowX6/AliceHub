@@ -640,6 +640,8 @@ static bool kiwi_dsp_pitchshift(struct kiwi_pcm *pcm, float stretch, int win_wid
 	if (fabsf(s - 1.0f) < 1e-4f || pcm->frames < 16)
 		return true;
 	uint_least32_t orig_frames = pcm->frames;
+	if ((double)orig_frames * (double)s > (double)KIWI_FILTER_MAX_FRAMES)
+		return false;
 	if (!kiwi_dsp_timestretch(pcm, s, win_width, fade_width))
 		return false;
 	if (!kiwi_dsp_speed(pcm, s))

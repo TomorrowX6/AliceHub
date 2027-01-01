@@ -420,11 +420,32 @@ int main(int argc, char **argv) {
     int xfast_ms = kiwi_length(4);
     assert(xfast_ms >= 230 && xfast_ms <= 270);
 
-    // 3. Speed 2.0x shortens duration cleanly
+    // 3. Speed 2.0x shortens duration cleanly and scales nonzero loop_start even when loop_end == EOF
     struct string *f_spd = cstr_to_string("SpeedDouble");
     assert(kiwi_prepare(5, s_1500, f_spd, true));
     int spd_ms = kiwi_length(5);
     assert(spd_ms >= 245 && spd_ms <= 255);
+    {
+        struct channel *ch_loop = open_sound(s_1500);
+        assert(ch_loop);
+        int raw_len = channel_get_sample_length(ch_loop);
+        int raw_start = (raw_len * 2) / 5;
+        channel_set_loop_start_pos(ch_loop, raw_start);
+        channel_set_loop_end_pos(ch_loop, raw_len);
+        struct channel *ch5 = id_pool_get(&sounds, 5);
+        assert(ch5 && ch5->pcm_buf);
+        assert(channel_attach_pcm_buf(ch_loop, ch5->pcm_buf));
+        int new_len = channel_get_sample_length(ch_loop);
+        int expected_start = (int)(((uint64_t)raw_start * (uint64_t)new_len) / (uint64_t)raw_len);
+        assert(channel_get_loop_start_pos(ch_loop) == expected_start);
+        assert(channel_get_loop_end_pos(ch_loop) == new_len);
+        channel_close(ch_loop);
+    }
+    // Pitch-shift exceeding KIWI_FILTER_MAX_FRAMES rejects gracefully instead of truncating.
+    {
+        struct kiwi_pcm huge = { .samples = NULL, .frames = (KIWI_FILTER_MAX_FRAMES * 3u) / 4u, .samplerate = 48000 };
+        assert(!kiwi_dsp_pitchshift(&huge, 2.0f, 2048, 1024));
+    }
 
     // 4. Bandpass + Gain + Clip ("電話"): passes 1500 Hz, strongly attenuates 100 Hz, clips <= 0.75
     struct string *f_phone = cstr_to_string("\x93\x64\x98\x62"); // 電話
