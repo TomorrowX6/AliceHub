@@ -567,9 +567,13 @@ int main(void)
     put_file("VitaImport3/TOUSHINSA.ALD", "");
     assert(strcmp(ah_resolve_xsystem35_modifier_game("VitaImport3"), "toushin1") == 0);
 
+    assert(!mkdir("VitaImport4", 0700));
+    put_file("VitaImport4/MamatotoSA.ALD", "");
+    assert(strcmp(ah_resolve_xsystem35_modifier_game("VitaImport4"), "mamatoto") == 0);
+
     /* Non-matching directory */
     assert(!mkdir("OtherGame", 0700));
-    put_file("OtherGame/MamatotoSA.ALD", "");
+    put_file("OtherGame/AmbivalenZSA.ALD", "");
     assert(ah_resolve_xsystem35_modifier_game("OtherGame") == NULL);
 
     printf("MODEL_S35_DETECT_OK\n");
