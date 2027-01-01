@@ -560,6 +560,13 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   ], [
   ], [
   ], false),
+  new CatalogGameEntry('mamatoto', 'system35', [
+    new CatalogLockSpec(1, '全军与心脏满 HP'), new CatalogLockSpec(2, '敌方 1 HP 秒杀'), new CatalogLockSpec(4, '无限金钱')
+  ], [
+    new CatalogActionSpec('mamatoto_a0', '金钱 +10000', 'mm_gold_add=10000', false), new CatalogActionSpec('mamatoto_a1', '金钱拉满', 'mm_gold_max', true), new CatalogActionSpec('mamatoto_a2', '全军与心脏回满 HP', 'mm_heal', false), new CatalogActionSpec('mamatoto_a3', '敌方 HP 设为 1', 'mm_enemy_onehit', false), new CatalogActionSpec('mamatoto_a4', '经验值 +5000', 'mm_exp_add=5000', true), new CatalogActionSpec('mamatoto_a5', '道具补满', 'mm_items_max', true), new CatalogActionSpec('mamatoto_a6', '全卡牌补满', 'mm_cards_max', true), new CatalogActionSpec('mamatoto_a7', '全军属性强化', 'mm_stats_boost', true)
+  ], [
+  ], [
+  ], false),
   new CatalogGameEntry('rance41', 'system3', [
     new CatalogLockSpec(1, '全员满体力/生命/气力'), new CatalogLockSpec(2, '敌方 1 HP 秒杀')
   ], [

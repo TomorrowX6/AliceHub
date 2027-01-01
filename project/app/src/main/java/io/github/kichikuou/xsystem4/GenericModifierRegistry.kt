@@ -1168,6 +1168,27 @@ object GenericModifierRegistry {
             ),
             summaryFields = listOf("hp" to t("HP", "HP", "HP"), "sp" to t("气", "気", "SP"), "gold" to t("金", "金", "Gold"))
         ),
+        GenericModifierSpec(
+            id = GameCatalog.ID_MAMATOTO,
+            name = t("妈妈托托 ～a record of war～", "ママトト ～a record of war～", "Mamatoto ~a record of war~"),
+            isSystem35 = true,
+            locks = listOf(
+                lock(0, "全军与心脏满 HP", "自軍・心臓HP最大", "Full Army & Heart HP"),
+                lock(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                lock(2, "无限金钱", "所持金無限", "Infinite Gold")
+            ),
+            cheats = listOf(
+                s35Cheat("金钱 +10000", "所持金 +10000", "Gold +10,000", "mm_gold_add=10000"),
+                s35Cheat("金钱拉满", "所持金最大", "Max Gold", "mm_gold_max", highRisk = true),
+                s35Cheat("全军与心脏回满 HP", "自軍・心臓HP全回復", "Full Heal Army & Heart", "mm_heal"),
+                s35Cheat("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "mm_enemy_onehit"),
+                s35Cheat("经验值 +5000", "EXP +5000", "EXP +5,000", "mm_exp_add=5000", highRisk = true),
+                s35Cheat("道具补满", "アイテム補充", "Max Items", "mm_items_max", highRisk = true),
+                s35Cheat("全卡牌补满", "全カード補充", "Max Cards", "mm_cards_max", highRisk = true),
+                s35Cheat("全军属性强化", "全軍ステータス強化", "Boost Army Stats", "mm_stats_boost", highRisk = true)
+            ),
+            summaryFields = listOf("heartHp" to t("心", "心", "Heart"), "gold" to t("金", "金", "Gold"), "chapter" to t("章", "章", "Ch"))
+        ),
 
         // =====================================================================
         // System 1-3 Extended Games (3 games)

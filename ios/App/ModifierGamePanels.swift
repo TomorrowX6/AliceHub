@@ -1000,6 +1000,20 @@ struct ModifierGamePanel {
                 .init("经验 +5000", "r3c_exp_add=5000", highRisk: true), .init("全能力强化", "r3c_stats_boost", highRisk: true),
             ]
         ),
+        System35ModifierPanel(
+            game: ModifierGame(id: "mamatoto", name: "妈妈托托 ～a record of war～", lockGame: nil,
+                locks: locks(["全军与心脏满 HP", "敌方 1 HP 秒杀", "无限金钱"]),
+                cheats: [], supportsCheatCodes: false),
+            fields: [("heartHp", "心脏 HP"), ("heartHpMax", "最大心脏 HP"),
+                     ("hp", "当前 HP"), ("hpMax", "最大 HP"),
+                     ("gold", "金钱"), ("chapter", "章节"), ("enemyHp", "敌方 HP")],
+            actions: [
+                .init("资金 +10000", "mm_gold_add=10000"), .init("资金拉满", "mm_gold_max", highRisk: true),
+                .init("全军与心脏回满 HP", "mm_heal"), .init("敌方 HP 设为 1", "mm_enemy_onehit"),
+                .init("经验 +5000", "mm_exp_add=5000", highRisk: true), .init("道具补满", "mm_items_max", highRisk: true),
+                .init("全卡牌补满", "mm_cards_max", highRisk: true), .init("全能力强化", "mm_stats_boost", highRisk: true),
+            ]
+        ),
     ]
 
     static let system3Panels: [System35ModifierPanel] = [

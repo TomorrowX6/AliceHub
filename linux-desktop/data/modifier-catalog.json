@@ -11355,6 +11355,146 @@
       ]
     },
     {
+      "id": "mamatoto",
+      "name": "ママトト ～a record of war～ / Mamatoto",
+      "engine": "system35",
+      "cheatCodes": false,
+      "locks": [
+        {
+          "bit": 1,
+          "zh": "全军与心脏满 HP",
+          "en": "Full Army & Heart HP",
+          "ja": "自軍・心臓HP最大"
+        },
+        {
+          "bit": 2,
+          "zh": "敌方 1 HP 秒杀",
+          "en": "Enemy 1 HP",
+          "ja": "敵HP1"
+        },
+        {
+          "bit": 4,
+          "zh": "无限金钱",
+          "en": "Infinite Gold",
+          "ja": "所持金無限"
+        }
+      ],
+      "actions": [
+        {
+          "zh": "金钱 +10000",
+          "en": "Gold +10,000",
+          "ja": "所持金 +10000",
+          "doneZh": "已执行：金钱 +10000",
+          "doneEn": "Applied: Gold +10,000",
+          "doneJa": "適用しました：所持金 +10000",
+          "system4": null,
+          "system35": "mm_gold_add=10000",
+          "highRisk": false
+        },
+        {
+          "zh": "金钱拉满",
+          "en": "Max Gold",
+          "ja": "所持金最大",
+          "doneZh": "已执行：金钱拉满",
+          "doneEn": "Applied: Max Gold",
+          "doneJa": "適用しました：所持金最大",
+          "system4": null,
+          "system35": "mm_gold_max",
+          "highRisk": true
+        },
+        {
+          "zh": "全军与心脏回满 HP",
+          "en": "Full Heal Army & Heart",
+          "ja": "自軍・心臓HP全回復",
+          "doneZh": "已执行：全军与心脏回满 HP",
+          "doneEn": "Applied: Full Heal Army & Heart",
+          "doneJa": "適用しました：自軍・心臓HP全回復",
+          "system4": null,
+          "system35": "mm_heal",
+          "highRisk": false
+        },
+        {
+          "zh": "敌方 HP 设为 1",
+          "en": "Enemy HP = 1",
+          "ja": "敵HPを1にする",
+          "doneZh": "已执行：敌方 HP 设为 1",
+          "doneEn": "Applied: Enemy HP = 1",
+          "doneJa": "適用しました：敵HPを1にする",
+          "system4": null,
+          "system35": "mm_enemy_onehit",
+          "highRisk": false
+        },
+        {
+          "zh": "经验值 +5000",
+          "en": "EXP +5,000",
+          "ja": "EXP +5000",
+          "doneZh": "已执行：经验值 +5000",
+          "doneEn": "Applied: EXP +5,000",
+          "doneJa": "適用しました：EXP +5000",
+          "system4": null,
+          "system35": "mm_exp_add=5000",
+          "highRisk": true
+        },
+        {
+          "zh": "道具补满",
+          "en": "Max Items",
+          "ja": "アイテム補充",
+          "doneZh": "已执行：道具补满",
+          "doneEn": "Applied: Max Items",
+          "doneJa": "適用しました：アイテム補充",
+          "system4": null,
+          "system35": "mm_items_max",
+          "highRisk": true
+        },
+        {
+          "zh": "全卡牌补满",
+          "en": "Max Cards",
+          "ja": "全カード補充",
+          "doneZh": "已执行：全卡牌补满",
+          "doneEn": "Applied: Max Cards",
+          "doneJa": "適用しました：全カード補充",
+          "system4": null,
+          "system35": "mm_cards_max",
+          "highRisk": true
+        },
+        {
+          "zh": "全军属性强化",
+          "en": "Boost Army Stats",
+          "ja": "全軍ステータス強化",
+          "doneZh": "已执行：全军属性强化",
+          "doneEn": "Applied: Boost Army Stats",
+          "doneJa": "適用しました：全軍ステータス強化",
+          "system4": null,
+          "system35": "mm_stats_boost",
+          "highRisk": true
+        }
+      ],
+      "resources": [],
+      "charFields": [],
+      "charGroups": [],
+      "charBoost": {},
+      "summary": [
+        {
+          "key": "heartHp",
+          "zh": "心",
+          "en": "Heart",
+          "ja": "心"
+        },
+        {
+          "key": "gold",
+          "zh": "金",
+          "en": "Gold",
+          "ja": "金"
+        },
+        {
+          "key": "chapter",
+          "zh": "章",
+          "en": "Ch",
+          "ja": "章"
+        }
+      ]
+    },
+    {
       "id": "rance41",
       "name": "ランス4.1 / Rance 4.1",
       "engine": "system3",

@@ -94,19 +94,21 @@ function buildSyntheticIso({ sectorSize = 2048, dataOffset = 0, fileName = 'TEST
   return img;
 }
 
-test('61-game modifier catalog covers all 41 System 4, 17 System 3.5, and 3 System 3 games', () => {
+test('62-game modifier catalog covers all 41 System 4, 18 System 3.5, and 3 System 3 games', () => {
   const s35Ids = Object.keys(SYS35_MODIFIER_SPECS);
   const s3Ids = Object.keys(SYS3_FULL_CATALOG);
   const s4Unique = new Set(Object.keys(SYS4_FULL_CATALOG).map((k) => (k === 'escalayerreboot' ? 'escalayer_reboot' : k)));
-  assert.equal(s35Ids.length, 17);
+  assert.equal(s35Ids.length, 18);
   assert.equal(s3Ids.length, 3);
   assert.equal(s4Unique.size, 41);
-  assert.equal(s4Unique.size + s35Ids.length + s3Ids.length, 61);
+  assert.equal(s4Unique.size + s35Ids.length + s3Ids.length, 62);
 
   for (const id of ['rance1classic', 'rance2classic', 'rance3classic']) {
     const spec = getModifierSpec('xsystem35', id);
     assert.ok(spec && spec.locksLocalized.length === 3 && spec.actions.length === 6, `missing ${id} spec`);
   }
+  const mamatoto = getModifierSpec('xsystem35', 'mamatoto');
+  assert.ok(mamatoto && mamatoto.locksLocalized.length === 3 && mamatoto.actions.length === 8, 'missing mamatoto spec');
 
   const r10 = getModifierSpec('xsystem4', 'rance10');
   assert.equal(r10.cheatCodes, true);
