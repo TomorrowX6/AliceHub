@@ -138,6 +138,7 @@ static vpad_slot_t vpad_slots[MAX_VPAD_SLOTS];
 
 static struct {
 	bool active;
+	int mapped_face_mask;
 	int device_id;
 	bool btn_down[NR_PAD_SLOTS];
 	uint32_t pending_presses;
@@ -175,6 +176,13 @@ static int s_ios_cursor_last_iy = -1;
 static uint8_t s_ios_cursor_last_flags = 0;
 #elif defined(__ANDROID__)
 static int s_android_last_cursor_param = -1;
+static int android_mapped_face_mask;
+
+int alicehub_android_filter_joy_buttons(int buttons) {
+	// Ignore duplicate SDL events only for buttons supplied by Android.
+	// An explicit joypad binding must survive even a late SDL button-up.
+	return (buttons & ~android_mapped_face_mask) | (bridge_joy_mask & android_mapped_face_mask);
+}
 #endif
 
 static void init_cfg_defaults_locked(void) {
@@ -632,6 +640,9 @@ void alicehub_pump_events(void) {
 		dt_sec, gp_cfg.cursor_speed_px, vw, vh, desired_vk, &desired_joy_mask, &wheel_dir, &moved_cursor);
 
 	// Physical Android controller
+#ifdef __ANDROID__
+	android_mapped_face_mask = gp_cfg.phys_enabled ? android_pad.mapped_face_mask : 0;
+#endif
 	if (gp_cfg.phys_enabled && android_pad.active) {
 		for (int s = 0; s < NR_PAD_SLOTS; s++) {
 			int mapped_slot = s;
@@ -961,6 +972,7 @@ void alicehub_bridge_reset(void) {
 	bridge_joy_mask = 0;
 #ifdef __ANDROID__
 	s_android_last_cursor_param = -1;
+	android_mapped_face_mask = 0;
 #elif defined(ALICEHUB_IOS)
 	pending_commands = 0;
 	s_ios_cursor_valid = false;
@@ -1036,6 +1048,8 @@ Java_io_github_kichikuou_xsystem4_GamepadBridge_nativeSetAndroidControllerKey(
 	pthread_mutex_lock(&bridge_lock);
 	android_pad.active = true;
 	android_pad.device_id = deviceId;
+	if (slot >= PAD_A && slot <= PAD_Y)
+		android_pad.mapped_face_mask |= SYS35KEY_RET << (slot - PAD_A);
 	// Keep a tap that starts and ends between two engine polls.
 	if (pressed && !android_pad.btn_down[slot])
 		android_pad.pending_presses |= 1u << slot;

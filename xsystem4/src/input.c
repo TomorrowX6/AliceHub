@@ -1590,6 +1590,12 @@ bool joy_is_button_down(int controller, int code)
 		return false;
 	if (controller == 0 && code >= 1 && code <= 21 && joy_key_is_down((uint8_t)code))
 		return true;
+#ifdef ALICEHUB_CONTROLS
+	// The hub profile already published its logical buttons to joybutton_state.
+	// Falling back to a held physical A here would also send cancel for A -> B.
+	if (code >= 5 && switch_controls_remapping())
+		return false;
+#endif
 
 	bool down = false;
 	const float axis_thresh = (float)JOYAXIS_DEADZONE / 32767.0f;
@@ -2454,7 +2460,9 @@ static void apply_action_output(const struct input_action_spec *act, bool active
 		int vk = act->code;
 		if (vk != VK_LBUTTON && vk != VK_RBUTTON && vk != VK_MBUTTON)
 			vk = VK_LBUTTON;
-		if (active) {
+		// Key_ClearFlag clears prev_gamepad_mouse after consuming a click.
+		// Only a new press can start another click, even if held across polls.
+		if (active && (edge_rising || prev_gamepad_mouse[vk])) {
 			vk_down_arr[vk] = true;
 			has_synthetic_mouse_pos = true;
 			touch_hover_cleared = TOUCH_HOVER_ACTIVE;
@@ -2853,8 +2861,8 @@ static void process_gamepad_frame(void)
 	for (int i = 0; i < MAX_VPAD_SLOTS; i++) {
 		if (vpad_ui_slots[i].pending_press_edge) {
 			// Consume short intra-frame tap edge so this frame registers press even if released early.
-			vpad_ui_slots[i].pending_press_edge = false;
 			local_vpad[i] = vpad_ui_slots[i];
+			vpad_ui_slots[i].pending_press_edge = false;
 			local_vpad[i].phys_down = true;
 			local_vpad[i].active_action = vpad_ui_slots[i].pending_action;
 		} else {
@@ -2950,7 +2958,8 @@ static void process_gamepad_frame(void)
 			continue;
 
 		bool out_active = eff_phys;
-		bool out_edge = edge;
+		bool out_edge = edge || (local_vpad[i].active_action.type == INPUT_ACTION_MOUSE_BTN &&
+				local_vpad[i].pending_press_edge);
 		if (local_vpad[i].active_action.toggle_mode) {
 			if (edge)
 				vpad_rt_slots[i].latched = !vpad_rt_slots[i].latched;
@@ -3054,7 +3063,8 @@ static void process_gamepad_frame(void)
 			}
 
 			bool out_active = down;
-			bool out_edge = edge;
+			bool out_edge = edge || (act.type == INPUT_ACTION_MOUSE_BTN &&
+					(pending_presses & (1u << remap_abxy_slot(s, cfg.swap_ab_xy))));
 			if (act.toggle_mode) {
 				if (edge)
 					phys_slot_latched[s] = !phys_slot_latched[s];

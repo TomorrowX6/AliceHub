@@ -8,7 +8,7 @@ from test_touch_drag_regressions import ROOT, build_input_harness, compile_and_r
 
 
 class GamepadFocusRegressionTests(unittest.TestCase):
-    def run_gamepad(self, body, *event_handlers):
+    def run_gamepad(self, body, *event_handlers, platform_helpers=""):
         source = (ROOT / "src/input.c").read_text(encoding="utf-8")
         header = (ROOT / "include/input.h").read_text(encoding="utf-8")
         helpers = r"""
@@ -28,6 +28,7 @@ static void reset_movie_hold_state(void) {}
 static void send_cursor_ui_state(bool force) { (void)force; }
 static void emit_emu_cmd_to_ui(int cmd) { (void)cmd; }
 """
+        helpers += platform_helpers
         helpers += header[header.index("enum input_action_type"):header.index("extern bool mouse_focus")]
         helpers += source[source.index("#define MAX_VPAD_SLOTS"):source.index("static bool gamepad_cursor_active")]
         helpers += source[source.index("static uint32_t last_cursor_step_tick"):source.index("static bool vpad_cursor_btn_down")]
@@ -101,6 +102,105 @@ static void emit_emu_cmd_to_ui(int cmd) { (void)cmd; }
     process_gamepad_frame();
     assert(!key_is_down(VK_LBUTTON));
 """)
+
+    def test_clearing_input_does_not_replay_a_held_confirm(self):
+        self.run_gamepad(r"""
+    reset_test_state();
+    ensure_gamepad_config_defaults_locked();
+    gp_cfg.phys_enabled = true;
+    for (int swap = 0; swap <= 1; ++swap) {
+        gp_cfg.swap_ab_xy = swap;
+        int confirm = swap ? 97 : 96;
+        for (int no_ctrl = 0; no_ctrl <= 1; ++no_ctrl) {
+            input_set_android_pad_key(7, confirm, true);
+            process_gamepad_frame();
+            assert(key_is_down(VK_LBUTTON) && !key_is_down(VK_RBUTTON));
+            // The script consumed the click, but the user hasn't let go yet.
+            key_clear_flag(no_ctrl);
+            for (int poll = 0; poll < 3; ++poll) {
+                process_gamepad_frame();
+                assert(!key_is_down(VK_LBUTTON) && !key_is_down(VK_RBUTTON));
+            }
+            // A consumed gamepad click must not keep an unrelated touch pressed.
+            bool clicking;
+            sim_touch_down(90, 80);
+            sim_pe_update(true, NULL, NULL, &clicking);
+            sim_pe_update(true, NULL, NULL, &clicking);
+            assert(clicking);
+            process_gamepad_frame();
+            sim_touch_up(90, 80);
+            sim_pe_update(true, NULL, NULL, &clicking);
+            assert(!clicking);
+            // Even if release and re-press arrive together, this is a new click.
+            input_set_android_pad_key(7, confirm, false);
+            input_set_android_pad_key(7, confirm, true);
+            process_gamepad_frame();
+            sim_pe_update(true, NULL, NULL, &clicking);
+            assert(clicking && key_is_down(VK_LBUTTON) && !key_is_down(VK_RBUTTON));
+            input_set_android_pad_key(7, confirm, false);
+            process_gamepad_frame();
+            assert(!key_is_down(VK_LBUTTON));
+        }
+    }
+    reset_input_on_focus_loss();
+""")
+
+    def test_virtual_confirm_after_clear_needs_a_new_press(self):
+        self.run_gamepad(r"""
+    reset_test_state();
+    input_set_virtual_button(0, INPUT_ACTION_MOUSE_BTN, VK_LBUTTON, 0, false, true);
+    process_gamepad_frame();
+    assert(key_is_down(VK_LBUTTON));
+    key_clear_flag(false);
+    process_gamepad_frame();
+    assert(!key_is_down(VK_LBUTTON));
+    input_set_virtual_button(0, INPUT_ACTION_MOUSE_BTN, VK_LBUTTON, 0, false, false);
+    input_set_virtual_button(0, INPUT_ACTION_MOUSE_BTN, VK_LBUTTON, 0, false, true);
+    process_gamepad_frame();
+    assert(key_is_down(VK_LBUTTON));
+    input_set_virtual_button(0, INPUT_ACTION_MOUSE_BTN, VK_LBUTTON, 0, false, false);
+    process_gamepad_frame();
+    assert(!key_is_down(VK_LBUTTON));
+    reset_input_on_focus_loss();
+""", "input_set_virtual_button")
+
+    def test_linux_remapped_confirm_never_also_reports_cancel(self):
+        hub = ROOT.parent / "cmake/switch/hub"
+        platform = f"""
+#define ALICEHUB_CONTROLS
+#define ALICEHUB_LINUX
+#include "{hub / 'controller_profile.h'}"
+{extract_function('../cmake/switch/hub/controller_profile.c', 'controller_profile_map')}
+static ControllerProfile profile;
+static bool switch_controls_remapping(void) {{ return true; }}
+static uint32_t switch_controls_buttons(uint32_t bits) {{ return controller_profile_map(&profile, bits); }}
+static uint32_t switch_controls_gamecontroller(SDL_GameController *c) {{ (void)c; return 0; }}
+static bool switch_controls_has_tuning(void) {{ return false; }}
+static float switch_controls_deadzone(void) {{ return 0.18f; }}
+static float switch_controls_sensitivity(void) {{ return 1.0f; }}
+"""
+        self.run_gamepad(r"""
+    reset_test_state();
+    pad_slots[0].active = true;
+    pad_slots[0].instance_id = 7;
+    profile.binding[CP_A] = CP_B; // Ibis button 6 = confirm, 5 = cancel.
+    profile.binding[CP_B] = CP_A;
+    for (int held = 0; held <= 1; ++held) {
+        SDL_JoyButtonEvent e = { .which = 7, .button = 0, .state = SDL_PRESSED };
+        generic_joy_button_event(&e);
+        e.state = SDL_RELEASED;
+        if (!held) generic_joy_button_event(&e);
+        process_gamepad_frame();
+        assert(joy_key_is_down(6) && joy_is_button_down(0, 6));
+        assert(!joy_key_is_down(5) && !joy_is_button_down(0, 5));
+        if (held) generic_joy_button_event(&e);
+        process_gamepad_frame();
+        assert(!joy_is_button_down(0, 5) && !joy_is_button_down(0, 6));
+    }
+    reset_input_on_focus_loss();
+""", "find_pad_by_instance_locked", "generic_joy_button_event", "raw_left_stick_drives_joyaxis_locked",
+     "sact_joy_code_to_pad_slot", "joy_check_axis", "joy_key_is_down", "joy_is_button_down",
+     platform_helpers=platform)
 
     def test_sdl_tap_between_polls_reaches_parts_once(self):
         self.run_gamepad(r"""

@@ -9,6 +9,9 @@ void event_inject_mouse_button(int sdl_button, bool pressed, int x, int y);
 void event_inject_mouse_wheel(int dir);
 void event_inject_rawkey(int keycode, bool pressed);
 void event_inject_joy_mask(int mask, bool pressed);
+#ifdef __ANDROID__
+int alicehub_android_filter_joy_buttons(int buttons);
+#endif
 
 #if defined(__ANDROID__) || defined(ALICEHUB_IOS) || defined(ALICEHUB_MACOS) || defined(ALICEHUB_OHOS)
 void alicehub_pump_events(void);
