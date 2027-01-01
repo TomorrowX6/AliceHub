@@ -32,19 +32,21 @@ static bool jni_cancel_cb(void *ctx)
 /* JNI's *UTF functions speak Modified UTF-8. Servers, passwords and file names use
    standard UTF-8 (which encodes characters beyond the BMP differently), and text sent
    by a server may not be valid UTF-8 at all, so convert through UTF-16 instead. */
-static void copy_jstring(JNIEnv *env, jstring jstr, char *dst, size_t dst_cap)
+static bool copy_jstring(JNIEnv *env, jstring jstr, char *dst, size_t dst_cap)
 {
     if (!dst || dst_cap == 0)
-        return;
+        return false;
     dst[0] = '\0';
     if (!jstr)
-        return;
-    if ((*env)->ExceptionCheck(env))
-        return;
+        return true;
+    if ((*env)->ExceptionCheck(env)) {
+        clear_pending_jni_exception(env);
+        return false;
+    }
     const jchar *src = (*env)->GetStringChars(env, jstr, NULL);
     if (!src) {
         clear_pending_jni_exception(env);
-        return;
+        return false;
     }
     jsize len = (*env)->GetStringLength(env, jstr);
     size_t pos = 0;
@@ -82,6 +84,7 @@ static void copy_jstring(JNIEnv *env, jstring jstr, char *dst, size_t dst_cap)
     }
     dst[pos] = '\0';
     (*env)->ReleaseStringChars(env, jstr, src);
+    return true;
 }
 
 /* Like NewStringUTF() for standard UTF-8; malformed bytes become U+FFFD. */
@@ -146,7 +149,16 @@ static void set_err_code_msg(JNIEnv *env, jobjectArray err_out, AliceSyncResult 
     (void)set_out_string(env, err_out, 0, formatted);
 }
 
-static void fill_endpoint(JNIEnv *env,
+static jstring format_err_jstring(JNIEnv *env, AliceSyncResult code, const char *err_msg)
+{
+    clear_pending_jni_exception(env);
+    char formatted[ALICE_SYNC_ERR_SIZE + 32];
+    snprintf(formatted, sizeof(formatted), "%d:%s", (int)code,
+             (err_msg && err_msg[0]) ? err_msg : "Sync operation failed");
+    return new_jstring(env, formatted);
+}
+
+static bool fill_endpoint(JNIEnv *env,
                           jint protocol,
                           jstring server_url,
                           jstring username,
@@ -160,14 +172,18 @@ static void fill_endpoint(JNIEnv *env,
 {
     memset(ep, 0, sizeof(*ep));
     ep->protocol = (AliceSyncProtocol)protocol;
-    copy_jstring(env, server_url, ep->server_url, sizeof(ep->server_url));
-    copy_jstring(env, username, ep->username, sizeof(ep->username));
-    copy_jstring(env, password, ep->password, sizeof(ep->password));
-    copy_jstring(env, remote_path, ep->remote_path, sizeof(ep->remote_path));
-    copy_jstring(env, smb_domain, ep->smb_domain, sizeof(ep->smb_domain));
-    copy_jstring(env, ssh_key, ep->ssh_private_key, sizeof(ep->ssh_private_key));
+    if (!copy_jstring(env, server_url, ep->server_url, sizeof(ep->server_url)) ||
+        !copy_jstring(env, username, ep->username, sizeof(ep->username)) ||
+        !copy_jstring(env, password, ep->password, sizeof(ep->password)) ||
+        !copy_jstring(env, remote_path, ep->remote_path, sizeof(ep->remote_path)) ||
+        !copy_jstring(env, smb_domain, ep->smb_domain, sizeof(ep->smb_domain)) ||
+        !copy_jstring(env, ssh_key, ep->ssh_private_key, sizeof(ep->ssh_private_key))) {
+        memset(ep, 0, sizeof(*ep));
+        return false;
+    }
     ep->tls_insecure = (tls_insecure == JNI_TRUE);
     ep->timeout_ms = timeout_ms > 0 ? (int)timeout_ms : ALICE_SYNC_DEFAULT_TIMEOUT_MS;
+    return true;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -186,7 +202,8 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeNormalizeUrl(
     (void)clazz;
     char raw[ALICE_SYNC_URL_SIZE];
     char norm[ALICE_SYNC_URL_SIZE];
-    copy_jstring(env, raw_url, raw, sizeof(raw));
+    if (!copy_jstring(env, raw_url, raw, sizeof(raw)))
+        return NULL;
     if (!alice_sync_normalize_url((AliceSyncProtocol)protocol, raw, norm, sizeof(norm)))
         return NULL;
     return new_jstring(env, norm);
@@ -197,7 +214,8 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeSetKnownHostsFile(JNIEn
 {
     (void)clazz;
     char file[4096];
-    copy_jstring(env, path, file, sizeof(file));
+    if (!copy_jstring(env, path, file, sizeof(file)))
+        return;
     alice_sync_set_known_hosts_file(file);
 }
 
@@ -216,15 +234,15 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeTestConnection(
 {
     (void)clazz;
     AliceSyncEndpoint ep;
-    fill_endpoint(env, protocol, server_url, username, password, remote_path,
-                  smb_domain, ssh_key, tls_insecure, timeout_ms, &ep);
+    if (!fill_endpoint(env, protocol, server_url, username, password, remote_path,
+                       smb_domain, ssh_key, tls_insecure, timeout_ms, &ep))
+        return format_err_jstring(env, ALICE_SYNC_ERR_IO, "Out of memory reading sync parameters");
     char err[ALICE_SYNC_ERR_SIZE] = {0};
     AliceSyncResult rc = alice_sync_test(&ep, NULL, NULL, err, sizeof(err));
+    memset(&ep, 0, sizeof(ep));
     if (rc == ALICE_SYNC_OK)
         return NULL;
-    char formatted[ALICE_SYNC_ERR_SIZE + 32];
-    snprintf(formatted, sizeof(formatted), "%d:%s", (int)rc, err[0] ? err : "Connection failed");
-    return new_jstring(env, formatted);
+    return format_err_jstring(env, rc, err[0] ? err : "Connection failed");
 }
 
 JNIEXPORT jlong JNICALL
@@ -242,16 +260,21 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
     jobjectArray err_out)
 {
     (void)clazz;
+    AliceSyncEndpoint ep;
+    if (!fill_endpoint(env, protocol, server_url, username, password, remote_path,
+                       smb_domain, ssh_key, tls_insecure, timeout_ms, &ep)) {
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory reading sync parameters");
+        return 0;
+    }
+
     JniSyncHandle *h = (JniSyncHandle *)calloc(1, sizeof(*h));
     if (!h) {
+        memset(&ep, 0, sizeof(ep));
         set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory");
         return 0;
     }
     atomic_init(&h->cancelled, false);
 
-    AliceSyncEndpoint ep;
-    fill_endpoint(env, protocol, server_url, username, password, remote_path,
-                  smb_domain, ssh_key, tls_insecure, timeout_ms, &ep);
     char err[ALICE_SYNC_ERR_SIZE] = {0};
     int out_rc = (int)ALICE_SYNC_ERR_IO;
     h->sess = alice_sync_session_open_params(
@@ -317,14 +340,13 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeEnsureDir(
     if (!h || !h->sess)
         return (*env)->NewStringUTF(env, "-1:Session closed");
     char dir[ALICE_SYNC_REL_SIZE];
-    copy_jstring(env, rel_dir, dir, sizeof(dir));
+    if (!copy_jstring(env, rel_dir, dir, sizeof(dir)))
+        return format_err_jstring(env, ALICE_SYNC_ERR_IO, "Out of memory reading directory path");
     char err[ALICE_SYNC_ERR_SIZE] = {0};
     AliceSyncResult rc = alice_sync_ensure_dir(h->sess, dir, jni_cancel_cb, h, err, sizeof(err));
     if (rc == ALICE_SYNC_OK)
         return NULL;
-    char formatted[ALICE_SYNC_ERR_SIZE + 32];
-    snprintf(formatted, sizeof(formatted), "%d:%s", (int)rc, err[0] ? err : "Failed to create remote directory");
-    return new_jstring(env, formatted);
+    return format_err_jstring(env, rc, err[0] ? err : "Failed to create remote directory");
 }
 
 JNIEXPORT jobjectArray JNICALL
@@ -339,8 +361,11 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(
     }
     char dir[ALICE_SYNC_REL_SIZE];
     char parent[ALICE_SYNC_REL_SIZE];
-    copy_jstring(env, rel_dir, dir, sizeof(dir));
-    copy_jstring(env, parent_rel, parent, sizeof(parent));
+    if (!copy_jstring(env, rel_dir, dir, sizeof(dir)) ||
+        !copy_jstring(env, parent_rel, parent, sizeof(parent))) {
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory reading directory path");
+        return NULL;
+    }
 
     AliceSyncEntryList list;
     memset(&list, 0, sizeof(list));
@@ -422,7 +447,10 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDownload(
         return NULL;
     }
     char path[ALICE_SYNC_REL_SIZE];
-    copy_jstring(env, rel_path, path, sizeof(path));
+    if (!copy_jstring(env, rel_path, path, sizeof(path))) {
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory reading download path");
+        return NULL;
+    }
 
     unsigned char *data = NULL;
     size_t len = 0;
@@ -471,8 +499,11 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeUpload(
     }
     char path[ALICE_SYNC_REL_SIZE];
     char expected[ALICE_SYNC_META_SIZE];
-    copy_jstring(env, rel_path, path, sizeof(path));
-    copy_jstring(env, expected_meta_tag, expected, sizeof(expected));
+    if (!copy_jstring(env, rel_path, path, sizeof(path)) ||
+        !copy_jstring(env, expected_meta_tag, expected, sizeof(expected))) {
+        set_err_code_msg(env, err_out, ALICE_SYNC_ERR_IO, "Out of memory reading upload parameters");
+        return (jint)ALICE_SYNC_ERR_IO;
+    }
 
     jsize len = data ? (*env)->GetArrayLength(env, data) : 0;
     jbyte *bytes = (data && len > 0) ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
@@ -525,12 +556,11 @@ Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDelete(
     if (!h || !h->sess)
         return (*env)->NewStringUTF(env, "-1:Session closed");
     char path[ALICE_SYNC_REL_SIZE];
-    copy_jstring(env, rel_path, path, sizeof(path));
+    if (!copy_jstring(env, rel_path, path, sizeof(path)))
+        return format_err_jstring(env, ALICE_SYNC_ERR_IO, "Out of memory reading delete path");
     char err[ALICE_SYNC_ERR_SIZE] = {0};
     AliceSyncResult rc = alice_sync_delete(h->sess, path, jni_cancel_cb, h, err, sizeof(err));
     if (rc == ALICE_SYNC_OK)
         return NULL;
-    char formatted[ALICE_SYNC_ERR_SIZE + 32];
-    snprintf(formatted, sizeof(formatted), "%d:%s", (int)rc, err[0] ? err : "Failed to delete remote file");
-    return new_jstring(env, formatted);
+    return format_err_jstring(env, rc, err[0] ? err : "Failed to delete remote file");
 }

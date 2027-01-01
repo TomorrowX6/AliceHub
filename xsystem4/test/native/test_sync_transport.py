@@ -1160,6 +1160,8 @@ typedef struct MockEnvState {
     bool fail_new_object_array;
     bool fail_new_byte_array;
     bool fail_get_byte_array_elements;
+    int fail_get_string_chars_at;
+    int get_string_chars_calls;
     int fail_new_string_at;
     int new_string_calls;
 } MockEnvState;
@@ -1199,6 +1201,11 @@ static jboolean m_ExceptionCheck(JNIEnv *e) { (void)e; return g_env.exception_pe
 static void m_ExceptionClear(JNIEnv *e) { (void)e; g_env.exception_pending = false; }
 static const jchar *m_GetStringChars(JNIEnv *e, jstring s, jboolean *ic) {
     (void)e; (void)ic; check_no_pending("GetStringChars");
+    g_env.get_string_chars_calls++;
+    if (g_env.fail_get_string_chars_at > 0 && g_env.get_string_chars_calls == g_env.fail_get_string_chars_at) {
+        g_env.exception_pending = true;
+        return NULL;
+    }
     return s ? ((MockString *)s)->utf16 : NULL;
 }
 static jsize m_GetStringLength(JNIEnv *e, jstring s) {
@@ -1301,10 +1308,16 @@ static const struct JNINativeInterface_ g_vtable = {
 static int g_stub_open_rc = ALICE_SYNC_OK;
 static const char *g_stub_open_err = "";
 static size_t g_stub_list_count = 0;
+static int g_upload_calls = 0;
+static int g_delete_calls = 0;
+static int g_ensure_dir_calls = 0;
+static int g_download_calls = 0;
+static int g_list_dir_calls = 0;
+static int g_known_hosts_calls = 0;
 
 bool alice_sync_protocol_is_supported(AliceSyncProtocol p) { (void)p; return true; }
 bool alice_sync_normalize_url(AliceSyncProtocol p, const char *r, char *o, size_t c) { (void)p;(void)r;(void)o;(void)c; return false; }
-void alice_sync_set_known_hosts_file(const char *p) { (void)p; }
+void alice_sync_set_known_hosts_file(const char *p) { (void)p; g_known_hosts_calls++; }
 AliceSyncResult alice_sync_test(const AliceSyncEndpoint *ep, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
     (void)ep;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
 }
@@ -1318,11 +1331,12 @@ AliceSyncSession *alice_sync_session_open_params(AliceSyncProtocol p, const char
 }
 void alice_sync_session_close(AliceSyncSession *s) { (void)s; }
 AliceSyncResult alice_sync_ensure_dir(AliceSyncSession *s, const char *d, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
-    (void)s;(void)d;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+    (void)s;(void)d;(void)cf;(void)cc;(void)e;(void)ec; g_ensure_dir_calls++; return ALICE_SYNC_OK;
 }
 AliceSyncResult alice_sync_list_dir(AliceSyncSession *s, const char *d, const char *p, AliceSyncEntryList *out,
     AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
     (void)s;(void)d;(void)p;(void)cf;(void)cc;(void)e;(void)ec;
+    g_list_dir_calls++;
     out->count = g_stub_list_count;
     if (g_stub_list_count > 0 && g_stub_list_count <= 4) {
         out->items = calloc(g_stub_list_count, sizeof(AliceSyncEntry));
@@ -1337,15 +1351,20 @@ void alice_sync_entry_list_free(AliceSyncEntryList *l) { free(l->items); l->item
 AliceSyncResult alice_sync_download(AliceSyncSession *s, const char *p, size_t m, unsigned char **od, size_t *ol,
     AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
     (void)s;(void)p;(void)m;(void)cf;(void)cc;(void)e;(void)ec;
+    g_download_calls++;
     *od = malloc(4); memcpy(*od, "DATA", 4); *ol = 4; return ALICE_SYNC_OK;
 }
 void alice_sync_free(void *p) { free(p); }
 AliceSyncResult alice_sync_upload(AliceSyncSession *s, const char *p, const unsigned char *d, size_t l,
     const char *em, bool co, AliceSyncEntry *oe, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
-    (void)s;(void)p;(void)d;(void)l;(void)em;(void)co;(void)oe;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+    (void)s;(void)p;(void)d;(void)l;(void)em;(void)co;(void)oe;(void)cf;(void)cc;(void)e;(void)ec;
+    g_upload_calls++;
+    return ALICE_SYNC_OK;
 }
 AliceSyncResult alice_sync_delete(AliceSyncSession *s, const char *p, AliceSyncCancelFn cf, void *cc, char *e, size_t ec) {
-    (void)s;(void)p;(void)cf;(void)cc;(void)e;(void)ec; return ALICE_SYNC_OK;
+    (void)s;(void)p;(void)cf;(void)cc;(void)e;(void)ec;
+    g_delete_calls++;
+    return ALICE_SYNC_OK;
 }
 
 #define _JNI_H_
@@ -1413,6 +1432,69 @@ int main(void) {
     assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeUpload(
         &env, NULL, handle, NULL, &upload_arr, NULL, JNI_FALSE, NULL, &err_out) == ALICE_SYNC_ERR_IO);
     assert(!g_env.exception_pending);
+
+    /* 6. GetStringChars failures abort operations instead of silently using empty strings */
+    MockString path_str = { .utf8 = "slot01.asd", .utf16 = {'s','l','o','t','0','1','.','a','s','d'}, .len = 10 };
+    MockString meta_str = { .utf8 = "m:1700000000:4", .utf16 = {'m',':','1'}, .len = 3 };
+
+    /* 6a. nativeUpload fails when expected_meta_tag conversion fails (no unguarded overwrite) */
+    memset(&g_env, 0, sizeof(g_env));
+    g_upload_calls = 0;
+    g_env.fail_get_string_chars_at = 2; /* rel_path succeeds, expected_meta_tag fails */
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeUpload(
+        &env, NULL, handle, &path_str, &upload_arr, &meta_str, JNI_FALSE, NULL, &err_out) == ALICE_SYNC_ERR_IO);
+    assert(!g_env.exception_pending);
+    assert(g_upload_calls == 0);
+    assert(strncmp(err_out.items[0]->utf8, "-8:", 3) == 0);
+
+    /* 6b. nativeDelete fails when rel_path conversion fails (no empty-path delete) */
+    memset(&g_env, 0, sizeof(g_env));
+    g_delete_calls = 0;
+    g_env.fail_get_string_chars_at = 1;
+    MockString *del_err = (MockString *)Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDelete(
+        &env, NULL, handle, &path_str);
+    assert(del_err != NULL);
+    assert(strncmp(del_err->utf8, "-8:", 3) == 0);
+    free(del_err);
+    assert(!g_env.exception_pending);
+    assert(g_delete_calls == 0);
+
+    /* 6c. nativeEnsureDir / nativeDownload / nativeListDir / nativeOpenSession / nativeSetKnownHostsFile abort */
+    memset(&g_env, 0, sizeof(g_env));
+    g_ensure_dir_calls = 0;
+    g_env.fail_get_string_chars_at = 1;
+    MockString *dir_err = (MockString *)Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeEnsureDir(
+        &env, NULL, handle, &path_str);
+    assert(dir_err != NULL && strncmp(dir_err->utf8, "-8:", 3) == 0);
+    free(dir_err);
+    assert(!g_env.exception_pending && g_ensure_dir_calls == 0);
+
+    memset(&g_env, 0, sizeof(g_env));
+    g_download_calls = 0;
+    g_env.fail_get_string_chars_at = 1;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeDownload(
+        &env, NULL, handle, &path_str, &err_out) == NULL);
+    assert(!g_env.exception_pending && g_download_calls == 0);
+
+    memset(&g_env, 0, sizeof(g_env));
+    g_list_dir_calls = 0;
+    g_env.fail_get_string_chars_at = 1;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeListDir(
+        &env, NULL, handle, &path_str, NULL, &err_out) == NULL);
+    assert(!g_env.exception_pending && g_list_dir_calls == 0);
+
+    memset(&g_env, 0, sizeof(g_env));
+    g_known_hosts_calls = 0;
+    g_env.fail_get_string_chars_at = 1;
+    Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeSetKnownHostsFile(&env, NULL, &path_str);
+    assert(!g_env.exception_pending && g_known_hosts_calls == 0);
+
+    memset(&g_env, 0, sizeof(g_env));
+    g_stub_open_rc = ALICE_SYNC_OK;
+    g_env.fail_get_string_chars_at = 1;
+    assert(Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeOpenSession(
+        &env, NULL, 1, &path_str, NULL, NULL, NULL, NULL, NULL, JNI_FALSE, 1000, &err_out) == 0);
+    assert(!g_env.exception_pending && strncmp(err_out.items[0]->utf8, "-8:", 3) == 0);
 
     Java_io_github_kichikuou_xsystem4_NativeSyncClient_nativeCloseSession(&env, NULL, handle);
     return 0;
