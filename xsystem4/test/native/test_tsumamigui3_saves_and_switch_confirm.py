@@ -239,7 +239,7 @@ class TestTsumamigui3ActivitySaveLoad(unittest.TestCase):
         self.assertIn("parts_activity_recover_legacy_named", save_native_src)
 
         save_src = (ROOT / "src/parts/save.c").read_text(encoding="utf-8")
-        self.assertIn("#define CURRENT_SAVE_VERSION 43", save_src)
+        self.assertIn("#define CURRENT_SAVE_VERSION 44", save_src)
         self.assertIn("parts_motion_save_snapshot_fn(&is_motion, &motion_t, &motion_end_t,", save_src)
         self.assertIn("parts_motion_restore_state(is_motion, motion_t, motion_end_t);", save_src)
         self.assertIn("parts_motion_add_global_fn", save_src)

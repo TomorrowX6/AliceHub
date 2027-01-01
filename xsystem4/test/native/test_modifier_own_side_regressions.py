@@ -108,6 +108,7 @@ static void vm_dd_call_void_1i(int fno, int slot, int32_t level)
     if (atk[0].len == 4) atk[0].f[2].v = 100 + level;
     level_calls++;
 }
+static void ex_dt_refresh_status_bar(void) {}
 
 FUNCS
 
@@ -331,6 +332,12 @@ static struct {
     bool yk_casual_active;
     int32_t yk_orig_rate, yk_orig_recover, yk_orig_expand;
 } ex_sticky_locks;
+static void ex_yk_refresh_hud(bool face_changed, bool money_changed, int32_t money_val)
+{
+    (void)face_changed;
+    (void)money_changed;
+    (void)money_val;
+}
 
 FUNCS
 

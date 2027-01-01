@@ -58,6 +58,8 @@ class HudReignAliceLogoRegressionsTest(unittest.TestCase):
         dt_refresh = extract_function("src/modifier_extra.inc", "ex_dt_refresh_status_bar")
         dt_locks = extract_function("src/modifier_extra.inc", "ex_dt_locks")
         dt_action = extract_function("src/modifier_extra.inc", "ex_dt_action")
+        yk_full_hp = extract_function("src/modifier_extra.inc", "ex_yk_full_hp")
+        yk_fill_hp = extract_function("src/modifier_extra.inc", "ex_yk_fill_hp")
         yk_refresh = extract_function("src/modifier_extra.inc", "ex_yk_refresh_hud")
         yk_locks = extract_function("src/modifier_extra.inc", "ex_yk_locks")
         yk_action = extract_function("src/modifier_extra.inc", "ex_yk_action")
@@ -71,10 +73,13 @@ class HudReignAliceLogoRegressionsTest(unittest.TestCase):
 #include <string.h>
 #include "cJSON.h"
 
+#define YK_MAX_HPMAX 9999
+#define YK_MAX_STAT  999
+enum { AIN_INT = 10 };
 enum { STRUCT_PAGE = 1, ARRAY_PAGE = 2 };
 union vm_value { int32_t i; float f; };
 struct page { int type; int nr_vars; int struct_id; union vm_value values[16]; };
-struct ain_function { const char *name; int nr_args; };
+struct ain_function { const char *name; int nr_args; struct { int data; } return_type; };
 struct ain { int nr_functions; struct ain_function functions[16]; };
 
 static struct ain g_ain = {
@@ -115,6 +120,7 @@ static bool g_yk_face_live = true;
 static bool g_yk_tr_running = true;
 static int g_blocked_fno = -1;
 static int32_t stack_ptr = 10;
+static int call_stack_ptr = 1;
 static bool dg_callbegin_pending = false;
 
 static int countnum_calls = 0;
@@ -233,6 +239,11 @@ static void vm_dd_call_void_0(int fno, int struct_slot) {
     if (fno == 0 && countnum_calls < 8)
         countnum_slots[countnum_calls++] = struct_slot;
 }
+static int32_t vm_dd_call_int_0(int fno, int struct_slot, int32_t def) {
+    (void)fno;
+    (void)struct_slot;
+    return def;
+}
 static void vm_dd_call_void_1i(int fno, int struct_slot, int32_t arg0) {
     if (fno == 5) {
         yk_money_calls++;
@@ -241,7 +252,7 @@ static void vm_dd_call_void_1i(int fno, int struct_slot, int32_t arg0) {
     }
 }
 
-""" + "\n\n".join([dt_refresh, dt_locks, dt_action, yk_refresh, yk_locks, yk_action]) + r"""
+""" + "\n\n".join([dt_refresh, dt_locks, dt_action, yk_full_hp, yk_fill_hp, yk_refresh, yk_locks, yk_action]) + r"""
 
 int main(void) {
     // Set up Daiteikoku pages: App with active map_ (statusBar_) and develop_ (stb_)

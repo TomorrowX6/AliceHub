@@ -904,7 +904,7 @@ int main(void) {{
         save_src = (ROOT / "src/parts/save.c").read_text(encoding="utf-8")
         native_src = (ROOT / "src/parts/save_native.inc").read_text(encoding="utf-8")
         rsm_src = (ROOT / "src/savedata_pc_rsm.inc").read_text(encoding="utf-8")
-        self.assertIn("#define CURRENT_SAVE_VERSION 43", save_src)
+        self.assertIn("#define CURRENT_SAVE_VERSION 44", save_src)
         self.assertIn("&& state->flat.nr_disabled_layers == 0;", native_src)
         self.assertIn("if (r.err || version < 12 || version > 43)", rsm_src)
         self.assertIn("if (r.err || version < 32 || version > 43 || total_size != a->nr_slots)", rsm_src)
