@@ -1052,6 +1052,8 @@ static void r08_on_ain_init(void) {}
 static void r09_on_ain_init(void) {}
 static void r01_on_ain_init(void) {}
 static void r02_on_ain_init(void) {}
+static void vm_r10_clear_party_overrides(void) {}
+static void vm_r10_ensure_card_fns(void) {}
 static int ain_get_struct(struct ain *a, const char *n) { (void)a; (void)n; return -1; }
 static int ain_get_global(struct ain *a, const char *n) { (void)a; (void)n; return -1; }
 static int ain_get_function(struct ain *a, char *n) { (void)a; (void)n; return -1; }

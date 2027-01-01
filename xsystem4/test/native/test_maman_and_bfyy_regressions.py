@@ -421,6 +421,7 @@ union vm_value stack_pop(void) { abort(); }
 union vm_value vm_copy(union vm_value val, enum ain_data_type type) { abort(); }
 void vm_call(int fno, int slot) { abort(); }
 void vm_delegate_on_remove(struct page *page, int index) { (void)page; (void)index; }
+void modifier_on_r10_party_loaded(void) {}
 
 static void check_group(bool modern, char *save_key, char *group, bool expected_match)
 {
@@ -1148,6 +1149,7 @@ union vm_value stack_pop(void) {{ abort(); }}
 union vm_value vm_copy(union vm_value val, enum ain_data_type type) {{ (void)val; (void)type; abort(); }}
 void vm_call(int fno, int slot) {{ (void)fno; (void)slot; abort(); }}
 void vm_delegate_on_remove(struct page *page, int index) {{ (void)page; (void)index; }}
+void modifier_on_r10_party_loaded(void) {{}}
 _Noreturn void _vm_error(const char *fmt, ...) {{ (void)fmt; abort(); }}
 
 static void run_case(bool gbk_mode, bool utf8_mode, bool ain_ids_gbk,
@@ -1455,6 +1457,7 @@ union vm_value stack_pop(void) {{ abort(); }}
 union vm_value vm_copy(union vm_value val, enum ain_data_type type) {{ (void)val; (void)type; abort(); }}
 void vm_call(int fno, int slot) {{ (void)fno; (void)slot; abort(); }}
 void vm_delegate_on_remove(struct page *page, int index) {{ (void)page; (void)index; }}
+void modifier_on_r10_party_loaded(void) {{}}
 _Noreturn void _vm_error(const char *fmt, ...) {{ (void)fmt; abort(); }}
 
 static void *find_pr(const char *name) {{
@@ -1574,6 +1577,7 @@ union vm_value stack_pop(void) {{ abort(); }}
 union vm_value vm_copy(union vm_value val, enum ain_data_type type) {{ (void)val; (void)type; abort(); }}
 void vm_call(int fno, int slot) {{ (void)fno; (void)slot; abort(); }}
 void vm_delegate_on_remove(struct page *page, int index) {{ (void)page; (void)index; }}
+void modifier_on_r10_party_loaded(void) {{}}
 _Noreturn void _vm_error(const char *fmt, ...) {{ (void)fmt; abort(); }}
 
 static void reset_flags(void)
