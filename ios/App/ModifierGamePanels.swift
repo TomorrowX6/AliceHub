@@ -964,6 +964,42 @@ struct ModifierGamePanel {
                 .init("补满消耗品", "oy_items_max", highRisk: true), .init("全能力强化", "oy_stats_boost", highRisk: true),
             ]
         ),
+        System35ModifierPanel(
+            game: ModifierGame(id: "rance1classic", name: "兰斯I 寻找小光（原版）", lockGame: nil,
+                locks: locks(["锁定满 HP 与 MP", "敌方 1 HP 秒杀", "无限金钱"]),
+                cheats: [], supportsCheatCodes: false),
+            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("mp", "当前 MP"), ("mpMax", "最大 MP"),
+                     ("gold", "金钱"), ("lv", "等级"), ("enemyHp", "敌方 HP")],
+            actions: [
+                .init("资金 +10000", "r1c_gold_add=10000"), .init("资金拉满", "r1c_gold_max", highRisk: true),
+                .init("恢复满 HP 与 MP", "r1c_heal"), .init("敌方 HP 设为 1", "r1c_enemy_onehit"),
+                .init("经验 +5000", "r1c_exp_add=5000", highRisk: true), .init("全能力强化", "r1c_stats_boost", highRisk: true),
+            ]
+        ),
+        System35ModifierPanel(
+            game: ModifierGame(id: "rance2classic", name: "兰斯II 反叛的少女们（原版）", lockGame: nil,
+                locks: locks(["全员满 HP 与气力", "敌方 1 HP 秒杀", "无限金钱"]),
+                cheats: [], supportsCheatCodes: false),
+            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("sp", "气力"), ("spMax", "最大气力"),
+                     ("gold", "金钱"), ("lv", "等级"), ("enemyHp", "敌方 HP")],
+            actions: [
+                .init("资金 +10000", "r2c_gold_add=10000"), .init("资金拉满", "r2c_gold_max", highRisk: true),
+                .init("全员回满 HP 与气力", "r2c_heal"), .init("敌方 HP 设为 1", "r2c_enemy_onehit"),
+                .init("经验 +5000", "r2c_exp_add=5000", highRisk: true), .init("全能力强化", "r2c_stats_boost", highRisk: true),
+            ]
+        ),
+        System35ModifierPanel(
+            game: ModifierGame(id: "rance3classic", name: "兰斯III 利萨斯陷落（原版）", lockGame: nil,
+                locks: locks(["全员满 HP 与气力", "敌方 1 HP 秒杀", "无限金钱"]),
+                cheats: [], supportsCheatCodes: false),
+            fields: [("hp", "当前 HP"), ("hpMax", "最大 HP"), ("sp", "气力"), ("spMax", "最大气力"),
+                     ("gold", "金钱"), ("lv", "等级"), ("enemyHp", "敌方 HP")],
+            actions: [
+                .init("资金 +10000", "r3c_gold_add=10000"), .init("资金拉满", "r3c_gold_max", highRisk: true),
+                .init("全员回满 HP 与气力", "r3c_heal"), .init("敌方 HP 设为 1", "r3c_enemy_onehit"),
+                .init("经验 +5000", "r3c_exp_add=5000", highRisk: true), .init("全能力强化", "r3c_stats_boost", highRisk: true),
+            ]
+        ),
     ]
 
     static let system3Panels: [System35ModifierPanel] = [

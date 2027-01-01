@@ -539,6 +539,27 @@ const CATALOG_ENTRIES: CatalogGameEntry[] = [
   ], [
   ], [
   ], false),
+  new CatalogGameEntry('rance1classic', 'system35', [
+    new CatalogLockSpec(1, '锁定满 HP 与 MP'), new CatalogLockSpec(2, '敌方 1 HP 秒杀'), new CatalogLockSpec(4, '无限金钱')
+  ], [
+    new CatalogActionSpec('rance1classic_a0', '金钱 +10000', 'r1c_gold_add=10000', false), new CatalogActionSpec('rance1classic_a1', '金钱拉满', 'r1c_gold_max', true), new CatalogActionSpec('rance1classic_a2', '回满 HP 与 MP', 'r1c_heal', false), new CatalogActionSpec('rance1classic_a3', '敌方 HP 设为 1', 'r1c_enemy_onehit', false), new CatalogActionSpec('rance1classic_a4', '经验值 +5000', 'r1c_exp_add=5000', true), new CatalogActionSpec('rance1classic_a5', '角色属性强化', 'r1c_stats_boost', true)
+  ], [
+  ], [
+  ], false),
+  new CatalogGameEntry('rance2classic', 'system35', [
+    new CatalogLockSpec(1, '全员满 HP 与气力'), new CatalogLockSpec(2, '敌方 1 HP 秒杀'), new CatalogLockSpec(4, '无限金钱')
+  ], [
+    new CatalogActionSpec('rance2classic_a0', '金钱 +10000', 'r2c_gold_add=10000', false), new CatalogActionSpec('rance2classic_a1', '金钱拉满', 'r2c_gold_max', true), new CatalogActionSpec('rance2classic_a2', '全员回满 HP 与气力', 'r2c_heal', false), new CatalogActionSpec('rance2classic_a3', '敌方 HP 设为 1', 'r2c_enemy_onehit', false), new CatalogActionSpec('rance2classic_a4', '经验值 +5000', 'r2c_exp_add=5000', true), new CatalogActionSpec('rance2classic_a5', '全员属性强化', 'r2c_stats_boost', true)
+  ], [
+  ], [
+  ], false),
+  new CatalogGameEntry('rance3classic', 'system35', [
+    new CatalogLockSpec(1, '全员满 HP 与气力'), new CatalogLockSpec(2, '敌方 1 HP 秒杀'), new CatalogLockSpec(4, '无限金钱')
+  ], [
+    new CatalogActionSpec('rance3classic_a0', '金钱 +10000', 'r3c_gold_add=10000', false), new CatalogActionSpec('rance3classic_a1', '金钱拉满', 'r3c_gold_max', true), new CatalogActionSpec('rance3classic_a2', '全员回满 HP 与气力', 'r3c_heal', false), new CatalogActionSpec('rance3classic_a3', '敌方 HP 设为 1', 'r3c_enemy_onehit', false), new CatalogActionSpec('rance3classic_a4', '经验值 +5000', 'r3c_exp_add=5000', true), new CatalogActionSpec('rance3classic_a5', '全员属性强化', 'r3c_stats_boost', true)
+  ], [
+  ], [
+  ], false),
   new CatalogGameEntry('rance41', 'system3', [
     new CatalogLockSpec(1, '全员满体力/生命/气力'), new CatalogLockSpec(2, '敌方 1 HP 秒杀')
   ], [

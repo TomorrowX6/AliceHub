@@ -1111,6 +1111,63 @@ object GenericModifierRegistry {
             ),
             summaryFields = listOf("hp" to t("HP", "HP", "HP"), "mp" to t("MP", "MP", "MP"), "gold" to t("金", "金", "Gold"))
         ),
+        GenericModifierSpec(
+            id = GameCatalog.ID_RANCE1CLASSIC,
+            name = t("兰斯I 寻找小光（原版）", "Rance －光を求めて－（原版）", "Rance I (Classic)"),
+            isSystem35 = true,
+            locks = listOf(
+                lock(0, "锁定满 HP 与 MP", "HP・MP最大ロック", "Lock Full HP & MP"),
+                lock(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                lock(2, "无限金钱", "所持金無限", "Infinite Gold")
+            ),
+            cheats = listOf(
+                s35Cheat("金钱 +10000", "所持金 +10000", "Gold +10,000", "r1c_gold_add=10000"),
+                s35Cheat("金钱拉满", "所持金最大", "Max Gold", "r1c_gold_max", highRisk = true),
+                s35Cheat("回满 HP 与 MP", "HP・MP全回復", "Full Heal HP & MP", "r1c_heal"),
+                s35Cheat("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r1c_enemy_onehit"),
+                s35Cheat("经验值 +5000", "EXP +5000", "EXP +5,000", "r1c_exp_add=5000", highRisk = true),
+                s35Cheat("角色属性强化", "ステータス強化", "Boost Stats", "r1c_stats_boost", highRisk = true)
+            ),
+            summaryFields = listOf("hp" to t("HP", "HP", "HP"), "mp" to t("MP", "MP", "MP"), "gold" to t("金", "金", "Gold"))
+        ),
+        GenericModifierSpec(
+            id = GameCatalog.ID_RANCE2CLASSIC,
+            name = t("兰斯II 反叛的少女们（原版）", "ランスII －反逆の少女たち－（原版）", "Rance II (Classic)"),
+            isSystem35 = true,
+            locks = listOf(
+                lock(0, "全员满 HP 与气力", "全員HP・気力最大", "Party Full HP & SP"),
+                lock(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                lock(2, "无限金钱", "所持金無限", "Infinite Gold")
+            ),
+            cheats = listOf(
+                s35Cheat("金钱 +10000", "所持金 +10000", "Gold +10,000", "r2c_gold_add=10000"),
+                s35Cheat("金钱拉满", "所持金最大", "Max Gold", "r2c_gold_max", highRisk = true),
+                s35Cheat("全员回满 HP 与气力", "全員HP・気力全回復", "Full Heal HP & SP", "r2c_heal"),
+                s35Cheat("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r2c_enemy_onehit"),
+                s35Cheat("经验值 +5000", "EXP +5000", "EXP +5,000", "r2c_exp_add=5000", highRisk = true),
+                s35Cheat("全员属性强化", "全員ステータス強化", "Boost All Stats", "r2c_stats_boost", highRisk = true)
+            ),
+            summaryFields = listOf("hp" to t("HP", "HP", "HP"), "sp" to t("气", "気", "SP"), "gold" to t("金", "金", "Gold"))
+        ),
+        GenericModifierSpec(
+            id = GameCatalog.ID_RANCE3CLASSIC,
+            name = t("兰斯III 利萨斯陷落（原版）", "ランスIII －リーザス陥落－（原版）", "Rance III (Classic)"),
+            isSystem35 = true,
+            locks = listOf(
+                lock(0, "全员满 HP 与气力", "全員HP・気力最大", "Party Full HP & SP"),
+                lock(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                lock(2, "无限金钱", "所持金無限", "Infinite Gold")
+            ),
+            cheats = listOf(
+                s35Cheat("金钱 +10000", "所持金 +10000", "Gold +10,000", "r3c_gold_add=10000"),
+                s35Cheat("金钱拉满", "所持金最大", "Max Gold", "r3c_gold_max", highRisk = true),
+                s35Cheat("全员回满 HP 与气力", "全員HP・気力全回復", "Full Heal HP & SP", "r3c_heal"),
+                s35Cheat("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r3c_enemy_onehit"),
+                s35Cheat("经验值 +5000", "EXP +5000", "EXP +5,000", "r3c_exp_add=5000", highRisk = true),
+                s35Cheat("全员属性强化", "全員ステータス強化", "Boost All Stats", "r3c_stats_boost", highRisk = true)
+            ),
+            summaryFields = listOf("hp" to t("HP", "HP", "HP"), "sp" to t("气", "気", "SP"), "gold" to t("金", "金", "Gold"))
+        ),
 
         // =====================================================================
         // System 1-3 Extended Games (3 games)

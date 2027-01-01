@@ -1556,6 +1556,63 @@ public static class ModifierGameCatalog
             ],
             SummaryFields: [F("hp", "HP", "HP", "HP"), F("mp", "MP", "MP", "MP"), F("gold", "金", "金", "Gold")]),
 
+        new(
+            "rance1classic",
+            "Rance －光を求めて－ / Rance I (Classic)",
+            GameEngine.System35,
+            [
+                L(0, "锁定满 HP 与 MP", "HP・MP最大ロック", "Lock Full HP & MP"),
+                L(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                L(2, "无限金钱", "所持金無限", "Infinite Gold"),
+            ],
+            [
+                Str("金钱 +10000", "所持金 +10000", "Gold +10,000", "r1c_gold_add=10000"),
+                Str("金钱拉满", "所持金最大", "Max Gold", "r1c_gold_max", highRisk: true),
+                Str("回满 HP 与 MP", "HP・MP全回復", "Full Heal HP & MP", "r1c_heal"),
+                Str("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r1c_enemy_onehit"),
+                Str("经验值 +5000", "EXP +5000", "EXP +5,000", "r1c_exp_add=5000", highRisk: true),
+                Str("角色属性强化", "ステータス強化", "Boost Stats", "r1c_stats_boost", highRisk: true),
+            ],
+            SummaryFields: [F("hp", "HP", "HP", "HP"), F("mp", "MP", "MP", "MP"), F("gold", "金", "金", "Gold")]),
+
+        new(
+            "rance2classic",
+            "ランスII －反逆の少女たち－ / Rance II (Classic)",
+            GameEngine.System35,
+            [
+                L(0, "全员满 HP 与气力", "全員HP・気力最大", "Party Full HP & SP"),
+                L(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                L(2, "无限金钱", "所持金無限", "Infinite Gold"),
+            ],
+            [
+                Str("金钱 +10000", "所持金 +10000", "Gold +10,000", "r2c_gold_add=10000"),
+                Str("金钱拉满", "所持金最大", "Max Gold", "r2c_gold_max", highRisk: true),
+                Str("全员回满 HP 与气力", "全員HP・気力全回復", "Full Heal HP & SP", "r2c_heal"),
+                Str("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r2c_enemy_onehit"),
+                Str("经验值 +5000", "EXP +5000", "EXP +5,000", "r2c_exp_add=5000", highRisk: true),
+                Str("全员属性强化", "全員ステータス強化", "Boost All Stats", "r2c_stats_boost", highRisk: true),
+            ],
+            SummaryFields: [F("hp", "HP", "HP", "HP"), F("sp", "气", "気", "SP"), F("gold", "金", "金", "Gold")]),
+
+        new(
+            "rance3classic",
+            "ランスIII －リーザス陥落－ / Rance III (Classic)",
+            GameEngine.System35,
+            [
+                L(0, "全员满 HP 与气力", "全員HP・気力最大", "Party Full HP & SP"),
+                L(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                L(2, "无限金钱", "所持金無限", "Infinite Gold"),
+            ],
+            [
+                Str("金钱 +10000", "所持金 +10000", "Gold +10,000", "r3c_gold_add=10000"),
+                Str("金钱拉满", "所持金最大", "Max Gold", "r3c_gold_max", highRisk: true),
+                Str("全员回满 HP 与气力", "全員HP・気力全回復", "Full Heal HP & SP", "r3c_heal"),
+                Str("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "r3c_enemy_onehit"),
+                Str("经验值 +5000", "EXP +5000", "EXP +5,000", "r3c_exp_add=5000", highRisk: true),
+                Str("全员属性强化", "全員ステータス強化", "Boost All Stats", "r3c_stats_boost", highRisk: true),
+            ],
+            SummaryFields: [F("hp", "HP", "HP", "HP"), F("sp", "气", "気", "SP"), F("gold", "金", "金", "Gold")]),
+
         // =====================================================================
         // System 1-3 Extended Games (GenericModifierRegistry — 3 games)
         // =====================================================================

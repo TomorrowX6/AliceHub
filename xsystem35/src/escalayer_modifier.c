@@ -59,6 +59,9 @@ enum s35_mod_game {
 	S35_GAME_PASTELCHIME,
 	S35_GAME_DALK,
 	S35_GAME_OUDOUYUUSHA,
+	S35_GAME_RANCE1CLASSIC,
+	S35_GAME_RANCE2CLASSIC,
+	S35_GAME_RANCE3CLASSIC,
 };
 
 /* Variables of Rance 5D. The stats of a character exist three times: 0 is the
@@ -201,6 +204,12 @@ static enum s35_mod_game parse_catalog_game_id(const char *catalog_id) {
 		return S35_GAME_DALK;
 	if (strcmp(catalog_id, "oudouyuusha") == 0)
 		return S35_GAME_OUDOUYUUSHA;
+	if (strcmp(catalog_id, "rance1classic") == 0)
+		return S35_GAME_RANCE1CLASSIC;
+	if (strcmp(catalog_id, "rance2classic") == 0)
+		return S35_GAME_RANCE2CLASSIC;
+	if (strcmp(catalog_id, "rance3classic") == 0)
+		return S35_GAME_RANCE3CLASSIC;
 	return S35_GAME_NONE;
 }
 
@@ -240,6 +249,12 @@ static enum s35_mod_game detect_sco_game(const char *sco, const char *catalog_id
 			return S35_GAME_DALK;
 		if (strcmp(catalog_id, "oudouyuusha") == 0)
 			return S35_GAME_OUDOUYUUSHA;
+		if (strcmp(catalog_id, "rance1classic") == 0)
+			return S35_GAME_RANCE1CLASSIC;
+		if (strcmp(catalog_id, "rance2classic") == 0)
+			return S35_GAME_RANCE2CLASSIC;
+		if (strcmp(catalog_id, "rance3classic") == 0)
+			return S35_GAME_RANCE3CLASSIC;
 	}
 	if (str_contains_icase(sco, "kichiku") || strstr(sco, "鬼畜王") || strstr(sco, "\x8b\x53\x92\x7b\x89\xa4"))
 		return S35_GAME_KICHIKUOU;
@@ -310,6 +325,12 @@ static enum s35_mod_game detect_sco_game(const char *sco, const char *catalog_id
 	    str_contains_icase(sco, "oudouyuusha") ||
 	    str_contains_icase(sco, "oudou"))
 		return S35_GAME_OUDOUYUUSHA;
+	if (str_contains_icase(sco, "rance2sa") || str_contains_icase(sco, "rance2classic"))
+		return S35_GAME_RANCE2CLASSIC;
+	if (str_contains_icase(sco, "rance3sa") || str_contains_icase(sco, "rance3classic"))
+		return S35_GAME_RANCE3CLASSIC;
+	if (str_contains_icase(sco, "rancesa") || str_contains_icase(sco, "rance1classic"))
+		return S35_GAME_RANCE1CLASSIC;
 	return S35_GAME_NONE;
 }
 
@@ -798,7 +819,9 @@ static void refresh_escalayer_cache_locked(void) {
 		    hinted == S35_GAME_RANCE04 || hinted == S35_GAME_TSUMAMIGUI2 ||
 		    hinted == S35_GAME_TOUSHIN1 || hinted == S35_GAME_TOUSHIN2 ||
 		    hinted == S35_GAME_ONLYYOURECROSS || hinted == S35_GAME_PASTELCHIME ||
-		    hinted == S35_GAME_DALK || hinted == S35_GAME_OUDOUYUUSHA)
+		    hinted == S35_GAME_DALK || hinted == S35_GAME_OUDOUYUUSHA ||
+		    hinted == S35_GAME_RANCE1CLASSIC || hinted == S35_GAME_RANCE2CLASSIC ||
+		    hinted == S35_GAME_RANCE3CLASSIC)
 			esc_cache.game = hinted;
 	}
 	if (esc_cache.game == S35_GAME_ESCALAYER)
@@ -830,6 +853,9 @@ static const char *game_id_str(enum s35_mod_game g) {
 	case S35_GAME_PASTELCHIME:    return "pastelchime";
 	case S35_GAME_DALK:           return "dalk";
 	case S35_GAME_OUDOUYUUSHA:    return "oudouyuusha";
+	case S35_GAME_RANCE1CLASSIC:  return "rance1classic";
+	case S35_GAME_RANCE2CLASSIC:  return "rance2classic";
+	case S35_GAME_RANCE3CLASSIC:  return "rance3classic";
 	default:                      return "";
 	}
 }
@@ -1957,6 +1983,177 @@ static void apply_single_action_locked(const char *spec) {
 		}
 		return;
 	}
+
+	if (esc_cache.game == S35_GAME_RANCE1CLASSIC) {
+		/* Verified against RANCESA.ALD (GAMESUB.SCO, ｷｬﾝﾌﾟ.SCO, FIGHT.SCO, Mﾚﾍﾞﾙ.SCO):
+		 * V[21]=HP, V[22]=MaxHP, V[23]=MP, V[24]=MaxMP, V[25]=Hit, V[26]=Eva,
+		 * V[27]=Lv-10, V[28]=EXP, V[29]=GOLD, V[36]=EnemyHP. */
+		if (strncmp(spec, "r1c_gold_add=", 13) == 0) {
+			if (sysVar[22] > 0)
+				sysVar[29] = clamp_u16((int)sysVar[29] + atoi(spec + 13));
+		} else if (strcmp(spec, "r1c_gold_max") == 0) {
+			if (sysVar[22] > 0)
+				sysVar[29] = 60000;
+		} else if (strcmp(spec, "r1c_heal") == 0) {
+			if (sysVar[22] > 0 && sysVar[21] < sysVar[22]) sysVar[21] = sysVar[22];
+			if (sysVar[24] > 0 && sysVar[23] < sysVar[24]) sysVar[23] = sysVar[24];
+		} else if (strcmp(spec, "r1c_enemy_onehit") == 0) {
+			if (sysVar[22] > 0 && sysVar[36] > 1) sysVar[36] = 1;
+		} else if (strncmp(spec, "r1c_exp_add=", 12) == 0) {
+			if (sysVar[22] > 0)
+				sysVar[28] = clamp_u16((int)sysVar[28] + atoi(spec + 12));
+		} else if (strcmp(spec, "r1c_stats_boost") == 0) {
+			if (sysVar[22] > 0) {
+				if (sysVar[22] < 999) sysVar[22] = 999;
+				if (sysVar[21] < sysVar[22]) sysVar[21] = sysVar[22];
+				if (sysVar[24] < 99) sysVar[24] = 99;
+				if (sysVar[23] < sysVar[24]) sysVar[23] = sysVar[24];
+				sysVar[25] = boost_stat_val(sysVar[25], 250, 50, 999);
+				sysVar[26] = boost_stat_val(sysVar[26], 250, 50, 999);
+			}
+		}
+		return;
+	}
+
+	if (esc_cache.game == S35_GAME_RANCE2CLASSIC) {
+		/* Verified against RANCE2SA.ALD (GAMESUB.SCO, ﾃﾞﾊﾞｯｸﾞ.SCO, *ｷｬﾝﾌﾟ.SCO, *FIG*.SCO):
+		 * V[94]=Rance party GOLD, V[198]=Maria/Milli party GOLD (stages 2/4), V[221]=EnemyHP,
+		 * Party blocks at bases {97, 115, 133, 151, 169} (stride 18):
+		 * +0=HP, +1=MaxHP, +2=SP, +3=MaxSP, +4..+9=Hit/Eva/ATK/Regen/INT/LUK, +10=EXP, +11=LV. */
+		static const int r2c_bases[] = { 97, 115, 133, 151, 169 };
+		if (strncmp(spec, "r2c_gold_add=", 13) == 0) {
+			if (sysVar[98] > 0) {
+				int delta = atoi(spec + 13);
+				sysVar[94] = clamp_u16((int)sysVar[94] + delta);
+				sysVar[198] = clamp_u16((int)sysVar[198] + delta);
+			}
+		} else if (strcmp(spec, "r2c_gold_max") == 0) {
+			if (sysVar[98] > 0) {
+				sysVar[94] = 60000;
+				sysVar[198] = 60000;
+			}
+		} else if (strcmp(spec, "r2c_heal") == 0) {
+			if (sysVar[98] > 0) {
+				for (size_t i = 0; i < sizeof(r2c_bases) / sizeof(r2c_bases[0]); i++) {
+					int b = r2c_bases[i];
+					if (sysVar[b + 1] > 0 && sysVar[b] < sysVar[b + 1]) sysVar[b] = sysVar[b + 1];
+					if (sysVar[b + 3] > 0 && sysVar[b + 2] < sysVar[b + 3]) sysVar[b + 2] = sysVar[b + 3];
+				}
+			}
+		} else if (strcmp(spec, "r2c_enemy_onehit") == 0) {
+			if (sysVar[98] > 0 && sysVar[221] > 1) sysVar[221] = 1;
+		} else if (strncmp(spec, "r2c_exp_add=", 12) == 0) {
+			if (sysVar[98] > 0) {
+				int delta = atoi(spec + 12);
+				for (size_t i = 0; i < sizeof(r2c_bases) / sizeof(r2c_bases[0]); i++) {
+					int b = r2c_bases[i];
+					if (sysVar[b + 1] > 0)
+						sysVar[b + 10] = clamp_u16((int)sysVar[b + 10] + delta);
+				}
+			}
+		} else if (strcmp(spec, "r2c_stats_boost") == 0) {
+			if (sysVar[98] > 0) {
+				for (size_t i = 0; i < sizeof(r2c_bases) / sizeof(r2c_bases[0]); i++) {
+					int b = r2c_bases[i];
+					if (sysVar[b + 1] == 0)
+						continue;
+					if (sysVar[b + 1] < 999) sysVar[b + 1] = 999;
+					if (sysVar[b] < sysVar[b + 1]) sysVar[b] = sysVar[b + 1];
+					if (sysVar[b + 3] < 999) sysVar[b + 3] = 999;
+					if (sysVar[b + 2] < sysVar[b + 3]) sysVar[b + 2] = sysVar[b + 3];
+					for (int k = 4; k <= 9; k++)
+						sysVar[b + k] = boost_stat_val(sysVar[b + k], 250, 50, 999);
+				}
+			}
+		}
+		return;
+	}
+
+	if (esc_cache.game == S35_GAME_RANCE3CLASSIC) {
+		/* Verified against RANCE3SA.ALD (GAME.SCO, ｷｬﾝﾌﾟ1.SCO, FIGT1.SCO, FIGT2.SCO):
+		 * V[93]=GOLD, Rance V[95/96/97/98/99/100]=HP/MaxHP/SP/MaxSP/EXP/LV,
+		 * Sill (V[94]==1) V[107/108/109/110/111/112],
+		 * Formula companions: Kanami(117: 119/120/121/122), Shizuka(132: 134/135/136/137),
+		 * Sel(142: 144/145/146/147), Lia(152: 154/155/156/157),
+		 * Maris(163: 165/166/167/168), Milli(174: 176/177/178/179);
+		 * Active Enemy V[270]=HP, V[271]=MaxHP. */
+		static const struct {
+			int flag, hp, sp, exp, lv, hp_mul, hp_add, sp_mul, sp_add;
+		} r3c_companions[] = {
+			{ 117, 119, 120, 121, 122, 3, 20, 15, 50 }, /* Kanami */
+			{ 132, 134, 135, 136, 137, 2, 14,  6, 30 }, /* Shizuka */
+			{ 142, 144, 145, 146, 147, 2, 20,  4, 40 }, /* Sel */
+			{ 152, 154, 155, 156, 157, 1, 20,  1, 30 }, /* Lia */
+			{ 163, 165, 166, 167, 168, 3, 30,  6, 20 }, /* Maris */
+			{ 174, 176, 177, 178, 179, 5, 20,  6, 30 }, /* Milli */
+		};
+		if (strncmp(spec, "r3c_gold_add=", 13) == 0) {
+			if (sysVar[96] > 0)
+				sysVar[93] = clamp_u16((int)sysVar[93] + atoi(spec + 13));
+		} else if (strcmp(spec, "r3c_gold_max") == 0) {
+			if (sysVar[96] > 0)
+				sysVar[93] = 60000;
+		} else if (strcmp(spec, "r3c_heal") == 0) {
+			if (sysVar[96] > 0) {
+				if (sysVar[95] < sysVar[96]) sysVar[95] = sysVar[96];
+				if (sysVar[98] > 0 && sysVar[97] < sysVar[98]) sysVar[97] = sysVar[98];
+				if (sysVar[94] == 1) {
+					if (sysVar[108] > 0 && sysVar[107] < sysVar[108]) sysVar[107] = sysVar[108];
+					if (sysVar[110] > 0 && sysVar[109] < sysVar[110]) sysVar[109] = sysVar[110];
+				}
+				for (size_t i = 0; i < sizeof(r3c_companions) / sizeof(r3c_companions[0]); i++) {
+					if (sysVar[r3c_companions[i].flag] == 1 && sysVar[r3c_companions[i].lv] > 0) {
+						int lv = sysVar[r3c_companions[i].lv];
+						vmvar_t mhp = clamp_u16(lv * r3c_companions[i].hp_mul + r3c_companions[i].hp_add);
+						vmvar_t msp = clamp_u16(lv * r3c_companions[i].sp_mul + r3c_companions[i].sp_add);
+						if (sysVar[r3c_companions[i].hp] < mhp) sysVar[r3c_companions[i].hp] = mhp;
+						if (sysVar[r3c_companions[i].sp] < msp) sysVar[r3c_companions[i].sp] = msp;
+					}
+				}
+			}
+		} else if (strcmp(spec, "r3c_enemy_onehit") == 0) {
+			if (sysVar[96] > 0 && sysVar[271] > 0 && sysVar[270] > 1 && sysVar[270] <= sysVar[271])
+				sysVar[270] = 1;
+		} else if (strncmp(spec, "r3c_exp_add=", 12) == 0) {
+			if (sysVar[96] > 0) {
+				int delta = atoi(spec + 12);
+				sysVar[99] = clamp_u16((int)sysVar[99] + delta);
+				if (sysVar[94] == 1)
+					sysVar[111] = clamp_u16((int)sysVar[111] + delta);
+				for (size_t i = 0; i < sizeof(r3c_companions) / sizeof(r3c_companions[0]); i++) {
+					if (sysVar[r3c_companions[i].flag] == 1)
+						sysVar[r3c_companions[i].exp] = clamp_u16((int)sysVar[r3c_companions[i].exp] + delta);
+				}
+			}
+		} else if (strcmp(spec, "r3c_stats_boost") == 0) {
+			if (sysVar[96] > 0) {
+				if (sysVar[96] < 999) sysVar[96] = 999;
+				if (sysVar[95] < sysVar[96]) sysVar[95] = sysVar[96];
+				if (sysVar[98] < 999) sysVar[98] = 999;
+				if (sysVar[97] < sysVar[98]) sysVar[97] = sysVar[98];
+				if (sysVar[100] < 50) sysVar[100] = 50;
+				if (sysVar[94] == 1) {
+					if (sysVar[108] < 999) sysVar[108] = 999;
+					if (sysVar[107] < sysVar[108]) sysVar[107] = sysVar[108];
+					if (sysVar[110] < 999) sysVar[110] = 999;
+					if (sysVar[109] < sysVar[110]) sysVar[109] = sysVar[110];
+					if (sysVar[112] < 50) sysVar[112] = 50;
+				}
+				for (size_t i = 0; i < sizeof(r3c_companions) / sizeof(r3c_companions[0]); i++) {
+					if (sysVar[r3c_companions[i].flag] == 1) {
+						if (sysVar[r3c_companions[i].lv] < 50)
+							sysVar[r3c_companions[i].lv] = 50;
+						int lv = sysVar[r3c_companions[i].lv];
+						vmvar_t mhp = clamp_u16(lv * r3c_companions[i].hp_mul + r3c_companions[i].hp_add);
+						vmvar_t msp = clamp_u16(lv * r3c_companions[i].sp_mul + r3c_companions[i].sp_add);
+						if (sysVar[r3c_companions[i].hp] < mhp) sysVar[r3c_companions[i].hp] = mhp;
+						if (sysVar[r3c_companions[i].sp] < msp) sysVar[r3c_companions[i].sp] = msp;
+					}
+				}
+			}
+		}
+		return;
+	}
 }
 
 static void apply_single_action_sdl_thread(const char *spec) {
@@ -2108,6 +2305,68 @@ static void apply_escalayer_locks_locked(int locks) {
 			sysVar[616] = 1;
 		if ((locks & (1 << 2)) && sysVar[575] > 0 && sysVar[580] < 50000)
 			sysVar[580] = 50000;
+	} else if (esc_cache.game == S35_GAME_RANCE1CLASSIC) {
+		if (sysVar[22] > 0) {
+			if (locks & (1 << 0)) {
+				if (sysVar[21] < sysVar[22]) sysVar[21] = sysVar[22];
+				if (sysVar[24] > 0 && sysVar[23] < sysVar[24]) sysVar[23] = sysVar[24];
+			}
+			if ((locks & (1 << 1)) && sysVar[36] > 1)
+				sysVar[36] = 1;
+			if ((locks & (1 << 2)) && sysVar[29] < 50000)
+				sysVar[29] = 50000;
+		}
+	} else if (esc_cache.game == S35_GAME_RANCE2CLASSIC) {
+		if (sysVar[98] > 0) {
+			if (locks & (1 << 0)) {
+				static const int r2c_bases[] = { 97, 115, 133, 151, 169 };
+				for (size_t i = 0; i < sizeof(r2c_bases) / sizeof(r2c_bases[0]); i++) {
+					int b = r2c_bases[i];
+					if (sysVar[b + 1] > 0 && sysVar[b] < sysVar[b + 1]) sysVar[b] = sysVar[b + 1];
+					if (sysVar[b + 3] > 0 && sysVar[b + 2] < sysVar[b + 3]) sysVar[b + 2] = sysVar[b + 3];
+				}
+			}
+			if ((locks & (1 << 1)) && sysVar[221] > 1)
+				sysVar[221] = 1;
+			if (locks & (1 << 2)) {
+				if (sysVar[94] < 50000) sysVar[94] = 50000;
+				if (sysVar[198] < 50000) sysVar[198] = 50000;
+			}
+		}
+	} else if (esc_cache.game == S35_GAME_RANCE3CLASSIC) {
+		if (sysVar[96] > 0) {
+			if (locks & (1 << 0)) {
+				if (sysVar[95] < sysVar[96]) sysVar[95] = sysVar[96];
+				if (sysVar[98] > 0 && sysVar[97] < sysVar[98]) sysVar[97] = sysVar[98];
+				if (sysVar[94] == 1) {
+					if (sysVar[108] > 0 && sysVar[107] < sysVar[108]) sysVar[107] = sysVar[108];
+					if (sysVar[110] > 0 && sysVar[109] < sysVar[110]) sysVar[109] = sysVar[110];
+				}
+				static const struct {
+					int flag, hp, sp, lv, hp_mul, hp_add, sp_mul, sp_add;
+				} r3c_heal[] = {
+					{ 117, 119, 120, 122, 3, 20, 15, 50 },
+					{ 132, 134, 135, 137, 2, 14,  6, 30 },
+					{ 142, 144, 145, 147, 2, 20,  4, 40 },
+					{ 152, 154, 155, 157, 1, 20,  1, 30 },
+					{ 163, 165, 166, 168, 3, 30,  6, 20 },
+					{ 174, 176, 177, 179, 5, 20,  6, 30 },
+				};
+				for (size_t i = 0; i < sizeof(r3c_heal) / sizeof(r3c_heal[0]); i++) {
+					if (sysVar[r3c_heal[i].flag] == 1 && sysVar[r3c_heal[i].lv] > 0) {
+						int lv = sysVar[r3c_heal[i].lv];
+						vmvar_t mhp = clamp_u16(lv * r3c_heal[i].hp_mul + r3c_heal[i].hp_add);
+						vmvar_t msp = clamp_u16(lv * r3c_heal[i].sp_mul + r3c_heal[i].sp_add);
+						if (sysVar[r3c_heal[i].hp] < mhp) sysVar[r3c_heal[i].hp] = mhp;
+						if (sysVar[r3c_heal[i].sp] < msp) sysVar[r3c_heal[i].sp] = msp;
+					}
+				}
+			}
+			if ((locks & (1 << 1)) && sysVar[271] > 0 && sysVar[270] > 1 && sysVar[270] <= sysVar[271])
+				sysVar[270] = 1;
+			if ((locks & (1 << 2)) && sysVar[93] < 50000)
+				sysVar[93] = 50000;
+		}
 	}
 }
 
@@ -2262,6 +2521,30 @@ static void update_live_state_sdl_thread(int locks, uint32_t req_seq, bool force
 		cJSON_AddNumberToObject(root, "gold", sysVar[580]);
 		cJSON_AddNumberToObject(root, "lv", sysVar[573]);
 		cJSON_AddNumberToObject(root, "enemyHp", (sysVar[617] > 0 && sysVar[616] <= sysVar[617]) ? sysVar[616] : 0);
+	} else if (esc_cache.game == S35_GAME_RANCE1CLASSIC) {
+		cJSON_AddNumberToObject(root, "hp", sysVar[21]);
+		cJSON_AddNumberToObject(root, "hpMax", sysVar[22]);
+		cJSON_AddNumberToObject(root, "mp", sysVar[23]);
+		cJSON_AddNumberToObject(root, "mpMax", sysVar[24]);
+		cJSON_AddNumberToObject(root, "gold", sysVar[29]);
+		cJSON_AddNumberToObject(root, "lv", sysVar[22] > 0 ? (sysVar[27] + 10) : 0);
+		cJSON_AddNumberToObject(root, "enemyHp", sysVar[36]);
+	} else if (esc_cache.game == S35_GAME_RANCE2CLASSIC) {
+		cJSON_AddNumberToObject(root, "hp", sysVar[97]);
+		cJSON_AddNumberToObject(root, "hpMax", sysVar[98]);
+		cJSON_AddNumberToObject(root, "sp", sysVar[99]);
+		cJSON_AddNumberToObject(root, "spMax", sysVar[100]);
+		cJSON_AddNumberToObject(root, "gold", (sysVar[20] == 2 || sysVar[20] == 4) ? sysVar[198] : sysVar[94]);
+		cJSON_AddNumberToObject(root, "lv", sysVar[108]);
+		cJSON_AddNumberToObject(root, "enemyHp", sysVar[221]);
+	} else if (esc_cache.game == S35_GAME_RANCE3CLASSIC) {
+		cJSON_AddNumberToObject(root, "hp", sysVar[95]);
+		cJSON_AddNumberToObject(root, "hpMax", sysVar[96]);
+		cJSON_AddNumberToObject(root, "sp", sysVar[97]);
+		cJSON_AddNumberToObject(root, "spMax", sysVar[98]);
+		cJSON_AddNumberToObject(root, "gold", sysVar[93]);
+		cJSON_AddNumberToObject(root, "lv", sysVar[100]);
+		cJSON_AddNumberToObject(root, "enemyHp", (sysVar[271] > 0 && sysVar[270] <= sysVar[271]) ? sysVar[270] : 0);
 	}
 	pthread_mutex_unlock(&esc_cache_lock);
 

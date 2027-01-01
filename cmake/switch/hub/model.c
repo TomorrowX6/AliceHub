@@ -2056,6 +2056,25 @@ const char *ah_match_xsystem35_modifier_game(const char *text)
         ah_contains_icase(text, "oudou") || ah_contains_icase(text, "王道sa") ||
         strstr(text, "王道勇者"))
         return "oudouyuusha";
+    if ((ah_contains_icase(text, "rance3classic") || ah_contains_icase(text, "rance3_classic") ||
+         ah_contains_icase(text, "rance 3 classic") || ah_contains_icase(text, "rance3sa") ||
+         strstr(text, "兰斯3原版") || strstr(text, "兰斯III")) &&
+        !ah_contains_icase(text, "rance03") && !ah_contains_icase(text, "rance 03"))
+        return "rance3classic";
+    if ((ah_contains_icase(text, "rance2classic") || ah_contains_icase(text, "rance2_classic") ||
+         ah_contains_icase(text, "rance 2 classic") || ah_contains_icase(text, "rance2sa") ||
+         strstr(text, "兰斯2原版") || strstr(text, "兰斯II")) &&
+        !ah_contains_icase(text, "rance02") && !ah_contains_icase(text, "rance 02") &&
+        !strstr(text, "兰斯III"))
+        return "rance2classic";
+    if ((ah_contains_icase(text, "rance1classic") || ah_contains_icase(text, "rance1_classic") ||
+         ah_contains_icase(text, "rance 1 classic") || ah_contains_icase(text, "rancesa") ||
+         strstr(text, "兰斯1原版") || strstr(text, "兰斯I")) &&
+        !ah_contains_icase(text, "rance01") && !ah_contains_icase(text, "rance 01") &&
+        !ah_contains_icase(text, "digest") &&
+        !strstr(text, "兰斯II") && !strstr(text, "兰斯III") &&
+        !strstr(text, "兰斯IV") && !strstr(text, "兰斯IX"))
+        return "rance1classic";
     return NULL;
 }
 
