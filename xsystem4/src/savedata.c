@@ -2499,6 +2499,8 @@ static void set_loaded_global(int index, union vm_value val)
 		variable_fini(val, AIN_STRUCT, call_dtors);
 	else
 		global_set(index, val, call_dtors);
+	if (ain->globals[index].name && !strcmp(ain->globals[index].name, "g_party"))
+		modifier_on_r10_party_loaded();
 }
 
 static int *resolve_gsave_globals(struct gsave *save, const char *group_name)

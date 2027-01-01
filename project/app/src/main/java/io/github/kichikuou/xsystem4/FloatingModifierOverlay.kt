@@ -2121,7 +2121,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("itemStar", tr("装备星级加成", "装備★加算", "Item Star"), j.optInt("itemStar", 0)),
             Triple("hannyZippo", tr("悔棋打火机次数", "ジッポ回数", "Zippo Count"), j.optInt("hannyZippo", 0))
         )
-        showNumberInputDialog(tr("修改资源与回合", "リソース・ターン", "Edit Resources"), fields, onlyChanged = true)
+        showNumberInputDialog(tr("修改资源与回合", "リソース・ターン", "Edit Resources"), fields, confirmHighRisk = false, onlyChanged = true)
     }
 
     private fun showEditPartyDialog(j: JSONObject) {
@@ -2140,7 +2140,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("perExpUp", tr("经验加成%", "経験値%", "EXP %"), j.optInt("perExpUp", 0)),
             Triple("perFindTreasure", tr("宝箱掉落率%", "宝箱発見率%", "Treasure Drop %"), j.optInt("perFindTreasure", 0))
         )
-        showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, onlyChanged = true)
+        showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, confirmHighRisk = false, onlyChanged = true)
     }
 
     private fun showEditWorldDialog(j: JSONObject) {
@@ -2157,7 +2157,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("zethEArmy", tr("赛斯魔军兵力", "ゼス魔軍兵力", "Zeth Enemy Army"), j.optInt("zethEArmy", 500)),
             Triple("freeCitiesEArmy", tr("自由都市魔军兵力", "自由都市魔軍兵力", "Free Cities Enemy Army"), j.optInt("freeCitiesEArmy", 500))
         )
-        showNumberInputDialog(tr("修改四国兵力与人口", "四国・人口", "Edit World & Armies"), fields, onlyChanged = true)
+        showNumberInputDialog(tr("修改四国兵力与人口", "四国・人口", "Edit World & Armies"), fields, confirmHighRisk = false, onlyChanged = true)
     }
 
     private fun showEditCardsDialog() {
@@ -4792,8 +4792,14 @@ class FloatingModifierOverlay(private val activity: Activity) {
     private fun showNumberInputDialog(
         title: String,
         fields: List<Triple<String, String, Int>>,
-        confirmHighRisk: Boolean = false,
-        onlyChanged: Boolean = false
+        confirmHighRisk: Boolean = false
+    ) = showNumberInputDialog(title, fields, confirmHighRisk, onlyChanged = false)
+
+    private fun showNumberInputDialog(
+        title: String,
+        fields: List<Triple<String, String, Int>>,
+        confirmHighRisk: Boolean,
+        onlyChanged: Boolean
     ) {
         val uiCtx = AppSettings.wrapDialogContext(activity)
         val scroll = ScrollView(uiCtx)

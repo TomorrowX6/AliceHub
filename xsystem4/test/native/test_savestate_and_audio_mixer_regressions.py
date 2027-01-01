@@ -581,6 +581,7 @@ int save_text_gbk_bias(const char *s) { (void)s; return 0; }
 bool save_text_looks_like_utf8_cjk(const char *s, size_t len) { (void)s; (void)len; return false; }
 void modifier_on_config_loaded(void) {}
 void modifier_on_globals_loaded(void) { stub_modifier_globals_loaded++; }
+void modifier_on_r10_party_loaded(void) {}
 char *savedir_path(const char *path) {
     size_t n = strlen(config.save_dir) + strlen(path) + 2;
     char *out = xmalloc(n);

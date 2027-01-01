@@ -3980,7 +3980,6 @@ static int ex_r06_heal_corrupted_items(void);
 static void ex_db_before_method(int fno, int struct_slot, int local_slot);
 static void vm_r10_ensure_card_fns(void);
 static void vm_r10_clear_party_overrides(void);
-static void vm_r10_on_globals_loaded(void);
 
 static uint32_t mod_entropy_seed(void)
 {
@@ -4064,7 +4063,6 @@ void modifier_on_globals_loaded(void)
 	if (!game_rance10 || !vm_globals_ready())
 		return;
 	vm_r10_ensure_card_fns();
-	vm_r10_on_globals_loaded();
 	vm_ensure_card_org_fallback_proc();
 	vm_heal_rance10_legacy_fixed_rng();
 	if (!vm_has_mod_streamer_mode() || !s_game_config_ready)
@@ -4078,6 +4076,12 @@ void modifier_on_globals_loaded(void)
 	} else {
 		s_last_observed_summary_mode = vm_get_live_streamer_mode(false);
 	}
+}
+
+void modifier_on_r10_party_loaded(void)
+{
+	if (game_rance10)
+		vm_r10_clear_party_overrides();
 }
 
 /*
@@ -4383,15 +4387,13 @@ struct r10_party_overrides {
 	bool     has_avail_count;
 	int32_t  avail_count;
 	bool     pin_fix_status;
-	int32_t  party_page_slot;
 };
-static struct r10_party_overrides s_r10_party_ov = { .party_page_slot = -1 };
+static struct r10_party_overrides s_r10_party_ov;
 static bool s_r10_in_party_hook = false;
 
 static void vm_r10_clear_party_overrides(void)
 {
 	memset(&s_r10_party_ov, 0, sizeof(s_r10_party_ov));
-	s_r10_party_ov.party_page_slot = -1;
 }
 
 static bool vm_r10_has_party_overrides(void)
@@ -4409,17 +4411,6 @@ static int32_t vm_r10_current_party_slot(void)
 	if (idx < 0 || !vm_globals_ready())
 		return -1;
 	return global_get(idx).i;
-}
-
-static void vm_r10_on_globals_loaded(void)
-{
-	if (!vm_r10_has_party_overrides())
-		return;
-	int32_t cur_slot = vm_r10_current_party_slot();
-	/* Keep overrides across auxiliary group loads (GameConfig/Collection) that
-	 * leave g_party untouched, but clear them when loading a full save slot. */
-	if (cur_slot <= 0 || (s_r10_party_ov.party_page_slot > 0 && cur_slot != s_r10_party_ov.party_page_slot))
-		vm_r10_clear_party_overrides();
 }
 
 static void vm_r10_free_ex_catalog(void)
@@ -5516,7 +5507,6 @@ static void vm_execute_pending_action(const char *json_str)
 	bool party_edited = false;
 	bool party_non_fix_edited = false;
 	bool single_field_act = (cJSON_GetArraySize(act) == 1);
-	int32_t cur_party_slot = vm_r10_current_party_slot();
 
 	if ((it = cJSON_GetObjectItem(act, "partyHp")) && cJSON_IsNumber(it) && party) {
 		int32_t cur = vm_get_field_int(party, "m_hp", NULL, 0);
@@ -5530,7 +5520,6 @@ static void vm_execute_pending_action(const char *json_str)
 		if (it->valueint != cur || s_r10_party_ov.has_max_hp || single_field_act) {
 			s_r10_party_ov.has_max_hp = true;
 			s_r10_party_ov.max_hp = it->valueint;
-			s_r10_party_ov.party_page_slot = cur_party_slot;
 			party_edited = true;
 			party_non_fix_edited = true;
 		}
@@ -5541,7 +5530,6 @@ static void vm_execute_pending_action(const char *json_str)
 		if (it->valueint != cur || s_r10_party_ov.has_avail_count || single_field_act) {
 			s_r10_party_ov.has_avail_count = true;
 			s_r10_party_ov.avail_count = it->valueint;
-			s_r10_party_ov.party_page_slot = cur_party_slot;
 			party_edited = true;
 			party_non_fix_edited = true;
 		}
@@ -5556,7 +5544,6 @@ static void vm_execute_pending_action(const char *json_str)
 		vm_set_field_int(party, "<IsFixStatus>", NULL, fix_req_val);
 		if (fix_req_val != 0) {
 			s_r10_party_ov.pin_fix_status = true;
-			s_r10_party_ov.party_page_slot = cur_party_slot;
 			party_edited = true;
 		} else {
 			s_r10_party_ov.pin_fix_status = false;
@@ -5578,7 +5565,6 @@ static void vm_execute_pending_action(const char *json_str)
 			s_r10_party_ov.cs_mask |= (1u << i);
 			s_r10_party_ov.cs_val[i] = v;
 		}
-		s_r10_party_ov.party_page_slot = cur_party_slot;
 		party_edited = true;
 		party_non_fix_edited = true;
 	}
@@ -5596,7 +5582,6 @@ static void vm_execute_pending_action(const char *json_str)
 			if (v != cur || (s_r10_party_ov.cs_mask & (1u << i)) || single_field_act) {
 				s_r10_party_ov.cs_mask |= (1u << i);
 				s_r10_party_ov.cs_val[i] = v;
-				s_r10_party_ov.party_page_slot = cur_party_slot;
 				if (i == R10_CS_STATUS_MAX_PER)
 					explicit_max_per = true;
 				else if (s_r10_cs_fields[i].is_percent && v > needed_max_per)
@@ -5614,6 +5599,7 @@ static void vm_execute_pending_action(const char *json_str)
 		 * recalculates natural party values immediately. */
 		vm_r10_clear_party_overrides();
 		vm_r10_ensure_card_fns();
+		int32_t cur_party_slot = vm_r10_current_party_slot();
 		if (party && s_r10_fno_party_recalc >= 0 && page_index_valid(cur_party_slot) && call_stack_ptr > 0) {
 			s_r10_in_party_hook = true;
 			vm_dd_call_void_0(s_r10_fno_party_recalc, cur_party_slot);

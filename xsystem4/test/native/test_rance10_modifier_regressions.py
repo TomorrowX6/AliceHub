@@ -177,6 +177,7 @@ class Rance10ModifierTests(unittest.TestCase):
         decls = src_text[decl_start:decl_end]
 
         funcs = "\n\n".join(extract_function(MODIFIER_C, name) for name in (
+            "modifier_on_r10_party_loaded",
             "vm_r10_apply_party_overrides",
             "vm_r10_refresh_party_param_view",
             "vm_r10_on_bp_total_status_return",
@@ -359,7 +360,6 @@ int main(void)
     vm_r10_clear_party_overrides();
     s_r10_party_ov.cs_mask = 1u << R10_CS_PER_EXP_UP;
     s_r10_party_ov.cs_val[R10_CS_PER_EXP_UP] = 500;
-    s_r10_party_ov.party_page_slot = SLOT_PARTY;
     vm_r10_apply_party_overrides();
     assert(vm_get_field_int(&g_cs, "m_PerExpUp", NULL, 0) == 500);
     assert(vm_get_field_int(&g_cs, "StatusMaxPer", NULL, 0) == 500);
@@ -428,11 +428,9 @@ int main(void)
     vm_r10_refresh_party_param_view();
     assert(param_view_updates == 1);
 
-    /* 5. Auxiliary group load (same g_party slot) keeps overrides; full save load (new slot) clears them */
-    vm_r10_on_globals_loaded();
+    /* 5. Loading g_party clears overrides even when move_into_live_struct reuses the same slot. */
     assert(vm_r10_has_party_overrides());
-    g_party_slot = SLOT_PARTY_2;
-    vm_r10_on_globals_loaded();
+    modifier_on_r10_party_loaded();
     assert(!vm_r10_has_party_overrides());
 
     return 0;
@@ -451,8 +449,14 @@ int main(void)
         vm_c = (ROOT / "src/vm.c").read_text(encoding="utf-8")
         self.assertIn("game_rance10 || game_daiteikoku", vm_c)
 
+        savedata_c = (ROOT / "src/savedata.c").read_text(encoding="utf-8")
+        self.assertIn('!strcmp(ain->globals[index].name, "g_party")', savedata_c)
+        self.assertIn("modifier_on_r10_party_loaded();", savedata_c)
+        resume_c = (ROOT / "src/resume.c").read_text(encoding="utf-8")
+        self.assertGreaterEqual(resume_c.count("modifier_on_r10_party_loaded();"), 2)
+
         overlay = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/FloatingModifierOverlay.kt").read_text(encoding="utf-8")
-        self.assertIn('showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, onlyChanged = true)', overlay)
+        self.assertIn('showNumberInputDialog(tr("修改部队与属性加成", "部隊・ステータス", "Edit Party & Stats"), fields, confirmHighRisk = false, onlyChanged = true)', overlay)
         self.assertIn("if (v != null && (!onlyChanged || v != defVal)) act.put(key, v)", overlay)
 
         mod_act = (repo / "project/app/src/main/java/io/github/kichikuou/xsystem4/GameModifierActivity.kt").read_text(encoding="utf-8")

@@ -2340,6 +2340,7 @@ void vm_load_image(const char *key, const char *path)
 	repair_evenicle2_resume_groups();
 	modifier_on_config_loaded();
 	modifier_on_globals_loaded();
+	modifier_on_r10_party_loaded();
 }
 
 static struct page *load_json_image_comments(const char *key, const char *path, int *success)
@@ -2678,5 +2679,6 @@ bool vm_quicksave_restore(struct rsave *save)
 	repair_evenicle2_resume_groups();
 	modifier_on_config_loaded();
 	modifier_on_globals_loaded();
+	modifier_on_r10_party_loaded();
 	return true;
 }

@@ -38,6 +38,8 @@ void vm_delegate_on_remove(struct page *page, int index) { (void)page; (void)ind
 int vm_capture_environment(int fno) { (void)fno; return -1; }
 void modifier_on_config_loaded(void) {}
 void modifier_on_globals_loaded(void) {}
+static int r10_party_loaded_count = 0;
+void modifier_on_r10_party_loaded(void) { r10_party_loaded_count++; }
 
 enum { CONTEXT, MANAGER, CONDITION };
 enum { TURN, MGR, NAME, NR_CONTEXT };
@@ -118,6 +120,15 @@ int main(int argc, char **argv)
         if (round)
             assert(live_slots() == slots + 2);
     }
+    /* Loading g_context must NOT trigger modifier_on_r10_party_loaded(). */
+    assert(r10_party_loaded_count == 0);
+
+    /* Loading g_party via move_into_live_struct (reusing the exact same slot) MUST trigger it. */
+    global.name = "g_party";
+    assert(save_globals("KEY", "party.asd", "SAVE", &n) && n == 1);
+    assert(load_globals("KEY", "party.asd", "SAVE", &n) && n == 1);
+    assert(global_get(0).i == ctx);
+    assert(r10_party_loaded_count == 1);
     puts("OK");
     return 0;
 }
