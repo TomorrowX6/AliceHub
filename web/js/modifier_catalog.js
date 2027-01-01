@@ -5534,43 +5534,43 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 2,
-        "zh": "满星级评价",
-        "en": "Max Stars",
-        "ja": "勝ち星最大"
+        "zh": "满爱情等级",
+        "en": "Max Love Level",
+        "ja": "愛情レベル最大"
       },
       {
         "bit": 4,
-        "zh": "清空受孕槽",
-        "en": "Zero Fertilization",
-        "ja": "受精ゲージ0"
+        "zh": "清空敌方受孕槽",
+        "en": "Zero Rivals' Gauges",
+        "ja": "敵の受精ゲージ0"
       },
       {
         "bit": 8,
-        "zh": "敌方能力清零",
-        "en": "Weaken Enemies",
-        "ja": "敵能力ゼロ"
+        "zh": "敌方攻击次数最少",
+        "en": "Fewest Enemy Attacks",
+        "ja": "敵の攻撃回数最少"
       }
     ],
     "locks": [
       "Max Love Guard",
-      "Max Stars",
-      "Zero Fertilization",
-      "Weaken Enemies"
+      "Max Love Level",
+      "Zero Rivals' Gauges",
+      "Fewest Enemy Attacks"
     ],
     "actions": [
       {
-        "zh": "全员满防卫与星级并清零受孕槽",
-        "en": "Full Guard & Clear Fert",
-        "ja": "全員全回復・受精ゼロ",
+        "zh": "全员满防卫与爱情等级并清空敌方受孕槽",
+        "en": "Full Guard & Love, Zero Rivals' Gauges",
+        "ja": "ガード・愛情レベル最大、敵の受精ゲージ0",
         "payload": {
           "cheat": "fullHeal"
         },
         "confirm": false
       },
       {
-        "zh": "敌方攻击与精力清零",
-        "en": "Weaken Enemies",
-        "ja": "敵の攻撃・精力ゼロ",
+        "zh": "敌方攻击次数降为 1",
+        "en": "Reduce Enemies to 1 Attack",
+        "ja": "敵の攻撃回数を1にする",
         "payload": {
           "cheat": "weakenEnemy"
         },
@@ -5595,16 +5595,16 @@ export const SYS4_FULL_CATALOG = Object.freeze({
             "ja": "ラブガード"
           },
           {
-            "key": "star",
-            "zh": "星级",
-            "en": "Stars",
-            "ja": "勝ち星"
+            "key": "love",
+            "zh": "爱情等级",
+            "en": "Love Level",
+            "ja": "愛情レベル"
           },
           {
             "key": "fert",
-            "zh": "受孕槽",
-            "en": "Fert Gauge",
-            "ja": "受精ゲージ"
+            "zh": "主角受孕槽",
+            "en": "Hero's Fert Gauge",
+            "ja": "主人公の受精ゲージ"
           }
         ]
       }
@@ -5771,40 +5771,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     "locksLocalized": [
       {
         "bit": 1,
-        "zh": "无限金钱",
-        "en": "Infinite Gold",
-        "ja": "所持金無限"
-      },
-      {
-        "bit": 2,
         "zh": "全员满 HP 与 MP",
         "en": "Party Full HP & MP",
         "ja": "全員HP・MP最大"
       }
     ],
     "locks": [
-      "Infinite Gold",
       "Party Full HP & MP"
     ],
     "actions": [
-      {
-        "zh": "金钱 +10 万",
-        "en": "Gold +100K",
-        "ja": "所持金 +10万",
-        "payload": {
-          "addGold": 100000
-        },
-        "confirm": false
-      },
-      {
-        "zh": "金钱设为 9999999",
-        "en": "Set Gold 9,999,999",
-        "ja": "所持金 9999999",
-        "payload": {
-          "gold": 9999999
-        },
-        "confirm": true
-      },
       {
         "zh": "全员回满 HP 与 MP",
         "en": "Full Heal HP & MP",
@@ -5821,7 +5796,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
             "hp": 9999,
             "hpMax": 9999,
             "mp": 999,
@@ -5834,16 +5808,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": true
       }
     ],
-    "resources": [
-      {
-        "key": "gold",
-        "actionKey": "gold",
-        "stateKey": "gold",
-        "zh": "金钱",
-        "en": "Gold",
-        "ja": "所持金"
-      }
-    ],
+    "resources": [],
     "charGroups": [
       {
         "listKey": "exCharacters",
@@ -5854,18 +5819,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "en": "Characters",
         "ja": "キャラ属性",
         "fields": [
-          {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
-          },
           {
             "key": "hp",
             "zh": "当前 HP",
@@ -5915,40 +5868,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     "locksLocalized": [
       {
         "bit": 1,
-        "zh": "无限金钱",
-        "en": "Infinite Gold",
-        "ja": "所持金無限"
-      },
-      {
-        "bit": 2,
         "zh": "全员满 HP 与 MP",
         "en": "Party Full HP & MP",
         "ja": "全員HP・MP最大"
       }
     ],
     "locks": [
-      "Infinite Gold",
       "Party Full HP & MP"
     ],
     "actions": [
-      {
-        "zh": "金钱 +10 万",
-        "en": "Gold +100K",
-        "ja": "所持金 +10万",
-        "payload": {
-          "addGold": 100000
-        },
-        "confirm": false
-      },
-      {
-        "zh": "金钱设为 9999999",
-        "en": "Set Gold 9,999,999",
-        "ja": "所持金 9999999",
-        "payload": {
-          "gold": 9999999
-        },
-        "confirm": true
-      },
       {
         "zh": "全员回满 HP 与 MP",
         "en": "Full Heal HP & MP",
@@ -5965,7 +5893,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "payload": {
           "exCharEdit": {
             "target": -1,
-            "lv": 99,
             "hp": 9999,
             "hpMax": 9999,
             "mp": 999,
@@ -5978,16 +5905,7 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": true
       }
     ],
-    "resources": [
-      {
-        "key": "gold",
-        "actionKey": "gold",
-        "stateKey": "gold",
-        "zh": "金钱",
-        "en": "Gold",
-        "ja": "所持金"
-      }
-    ],
+    "resources": [],
     "charGroups": [
       {
         "listKey": "exCharacters",
@@ -5998,18 +5916,6 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "en": "Characters",
         "ja": "キャラ属性",
         "fields": [
-          {
-            "key": "lv",
-            "zh": "等级",
-            "en": "Level",
-            "ja": "レベル"
-          },
-          {
-            "key": "exp",
-            "zh": "经验",
-            "en": "EXP",
-            "ja": "経験値"
-          },
           {
             "key": "hp",
             "zh": "当前 HP",

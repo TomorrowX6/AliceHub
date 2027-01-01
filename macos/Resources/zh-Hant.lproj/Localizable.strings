@@ -532,8 +532,8 @@
 	<string>取消當前下載？</string>
 	<key>取消收藏</key>
 	<string>取消收藏</string>
-	<key>受孕槽</key>
-	<string>受孕槽</string>
+	<key>主角受孕槽</key>
+	<string>主角受孕槽</string>
 	<key>另有下载进行中</key>
 	<string>另有下載進行中</string>
 	<key>只属于我的保健室</key>
@@ -1274,8 +1274,8 @@
 	<string>敵方兵力設為 1</string>
 	<key>敌方攻防清零</key>
 	<string>敵方攻防清零</string>
-	<key>敌方能力清零</key>
-	<string>敵方能力清零</string>
+	<key>敌方攻击次数最少</key>
+	<string>敵方攻擊次數最少</string>
 	<key>数值与芯片</key>
 	<string>數值與芯片</string>
 	<key>整合包无原版备份，无法原地切换其他 MOD 系列，请先安装原版游戏后再安装。</key>
@@ -1428,8 +1428,8 @@
 	<string>日本語</string>
 	<key>时间：%@</key>
 	<string>時間：%@</string>
-	<key>星级</key>
-	<string>星級</string>
+	<key>爱情等级</key>
+	<string>愛情等級</string>
 	<key>春销营业配对倒计时锁定不减</key>
 	<string>春銷營業配對倒計時鎖定不減</string>
 	<key>春风物语</key>
@@ -1690,8 +1690,8 @@
 	<string>清理完成</string>
 	<key>清理缓存</key>
 	<string>清理緩存</string>
-	<key>清空受孕槽</key>
-	<string>清空受孕槽</string>
+	<key>清空敌方受孕槽</key>
+	<string>清空敵方受孕槽</string>
 	<key>清空存档</key>
 	<string>清空存檔</string>
 	<key>清空当前遇敌危险度至安全状态</key>
@@ -1734,8 +1734,8 @@
 	<string>滾輪</string>
 	<key>满和平点与爱情</key>
 	<string>滿和平點與愛情</string>
-	<key>满星级评价</key>
-	<string>滿星級評價</string>
+	<key>满爱情等级</key>
+	<string>滿愛情等級</string>
 	<key>满爱情防卫值</key>
 	<string>滿愛情防衛值</string>
 	<key>满精神与恢复点</key>
@@ -2928,5 +2928,9 @@
 	<string>無限迷宮時間</string>
 	<key>剩余时间</key>
 	<string>剩餘時間</string>
+	<key>全员满防卫与爱情等级并清空敌方受孕槽</key>
+	<string>全員滿防衛與愛情等級並清空敵方受孕槽</string>
+	<key>敌方攻击次数降为 1</key>
+	<string>敵方攻擊次數降為 1</string>
 </dict>
 </plist>

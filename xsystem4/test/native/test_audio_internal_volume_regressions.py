@@ -287,6 +287,36 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    if (!strcmp(mode, "okusama_cn")) {
+        config.default_volume = 80;
+        config.ex_path = (char *)ex_path;
+        game_okusama = true;
+        kiwi_prelink();
+        kiwi_init();
+        load_timemap(timemap_path);
+
+        // 6 to 9 are the voices of the characters, 10 to 13 their background voices.
+        assert(config.mixer_nr_channels == 14);
+        assert(nr_mixers == 14);
+        for (int i = 0; i < 14; i++)
+            assert(config.mixer_volumes[i] == (i == 3 ? 100 : 80));
+        assert(approx(config.mixer_bgm_internal_volume, 0.398107f, 1e-5f));
+
+        teardown_all();
+        puts("okusama_cn OK");
+        return 0;
+    }
+
+    if (!strcmp(mode, "ixseal_cn")) {
+        config.default_volume = 80;
+        config.ex_path = (char *)ex_path;
+        kiwi_prelink();
+        assert(config.mixer_nr_channels == 20);
+        assert(config.mixer_volumes[19] == 50);
+        puts("ixseal_cn OK");
+        return 0;
+    }
+
     if (!strcmp(mode, "evenicle_sjis")) {
         config.default_volume = 80;
         config.ex_path = (char *)ex_path;
@@ -472,6 +502,23 @@ class TestAudioInternalVolumeRegressions(unittest.TestCase):
             ]))
             out = run_probe_binary(self.binary, ["rance10_cn", str(ex_path), str(timemap), str(wav)])
             self.assertIn("rance10_cn OK", out)
+
+    def test_partly_translated_group_table_names(self):
+        for mode, name, rows in (
+            ("okusama_cn", "Ｅ＿声音グループ设置",
+             [(i, i - 4 if i >= 10 else -1, 1.0 if i == 3 else 0.8) for i in range(14)]),
+            ("ixseal_cn", "Ｅ＿サウンドグループ设定", [(i, -1, 0.5) for i in range(20)]),
+        ):
+            with self.subTest(mode), tempfile.TemporaryDirectory() as tmp:
+                d = Path(tmp)
+                timemap, wav = self._make_common_assets(d)
+                ex_path = d / "cn.ex"
+                ex_path.write_bytes(build_extf([
+                    _ex_group_table(name.encode("gbk"), rows),
+                    _ex_float_block("Ｅ＿声音＿内部音量大小＿ＢＧＭ".encode("gbk"), 0.398107),
+                ]))
+                out = run_probe_binary(self.binary, [mode, str(ex_path), str(timemap), str(wav)])
+                self.assertIn(mode + " OK", out)
 
     def test_evenicle_sjis_single_application_on_nested_voice_group(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -5717,31 +5717,31 @@
         },
         {
           "bit": 2,
-          "zh": "满星级评价",
-          "en": "Max Stars",
-          "ja": "勝ち星最大"
+          "zh": "满爱情等级",
+          "en": "Max Love Level",
+          "ja": "愛情レベル最大"
         },
         {
           "bit": 4,
-          "zh": "清空受孕槽",
-          "en": "Zero Fertilization",
-          "ja": "受精ゲージ0"
+          "zh": "清空敌方受孕槽",
+          "en": "Zero Rivals' Gauges",
+          "ja": "敵の受精ゲージ0"
         },
         {
           "bit": 8,
-          "zh": "敌方能力清零",
-          "en": "Weaken Enemies",
-          "ja": "敵能力ゼロ"
+          "zh": "敌方攻击次数最少",
+          "en": "Fewest Enemy Attacks",
+          "ja": "敵の攻撃回数最少"
         }
       ],
       "actions": [
         {
-          "zh": "全员满防卫与星级并清零受孕槽",
-          "en": "Full Guard & Clear Fert",
-          "ja": "全員全回復・受精ゼロ",
-          "doneZh": "已执行：全员满防卫与星级并清零受孕槽",
-          "doneEn": "Applied: Full Guard & Clear Fert",
-          "doneJa": "適用しました：全員全回復・受精ゼロ",
+          "zh": "全员满防卫与爱情等级并清空敌方受孕槽",
+          "en": "Full Guard & Love, Zero Rivals' Gauges",
+          "ja": "ガード・愛情レベル最大、敵の受精ゲージ0",
+          "doneZh": "已执行：全员满防卫与爱情等级并清空敌方受孕槽",
+          "doneEn": "Applied: Full Guard & Love, Zero Rivals' Gauges",
+          "doneJa": "適用しました：ガード・愛情レベル最大、敵の受精ゲージ0",
           "system4": {
             "cheat": "fullHeal"
           },
@@ -5749,12 +5749,12 @@
           "highRisk": false
         },
         {
-          "zh": "敌方攻击与精力清零",
-          "en": "Weaken Enemies",
-          "ja": "敵の攻撃・精力ゼロ",
-          "doneZh": "已执行：敌方攻击与精力清零",
-          "doneEn": "Applied: Weaken Enemies",
-          "doneJa": "適用しました：敵の攻撃・精力ゼロ",
+          "zh": "敌方攻击次数降为 1",
+          "en": "Reduce Enemies to 1 Attack",
+          "ja": "敵の攻撃回数を1にする",
+          "doneZh": "已执行：敌方攻击次数降为 1",
+          "doneEn": "Applied: Reduce Enemies to 1 Attack",
+          "doneJa": "適用しました：敵の攻撃回数を1にする",
           "system4": {
             "cheat": "weakenEnemy"
           },
@@ -5771,16 +5771,16 @@
           "ja": "ラブガード"
         },
         {
-          "key": "star",
-          "zh": "星级",
-          "en": "Stars",
-          "ja": "勝ち星"
+          "key": "love",
+          "zh": "爱情等级",
+          "en": "Love Level",
+          "ja": "愛情レベル"
         },
         {
           "key": "fert",
-          "zh": "受孕槽",
-          "en": "Fert Gauge",
-          "ja": "受精ゲージ"
+          "zh": "主角受孕槽",
+          "en": "Hero's Fert Gauge",
+          "ja": "主人公の受精ゲージ"
         }
       ],
       "charGroups": [
@@ -5800,24 +5800,23 @@
               "ja": "ラブガード"
             },
             {
-              "key": "star",
-              "zh": "星级",
-              "en": "Stars",
-              "ja": "勝ち星"
+              "key": "love",
+              "zh": "爱情等级",
+              "en": "Love Level",
+              "ja": "愛情レベル"
             },
             {
               "key": "fert",
-              "zh": "受孕槽",
-              "en": "Fert Gauge",
-              "ja": "受精ゲージ"
+              "zh": "主角受孕槽",
+              "en": "Hero's Fert Gauge",
+              "ja": "主人公の受精ゲージ"
             }
           ]
         }
       ],
       "charBoost": {
         "hp": 999,
-        "star": 99,
-        "fert": 0
+        "love": 9
       },
       "summary": [
         {
@@ -6009,44 +6008,12 @@
       "locks": [
         {
           "bit": 1,
-          "zh": "无限金钱",
-          "en": "Infinite Gold",
-          "ja": "所持金無限"
-        },
-        {
-          "bit": 2,
           "zh": "全员满 HP 与 MP",
           "en": "Party Full HP & MP",
           "ja": "全員HP・MP最大"
         }
       ],
       "actions": [
-        {
-          "zh": "金钱 +10 万",
-          "en": "Gold +100K",
-          "ja": "所持金 +10万",
-          "doneZh": "已执行：金钱 +10 万",
-          "doneEn": "Applied: Gold +100K",
-          "doneJa": "適用しました：所持金 +10万",
-          "system4": {
-            "addGold": 100000
-          },
-          "system35": null,
-          "highRisk": false
-        },
-        {
-          "zh": "金钱设为 9999999",
-          "en": "Set Gold 9,999,999",
-          "ja": "所持金 9999999",
-          "doneZh": "已执行：金钱设为 9999999",
-          "doneEn": "Applied: Set Gold 9,999,999",
-          "doneJa": "適用しました：所持金 9999999",
-          "system4": {
-            "gold": 9999999
-          },
-          "system35": null,
-          "highRisk": true
-        },
         {
           "zh": "全员回满 HP 与 MP",
           "en": "Full Heal HP & MP",
@@ -6070,7 +6037,6 @@
           "system4": {
             "exCharEdit": {
               "target": -1,
-              "lv": 99,
               "hp": 9999,
               "hpMax": 9999,
               "mp": 999,
@@ -6084,28 +6050,8 @@
           "highRisk": true
         }
       ],
-      "resources": [
-        {
-          "key": "gold",
-          "stateKey": "gold",
-          "zh": "金钱",
-          "en": "Gold",
-          "ja": "所持金"
-        }
-      ],
+      "resources": [],
       "charFields": [
-        {
-          "key": "lv",
-          "zh": "等级",
-          "en": "Level",
-          "ja": "レベル"
-        },
-        {
-          "key": "exp",
-          "zh": "经验",
-          "en": "EXP",
-          "ja": "経験値"
-        },
         {
           "key": "hp",
           "zh": "当前 HP",
@@ -6154,18 +6100,6 @@
           "ja": "キャラ属性",
           "fields": [
             {
-              "key": "lv",
-              "zh": "等级",
-              "en": "Level",
-              "ja": "レベル"
-            },
-            {
-              "key": "exp",
-              "zh": "经验",
-              "en": "EXP",
-              "ja": "経験値"
-            },
-            {
               "key": "hp",
               "zh": "当前 HP",
               "en": "Current HP",
@@ -6205,7 +6139,6 @@
         }
       ],
       "charBoost": {
-        "lv": 99,
         "hp": 9999,
         "hpMax": 9999,
         "mp": 999,
@@ -6214,14 +6147,7 @@
         "def": 999,
         "fullHeal": true
       },
-      "summary": [
-        {
-          "key": "gold",
-          "zh": "金",
-          "en": "Gold",
-          "ja": "金"
-        }
-      ]
+      "summary": []
     },
     {
       "id": "okusamantr",
@@ -6231,44 +6157,12 @@
       "locks": [
         {
           "bit": 1,
-          "zh": "无限金钱",
-          "en": "Infinite Gold",
-          "ja": "所持金無限"
-        },
-        {
-          "bit": 2,
           "zh": "全员满 HP 与 MP",
           "en": "Party Full HP & MP",
           "ja": "全員HP・MP最大"
         }
       ],
       "actions": [
-        {
-          "zh": "金钱 +10 万",
-          "en": "Gold +100K",
-          "ja": "所持金 +10万",
-          "doneZh": "已执行：金钱 +10 万",
-          "doneEn": "Applied: Gold +100K",
-          "doneJa": "適用しました：所持金 +10万",
-          "system4": {
-            "addGold": 100000
-          },
-          "system35": null,
-          "highRisk": false
-        },
-        {
-          "zh": "金钱设为 9999999",
-          "en": "Set Gold 9,999,999",
-          "ja": "所持金 9999999",
-          "doneZh": "已执行：金钱设为 9999999",
-          "doneEn": "Applied: Set Gold 9,999,999",
-          "doneJa": "適用しました：所持金 9999999",
-          "system4": {
-            "gold": 9999999
-          },
-          "system35": null,
-          "highRisk": true
-        },
         {
           "zh": "全员回满 HP 与 MP",
           "en": "Full Heal HP & MP",
@@ -6292,7 +6186,6 @@
           "system4": {
             "exCharEdit": {
               "target": -1,
-              "lv": 99,
               "hp": 9999,
               "hpMax": 9999,
               "mp": 999,
@@ -6306,28 +6199,8 @@
           "highRisk": true
         }
       ],
-      "resources": [
-        {
-          "key": "gold",
-          "stateKey": "gold",
-          "zh": "金钱",
-          "en": "Gold",
-          "ja": "所持金"
-        }
-      ],
+      "resources": [],
       "charFields": [
-        {
-          "key": "lv",
-          "zh": "等级",
-          "en": "Level",
-          "ja": "レベル"
-        },
-        {
-          "key": "exp",
-          "zh": "经验",
-          "en": "EXP",
-          "ja": "経験値"
-        },
         {
           "key": "hp",
           "zh": "当前 HP",
@@ -6376,18 +6249,6 @@
           "ja": "キャラ属性",
           "fields": [
             {
-              "key": "lv",
-              "zh": "等级",
-              "en": "Level",
-              "ja": "レベル"
-            },
-            {
-              "key": "exp",
-              "zh": "经验",
-              "en": "EXP",
-              "ja": "経験値"
-            },
-            {
               "key": "hp",
               "zh": "当前 HP",
               "en": "Current HP",
@@ -6427,7 +6288,6 @@
         }
       ],
       "charBoost": {
-        "lv": 99,
         "hp": 9999,
         "hpMax": 9999,
         "mp": 999,
@@ -6436,14 +6296,7 @@
         "def": 999,
         "fullHeal": true
       },
-      "summary": [
-        {
-          "key": "gold",
-          "zh": "金",
-          "en": "Gold",
-          "ja": "金"
-        }
-      ]
+      "summary": []
     },
     {
       "id": "escalayer_reboot",

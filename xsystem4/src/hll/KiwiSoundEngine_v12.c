@@ -147,6 +147,10 @@ static bool is_ex_sound_group_table_name(const char *name, size_t len)
 		{ "\xa3\xc5\xa3\xdf\xc9\xf9\xd2\xf4\xc8\xba\xd7\xe9\xc9\xe8\xb6\xa8", 16 },
 		// GBK CN (Rance 10): Ｅ＿声音分组设定
 		{ "\xa3\xc5\xa3\xdf\xc9\xf9\xd2\xf4\xb7\xd6\xd7\xe9\xc9\xe8\xb6\xa8", 16 },
+		// GBK CN (Ixseal): Ｅ＿サウンドグループ设定
+		{ "\xa3\xc5\xa3\xdf\xa5\xb5\xa5\xa6\xa5\xf3\xa5\xc9\xa5\xb0\xa5\xeb\xa9\x60\xa5\xd7\xc9\xe8\xb6\xa8", 24 },
+		// GBK CN (Okusama Jun/NTR): Ｅ＿声音グループ设置
+		{ "\xa3\xc5\xa3\xdf\xc9\xf9\xd2\xf4\xa5\xb0\xa5\xeb\xa9\x60\xa5\xd7\xc9\xe8\xd6\xc3", 20 },
 		// GBK CN: Ｅ＿声音分组設定
 		{ "\xa3\xc5\xa3\xdf\xc9\xf9\xd2\xf4\xb7\xd6\xd7\xe9\xd4\x4f\xb6\xa8", 16 },
 	};
@@ -299,9 +303,11 @@ static void add_ex_mixers(void)
 						config.mixer_channels[i] = strdup(i < 6 ? names[i] : name);
 						config.mixer_volumes[i] = config.default_volume;
 					}
+					// Okusama: groups from 6 on are the voices of the characters, all alike.
+					int first = game_okusama ? min(6, (int)old_count) : (int)old_count;
 					for (unsigned r = 0; r < table->nr_rows; r++) {
 						struct ex_value *row = table->rows[r];
-						if (row[0].type != EX_INT || row[0].i < (int)old_count || (unsigned)row[0].i >= count)
+						if (row[0].type != EX_INT || row[0].i < first || (unsigned)row[0].i >= count)
 							continue;
 						if (row[2].type == EX_FLOAT && isfinite(row[2].f))
 							config.mixer_volumes[row[0].i] = lroundf(fminf(1.0f, fmaxf(0.0f, row[2].f)) * 100);

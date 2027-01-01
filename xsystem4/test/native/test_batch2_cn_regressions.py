@@ -802,6 +802,75 @@ int main(void) {{
         out = compile_and_run(harness, LIBSYS4_CORE, ["-lz", "-lm"])
         self.assertEqual(out.strip(), "OK")
 
+    def test_slider_finds_the_translated_piece_names(self):
+        """The handle of Okusama's sliders is "／条", pressed "／下降"; without them it is a grey box."""
+        def c_str(text: str) -> str:
+            return '"' + "".join(f"\\x{b:02x}" for b in _gbk(text)) + '"'
+
+        names = ["条／通常", "条／オン", "条／下降", "背景"]
+        funcs = "\n\n".join(
+            [extract_function("src/parts/widgets.c", fn) for fn in (
+                "parts_utf8_to_cjk_literal_enc", "parts_utf8_to_cjk_literal")]
+            + [extract_function("src/parts/scrollbar.c", fn) for fn in (
+                "load_skin_enc", "load_skin", "load_skin_variants", "parts_scrollbar_rebuild")])
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "parts.h"
+#include "parts_internal.h"
+#include "system4/string.h"
+#include "system4/utfsjis.h"
+
+static const char *const cgs[] = { CGS };
+static int found[4];
+void parts_state_reset(struct parts_state *s, enum parts_type t) { s->type = t; }
+bool parts_flat_load(struct parts *p, struct parts_flat *f, struct string *name) { (void)p; (void)f; (void)name; return false; }
+bool parts_cg_set(struct parts *p, struct parts_cg *cg, struct string *name)
+{
+    (void)p; (void)cg;
+    for (int i = 0; i < 4; i++)
+        if (!strcmp(name->text, cgs[i])) { found[i]++; return true; }
+    return false;
+}
+void parts_set_dims(struct parts *p, struct parts_common *c, int w, int h) { (void)p; (void)c; (void)w; (void)h; }
+void gfx_init_texture_rgba(struct texture *t, int w, int h, SDL_Color c) { (void)t; (void)w; (void)h; (void)c; }
+void parts_component_dirty(struct parts *p) { (void)p; }
+void parts_recalculate_hitbox(struct parts *p) { (void)p; }
+void parts_dirty(struct parts *p) { (void)p; }
+void parts_engine_dirty(void) {}
+
+""" + funcs + r"""
+
+int main(void)
+{
+    sys4_set_text_gbk(true);
+    struct parts p = {0};
+    struct parts_scrollbar *s = p.scrollbar = calloc(1, sizeof(*s));
+    s->horizontal = s->is_slider = true;
+    for (int flat = 0; flat < 2; flat++)
+        for (int i = 0; i < 5; i++)
+            s->names[flat][i] = cstr_to_string("");
+    s->names[0][0] = cstr_to_string(BASE);
+    parts_scrollbar_rebuild(&p);
+    for (int state = 0; state < 3; state++)
+        assert(s->loaded[2][state]);
+    assert(s->loaded[3][0]);
+    /* Each state has its own picture. */
+    assert(found[0] && found[1] && found[2] && found[3]);
+    puts("OK");
+    return 0;
+}
+"""
+        harness = harness.replace("CGS", ", ".join(c_str("配置／スライダー／" + n) for n in names))
+        harness = harness.replace("BASE", c_str("配置／スライダー"))
+        out = compile_and_run(harness, LIBSYS4_CORE, ["-lz", "-lm"])
+        self.assertEqual(out.strip(), "OK")
+
     def test_asset_manager_mounts_chs_and_chs2_ahead_of_base(self):
         import zlib
 

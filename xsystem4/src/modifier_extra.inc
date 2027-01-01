@@ -2705,10 +2705,13 @@ static void ex_hu_action(cJSON *act)
 #define OY_F_FERT    "m_n\x8e\xf3\x90\xb8\x83\x51\x81\x5b\x83\x57"
 #define OY_F_GUARD   "m_n\x83\x89\x83\x75\x83\x4b\x81\x5b\x83\x68"
 #define OY_F_GMAX    "m_n\x83\x89\x83\x75\x83\x4b\x81\x5b\x83\x68\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c"
-#define OY_F_STAR    "m_n\x8f\x9f\x82\xbf\x90\xaf"
-#define OY_F_SMAX    "m_n\x8f\x9f\x82\xbf\x90\xaf\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c"
-#define OY_F_EATK    "m_n\x8d\x55\x8c\x82\x97\xcd"
-#define OY_F_ESTAM   "m_n\x90\xb8\x97\xcd"
+#define OY_F_FMAX    "m_n\x8e\xf3\x90\xb8\x83\x51\x81\x5b\x83\x57\x81\x5e\x8f\xe3\x8c\xc0\x92\x6c" /* 受精ゲージ／上限値 */
+#define OY_F_LOVE    "m_n\x90\xab\x8a\x69\x83\x51\x81\x5b\x83\x57" /* 性格ゲージ */
+#define OY_F_ECOUNT  "m_n\x8d\x55\x8c\x82\x89\xf1\x90\x94" /* 攻撃回数 */
+#define OY_LOVE_MAX  9
+
+/* Both tables have a field for the gauge. In the heroines' it counts for the hero: he needs
+ * it full for his endings. In the opponents' it counts for them, and a full one is a bad end. */
 
 static void ex_oy_populate(cJSON *root)
 {
@@ -2731,7 +2734,7 @@ static void ex_oy_populate(cJSON *root)
 		free(nm);
 		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(c, OY_F_GUARD, NULL, 0));
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(c, OY_F_GMAX, NULL, 0));
-		cJSON_AddNumberToObject(jc, "star", vm_get_field_int(c, OY_F_STAR, NULL, 0));
+		cJSON_AddNumberToObject(jc, "love", vm_get_field_int(c, OY_F_LOVE, NULL, 0));
 		cJSON_AddNumberToObject(jc, "fert", vm_get_field_int(c, OY_F_FERT, NULL, 0));
 		cJSON_AddItemToArray(chars, jc);
 	}
@@ -2750,20 +2753,24 @@ static void ex_oy_locks(int mask)
 			if (gmax > 0) vm_set_field_int(c, OY_F_GUARD, NULL, gmax);
 		}
 		if (mask & (1 << 1)) {
-			int smax = vm_get_field_int(c, OY_F_SMAX, NULL, 0);
-			if (smax > 0) vm_set_field_int(c, OY_F_STAR, NULL, smax);
+			/* The script counts won fights too, but never looks at them. The love level
+			 * is what the fights and the events depend on. The helpers have none. */
+			if (vm_get_field_int(c, OY_F_LOVE, NULL, 0) > 0)
+				vm_set_field_int(c, OY_F_LOVE, NULL, OY_LOVE_MAX);
 		}
-		if (mask & (1 << 2))
-			vm_set_field_int(c, OY_F_FERT, NULL, 0);
 	}
-	if (mask & (1 << 3)) {
+	if (mask & ((1 << 2) | (1 << 3))) {
 		struct page *ed = vm_get_global_page(OY_G_EDATA, NULL);
 		struct page *earr = vm_get_field_page(ed, "m_acBase", NULL);
 		for (int i = 0; i < vm_dd_array_len(earr); i++) {
 			struct page *e = vm_safe_get_page(vm_dd_array_elem_slot(earr, i));
 			if (!e) continue;
-			vm_set_field_int(e, OY_F_EATK, NULL, 0);
-			vm_set_field_int(e, OY_F_ESTAM, NULL, 0);
+			if (mask & (1 << 2))
+				vm_set_field_int(e, OY_F_FERT, NULL, 0);
+			/* A fight is won when the count, reduced after each blow, is exactly 0,
+			 * so 1 is the least. The strength of a blow is fixed in the script. */
+			if ((mask & (1 << 3)) && vm_get_field_int(e, OY_F_ECOUNT, NULL, 0) > 1)
+				vm_set_field_int(e, OY_F_ECOUNT, NULL, 1);
 		}
 	}
 }
@@ -2782,9 +2789,13 @@ static void ex_oy_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!c) continue;
-			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, OY_F_GUARD, NULL, vm_dd_clamp(v, 0, 99999));
-			if (ex_json_int(ce, "star", &v)) vm_set_field_int(c, OY_F_STAR, NULL, vm_dd_clamp(v, 0, 999));
-			if (ex_json_int(ce, "fert", &v)) vm_set_field_int(c, OY_F_FERT, NULL, vm_dd_clamp(v, 0, 99999));
+			if (ex_json_int(ce, "hp", &v))
+				vm_set_field_int(c, OY_F_GUARD, NULL, vm_dd_clamp(v, 0, vm_get_field_int(c, OY_F_GMAX, NULL, 0)));
+			if (ex_json_int(ce, "love", &v) && vm_get_field_int(c, OY_F_LOVE, NULL, 0) > 0)
+				vm_set_field_int(c, OY_F_LOVE, NULL, vm_dd_clamp(v, 1, OY_LOVE_MAX));
+			/* The guard is perfect while the gauge equals its limit, not above it. */
+			if (ex_json_int(ce, "fert", &v))
+				vm_set_field_int(c, OY_F_FERT, NULL, vm_dd_clamp(v, 0, vm_get_field_int(c, OY_F_FMAX, NULL, 0)));
 		}
 	}
 }
@@ -2907,24 +2918,14 @@ static struct page *ex_ok_charas(void)
 	return vm_get_field_page(res, "Charas", NULL);
 }
 
-static struct page *ex_ok_money_page(struct page *cm)
-{
-	struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-	if (vm_dd_array_len(plist) <= 0) return NULL;
-	struct page *pos0 = vm_safe_get_page(vm_dd_array_elem_slot(plist, 0));
-	return vm_get_field_page(pos0, "m_Money", NULL);
-}
-
 static void ex_ok_populate(cJSON *root)
 {
 	struct page *cm = ex_ok_charas();
 	struct page *slist = vm_get_field_page(cm, "m_statusList", NULL);
 	struct page *arr = vm_get_field_page(slist, "m_list", NULL);
-	struct page *mp = ex_ok_money_page(cm);
 	int n = vm_dd_array_len(arr);
 	cJSON_AddBoolToObject(root, "inGame", cm != NULL && n > 0);
 	cJSON_AddBoolToObject(root, "inBattle", false);
-	cJSON_AddNumberToObject(root, "gold", vm_get_field_int(mp, "<Value>", NULL, 0));
 
 	cJSON *chars = cJSON_CreateArray();
 	for (int i = 0; i < n && i < 24; i++) {
@@ -2935,8 +2936,6 @@ static void ex_ok_populate(cJSON *root)
 		cJSON_AddNumberToObject(jc, "index", i);
 		cJSON_AddStringToObject(jc, "name", nm);
 		free(nm);
-		cJSON_AddNumberToObject(jc, "lv", vm_get_field_int(c, "<Level>", NULL, 1));
-		cJSON_AddNumberToObject(jc, "exp", vm_get_field_int(c, "<ExpNow>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hp", vm_get_field_int(c, "<HpNow>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "hpMax", vm_get_field_int(c, "<HpMax>", NULL, 0));
 		cJSON_AddNumberToObject(jc, "mp", vm_get_field_int(c, "<MpNow>", NULL, 0));
@@ -2952,16 +2951,8 @@ static void ex_ok_locks(int mask)
 {
 	struct page *cm = ex_ok_charas();
 	if (!cm) return;
-	if (mask & (1 << 0)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp && vm_get_field_int(mp, "<Value>", NULL, 0) < 999999)
-				vm_set_field_int(mp, "<Value>", NULL, 999999);
-		}
-	}
-	if (mask & (1 << 1)) {
+	/* This was bit 1. Bit 0 was the money, which exists in the data, but no script reads it. */
+	if (mask & 3) {
 		struct page *slist = vm_get_field_page(cm, "m_statusList", NULL);
 		struct page *arr = vm_get_field_page(slist, "m_list", NULL);
 		for (int i = 0; i < vm_dd_array_len(arr); i++) {
@@ -2980,28 +2971,7 @@ static void ex_ok_action(cJSON *act)
 	struct page *cm = ex_ok_charas();
 	if (!cm) return;
 	int32_t v;
-	if (ex_json_int(act, "gold", &v)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		int32_t clamped = vm_dd_clamp(v, 0, 999999999);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp) vm_set_field_int(mp, "<Value>", NULL, clamped);
-		}
-	}
-	if (ex_json_int(act, "addGold", &v)) {
-		struct page *plist = vm_get_field_page(cm, "m_possessList", NULL);
-		for (int i = 0; i < vm_dd_array_len(plist); i++) {
-			struct page *pos = vm_safe_get_page(vm_dd_array_elem_slot(plist, i));
-			struct page *mp = vm_get_field_page(pos, "m_Money", NULL);
-			if (mp) {
-				int64_t _s = (int64_t)(vm_get_field_int(mp, "<Value>", NULL, 0)) + v;
-				int _c = _s < 0 ? 0 : (_s > 999999999 ? 999999999 : (int)_s);
-				vm_set_field_int(mp, "<Value>", NULL, _c);
-			}
-		}
-	}
-	if (ex_json_cheat_is(act, "fullHeal")) ex_ok_locks(1 << 1);
+	if (ex_json_cheat_is(act, "fullHeal")) ex_ok_locks(1 << 0);
 	cJSON *ce = cJSON_GetObjectItemCaseSensitive(act, "exCharEdit");
 	if (ce && cJSON_IsObject(ce)) {
 		struct page *arr = vm_get_field_page(vm_get_field_page(cm, "m_statusList", NULL), "m_list", NULL);
@@ -3011,8 +2981,6 @@ static void ex_ok_action(cJSON *act)
 			if (target >= 0 && i != target) continue;
 			struct page *c = vm_safe_get_page(vm_dd_array_elem_slot(arr, i));
 			if (!c) continue;
-			if (ex_json_int(ce, "lv", &v)) vm_set_field_int(c, "<Level>", NULL, vm_dd_clamp(v, 1, 999));
-			if (ex_json_int(ce, "exp", &v)) vm_set_field_int(c, "<ExpNow>", NULL, vm_dd_clamp(v, 0, 9999999));
 			if (ex_json_int(ce, "hpMax", &v)) vm_set_field_int(c, "<HpMax>", NULL, vm_dd_clamp(v, 1, 99999));
 			if (ex_json_int(ce, "hp", &v)) vm_set_field_int(c, "<HpNow>", NULL, vm_dd_clamp(v, 0, 99999));
 			if (ex_json_int(ce, "mpMax", &v)) vm_set_field_int(c, "<MpMax>", NULL, vm_dd_clamp(v, 1, 99999));
@@ -3035,6 +3003,17 @@ static void ex_ok_action(cJSON *act)
 /* The ranges that the scripts keep these values in (☆ＰＰ変動, ☆リビドー上限変動). */
 #define ER_MAX_PEACE  100
 #define ER_MAX_LIBIDO 9
+/* The scripts test the love level (1 to 5). A level is full at 30 to 150 points, and
+ * the last one has 999 and does not move any more. */
+#define ER_MAX_LOVE       999
+#define ER_MAX_LOVE_LEVEL 5
+
+static void ex_er_set_love(struct page *gp, int32_t v)
+{
+	if (v >= ER_MAX_LOVE && ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
+		ex_field_cint_write(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL, EX_KEY_ESCALAYER_REBOOT);
+	ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, ER_MAX_LOVE), EX_KEY_ESCALAYER_REBOOT);
+}
 
 static void ex_er_populate(cJSON *root)
 {
@@ -3068,8 +3047,9 @@ static void ex_er_locks(int mask)
 		/* older versions wrote 99999 */
 		if (ex_field_cint_read(gp, "m_nPeacePoint", 0) != ER_MAX_PEACE)
 			ex_field_cint_write(gp, "m_nPeacePoint", ER_MAX_PEACE, EX_KEY_ESCALAYER_REBOOT);
-		if (ex_field_cint_read(gp, "m_nLove", 0) < 999)
-			ex_field_cint_write(gp, "m_nLove", 999, EX_KEY_ESCALAYER_REBOOT);
+		if (ex_field_cint_read(gp, "m_nLove", 0) < ER_MAX_LOVE
+				|| ex_field_cint_read(gp, "m_nLoveLevel", ER_MAX_LOVE_LEVEL) < ER_MAX_LOVE_LEVEL)
+			ex_er_set_love(gp, ER_MAX_LOVE);
 	}
 	if (mask & (1 << 2)) {
 		struct page *boost = vm_get_field_page(gp, "m_bBoost", NULL);
@@ -3092,7 +3072,7 @@ static void ex_er_action(cJSON *act)
 	int32_t v;
 	if (ex_json_int(act, "peace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
 	if (ex_json_int(act, "addPeace", &v)) ex_field_cint_write(gp, "m_nPeacePoint", vm_dd_clamp(ex_field_cint_read(gp, "m_nPeacePoint", 0) + v, 0, ER_MAX_PEACE), EX_KEY_ESCALAYER_REBOOT);
-	if (ex_json_int(act, "love", &v)) ex_field_cint_write(gp, "m_nLove", vm_dd_clamp(v, 0, 999), EX_KEY_ESCALAYER_REBOOT);
+	if (ex_json_int(act, "love", &v)) ex_er_set_love(gp, v);
 	if (ex_json_int(act, "libido", &v)) ex_field_cint_write(gp, "m_nLibido", vm_dd_clamp(v, 0,
 		vm_dd_clamp(ex_field_cint_read(gp, "m_nLibidoLimit", ER_MAX_LIBIDO), 0, ER_MAX_LIBIDO)), EX_KEY_ESCALAYER_REBOOT);
 	if (ex_json_int(act, "energy", &v)) ex_field_cint_write(gp, "m_nEnergy", vm_dd_clamp(v, 0, 9999), EX_KEY_ESCALAYER_REBOOT);

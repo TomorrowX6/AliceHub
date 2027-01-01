@@ -265,6 +265,7 @@ int main(void)
             "ex_field_cint_write",
             "ex_json_int",
             "ex_json_cheat_is",
+            "ex_er_set_love",
             "ex_er_locks",
             "ex_er_action",
             "ex_ix_write_fac",
@@ -293,7 +294,7 @@ static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)nam
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
 
 static struct page g_gp, g_cp, g_hp, g_arr, g_h0, g_fac;
-static struct page c_peace, c_love, c_libido, c_libido_lim, c_energy, c_energy_lim;
+static struct page c_peace, c_love, c_love_level, c_libido, c_libido_lim, c_energy, c_energy_lim;
 static struct page c_shield, c_atk, c_def, c_spd, c_boost;
 static struct page c_plate, c_ix_hp, c_ix_hpmax, c_ix_atk, c_ix_def, c_ix_spd;
 static struct page c_h_energy, c_h_love, c_h_pollute;
@@ -321,6 +322,7 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
     if (p == &g_gp) {
         if (!strcmp(n1, "m_nPeacePoint")) return &c_peace;
         if (!strcmp(n1, "m_nLove")) return &c_love;
+        if (!strcmp(n1, "m_nLoveLevel")) return &c_love_level;
         if (!strcmp(n1, "m_nLibido")) return &c_libido;
         if (!strcmp(n1, "m_nLibidoLimit")) return &c_libido_lim;
         if (!strcmp(n1, "m_nEnergy")) return &c_energy;
@@ -411,8 +413,12 @@ int main(void)
 
     /* Escalayer Reboot: the peace goes from 0 to 100, the libido up to a limit of at most 9. */
     init_cint(&c_peace, 50); init_cint(&c_love, 5); init_cint(&c_libido, 1); init_cint(&c_libido_lim, 4);
+    init_cint(&c_love_level, 2);
+    send(ex_er_action, "{\"love\":20}");
+    assert(c_love.values[0].i == 20 && c_love_level.values[0].i == 2);
     ex_er_locks((1 << 0) | (1 << 1));
     assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
+    assert(c_love_level.values[0].i == 5); /* the level is what the scripts ask for */
     init_cint(&c_peace, 99999); /* from an older version */
     ex_er_locks(1 << 1);
     assert(c_peace.values[0].i == 100);
@@ -960,7 +966,7 @@ int main(void)
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])
 
-    def test_fullheal_max_gt_0_guards_okusama_gold_and_pascha3_skip(self):
+    def test_fullheal_max_gt_0_guards_okusama_lock_and_pascha3_skip(self):
         defines = (
             extract_defines(EXTRA_INC, r"SB_") + "\n"
             + extract_defines(EXTRA_INC, r"DT_") + "\n"
@@ -986,6 +992,7 @@ int main(void)
             "ex_wd_action",
             "ex_sb_is_own",
             "ex_sb_action",
+            "ex_ok_locks",
             "ex_ok_action",
             "ex_p3_locks",
         ))
@@ -1022,7 +1029,6 @@ static void ex_dt_locks(int m) { (void)m; }
 static void ex_yk_locks(int m, bool one_shot) { (void)m; (void)one_shot; }
 static void ex_wd_locks(int m) { (void)m; }
 static void ex_sb_locks(int m) { (void)m; }
-static void ex_ok_locks(int m) { (void)m; }
 
 static struct page g_gv = { .type = STRUCT_PAGE };
 static struct page db_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, db_unit;
@@ -1031,8 +1037,8 @@ static struct page yk_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, yk_unit;
 static struct page wd_cm = { .type = STRUCT_PAGE }, wd_arr = { .type = ARRAY_PAGE, .nr_vars = 1 };
 static struct page wd_unit = { .type = STRUCT_PAGE }, wd_pa = { .type = ARRAY_PAGE, .nr_vars = 12 };
 static struct page sb_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, sb_unit;
-static struct page ok_cm = { .type = STRUCT_PAGE }, ok_plist = { .type = ARRAY_PAGE, .nr_vars = 2 };
-static struct page ok_pos[2], ok_slist = { .type = STRUCT_PAGE }, ok_uarr = { .type = ARRAY_PAGE, .nr_vars = 1 }, ok_unit;
+static struct page ok_cm = { .type = STRUCT_PAGE };
+static struct page ok_slist = { .type = STRUCT_PAGE }, ok_uarr = { .type = ARRAY_PAGE, .nr_vars = 1 }, ok_unit;
 static struct page p3_gp = { .type = STRUCT_PAGE }, p3_units = { .type = ARRAY_PAGE, .nr_vars = 2 };
 static struct page p3_u[2], p3_hp[2], p3_sp[2], p3_ten[2];
 
@@ -1062,10 +1068,8 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
     if (p == &wd_cm && !strcmp(n1, "m_asData")) return &wd_arr;
     if (p == &wd_unit && (!strcmp(n1, "m_sParam") || !strcmp(n1, "m_anParam"))) return &wd_pa;
     if (p == &wd_pa && !strcmp(n1, "m_anParam")) return &wd_pa;
-    if (p == &ok_cm && !strcmp(n1, "m_possessList")) return &ok_plist;
     if (p == &ok_cm && !strcmp(n1, "m_statusList")) return &ok_slist;
     if (p == &ok_slist && !strcmp(n1, "m_list")) return &ok_uarr;
-    if ((p == &ok_pos[0] || p == &ok_pos[1]) && !strcmp(n1, "m_Money")) return p;
     if (p == &p3_u[0] || p == &p3_u[1]) {
         if (!strcmp(n1, "m_nHp")) return p->c_hp;
         if (!strcmp(n1, "m_nSp")) return p->c_sp;
@@ -1082,7 +1086,6 @@ static int vm_dd_array_elem_slot(struct page *p, int i)
     if (p == &yk_arr) return 3;
     if (p == &wd_arr) return 4;
     if (p == &sb_arr) return 5;
-    if (p == &ok_plist) return 10 + i;
     if (p == &ok_uarr) return 15;
     if (p == &p3_units) return 20 + i;
     return -1;
@@ -1096,8 +1099,6 @@ static struct page *vm_safe_get_page(int slot)
     case 3: return &yk_unit;
     case 4: return &wd_unit;
     case 5: return &sb_unit;
-    case 10: return &ok_pos[0];
-    case 11: return &ok_pos[1];
     case 15: return &ok_unit;
     case 20: return &p3_u[0];
     case 21: return &p3_u[1];
@@ -1180,15 +1181,18 @@ int main(void)
     send(ex_sb_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
     assert(sb_unit.hp == 300);
 
-    /* 6. Okusama fullHeal must NOT zero HP or MP when max == 0; gold updates ALL m_possessList entries! */
+    /* 6. Okusama fullHeal must NOT zero HP or MP when max == 0. */
     ok_unit = (struct page){ .hp = 42, .hpMax = 0, .mp = 33, .mpMax = 0 };
-    ok_pos[0].gold = 100;
-    ok_pos[1].gold = 250;
-    send(ex_ok_action, "{\"gold\":5000,\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
+    send(ex_ok_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
     assert(ok_unit.hp == 42 && ok_unit.mp == 33);
-    assert(ok_pos[0].gold == 5000 && ok_pos[1].gold == 5000);
-    send(ex_ok_action, "{\"addGold\":250}");
-    assert(ok_pos[0].gold == 5250 && ok_pos[1].gold == 5250);
+    ex_ok_locks(1 << 0);
+    assert(ok_unit.hp == 42 && ok_unit.mp == 33);
+    /* The lock moved from bit 1 to bit 0; masks saved before still work. */
+    for (int bit = 0; bit < 3; bit++) {
+        ok_unit = (struct page){ .hp = 1, .hpMax = 15, .mp = 0, .mpMax = 5 };
+        ex_ok_locks(1 << bit);
+        assert(ok_unit.hp == (bit < 2 ? 15 : 1) && ok_unit.mp == (bit < 2 ? 5 : 0));
+    }
 
     /* 7. Pascha 3 lock bit 2 skips unused unit with empty m_szName, refills named unit. */
     for (int i = 0; i < 2; i++) {

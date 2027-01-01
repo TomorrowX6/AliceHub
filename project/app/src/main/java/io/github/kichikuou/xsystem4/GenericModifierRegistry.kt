@@ -141,7 +141,7 @@ object GenericModifierRegistry {
     )
 
     private val okusamaBoost = mapOf(
-        "lv" to 99, "hp" to 9999, "hpMax" to 9999, "mp" to 999, "mpMax" to 999,
+        "hp" to 9999, "hpMax" to 9999, "mp" to 999, "mpMax" to 999,
         "atk" to 999, "def" to 999, "fullHeal" to true
     )
 
@@ -149,19 +149,14 @@ object GenericModifierRegistry {
         id = id,
         name = name,
         locks = listOf(
-            lock(0, "无限金钱", "所持金無限", "Infinite Gold"),
-            lock(1, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP")
+            lock(0, "全员满 HP 与 MP", "全員HP・MP最大", "Party Full HP & MP")
         ),
-        resources = listOf(fGold),
         cheats = listOf(
-            cheat("金钱 +10 万", "所持金 +10万", "Gold +100K", "addGold" to 100_000),
-            cheat("金钱设为 9999999", "所持金 9999999", "Set Gold 9,999,999", "gold" to 9_999_999, highRisk = true),
             cheat("全员回满 HP 与 MP", "全員HP・MP全回復", "Full Heal HP & MP", "cheat" to "fullHeal"),
             boostCheat(okusamaBoost)
         ),
-        charFields = listOf(fLv, fExp, fHp, fHpMax, fMp, fMpMax, fAtk, fDef),
-        charBoost = okusamaBoost,
-        summaryFields = listOf("gold" to t("金", "金", "Gold"))
+        charFields = listOf(fHp, fHpMax, fMp, fMpMax, fAtk, fDef),
+        charBoost = okusamaBoost
     )
 
     private val pc2Boost = mapOf(
@@ -499,20 +494,20 @@ object GenericModifierRegistry {
             name = t("母女乱馆", "母娘乱館", "Oyakorankan"),
             locks = listOf(
                 lock(0, "满爱情防卫值", "ラブガード最大", "Max Love Guard"),
-                lock(1, "满星级评价", "勝ち星最大", "Max Stars"),
-                lock(2, "清空受孕槽", "受精ゲージ0", "Zero Fertilization"),
-                lock(3, "敌方能力清零", "敵能力ゼロ", "Weaken Enemies")
+                lock(1, "满爱情等级", "愛情レベル最大", "Max Love Level"),
+                lock(2, "清空敌方受孕槽", "敵の受精ゲージ0", "Zero Rivals' Gauges"),
+                lock(3, "敌方攻击次数最少", "敵の攻撃回数最少", "Fewest Enemy Attacks")
             ),
             cheats = listOf(
-                cheat("全员满防卫与星级并清零受孕槽", "全員全回復・受精ゼロ", "Full Guard & Clear Fert", "cheat" to "fullHeal"),
-                cheat("敌方攻击与精力清零", "敵の攻撃・精力ゼロ", "Weaken Enemies", "cheat" to "weakenEnemy")
+                cheat("全员满防卫与爱情等级并清空敌方受孕槽", "ガード・愛情レベル最大、敵の受精ゲージ0", "Full Guard & Love, Zero Rivals' Gauges", "cheat" to "fullHeal"),
+                cheat("敌方攻击次数降为 1", "敵の攻撃回数を1にする", "Reduce Enemies to 1 Attack", "cheat" to "weakenEnemy")
             ),
             charFields = listOf(
                 field("hp", "防卫值", "ラブガード", "Love Guard"),
-                field("star", "星级", "勝ち星", "Stars"),
-                field("fert", "受孕槽", "受精ゲージ", "Fert Gauge")
+                field("love", "爱情等级", "愛情レベル", "Love Level"),
+                field("fert", "主角受孕槽", "主人公の受精ゲージ", "Hero's Fert Gauge")
             ),
-            charBoost = mapOf("hp" to 999, "star" to 99, "fert" to 0),
+            charBoost = mapOf("hp" to 999, "love" to 9),
             summaryFields = listOf("day" to t("第", "日", "Day"))
         ),
         GenericModifierSpec(
