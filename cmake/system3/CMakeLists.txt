@@ -2222,7 +2222,7 @@ alicehub_patch_replace(patched_fileio_h
   [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);]=]
   [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);
 	static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
-	static void remove_save_sidecar(int index, const char *suffix);
+	static bool remove_save_sidecar(int index, const char *suffix);
 	bool close();]=]
   "fileio.h save sidecar helpers")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fileio.h" CONTENT "${patched_fileio_h}" @ONLY)
@@ -2728,17 +2728,19 @@ std::unique_ptr<FILEIO> FILEIO::open_save_sidecar(int index, const char *suffix,
 }
 
 // static
-void FILEIO::remove_save_sidecar(int index, const char *suffix)
+bool FILEIO::remove_save_sidecar(int index, const char *suffix)
 {
 	std::string name = savefile_name(index) + (suffix ? suffix : "");
 	std::string exact = savedir + "/" + name;
 	bool removed = (remove(exact.c_str()) == 0);
+	int err = removed ? 0 : errno;
 #ifndef _WIN32
-	if (!removed) {
+	if (!removed && err == ENOENT) {
 		bool matched = false;
 		std::string path = FindFileCached(savedir, name.c_str(), false, &matched);
 		if (matched && path != exact) {
 			removed = (remove(path.c_str()) == 0);
+			err = removed ? 0 : errno;
 		}
 	}
 	if (removed)
@@ -2748,6 +2750,7 @@ void FILEIO::remove_save_sidecar(int index, const char *suffix)
 	if (removed)
 		EM_ASM({ if (globalThis.xsystem35?.shell?.syncfs) globalThis.xsystem35.shell.syncfs(); });
 #endif
+	return removed || err == ENOENT;
 }]=]
   "fileio.cpp cached case-insensitive directory lookup")
 alicehub_patch_replace(patched_fileio_cpp
@@ -5029,20 +5032,18 @@ void nact_load_extended_vars(int index, uint64_t save_hash, uint16* var, int max
 	}
 }
 
-void nact_save_extended_vars(int index, uint64_t save_hash, const uint16* var, int max_var)
+bool nact_save_extended_vars(int index, uint64_t save_hash, const uint16* var, int max_var)
 {
 	std::vector<std::pair<uint16_t, uint16_t>> entries;
 	for (int i = 512; i < max_var; i++) {
 		if (var[i] != 0)
 			entries.push_back({static_cast<uint16_t>(i), static_cast<uint16_t>(var[i])});
 	}
-	if (entries.empty()) {
-		FILEIO::remove_save_sidecar(index, ".xvars");
-		return;
-	}
+	if (entries.empty())
+		return FILEIO::remove_save_sidecar(index, ".xvars");
 	auto sfio = FILEIO::open_save_sidecar(index, ".xvars", FILEIO_WRITE_BINARY);
 	if (!sfio)
-		return;
+		return false;
 	uint8_t hdr[16];
 	hdr[0] = 'S'; hdr[1] = '3'; hdr[2] = 'X'; hdr[3] = 'V';
 	hdr[4] = 1; hdr[5] = 0;
@@ -5052,7 +5053,7 @@ void nact_save_extended_vars(int index, uint64_t save_hash, const uint16* var, i
 	for (int b = 0; b < 8; b++)
 		hdr[8 + b] = static_cast<uint8_t>((save_hash >> (b * 8)) & 0xff);
 	if (!sfio->write(hdr, sizeof(hdr)))
-		return;
+		return false;
 	std::vector<uint8_t> payload(entries.size() * 4);
 	for (size_t i = 0; i < entries.size(); i++) {
 		payload[i * 4 + 0] = static_cast<uint8_t>(entries[i].first & 0xff);
@@ -5060,7 +5061,9 @@ void nact_save_extended_vars(int index, uint64_t save_hash, const uint16* var, i
 		payload[i * 4 + 2] = static_cast<uint8_t>(entries[i].second & 0xff);
 		payload[i * 4 + 3] = static_cast<uint8_t>((entries[i].second >> 8) & 0xff);
 	}
-	(void)sfio->write(payload.data(), payload.size());
+	if (!sfio->write(payload.data(), payload.size()))
+		return false;
+	return sfio->close();
 }
 } // namespace
 
@@ -5171,13 +5174,14 @@ bool NACT::save(int index, const char header[112])
 	// in a per-slot sparse .xvars sidecar bound to the exact 9510-byte save hash, keeping
 	// ASLEEP_*.DAT 100% byte-compatible with original PC System 3.
 	auto rfio = FILEIO::open_save(index, FILEIO_READ_BINARY);
-	if (rfio) {
-		std::vector<uint8_t> verify_buf(9510);
-		if (rfio->read(verify_buf.data(), verify_buf.size())) {
-			rfio.reset();
-			nact_save_extended_vars(index, nact_save_fnv1a(verify_buf.data(), verify_buf.size()), var, MAX_VAR);
-		}
-	}
+	if (!rfio)
+		return false;
+	std::vector<uint8_t> verify_buf(9510);
+	if (!rfio->read(verify_buf.data(), verify_buf.size()))
+		return false;
+	rfio.reset();
+	if (!nact_save_extended_vars(index, nact_save_fnv1a(verify_buf.data(), verify_buf.size()), var, MAX_VAR))
+		return false;
 	return true;
 }]=]
   "NACT::load validate 9510-byte save and clear call_stack; NACT::save check write errors")

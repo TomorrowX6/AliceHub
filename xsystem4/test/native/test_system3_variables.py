@@ -42,6 +42,7 @@ class System3VariablesTest(unittest.TestCase):
         helpers = _extract_xvars_helpers(cmake_src)
         harness = f"""
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,8 +62,16 @@ class FILEIO {{
     FILE* fp;
 public:
     static std::string savedir;
+    static bool fail_close;
     FILEIO(FILE* f) : fp(f) {{}}
     ~FILEIO() {{ if (fp) fclose(fp); }}
+    bool close() {{
+        if (!fp) return !fail_close;
+        FILE* f = fp;
+        fp = nullptr;
+        bool ok = (fclose(f) == 0);
+        return ok && !fail_close;
+    }}
     bool read(void* buf, size_t sz) {{ return fread(buf, sz, 1, fp) == 1; }}
     bool write(const void* buf, size_t sz) {{ return fwrite(buf, sz, 1, fp) == 1; }}
     int getc() {{ return fgetc(fp); }}
@@ -76,12 +85,13 @@ public:
         FILE* f = fopen(p.c_str(), (mode & FILEIO_WRITE_BINARY) ? "wb" : "rb");
         return f ? std::unique_ptr<FILEIO>(new FILEIO(f)) : nullptr;
     }}
-    static void remove_save_sidecar(int idx, const char* suffix) {{
+    static bool remove_save_sidecar(int idx, const char* suffix) {{
         std::string p = savedir + "/" + slot_name(idx) + (suffix ? suffix : "");
-        remove(p.c_str());
+        return remove(p.c_str()) == 0 || errno == ENOENT;
     }}
 }};
 std::string FILEIO::savedir;
+bool FILEIO::fail_close = false;
 
 {helpers}
 
@@ -98,7 +108,7 @@ int main(int argc, char** argv) {{
     // 1. Save VAR999=1 and VAR997=42 on slot 1, wipe memory, reload -> restored!
     var[999] = 1;
     var[997] = 42;
-    nact_save_extended_vars(1, hash_a, var, MAX_VAR);
+    assert(nact_save_extended_vars(1, hash_a, var, MAX_VAR));
     memset(var, 0, sizeof(var));
     nact_load_extended_vars(1, hash_a, var, MAX_VAR);
     assert(var[999] == 1 && var[997] == 42);
@@ -114,12 +124,20 @@ int main(int argc, char** argv) {{
     nact_load_extended_vars(1, hash_a_mod, var, MAX_VAR);
     assert(var[999] == 0 && var[997] == 0);
 
-    // 4. Re-saving slot 1 with all extended vars zero removes .xvars sidecar!
+    // 4. Sidecar commit failure propagates false!
+    var[999] = 1;
+    FILEIO::fail_close = true;
+    assert(!nact_save_extended_vars(1, hash_a_mod, var, MAX_VAR));
+    FILEIO::fail_close = false;
+
+    // 5. Re-saving slot 1 with all extended vars zero removes .xvars sidecar and succeeds!
     memset(var, 0, sizeof(var));
-    nact_save_extended_vars(1, hash_a_mod, var, MAX_VAR);
+    assert(nact_save_extended_vars(1, hash_a_mod, var, MAX_VAR));
     struct stat st;
     std::string sidecar_path = FILEIO::savedir + "/ASLEEP_A.DAT.xvars";
     assert(stat(sidecar_path.c_str(), &st) != 0);
+    // Removing an already-absent sidecar also succeeds (ENOENT).
+    assert(nact_save_extended_vars(1, hash_a_mod, var, MAX_VAR));
 
     puts("SYSTEM3_XVARS_OK");
     return 0;

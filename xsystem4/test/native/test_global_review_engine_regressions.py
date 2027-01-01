@@ -2312,7 +2312,7 @@ public:
     static int stat_save(int index, struct stat* buf);
     static std::unique_ptr<FILEIO> open(const char *file_name, int mode);
     static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
-    static void remove_save_sidecar(int index, const char *suffix);
+    static bool remove_save_sidecar(int index, const char *suffix);
     static std::string savefile_name(int index) {{ return "SAVE" + std::to_string(index) + ".DAT"; }}
 }};
 std::string FILEIO::savedir = ".";
@@ -2431,7 +2431,7 @@ public:
     static int stat_save(int index, struct stat* buf);
     static std::unique_ptr<FILEIO> open(const char *file_name, int mode);
     static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
-    static void remove_save_sidecar(int index, const char *suffix);
+    static bool remove_save_sidecar(int index, const char *suffix);
     static std::string savefile_name(int index) {{ return "SAVE" + std::to_string(index) + ".DAT"; }}
 }};
 std::string FILEIO::savedir = ".";
