@@ -3776,6 +3776,14 @@ int main(void)
     assert((swapped & (1u << CP_Y)) && !(swapped & (1u << CP_X)));
     SDL_Event swapped_x_up = { .type = SDL_FINGERUP, .tfinger = { .touchId = 0, .fingerId = 5, .x = 0.5f, .y = 0.5f } };
     assert(switch_controls_touch(&swapped_x_up));
+    // Non-consuming peek must preserve pending quick-tap touch buttons for the regular input poll.
+    SDL_Event tap_down = { .type = SDL_FINGERDOWN, .tfinger = { .touchId = 0, .fingerId = 6, .x = 1120.5f / 1280.0f, .y = 480.5f / 720.0f } };
+    SDL_Event tap_up = { .type = SDL_FINGERUP, .tfinger = { .touchId = 0, .fingerId = 6, .x = 1120.5f / 1280.0f, .y = 480.5f / 720.0f } };
+    assert(switch_controls_touch(&tap_down));
+    assert(switch_controls_touch(&tap_up));
+    assert(switch_controls_peek_buttons(0) & (1u << CP_B));
+    assert(switch_controls_buttons(0) & (1u << CP_B));
+    assert(!(switch_controls_buttons(0) & (1u << CP_B)));
     switch_controls_release_touch();
     return 0;
 }

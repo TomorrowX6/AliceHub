@@ -1451,7 +1451,7 @@ static void handle_render_event(SDL_Event *e, bool virtual_input) {
 				else
 					switch_joy_buttons &= ~button;
 				uint32_t mapped = switch_controls_remapping()
-					? switch_controls_buttons(switch_joy_buttons)
+					? switch_controls_peek_buttons(switch_joy_buttons)
 					: switch_joy_buttons;
 				bool suppress_b = switch_handle_skip_buttons(mapped);
 				if (switch_controls_remapping())

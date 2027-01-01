@@ -268,6 +268,7 @@ int main()
         self.assertIn("pad_slots[i].trigger_latched[0] = false;", s4_input)
 
         s35_ev = (REPO / "xsystem35/src/event.c").read_text(encoding="utf-8")
+        self.assertIn("switch_controls_peek_buttons(switch_joy_buttons)", s35_ev)
         self.assertIn("switch_handle_skip_buttons(mapped)", s35_ev)
         self.assertIn("code == KEY_CTRL && switch_zr_ctrl_down", s35_ev)
         s35_in = (REPO / "xsystem35/src/input.c").read_text(encoding="utf-8")
@@ -276,6 +277,8 @@ int main()
         self.assertIn("event_switch_hold_ctrl_skip()", s35_ms)
 
         s3_cmake = (REPO / "cmake/system3/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("switch_controls_peek_buttons(sw_phys)", s3_cmake)
+        self.assertIn("reconcile_touch_fingers();\\n\\t{\\n\\t\\tuint32_t sw_phys", s3_cmake)
         self.assertIn("switch_menu_system3_update_skip(msgskip, sw_mapped)", s3_cmake)
         self.assertIn("if (switch_sys3_suppress_b)", s3_cmake)
 

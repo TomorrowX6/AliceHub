@@ -212,6 +212,11 @@ uint32_t switch_controls_buttons(uint32_t physical)
     return result;
 }
 
+uint32_t switch_controls_peek_buttons(uint32_t physical)
+{
+    return controller_profile_map(&profile, physical) | held_touch_buttons() | new_touch_buttons;
+}
+
 uint32_t switch_controls_gamecontroller(SDL_GameController *controller)
 {
     if (!controller)
