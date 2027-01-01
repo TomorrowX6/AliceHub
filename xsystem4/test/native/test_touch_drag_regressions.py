@@ -1892,6 +1892,7 @@ static struct { uint32_t ui_transition_gen; } parts_ctx_stub = { 0 }, *parts_cur
             extract_function("src/input.c", "apply_directional_stick"),
             extract_function("src/input.c", "send_cursor_ui_state"),
             extract_function("src/input.c", "rebuild_effective_keys"),
+            extract_function("src/input.c", "switch_apply_skip_controls"),
             extract_function("src/input.c", "process_gamepad_frame"),
         ])
         video_fns = "\n\n".join([
@@ -2148,6 +2149,8 @@ static bool prev_gamepad_mouse[VK_NR_KEYCODES];
 static bool suppressed_movie_keys[VK_NR_KEYCODES];
 static bool kbd_ctrl_down = false;
 static atomic_bool touch_ctrl_skip = false;
+static bool switch_skip_b_prev = false;
+static atomic_bool switch_skip_b_suppress = false;
 static bool long_touch_armed = false;
 static bool long_touch_ctrl_down = false;
 static uint64_t next_touch_press_id = 0, touch_press_id = 0;
