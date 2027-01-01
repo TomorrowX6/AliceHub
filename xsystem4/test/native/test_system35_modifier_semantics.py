@@ -376,9 +376,9 @@ class AppleLabelTest(unittest.TestCase):
 
         (macOS shows the same panels; its zh-Hant table is generated from the zh-Hans one.)"""
         source = (REPO_ROOT / "ios/App/ModifierGamePanels.swift").read_text(encoding="utf-8")
-        panels = source[source.index("static let escalayer = "):]
-        labels = {t for t in re.findall(r'"([^"\\\n]*)"', panels) if re.search("[\u4e00-\u9fff]", t)}
+        labels = {t for t in re.findall(r'"([^"\\\n]*)"', source) if re.search("[\u4e00-\u9fff]", t)}
         self.assertIn("无限迷宫时间", labels)
+        self.assertIn("开运状态常驻（经验 +20%）", labels)
         tables = [REPO_ROOT / f"ios/App/{language}.lproj/Localizable.strings" for language in ("en", "ja", "zh-Hans")]
         for table in tables:
             keys = set(re.findall(r'^"(.*)" = ".*";$', table.read_text(encoding="utf-8"), re.M))
