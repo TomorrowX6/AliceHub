@@ -514,6 +514,7 @@ typedef unsigned char GLboolean;
 typedef unsigned int GLbitfield;
 typedef int GLint;
 typedef int GLsizei;
+typedef unsigned short GLushort;
 typedef unsigned int GLuint;
 typedef float GLfloat;
 typedef char GLchar;
@@ -536,6 +537,7 @@ typedef unsigned char GLubyte;
 #define GL_SRC_ALPHA 0x0302
 #define GL_ONE_MINUS_SRC_ALPHA 0x0303
 #define GL_UNSIGNED_BYTE 0x1401
+#define GL_UNSIGNED_SHORT 0x1403
 #define GL_UNSIGNED_INT 0x1405
 #define GL_FLOAT 0x1406
 #define GL_ALPHA 0x1906

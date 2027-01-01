@@ -1558,7 +1558,12 @@ static void render_billboard(struct RE_instance *inst, struct RE_renderer *r, ma
 	}
 	re_bind_vao(r, r->billboard_instance_vao);
 	glBindBuffer(GL_ARRAY_BUFFER, r->billboard_instance_attr_buffer);
+#ifdef __vita__
 	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+#else
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), NULL, GL_STREAM_DRAW);
+	glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+#endif
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

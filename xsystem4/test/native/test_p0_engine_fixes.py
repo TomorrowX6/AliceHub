@@ -155,6 +155,8 @@ void glBindTexture(GLenum target, GLuint texture);
 void glTexParameteri(GLenum target, GLenum pname, GLint param);
 void glDeleteTextures(GLsizei n, const GLuint *textures);
 void vglUseCachedMem(GLboolean use);
+void vglSetCircularPoolSize(uint32_t size);
+void vglSetupScratchMemory(GLboolean scratch_for_dynamic, GLboolean scratch_for_stream);
 void vglSetSemanticBindingMode(int mode);
 void vglSetShaderCachePath(const char *path);
 """,
@@ -193,6 +195,8 @@ void glBindTexture(GLenum target, GLuint texture) { (void)target; (void)texture;
 void glTexParameteri(GLenum target, GLenum pname, GLint param) { (void)target; (void)pname; (void)param; }
 void glDeleteTextures(GLsizei n, const GLuint *textures) { (void)n; (void)textures; }
 void vglUseCachedMem(GLboolean use) { (void)use; }
+void vglSetCircularPoolSize(uint32_t size) { (void)size; }
+void vglSetupScratchMemory(GLboolean dyn, GLboolean strm) { (void)dyn; (void)strm; }
 void vglSetSemanticBindingMode(int mode) { (void)mode; }
 void vglSetShaderCachePath(const char *path) { (void)path; }
 GLboolean __real_vglInitExtended(int pool, int w, int h, int ram, SceGxmMultisampleMode msaa) {
