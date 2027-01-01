@@ -662,6 +662,7 @@ int main(void)
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
@@ -675,6 +676,8 @@ struct page {
     int nr_vars;
     union vm_value values[8];
 };
+
+static char *ex_ev2_item_name_utf8(struct page *it) { (void)it; return strdup(""); }
 
 static struct page g_sarr = { .type = ARRAY_PAGE, .nr_vars = 2 };
 static struct page g_ref1 = { .type = STRUCT_PAGE, .nr_vars = 1 };
@@ -1097,6 +1100,8 @@ struct page {
 struct ain { int dummy; };
 static struct ain *ain = NULL;
 static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
+static int ain_get_function(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
+static void vm_dd_call_void_1i(int fno, int slot, int32_t v) { (void)fno; (void)slot; (void)v; }
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
 static int32_t ex_get_global_int(const char *n1, const char *n2, int32_t def) { (void)n1; (void)n2; return def; }
 static bool ex_set_global_int(const char *n1, const char *n2, int32_t v) { (void)n1; (void)n2; (void)v; return true; }

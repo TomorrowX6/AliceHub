@@ -307,11 +307,15 @@ int main(void)
 """
 
 YORUGAKURU = r"""
+enum { AIN_INT = 10 };
 enum { FN_MAX_HP, NR_FUNCTIONS };
-static struct ain { struct { const char *name; int nr_args; } functions[NR_FUNCTIONS]; } *ain =
-    &(struct ain){ { { "C_Ability@GetMaxHPRevised", 0 } } };
+static struct ain { struct { const char *name; int nr_args; struct { int data; } return_type; } functions[NR_FUNCTIONS]; } *ain =
+    &(struct ain){ { { "C_Ability@GetMaxHPRevised", 0, { AIN_INT } } } };
 static int ain_get_function(struct ain *a, const char *name) { return strcmp(a->functions[0].name, name) ? -1 : 0; }
 static int call_stack_ptr = 1;
+static bool in_get_max_hp_revised;
+static bool vm_callstack_has_fno(int fno) { return fno == FN_MAX_HP && in_get_max_hp_revised; }
+static int max_hp_calls;
 static struct page chr[2], abilities = { .len = 2, .elem = chr };
 
 /* A skill of the second character adds 10 % to her HP. */
@@ -319,6 +323,7 @@ static int32_t vm_dd_call_int_0(int fno, int slot, int32_t def)
 {
     (void)def;
     assert(fno == FN_MAX_HP);
+    max_hp_calls++;
     struct page *a = vm_safe_get_page(slot);
     return GET(*a, "hp_max") * (a == &chr[1] ? 110 : 100) / 100;
 }
@@ -350,10 +355,27 @@ int main(void)
 
     /* Who was knocked out in one blow gets up again, with all her HP. */
     reset(100);
+    max_hp_calls = 0;
     ex_yk_locks(1 << 1, false);
     assert(GET(chr[0], "hp") == 100 && GET(chr[1], "hp") == 110);
+    assert(max_hp_calls == 2);
     for (int i = 0; i < 2; i++)
         assert(GET(chr[i], "m_nDown") == 0 && GET(chr[i], "m_nSleep") == 9);
+
+    /* Steady-state frames at full HP skip redundant VM calls until damaged. */
+    ex_yk_locks(1 << 1, false);
+    assert(max_hp_calls == 2);
+    GET(chr[1], "hp") = 105;
+    ex_yk_locks(1 << 1, false);
+    assert(GET(chr[1], "hp") == 110 && max_hp_calls == 3);
+
+    /* Re-entrancy guard: if already inside GetMaxHPRevised, fall back to hp_max. */
+    GET(chr[1], "hp") = 50;
+    in_get_max_hp_revised = true;
+    ex_yk_locks(1 << 1, false);
+    assert(GET(chr[1], "hp") == 100 && max_hp_calls == 3);
+    in_get_max_hp_revised = false;
+
     reset(100);
     ex_yk_locks(1 << 0, false);
     assert(GET(chr[0], "hp") == 0 && GET(chr[0], "m_nDown") == 100 && GET(chr[0], "money") == 999999);
@@ -366,11 +388,12 @@ int main(void)
     send("{\"exCharEdit\":{\"target\":-1,\"hpMax\":99999,\"fullHeal\":true}}");
     assert(GET(chr[0], "hp_max") == 9999 && GET(chr[0], "hp") == 9999);
 
-    /* No maximum, no healing. */
+    /* No maximum, no healing and no VM call. */
     reset(0);
     GET(chr[0], "hp") = 42;
+    int before_zero = max_hp_calls;
     send("{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
-    assert(GET(chr[0], "hp") == 42);
+    assert(GET(chr[0], "hp") == 42 && max_hp_calls == before_zero);
 
     /* The ids of the abilities are the numbers of the characters, which begin with 1. */
     struct page data[2] = {

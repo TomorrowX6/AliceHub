@@ -53,20 +53,32 @@ bool parts_uses_mixed_display_text(void)
 
 static void walk_ex_strings(const struct ex_value *v, void (*fn)(const char *text))
 {
+	if (!v)
+		return;
 	if (v->type == EX_STRING) {
-		fn(v->s->text);
+		if (v->s)
+			fn(v->s->text);
 	} else if (v->type == EX_TABLE) {
-		for (uint32_t row = 0; row < v->t->nr_rows; row++)
+		if (!v->t || !v->t->rows)
+			return;
+		for (uint32_t row = 0; row < v->t->nr_rows; row++) {
+			if (!v->t->rows[row])
+				continue;
 			for (uint32_t col = 0; col < v->t->nr_columns; col++)
 				walk_ex_strings(&v->t->rows[row][col], fn);
+		}
 	} else if (v->type == EX_LIST) {
+		if (!v->list || !v->list->items)
+			return;
 		for (uint32_t i = 0; i < v->list->nr_items; i++)
 			walk_ex_strings(&v->list->items[i].value, fn);
-	} else if (v->type == EX_TREE && v->tree->is_leaf) {
-		walk_ex_strings(&v->tree->leaf.value, fn);
-	} else if (v->type == EX_TREE) {
-		for (uint32_t i = 0; i < v->tree->nr_children; i++)
-			walk_ex_strings(&v->tree->_children[i], fn);
+	} else if (v->type == EX_TREE && v->tree) {
+		if (v->tree->is_leaf) {
+			walk_ex_strings(&v->tree->leaf.value, fn);
+		} else if (v->tree->_children) {
+			for (uint32_t i = 0; i < v->tree->nr_children; i++)
+				walk_ex_strings(&v->tree->_children[i], fn);
+		}
 	}
 }
 
@@ -89,7 +101,9 @@ static void update_sjis_phrases(void)
 	cjk_sjis_phrases_reset();
 	nr_sjis_texts = nr_gbk_texts = 0;
 	const struct ex *ex = main_ex_get_file();
-	for (uint32_t i = 0; ex && i < ex->nr_blocks; i++)
+	if (!ex || !ex->blocks)
+		return;
+	for (uint32_t i = 0; i < ex->nr_blocks; i++)
 		walk_ex_strings(&ex->blocks[i].val, count_text_evidence);
 	if (nr_sjis_texts < 8 || nr_gbk_texts > nr_sjis_texts / 4)
 		return;

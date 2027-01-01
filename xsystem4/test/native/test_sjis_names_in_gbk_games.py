@@ -137,16 +137,22 @@ int main(void)
 
     def test_translated_data_file_tells_nothing(self):
         kanji = sentence(("鏡花",))
+        katakana_in_gbk = sentence("【", ("ランス",), "】")
+        katakana_expected = c_string("【ランス】", "gbk")
         self.run_harness(f"""
     const char *both[N(japanese) + N(chinese)];
     memcpy(both, japanese, sizeof(japanese));
     memcpy(both + N(japanese), chinese, sizeof(chinese));
     set_ex(both, N(both));
     shows({kanji}, {kanji});
+    /* Katakana-word rule still converts 3+ katakana names even when .ex is translated. */
+    shows({katakana_in_gbk}, {katakana_expected});
     set_ex(japanese, N(japanese)); /* e.g. after AddEXText */
     shows({kanji}, {c_string("鏡花", "gbk")});
+    shows({katakana_in_gbk}, {katakana_expected});
     set_ex(chinese, N(chinese));
     shows({kanji}, {kanji});
+    shows({katakana_in_gbk}, {katakana_expected});
 """)
 
 

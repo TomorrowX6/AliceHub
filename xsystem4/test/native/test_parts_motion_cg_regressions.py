@@ -21,6 +21,10 @@ HARNESS = r"""
 #include "src/parts/motion.c"
 
 struct ain *ain;
+bool parts_began_click = false;
+bool parts_v2 = false;
+bool parts_multi_controller = false;
+bool parts_frame_did_heavy_load = false;
 static struct parts_context context;
 struct parts_context *parts_current = &context;
 parts_motion_save_snapshot_t parts_motion_save_snapshot_fn;

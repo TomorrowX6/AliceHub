@@ -1775,6 +1775,8 @@ static void sjis_phrase_add(const uint8_t *s, size_t len)
 
 void cjk_sjis_phrases_add(const char *text)
 {
+	if (!text)
+		return;
 	const uint8_t *s = (const uint8_t *)text;
 	while (*s) {
 		const uint8_t *run = s;
@@ -1795,6 +1797,8 @@ void cjk_sjis_phrases_add(const char *text)
 
 int cjk_text_evidence(const char *text)
 {
+	if (!text)
+		return 0;
 	const uint8_t *s = (const uint8_t *)text;
 	if (cjk_string_is_pure_sjis(s))
 		return 1;
