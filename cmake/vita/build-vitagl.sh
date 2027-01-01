@@ -162,15 +162,65 @@ void __mark_rt_as_dirty(render_target *rt);
 
 # The Hub keeps a copy of libshacccg.suprx in its folder for consoles where the engine cannot
 # read ur0: (vita_check_shader_compiler() in xsystem4/src/vita_glsl.c looks at the same paths).
+# Also defer start_shader_compiler() until an actual shader cache miss so warm launches with
+# cached .gxp shaders avoid loading libshacccg.suprx (~10-15+ MiB RAM & faster boot).
 patch_file(
     "source/gxm.c",
     [
         (
-            """\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0;
-""",
-            """\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0
+            """GLboolean start_shader_compiler(void) {
+\tshark_set_allocators(vglMalloc, vglFree);
+\tis_shark_online = shark_init(NULL) >= 0;
+
+\t// If standard path failed to init we try to init it with ScePiglet path
+\tif (!is_shark_online) {
+\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0;
+#ifdef LOG_ERRORS
+\t\tif (!is_shark_online) {
+\t\t\tvgl_log("%s:%d Fatal error: SceShaccCg not found.\\n", __FILE__, __LINE__);
+\t\t}
+#endif
+\t}
+
+\treturn is_shark_online;
+}""",
+            """GLboolean start_shader_compiler(void) {
+\tif (is_shark_online) {
+\t\treturn GL_TRUE;
+\t}
+\tshark_set_allocators(vglMalloc, vglFree);
+\tis_shark_online = shark_init(NULL) >= 0;
+
+\t// If standard path failed to init we try to init it with ScePiglet path
+\tif (!is_shark_online) {
+\t\tis_shark_online = shark_init("ur0:data/external/libshacccg.suprx") >= 0
 \t\t\t|| shark_init("ux0:data/AliceHub/libshacccg.suprx") >= 0;
-""",
+#ifdef LOG_ERRORS
+\t\tif (!is_shark_online) {
+\t\t\tvgl_log("%s:%d Fatal error: SceShaccCg not found.\\n", __FILE__, __LINE__);
+\t\t}
+#endif
+\t}
+\tif (is_shark_online) {
+#if defined(HAVE_SHARK_LOG) || defined(LOG_ERRORS)
+\t\tshark_install_log_cb(shark_log_cb);
+\t\tshark_set_warnings_level(SHARK_WARN_HIGH);
+#endif
+\t}
+
+\treturn is_shark_online;
+}""",
+        ),
+        (
+            """\t// Initializing runtime shader compiler
+\tif (start_shader_compiler()) {
+#if defined(HAVE_SHARK_LOG) || defined(LOG_ERRORS)
+\t\tshark_install_log_cb(shark_log_cb);
+\t\tshark_set_warnings_level(SHARK_WARN_HIGH);
+#endif
+\t}""",
+            """\t// Defer runtime shader compiler initialization until a shader cache miss so
+\t// warm launches using cached .gxp shaders avoid loading libshacccg.suprx.""",
         ),
     ],
 )
@@ -429,10 +479,41 @@ patch_file(
     ],
 )
 
-# 4. Crash-proof HAVE_SHADER_CACHE directory creation, disable sentinel ("-"), and corrupt-file guards
+# 4. Crash-proof HAVE_SHADER_CACHE directory creation, disable sentinel ("-"), corrupt-file guards,
+#    and 16-byte-aligned overflow-safe circular data pool reservations for USE_SCRATCH_MEMORY=1.
 patch_file(
     "source/vgl.c",
     [
+        (
+            """uint8_t *vgl_reserve_data_pool(uint32_t size) {
+#ifndef CIRCULAR_POOL_SPEEDHACK
+\tuint8_t *res = circular_data_pool_ptr[vgl_circular_idx];
+\tcircular_data_pool_ptr[vgl_circular_idx] += size;
+\tif (circular_data_pool_ptr[vgl_circular_idx] > circular_data_pool_limit[vgl_circular_idx]) {
+\t\tres = (uint8_t *)gpu_alloc_mapped_for_cpu(size);
+#ifdef LOG_ERRORS
+\t\tif (!res) {
+\t\t\tvgl_log("%s:%d gpu_alloc_mapped_for_cpu failed with a requested size of %u bytes.\\n", __FILE__, __LINE__, size);
+\t\t}
+#endif
+\t\tmark_as_dirty(res);
+\t}""",
+            """uint8_t *vgl_reserve_data_pool(uint32_t size) {
+#ifndef CIRCULAR_POOL_SPEEDHACK
+\tuint32_t aligned = (size + 15u) & ~15u;
+\tuint8_t *res = circular_data_pool_ptr[vgl_circular_idx];
+\tif (aligned < size || (size_t)(circular_data_pool_limit[vgl_circular_idx] - res) < (size_t)aligned) {
+\t\tres = (uint8_t *)gpu_alloc_mapped_for_cpu(size);
+#ifdef LOG_ERRORS
+\t\tif (!res) {
+\t\t\tvgl_log("%s:%d gpu_alloc_mapped_for_cpu failed with a requested size of %u bytes.\\n", __FILE__, __LINE__, size);
+\t\t}
+#endif
+\t\tmark_as_dirty(res);
+\t} else {
+\t\tcircular_data_pool_ptr[vgl_circular_idx] = res + aligned;
+\t}""",
+        ),
         (
             """#ifdef HAVE_SHADER_CACHE
 \tif (!shader_cache_root[0]) {
@@ -706,10 +787,41 @@ patch_file(
     ],
 )
 
-# Also guard the non-POSTPONED glCompileShader cache read path
-p_cs = root / "source/custom_shaders.c"
-cs_text = p_cs.read_text(encoding="utf-8")
-old_compile_cache = """#ifdef HAVE_SHADER_CACHE
+# Also guard compile_shader() and the non-POSTPONED glCompileShader() cache read path
+# so libshacccg.suprx is only initialized on an actual shader cache miss.
+patch_file(
+    "source/custom_shaders.c",
+    [
+        (
+            """\t// Compiling shader source
+\ts->prog = shark_compile_shader_extended((const char *)s->source, &s->size, s->type == GL_FRAGMENT_SHADER ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER, compiler_opts, compiler_fastmath, compiler_fastprecision, compiler_fastint);""",
+            """\t// Lazily initialize vitaShaRK / libshacccg.suprx only when a shader misses cache
+\tif (!is_shark_online && !start_shader_compiler()) {
+\t\ts->prog = NULL;
+\t\treturn;
+\t}
+
+\t// Compiling shader source
+\ts->prog = shark_compile_shader_extended((const char *)s->source, &s->size, s->type == GL_FRAGMENT_SHADER ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER, compiler_opts, compiler_fastmath, compiler_fastprecision, compiler_fastint);""",
+        ),
+        (
+            """void glCompileShader(GLuint handle) {
+\tTHREAD_SAFE()
+
+\t// If vitaShaRK is not enabled, we try to initialize it
+\tif (!is_shark_online && !start_shader_compiler()) {
+\t\tSET_GL_ERROR(GL_INVALID_OPERATION)
+\t}
+\t
+\t// Grabbing passed shader
+\tshader *s = shaders[handle - 1];
+\t
+\t// If we use VGL_MODE_POSTPONED, we compile shaders in glLinkProgram
+\tif (s->is_glsl && glsl_sema_mode == VGL_MODE_POSTPONED) {
+\t\treturn;
+\t}
+
+#ifdef HAVE_SHADER_CACHE
 \tchar fname[256];
 \tuint64_t hash = XXH3_64bits(s->source, s->size);
 \tuint8_t subdir_hash = hash >> 56;
@@ -727,8 +839,21 @@ old_compile_cache = """#ifdef HAVE_SHADER_CACHE
 \t\tvgl_free(buf);
 \t\treturn;
 \t}
-#endif"""
-new_compile_cache = """#ifdef HAVE_SHADER_CACHE
+#endif
+
+\tif (s->is_glsl) {""",
+            """void glCompileShader(GLuint handle) {
+\tTHREAD_SAFE()
+
+\t// Grabbing passed shader
+\tshader *s = shaders[handle - 1];
+
+\t// If we use VGL_MODE_POSTPONED, we compile shaders in glLinkProgram
+\tif (s->is_glsl && glsl_sema_mode == VGL_MODE_POSTPONED) {
+\t\treturn;
+\t}
+
+#ifdef HAVE_SHADER_CACHE
 \tchar fname[256] = {0};
 \tint fname_len = 0;
 \tif (vgl_shader_cache_path[0]) {
@@ -755,10 +880,17 @@ new_compile_cache = """#ifdef HAVE_SHADER_CACHE
 \t\t\t}
 \t\t}
 \t}
-#endif"""
-if cs_text.count(old_compile_cache) != 1:
-    raise SystemExit("ERROR: glCompileShader cache block not found uniquely in source/custom_shaders.c")
-p_cs.write_text(cs_text.replace(old_compile_cache, new_compile_cache, 1), encoding="utf-8")
+#endif
+
+\t// Only initialize vitaShaRK / libshacccg.suprx on an actual cache miss
+\tif (!is_shark_online && !start_shader_compiler()) {
+\t\tSET_GL_ERROR(GL_INVALID_OPERATION)
+\t}
+
+\tif (s->is_glsl) {""",
+        ),
+    ],
+)
 
 print("[vitaGL] Applied all safety patches cleanly")
 PY
@@ -768,6 +900,9 @@ make -C "${WORK_DIR}" -j"${JOBS}" \
   SINGLE_THREADED_GC=1 \
   DEPTH_STENCIL_HACK=1 \
   HAVE_SHADER_CACHE=1 \
+  HAVE_VERTEX_LAYOUT_CACHE=1 \
+  USE_SCRATCH_MEMORY=1 \
+  NO_TEX_COMBINER=1 \
   NO_SPLASHSCREEN=1
 
 cp -f "${WORK_DIR}/libvitaGL.a" "${PREFIX}/lib/libvitaGL.a"

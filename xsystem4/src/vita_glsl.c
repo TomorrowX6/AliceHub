@@ -700,6 +700,11 @@ void vita_configure_vgl_before_context(void)
 	if (!shader_cache_disabled)
 		sceIoMkdir(cache_dir, 0777);
 	vglUseCachedMem(GL_TRUE);
+	/* Shrink circular scratch pool from 32 MiB default to 12 MiB (4 MiB/frame,
+	 * overflow-safe) to reclaim 20 MiB VRAM for CG/3D textures while routing
+	 * GL_STREAM_DRAW batch VBOs into lock-free scratch memory (zero COW/GC). */
+	vglSetCircularPoolSize(12 * 1024 * 1024);
+	vglSetupScratchMemory(GL_FALSE, GL_TRUE);
 	vglSetSemanticBindingMode(VGL_MODE_POSTPONED);
 	vglSetShaderCachePath(shader_cache_disabled ? "-" : cache_dir);
 }

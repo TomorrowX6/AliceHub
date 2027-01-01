@@ -306,8 +306,13 @@ static void init_billboard_mesh(struct RE_renderer *r)
 	_Static_assert(PARTICLE_BATCH_VBO_QUADS * 4 <= 65535,
 			"particle batch ring buffer must fit in GLushort indices");
 
-	GLushort *indices = xmalloc((size_t)PARTICLE_BATCH_VBO_QUADS * 6 * sizeof(GLushort));
-	for (int k = 0; k < PARTICLE_BATCH_VBO_QUADS; k++) {
+#ifdef __vita__
+	const int nr_ebo_quads = PARTICLE_BATCH_MAX_QUADS;
+#else
+	const int nr_ebo_quads = PARTICLE_BATCH_VBO_QUADS;
+#endif
+	GLushort *indices = xmalloc((size_t)nr_ebo_quads * 6 * sizeof(GLushort));
+	for (int k = 0; k < nr_ebo_quads; k++) {
 		GLushort base = (GLushort)(k * 4);
 		// Match original GL_TRIANGLE_STRIP winding for vertices 0,1,2,3:
 		// tri 0 = (0, 1, 2), tri 1 = (2, 1, 3).
@@ -326,12 +331,16 @@ static void init_billboard_mesh(struct RE_renderer *r)
 	glGenVertexArrays(1, &r->billboard_particle_vao);
 	glBindVertexArray(r->billboard_particle_vao);
 	glBindBuffer(GL_ARRAY_BUFFER, r->billboard_particle_attr_buffer);
+#ifdef __vita__
+	glBufferData(GL_ARRAY_BUFFER, sizeof(struct particle_batch_vertex), NULL, GL_STREAM_DRAW);
+#else
 	glBufferData(GL_ARRAY_BUFFER,
 			(GLsizeiptr)((size_t)PARTICLE_BATCH_VBO_QUADS * 4 * sizeof(struct particle_batch_vertex)),
 			NULL, GL_STREAM_DRAW);
+#endif
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->billboard_particle_ebo);
 	glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-			(GLsizeiptr)((size_t)PARTICLE_BATCH_VBO_QUADS * 6 * sizeof(GLushort)),
+			(GLsizeiptr)((size_t)nr_ebo_quads * 6 * sizeof(GLushort)),
 			indices, GL_STATIC_DRAW);
 	free(indices);
 
@@ -1386,6 +1395,13 @@ static void particle_batch_flush(struct RE_renderer *r, struct RE_plugin *plugin
 	re_bind_vao(r, r->billboard_particle_vao);
 	glBindBuffer(GL_ARRAY_BUFFER, r->billboard_particle_attr_buffer);
 
+#ifdef __vita__
+	GLsizeiptr byte_sz = (GLsizeiptr)((size_t)b->nr_quads * 4 * sizeof(struct particle_batch_vertex));
+	glBufferData(GL_ARRAY_BUFFER, byte_sz, b->vertices, GL_STREAM_DRAW);
+	glDrawElements(GL_TRIANGLES, b->nr_quads * 6, GL_UNSIGNED_SHORT, NULL);
+	b->vbo_quad_offset = 0;
+	b->vbo_needs_orphan = false;
+#else
 	if (b->vbo_needs_orphan || b->vbo_quad_offset + b->nr_quads > PARTICLE_BATCH_VBO_QUADS) {
 		glBufferData(GL_ARRAY_BUFFER,
 				(GLsizeiptr)((size_t)PARTICLE_BATCH_VBO_QUADS * 4 * sizeof(struct particle_batch_vertex)),
@@ -1402,6 +1418,7 @@ static void particle_batch_flush(struct RE_renderer *r, struct RE_plugin *plugin
 			(const void *)(uintptr_t)((size_t)b->vbo_quad_offset * 6 * sizeof(GLushort)));
 
 	b->vbo_quad_offset += b->nr_quads;
+#endif
 	b->nr_quads = 0;
 
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1541,8 +1558,7 @@ static void render_billboard(struct RE_instance *inst, struct RE_renderer *r, ma
 	}
 	re_bind_vao(r, r->billboard_instance_vao);
 	glBindBuffer(GL_ARRAY_BUFFER, r->billboard_instance_attr_buffer);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), NULL, GL_STREAM_DRAW);
-	glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

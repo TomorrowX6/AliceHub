@@ -30,6 +30,7 @@ struct sdl_private {
 	struct {
 		SDL_GLContext context;
 		GLuint vao;
+		GLuint rect_vao;
 		GLuint vbo;
 		GLuint quad_vbo;
 		GLuint rect_ibo;

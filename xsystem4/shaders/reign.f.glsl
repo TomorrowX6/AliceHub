@@ -136,7 +136,9 @@ uniform sampler2D blend_tex;
 uniform bool use_blend_texture;
 uniform sampler2D alpha_texture;
 uniform sampler2D light_texture;
+#ifndef ALICEHUB_VITA
 uniform sampler2D shadow_texture;
+#endif
 uniform float alpha_mod;
 
 uniform bool use_normal_map;
@@ -145,15 +147,19 @@ uniform sampler2D normal_texture;
 uniform vec3 instance_ambient;
 uniform vec3 diffuse_mod;
 uniform int diffuse_type;
+#ifndef ALICEHUB_VITA
 uniform float shadow_darkness;
 uniform float shadow_bias;
+#endif
 uniform int alpha_mode;
 
 in vec2 tex_coord;
 in vec2 light_tex_coord;
 in vec4 color_mod;
 in vec3 frag_pos;
+#ifndef ALICEHUB_VITA
 in vec4 shadow_frag_pos;
+#endif
 in float dist;
 in vec3 eye;
 in vec3 normal;
@@ -261,6 +267,7 @@ void main() {
 	}
 #endif
 
+#ifndef ALICEHUB_VITA
 	// Shadow mapping
 	if (shadow_darkness > 0.0 && abs(shadow_frag_pos.w) > 1e-6) {
 		vec3 shadow_coords = shadow_frag_pos.xyz / shadow_frag_pos.w * 0.5 + 0.5;
@@ -285,6 +292,7 @@ void main() {
 			frag_rgb *= brightness;
 		}
 	}
+#endif
 
 #if ENGINE == SEAL_ENGINE
 	if (!nolighting)

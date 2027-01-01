@@ -52,7 +52,14 @@ static struct {
 } parts_shader;
 
 #define PARTS_QUAD_BATCH_CAP 512
+#ifdef __vita__
+/* vitaGL routes GL_STREAM_DRAW glBufferData directly to its circular scratch
+ * pool (zero COW/GC); a single VAO avoids allocating 5 extra 64 KiB VAO pools
+ * and keeps vertex_layout_cache hot. */
+#define PARTS_QUAD_VBO_RING_SIZE 1
+#else
 #define PARTS_QUAD_VBO_RING_SIZE 6
+#endif
 
 struct parts_quad_vertex {
 	float pos[2];
@@ -181,6 +188,7 @@ static void apply_message_window_effect(struct parts_params *params)
 
 static bool parts_pass_active = false;
 static bool pass_using_quad_shader = false;
+static bool pass_using_rect_vao = false;
 static bool quad_shader_view_dirty = true;
 static GLuint pass_tex0 = 0;
 static GLuint pass_tex1 = 0;
@@ -224,9 +232,9 @@ static void flush_flat_batch(void)
 	glUniform3fv(parts_shader.add_color, n, flat_batch.add[0]);
 	glUniform3fv(parts_shader.multiply_color, n, flat_batch.multiply[0]);
 	if (n == 1)
-		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, NULL);
 	else
-		glDrawElementsInstanced(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL, n);
+		glDrawElementsInstanced(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, NULL, n);
 	flat_batch.count = 0;
 }
 
@@ -248,15 +256,18 @@ static void apply_draw_filter_blend_func(int draw_filter)
 	}
 }
 
-static void restore_parts_shader_state(void)
+static void bind_parts_rect_vao(void)
 {
-	if (!pass_using_quad_shader)
-		return;
-	glUseProgram(parts_shader.shader.program);
-	glBindVertexArray(sdl.gl.vao);
-	glBindBuffer(GL_ARRAY_BUFFER, sdl.gl.vbo);
 	GLint pos = parts_shader.shader.vertex_pos;
 	GLint uv = parts_shader.shader.vertex_uv;
+	if (sdl.gl.rect_vao && (pos == 0 || pos < 0) && (uv == 1 || uv < 0)) {
+		glBindVertexArray(sdl.gl.rect_vao);
+		pass_using_rect_vao = true;
+		return;
+	}
+	pass_using_rect_vao = false;
+	glBindVertexArray(sdl.gl.vao);
+	glBindBuffer(GL_ARRAY_BUFFER, sdl.gl.vbo);
 	if (pos >= 0) {
 		glEnableVertexAttribArray(pos);
 		glVertexAttribPointer(pos, 4, GL_FLOAT, GL_FALSE, sizeof(struct gfx_vertex), NULL);
@@ -266,6 +277,14 @@ static void restore_parts_shader_state(void)
 		glVertexAttribPointer(uv, 2, GL_FLOAT, GL_FALSE, sizeof(struct gfx_vertex), (void*)offsetof(struct gfx_vertex, u));
 	}
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.rect_ibo);
+}
+
+static void restore_parts_shader_state(void)
+{
+	if (!pass_using_quad_shader)
+		return;
+	glUseProgram(parts_shader.shader.program);
+	bind_parts_rect_vao();
 	pass_using_quad_shader = false;
 }
 
@@ -345,8 +364,13 @@ static void flush_quad_batch(void)
 	}
 
 	glBindBuffer(GL_ARRAY_BUFFER, slot_vbo);
+#ifdef __vita__
+	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)n * 4 * sizeof(struct parts_quad_vertex)),
+			quad_batch.verts, GL_STREAM_DRAW);
+#else
 	glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)((size_t)n * 4 * sizeof(struct parts_quad_vertex)),
 			quad_batch.verts);
+#endif
 	glDrawElements(GL_TRIANGLES, n * 6, GL_UNSIGNED_SHORT, NULL);
 }
 
@@ -361,19 +385,7 @@ void parts_render_pass_begin(void)
 	glEnable(GL_BLEND);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
 
-	glBindVertexArray(sdl.gl.vao);
-	glBindBuffer(GL_ARRAY_BUFFER, sdl.gl.vbo);
-	GLint pos = parts_shader.shader.vertex_pos;
-	GLint uv = parts_shader.shader.vertex_uv;
-	if (pos >= 0) {
-		glEnableVertexAttribArray(pos);
-		glVertexAttribPointer(pos, 4, GL_FLOAT, GL_FALSE, sizeof(struct gfx_vertex), NULL);
-	}
-	if (uv >= 0) {
-		glEnableVertexAttribArray(uv);
-		glVertexAttribPointer(uv, 2, GL_FLOAT, GL_FALSE, sizeof(struct gfx_vertex), (void*)offsetof(struct gfx_vertex, u));
-	}
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.rect_ibo);
+	bind_parts_rect_vao();
 
 	glActiveTexture(GL_TEXTURE0);
 
@@ -420,14 +432,16 @@ void parts_render_pass_end(void)
 		pass_tex1 = 0;
 	}
 	glActiveTexture(GL_TEXTURE0);
-	if (pass_using_quad_shader) {
-		glBindVertexArray(sdl.gl.vao);
-		pass_using_quad_shader = false;
+	if (!pass_using_rect_vao) {
+		if (pass_using_quad_shader)
+			glBindVertexArray(sdl.gl.vao);
+		if (parts_shader.shader.vertex_pos >= 0)
+			glDisableVertexAttribArray(parts_shader.shader.vertex_pos);
+		if (parts_shader.shader.vertex_uv >= 0)
+			glDisableVertexAttribArray(parts_shader.shader.vertex_uv);
 	}
-	if (parts_shader.shader.vertex_pos >= 0)
-		glDisableVertexAttribArray(parts_shader.shader.vertex_pos);
-	if (parts_shader.shader.vertex_uv >= 0)
-		glDisableVertexAttribArray(parts_shader.shader.vertex_uv);
+	pass_using_quad_shader = false;
+	pass_using_rect_vao = false;
 	glBindVertexArray(0);
 	glUseProgram(0);
 }
@@ -766,7 +780,7 @@ static void parts_render_texture_deform(struct texture *texture, mat4 mw_transfo
 		glUniform1f(parts_shader.blend_rate, blend_rate);
 		glUniform3fv(parts_shader.add_color, 1, add_color);
 		glUniform3fv(parts_shader.multiply_color, 1, multiply_color);
-		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, NULL);
 	}
 
 	if (auto_pass)
@@ -3468,7 +3482,11 @@ static void parts_render_load_quad_shader(void)
 	for (int r = 0; r < PARTS_QUAD_VBO_RING_SIZE; r++) {
 		glBindVertexArray(quad_shader.vaos[r]);
 		glBindBuffer(GL_ARRAY_BUFFER, quad_shader.vbos[r]);
+#ifdef __vita__
+		glBufferData(GL_ARRAY_BUFFER, sizeof(struct parts_quad_vertex), NULL, GL_STREAM_DRAW);
+#else
 		glBufferData(GL_ARRAY_BUFFER, sizeof(quad_batch.verts), NULL, GL_STREAM_DRAW);
+#endif
 
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(struct parts_quad_vertex),
@@ -3503,6 +3521,7 @@ static void parts_render_on_gl_reset(possibly_unused void *user)
 {
 	parts_pass_active = false;
 	pass_using_quad_shader = false;
+	pass_using_rect_vao = false;
 	quad_shader_view_dirty = true;
 	in_flat_render = false;
 	flat_batch.count = 0;

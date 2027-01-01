@@ -144,7 +144,11 @@ static struct {
 } glyph_atlas_last_alloc;
 
 #define GLYPH_BATCH_CAP 256
+#ifdef __vita__
+#define GLYPH_BATCH_VBO_RING_SIZE 1
+#else
 #define GLYPH_BATCH_VBO_RING_SIZE 6
+#endif
 
 struct glyph_batch_vertex {
 	float pos[2];
@@ -231,18 +235,25 @@ static const GLchar glyph_batch_dilate_fs_src[] =
 	"\tfloat max_dist = ceil(threshold);\n"
 	"\tfloat a_out = 0.0;\n"
 	"#ifdef ALICEHUB_VITA\n"
+	"\tvec2 inv_tex_size = 1.0 / tex_size;\n"
+	"\tfloat max_dist_sq = max_dist * max_dist;\n"
+	"\tfloat size_sq = float(size * size);\n"
 	"\tfor (int x = -4; x <= 4; x++) {\n"
-	"\t\tif (x < -cutoff || x > cutoff)\n"
+	"\t\tif (x < -cutoff)\n"
 	"\t\t\tcontinue;\n"
+	"\t\tif (x > cutoff)\n"
+	"\t\t\tbreak;\n"
 	"\t\tfor (int y = -4; y <= 4; y++) {\n"
-	"\t\t\tif (y < -cutoff || y > cutoff)\n"
+	"\t\t\tif (y < -cutoff)\n"
 	"\t\t\t\tcontinue;\n"
-	"\t\t\tfloat d = distance(vec2(x, y), vec2(0.0, 0.0));\n"
-	"\t\t\tif (d > max_dist)\n"
+	"\t\t\tif (y > cutoff)\n"
+	"\t\t\t\tbreak;\n"
+	"\t\t\tfloat d2 = float(x * x + y * y);\n"
+	"\t\t\tif (d2 > max_dist_sq)\n"
 	"\t\t\t\tcontinue;\n"
-	"\t\t\tvec2 sc = clamp(tex_coord + vec2(x, y) / tex_size, v_uv_bounds.xy, v_uv_bounds.zw);\n"
+	"\t\t\tvec2 sc = clamp(tex_coord + vec2(float(x), float(y)) * inv_tex_size, v_uv_bounds.xy, v_uv_bounds.zw);\n"
 	"\t\t\tfloat a = texture(tex, sc).r;\n"
-	"\t\t\tif (d > float(size))\n"
+	"\t\t\tif (d2 > size_sq)\n"
 	"\t\t\t\ta *= edge_weight;\n"
 	"\t\t\ta_out += a;\n"
 	"\t\t}\n"
@@ -273,7 +284,11 @@ static const struct gfx_shader_attrib glyph_batch_attribs[] = {
 };
 
 #define FILL_BATCH_CAP 1024
+#ifdef __vita__
+#define FILL_BATCH_VBO_RING_SIZE 1
+#else
 #define FILL_BATCH_VBO_RING_SIZE 6
+#endif
 
 struct fill_batch_vertex {
 	float pos[2];
@@ -501,10 +516,15 @@ static const GLchar box_blur_frag_src[] =
 	"\t\t                           : max(-eff_radius, valid_min.y - base.y);\n"
 	"\t\tint hi = (blur_dir.x != 0) ? min(eff_radius, valid_max.x - 1 - base.x)\n"
 	"\t\t                           : min(eff_radius, valid_max.y - 1 - base.y);\n"
-	"\t\tfor (int i = -32; i <= 32; i++) {\n"
-	"\t\t\tif (i < lo || i > hi)\n"
-	"\t\t\t\tcontinue;\n"
-	"\t\t\tsum += texelFetch(tex, base + blur_dir * i, 0);\n"
+	"\t\tif (lo <= 0 && hi >= 0)\n"
+	"\t\t\tsum += texelFetch(tex, base, 0);\n"
+	"\t\tfor (int d = 1; d <= 32; d++) {\n"
+	"\t\t\tif (d > eff_radius)\n"
+	"\t\t\t\tbreak;\n"
+	"\t\t\tif (-d >= lo && -d <= hi)\n"
+	"\t\t\t\tsum += texelFetch(tex, base - blur_dir * d, 0);\n"
+	"\t\t\tif (d >= lo && d <= hi)\n"
+	"\t\t\t\tsum += texelFetch(tex, base + blur_dir * d, 0);\n"
 	"\t\t}\n"
 	"#else\n"
 	"\t\tint lo = (blur_dir.x != 0) ? max(-blur_radius, valid_min.x - base.x)\n"
@@ -2581,7 +2601,11 @@ static void ensure_glyph_batch_buffers(void)
 	for (int r = 0; r < GLYPH_BATCH_VBO_RING_SIZE; r++) {
 		glBindVertexArray(glyph_batch_gl.vaos[r]);
 		glBindBuffer(GL_ARRAY_BUFFER, glyph_batch_gl.vbos[r]);
+#ifdef __vita__
+		glBufferData(GL_ARRAY_BUFFER, sizeof(struct glyph_batch_vertex), NULL, GL_STREAM_DRAW);
+#else
 		glBufferData(GL_ARRAY_BUFFER, sizeof(glyph_batch.verts), NULL, GL_STREAM_DRAW);
+#endif
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(struct glyph_batch_vertex),
 				(void *)offsetof(struct glyph_batch_vertex, pos));
@@ -2780,9 +2804,15 @@ void gfx_glyph_batch_flush(void)
 	glBindTexture(GL_TEXTURE_2D, glyph_batch.tex);
 	glBindVertexArray(glyph_batch_gl.vaos[slot]);
 	glBindBuffer(GL_ARRAY_BUFFER, glyph_batch_gl.vbos[slot]);
+#ifdef __vita__
+	glBufferData(GL_ARRAY_BUFFER,
+			(GLsizeiptr)((size_t)n * 4 * sizeof(struct glyph_batch_vertex)),
+			glyph_batch.verts, GL_STREAM_DRAW);
+#else
 	glBufferSubData(GL_ARRAY_BUFFER, 0,
 			(GLsizeiptr)((size_t)n * 4 * sizeof(struct glyph_batch_vertex)),
 			glyph_batch.verts);
+#endif
 	glDrawElements(GL_TRIANGLES, n * 6, GL_UNSIGNED_SHORT, NULL);
 
 	glBindVertexArray(0);
@@ -2874,7 +2904,11 @@ static void ensure_fill_batch_buffers(void)
 	for (int r = 0; r < FILL_BATCH_VBO_RING_SIZE; r++) {
 		glBindVertexArray(fill_batch_gl.vaos[r]);
 		glBindBuffer(GL_ARRAY_BUFFER, fill_batch_gl.vbos[r]);
+#ifdef __vita__
+		glBufferData(GL_ARRAY_BUFFER, sizeof(struct fill_batch_vertex), NULL, GL_STREAM_DRAW);
+#else
 		glBufferData(GL_ARRAY_BUFFER, sizeof(fill_batch_gl.verts), NULL, GL_STREAM_DRAW);
+#endif
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(struct fill_batch_vertex),
 				(void *)offsetof(struct fill_batch_vertex, pos));
@@ -3005,12 +3039,18 @@ void gfx_fill_rects_batch(Texture *dst, enum gfx_fill_rect_mode mode,
 			fill_batch_gl.vbo_ring_idx = (slot + 1) % FILL_BATCH_VBO_RING_SIZE;
 			glBindVertexArray(fill_batch_gl.vaos[slot]);
 			glBindBuffer(GL_ARRAY_BUFFER, fill_batch_gl.vbos[slot]);
+#ifdef __vita__
+			glBufferData(GL_ARRAY_BUFFER,
+					(GLsizeiptr)((size_t)n * 4 * sizeof(struct fill_batch_vertex)),
+					fill_batch_gl.verts, GL_STREAM_DRAW);
+#else
 			if (chunks_flushed >= FILL_BATCH_VBO_RING_SIZE) {
 				glBufferData(GL_ARRAY_BUFFER, sizeof(fill_batch_gl.verts), NULL, GL_STREAM_DRAW);
 			}
 			glBufferSubData(GL_ARRAY_BUFFER, 0,
 					(GLsizeiptr)((size_t)n * 4 * sizeof(struct fill_batch_vertex)),
 					fill_batch_gl.verts);
+#endif
 			glDrawElements(GL_TRIANGLES, n * 6, GL_UNSIGNED_SHORT, NULL);
 			chunks_flushed++;
 			n = 0;

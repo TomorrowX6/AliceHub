@@ -33,17 +33,24 @@ void main() {
 	float a_out = 0.0;
 
 #ifdef ALICEHUB_VITA
+	vec2 inv_tex_size = 1.0 / tex_size;
+	float max_dist_sq = max_dist * max_dist;
+	float size_sq = float(size * size);
 	for (int x = -4; x <= 4; x++) {
-		if (x < -cutoff || x > cutoff)
+		if (x < -cutoff)
 			continue;
+		if (x > cutoff)
+			break;
 		for (int y = -4; y <= 4; y++) {
-			if (y < -cutoff || y > cutoff)
+			if (y < -cutoff)
 				continue;
-			float d = distance(vec2(x, y), vec2(0.0, 0.0));
-			if (d > max_dist)
+			if (y > cutoff)
+				break;
+			float d2 = float(x * x + y * y);
+			if (d2 > max_dist_sq)
 				continue;
-			float a = texture(tex, tex_coord + vec2(x, y) / tex_size).r;
-			if (d > float(size))
+			float a = texture(tex, tex_coord + vec2(float(x), float(y)) * inv_tex_size).r;
+			if (d2 > size_sq)
 				a *= edge_weight;
 			a_out += a;
 		}

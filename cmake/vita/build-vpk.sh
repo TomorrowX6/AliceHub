@@ -61,6 +61,8 @@ required = [
     "vgl_mark_rt_as_dirty_safe",
     "drain_garbage_collector",
     "vglSetShaderCachePath",
+    "vglSetCircularPoolSize",
+    "vglSetupScratchMemory",
     "vita_acquire_offscreen_draw_fbo",
 ]
 missing = [s for s in required if s not in defined]

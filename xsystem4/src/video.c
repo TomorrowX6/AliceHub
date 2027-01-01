@@ -346,10 +346,9 @@ static GLuint job_rect_vao;
 static GLuint job_line_vao;
 static GLuint job_quad_vao;
 #ifdef __vita__
-#define VITA_QUAD_VBO_RING_SIZE 16
+#define VITA_QUAD_VBO_RING_SIZE 1
 static GLuint vita_quad_vbos[VITA_QUAD_VBO_RING_SIZE];
 static GLuint vita_quad_vaos[VITA_QUAD_VBO_RING_SIZE];
-static unsigned vita_quad_ring_idx = 0;
 
 #define VITA_OFFSCREEN_FBO_POOL_SIZE 16
 #define VITA_RT_PURGE_FINISH_THRESHOLD 12
@@ -2468,8 +2467,8 @@ static int gl_initialize(void)
 		{ 1.f, 1.f, 0.f, 1.f, 1.f, 1.f }
 	};
 
-	const GLuint rect_index_data[] = { 0, 1, 3, 2 };
-	const GLuint line_index_data[] = { 0, 3 };
+	const GLushort rect_index_data[] = { 0, 1, 3, 2 };
+	const GLushort line_index_data[] = { 0, 3 };
 
 	glGenVertexArrays(1, &sdl.gl.vao);
 	glBindVertexArray(sdl.gl.vao);
@@ -2481,9 +2480,8 @@ static int gl_initialize(void)
 	glGenBuffers(VITA_QUAD_VBO_RING_SIZE, vita_quad_vbos);
 	for (unsigned i = 0; i < VITA_QUAD_VBO_RING_SIZE; i++) {
 		glBindBuffer(GL_ARRAY_BUFFER, vita_quad_vbos[i]);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(struct gfx_vertex) * 4, NULL, GL_DYNAMIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(struct gfx_vertex) * 4, NULL, GL_STREAM_DRAW);
 	}
-	vita_quad_ring_idx = 0;
 	sdl.gl.quad_vbo = vita_quad_vbos[0];
 #else
 	glGenBuffers(1, &sdl.gl.quad_vbo);
@@ -2493,11 +2491,11 @@ static int gl_initialize(void)
 
 	glGenBuffers(1, &sdl.gl.rect_ibo);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.rect_ibo);
-	glBufferData(GL_ELEMENT_ARRAY_BUFFER, 4 * sizeof(GLuint), rect_index_data, GL_STATIC_DRAW);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(rect_index_data), rect_index_data, GL_STATIC_DRAW);
 
 	glGenBuffers(1, &sdl.gl.line_ibo);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.line_ibo);
-	glBufferData(GL_ELEMENT_ARRAY_BUFFER, 2 * sizeof(GLuint), line_index_data, GL_STATIC_DRAW);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(line_index_data), line_index_data, GL_STATIC_DRAW);
 
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2507,6 +2505,7 @@ static int gl_initialize(void)
 	glBindVertexArray(0);
 
 	job_rect_vao = create_job_vao(sdl.gl.vbo, sdl.gl.rect_ibo);
+	sdl.gl.rect_vao = job_rect_vao;
 	job_line_vao = create_job_vao(sdl.gl.vbo, sdl.gl.line_ibo);
 #ifdef __vita__
 	for (unsigned i = 0; i < VITA_QUAD_VBO_RING_SIZE; i++)
@@ -3182,7 +3181,6 @@ void gfx_fini(void)
 	}
 	memset(vita_quad_vaos, 0, sizeof(vita_quad_vaos));
 	memset(vita_quad_vbos, 0, sizeof(vita_quad_vbos));
-	vita_quad_ring_idx = 0;
 	sdl.gl.quad_vbo = 0;
 	job_quad_vao = 0;
 	vita_reset_fbo_pool(has_ctx);
@@ -3196,6 +3194,7 @@ void gfx_fini(void)
 			glDeleteVertexArrays(1, &job_quad_vao);
 	}
 	job_rect_vao = 0;
+	sdl.gl.rect_vao = 0;
 	job_line_vao = 0;
 	job_quad_vao = 0;
 	if (has_ctx) {
@@ -4627,6 +4626,7 @@ bool gfx_recover_gl_if_needed(void)
 	memset(vita_cursor_tex, 0, sizeof(vita_cursor_tex));
 #endif
 	sdl.gl.vao = 0;
+	sdl.gl.rect_vao = 0;
 	sdl.gl.vbo = 0;
 	sdl.gl.quad_vbo = 0;
 	sdl.gl.rect_ibo = 0;
@@ -4637,7 +4637,6 @@ bool gfx_recover_gl_if_needed(void)
 #ifdef __vita__
 	memset(vita_quad_vaos, 0, sizeof(vita_quad_vaos));
 	memset(vita_quad_vbos, 0, sizeof(vita_quad_vbos));
-	vita_quad_ring_idx = 0;
 	vita_reset_fbo_pool(false);
 #endif
 #ifdef __SWITCH__
@@ -4804,9 +4803,9 @@ void gfx_run_job(struct gfx_render_job *job)
 	if (fast_vao && (pos == 0 || pos < 0) && (uv == 1 || uv < 0)) {
 		glBindVertexArray(fast_vao);
 		if (job->shape == GFX_LINE)
-			glDrawElements(GL_LINES, 2, GL_UNSIGNED_INT, NULL);
+			glDrawElements(GL_LINES, 2, GL_UNSIGNED_SHORT, NULL);
 		else
-			glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+			glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, NULL);
 		return;
 	}
 
@@ -4825,11 +4824,11 @@ void gfx_run_job(struct gfx_render_job *job)
 	case GFX_RECTANGLE:
 	case GFX_QUADRILATERAL:
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.rect_ibo);
-		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+		glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, NULL);
 		break;
 	case GFX_LINE:
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sdl.gl.line_ibo);
-		glDrawElements(GL_LINES, 2, GL_UNSIGNED_INT, NULL);
+		glDrawElements(GL_LINES, 2, GL_UNSIGNED_SHORT, NULL);
 		break;
 	}
 
@@ -4899,13 +4898,15 @@ void _gfx_render_quadrilateral(struct shader *s, struct texture *t, struct gfx_v
 
 #ifdef __vita__
 	if (vita_quad_vbos[0]) {
-		vita_quad_ring_idx = (vita_quad_ring_idx + 1u) % VITA_QUAD_VBO_RING_SIZE;
-		sdl.gl.quad_vbo = vita_quad_vbos[vita_quad_ring_idx];
-		job_quad_vao = vita_quad_vaos[vita_quad_ring_idx];
+		sdl.gl.quad_vbo = vita_quad_vbos[0];
+		job_quad_vao = vita_quad_vaos[0];
 	}
-#endif
+	glBindBuffer(GL_ARRAY_BUFFER, sdl.gl.quad_vbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(buf), buf, GL_STREAM_DRAW);
+#else
 	glBindBuffer(GL_ARRAY_BUFFER, sdl.gl.quad_vbo);
 	glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(buf), buf);
+#endif
 
 	mat4 world_transform = GLM_MAT4_IDENTITY_INIT;
 	struct gfx_render_job job = {
