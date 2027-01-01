@@ -333,7 +333,8 @@ export async function syncSaveFilesWithWebDav({
     const remoteUntouched = base
       ? base.modified > 0 && base.modified === remoteModified && base.size === remote.contentLength
       // Synced before baselines existed: a pull gives the local file the remote date.
-      : sameSize && Math.abs((local.timestampMs || 0) - remoteModified) < 3000;
+      : sameSize && remoteModified > 0 && (local.timestampMs || 0) > 0 &&
+        Math.abs((local.timestampMs || 0) - remoteModified) < 3000;
     if (remoteUntouched) {
       if (base && localChanged) {
         await push(rel, local, localHash);

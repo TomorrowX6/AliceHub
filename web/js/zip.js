@@ -195,9 +195,12 @@ export async function openZip(blobOrBytes, { strictPaths = false } = {}) {
   let cdSize = tailView.getUint32(eocdPos + 12, true);
   let cdOffset = tailView.getUint32(eocdPos + 16, true);
 
+  const needsZip64 = entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff;
+  let zip64Resolved = false;
+
   // Check for ZIP64 EOCD Locator immediately before EOCD
   if (
-    (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) &&
+    needsZip64 &&
     eocdPos >= 20 &&
     tailView.getUint32(eocdPos - 20, true) === SIG_ZIP64_LOCATOR
   ) {
@@ -209,11 +212,12 @@ export async function openZip(blobOrBytes, { strictPaths = false } = {}) {
         entryCount = readUint64LE(z64View, 32);
         cdSize = readUint64LE(z64View, 40);
         cdOffset = readUint64LE(z64View, 48);
+        zip64Resolved = true;
       }
     }
   }
 
-  if (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+  if (needsZip64 && !zip64Resolved) {
     throw new Error('Invalid ZIP archive: unresolved ZIP64 Central Directory sentinel');
   }
   if (cdOffset + cdSize > source.size) {

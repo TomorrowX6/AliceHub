@@ -1684,7 +1684,20 @@ export async function launchGameRuntime({
             ? wasmModule._system3_mod_apply_action
             : null;
     if (typeof fn !== 'function') return false;
-    const ptr = writeStringToWasm(wasmModule, String(payload));
+    let serialized = '';
+    if (typeof payload === 'string') {
+      serialized = payload;
+    } else if (typeof payload === 'object') {
+      try {
+        serialized = JSON.stringify(payload);
+      } catch {
+        return false;
+      }
+    } else {
+      serialized = String(payload);
+    }
+    if (!serialized) return false;
+    const ptr = writeStringToWasm(wasmModule, serialized);
     if (!ptr) return false;
     try {
       fn(ptr);
@@ -1812,7 +1825,11 @@ export async function launchGameRuntime({
     if (typeof wasmModule._alicehub_xsystem4_write_local_save_mod !== 'function') return false;
     const pPath = writeStringToWasm(wasmModule, String(fsPath || ''));
     const pMod = writeStringToWasm(wasmModule, JSON.stringify(modObj || {}));
-    if (!pPath || !pMod) return false;
+    if (!pPath || !pMod) {
+      if (pPath && typeof wasmModule._free === 'function') wasmModule._free(pPath);
+      if (pMod && typeof wasmModule._free === 'function') wasmModule._free(pMod);
+      return false;
+    }
     try {
       const ok = Boolean(wasmModule._alicehub_xsystem4_write_local_save_mod(pPath, pMod));
       if (ok) await syncSaves();
@@ -1831,7 +1848,11 @@ export async function launchGameRuntime({
     const tmpDst = '/tmp/alicehub_pc_save.asd';
     const pSrc = writeStringToWasm(wasmModule, String(fsPath || ''));
     const pDst = writeStringToWasm(wasmModule, tmpDst);
-    if (!pSrc || !pDst) return null;
+    if (!pSrc || !pDst) {
+      if (pSrc && typeof wasmModule._free === 'function') wasmModule._free(pSrc);
+      if (pDst && typeof wasmModule._free === 'function') wasmModule._free(pDst);
+      return null;
+    }
     try {
       try { FS.unlink(tmpDst); } catch {}
       const ok = Boolean(wasmModule._alicehub_xsystem4_export_pc_save_file(pSrc, pDst));

@@ -360,9 +360,12 @@ describe('modifiers.js — title cleaning, canvas scaling, prefs & modifier cata
   it('exposes complete System 4 and System 3 live modifier specs with zh/ja translations', () => {
     assert.ok(Object.keys(SYS4_MODIFIER_SPECS).length >= 38);
     assert.ok(Object.keys(SYS3_MODIFIER_SPECS).length >= 3);
+    assert.equal(SYS4_MODIFIER_SPECS.rance10.inverted, 1 << 11);
     const r10 = getModifierSpec('xsystem4', 'rance10');
     assert.equal(r10.locks.length, 12);
-    assert.equal(r10.inverted, 1 << 11);
+    assert.equal(r10.locksLocalized[11].en, 'Disable Streamer Mode');
+    assert.equal(r10.locks[11], 'Disable Streamer Mode');
+    assert.equal(r10.inverted, 0);
     assert.equal(translateModifierLabel('Lock party HP', 'zh'), '锁定队伍 HP');
     assert.equal(translateModifierLabel('Lock party HP', 'ja'), 'パーティ HP 固定');
     assert.equal(getModifierSpec('system3', 'gakuenking').actions.length, 7);
