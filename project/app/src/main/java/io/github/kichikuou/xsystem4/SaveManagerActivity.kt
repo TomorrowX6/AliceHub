@@ -525,6 +525,7 @@ open class SaveManagerActivity : ThemedActivity(), GameAccentHost {
             return lower.endsWith(".bak") ||
                 lower.endsWith(".log") ||
                 lower.endsWith(".comment") ||
+                lower.endsWith(".xvars") ||
                 lower.endsWith(".mod.absent")
         }
 

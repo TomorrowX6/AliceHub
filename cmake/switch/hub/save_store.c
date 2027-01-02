@@ -24,7 +24,7 @@ static bool is_excluded_from_pc_export(const char *name)
 {
     const char *suffix = strrchr(name, '.');
     if (suffix && (!strcasecmp(suffix, ".bak") || !strcasecmp(suffix, ".log") ||
-                   !strcasecmp(suffix, ".comment")))
+                   !strcasecmp(suffix, ".comment") || !strcasecmp(suffix, ".xvars")))
         return true;
     size_t len = strlen(name);
     return len >= 11 && !strcasecmp(name + len - 11, ".mod.absent");

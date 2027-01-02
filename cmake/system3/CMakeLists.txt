@@ -2214,7 +2214,19 @@ alicehub_patch_replace(patched_config_cpp
   "config.cpp strip inline comments on game and encoding")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/config.cpp" CONTENT "${patched_config_cpp}" @ONLY)
 
-# --- Patch fileio.cpp (cached case-insensitive lookup + LF/CRLF AG00.DAT lines) ---
+# --- Patch fileio.h and fileio.cpp (cached case-insensitive lookup + LF/CRLF AG00.DAT lines + save sidecars) ---
+set(orig_fileio_h "${src}/fileio.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_fileio_h}")
+file(READ "${orig_fileio_h}" patched_fileio_h)
+alicehub_patch_replace(patched_fileio_h
+  [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);]=]
+  [=[	static std::unique_ptr<FILEIO> open_save(int index, int mode);
+	static std::unique_ptr<FILEIO> open_save_sidecar(int index, const char *suffix, int mode);
+	static bool remove_save_sidecar(int index, const char *suffix);
+	bool close();]=]
+  "fileio.h save sidecar helpers")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fileio.h" CONTENT "${patched_fileio_h}" @ONLY)
+
 set(orig_fileio_cpp "${src}/fileio.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${orig_fileio_cpp}")
 file(READ "${orig_fileio_cpp}" patched_fileio_cpp)
@@ -2596,14 +2608,18 @@ int FILEIO::stat_save(int index, struct stat* buf)
 	return -1;
 }
 
-FILEIO::~FILEIO(void)
+bool FILEIO::close(void)
 {
+	if (!fp)
+		return true;
+	FILE *cur = fp;
+	fp = nullptr;
 #ifndef __EMSCRIPTEN__
 	StagedSave staged;
 	bool is_staged = false;
-	if (fp) {
+	{
 		std::lock_guard<std::mutex> lock(g_staged_saves_mutex);
-		auto it = g_staged_saves.find(fp);
+		auto it = g_staged_saves.find(cur);
 		if (it != g_staged_saves.end()) {
 			staged = std::move(it->second);
 			g_staged_saves.erase(it);
@@ -2611,35 +2627,43 @@ FILEIO::~FILEIO(void)
 		}
 	}
 	if (is_staged) {
-		bool ok = !ferror(fp) && fflush(fp) == 0;
+		bool ok = !ferror(cur) && fflush(cur) == 0;
 #ifdef _WIN32
-		if (ok && _commit(_fileno(fp)) != 0)
+		if (ok && _commit(_fileno(cur)) != 0)
 			ok = false;
 #elif !defined(__SWITCH__) && !defined(__vita__) && !defined(ALICEHUB_VITA)
-		if (ok && fsync(fileno(fp)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
+		if (ok && fsync(fileno(cur)) != 0 && errno != EINVAL && errno != EROFS && errno != ENOSYS)
 			ok = false;
 #endif
-		if (fclose(fp) != 0)
+		if (fclose(cur) != 0)
 			ok = false;
 		if (ok) {
 			if (atomic_replace_save(staged.tmp_path, staged.final_path)) {
 #ifndef _WIN32
 				RecordCreatedFile(staged.dir, staged.final_path);
 #endif
-			} else {
-				remove_staged_tmp(staged.tmp_path);
+				return true;
 			}
-		} else {
 			remove_staged_tmp(staged.tmp_path);
+			return false;
 		}
-		return;
+		remove_staged_tmp(staged.tmp_path);
+		return false;
 	}
 #endif
-	fclose(fp);
+	bool ok = !ferror(cur) && fflush(cur) == 0;
+	if (fclose(cur) != 0)
+		ok = false;
 #ifdef __EMSCRIPTEN__
-	if (mode_ & FILEIO_WRITE_BINARY)
+	if (ok && (mode_ & FILEIO_WRITE_BINARY))
 		EM_ASM({ if (globalThis.xsystem35?.shell?.syncfs) globalThis.xsystem35.shell.syncfs(); });
 #endif
+	return ok;
+}
+
+FILEIO::~FILEIO(void)
+{
+	(void)close();
 }
 
 // static
@@ -2694,6 +2718,39 @@ std::unique_ptr<FILEIO> FILEIO::open(const char *file_name, int mode)
 		}
 	}
 	return fp ? std::unique_ptr<FILEIO>(new FILEIO(fp, mode)) : nullptr;
+}
+
+// static
+std::unique_ptr<FILEIO> FILEIO::open_save_sidecar(int index, const char *suffix, int mode)
+{
+	std::string name = savefile_name(index) + (suffix ? suffix : "");
+	return open(name.c_str(), mode | FILEIO_SAVEDATA);
+}
+
+// static
+bool FILEIO::remove_save_sidecar(int index, const char *suffix)
+{
+	std::string name = savefile_name(index) + (suffix ? suffix : "");
+	std::string exact = savedir + "/" + name;
+	bool removed = (remove(exact.c_str()) == 0);
+	int err = removed ? 0 : errno;
+#ifndef _WIN32
+	if (!removed && err == ENOENT) {
+		bool matched = false;
+		std::string path = FindFileCached(savedir, name.c_str(), false, &matched);
+		if (matched && path != exact) {
+			removed = (remove(path.c_str()) == 0);
+			err = removed ? 0 : errno;
+		}
+	}
+	if (removed)
+		fileio_clear_dir_cache();
+#endif
+#ifdef __EMSCRIPTEN__
+	if (removed)
+		EM_ASM({ if (globalThis.xsystem35?.shell?.syncfs) globalThis.xsystem35.shell.syncfs(); });
+#endif
+	return removed || err == ENOENT;
 }]=]
   "fileio.cpp cached case-insensitive directory lookup")
 alicehub_patch_replace(patched_fileio_cpp
@@ -4927,7 +4984,90 @@ bool NACT::save(int index, const char header[112])
 	assert(fio->tell() == 9510);
 	return true;
 }]=]
-  [=[bool NACT::load(int index)
+  [=[namespace {
+uint64_t nact_save_fnv1a(const uint8_t* data, size_t len)
+{
+	uint64_t h = 14695981039346656037ULL;
+	for (size_t i = 0; i < len; i++) {
+		h ^= static_cast<uint64_t>(data[i]);
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+void nact_load_extended_vars(int index, uint64_t save_hash, uint16* var, int max_var)
+{
+	for (int i = 512; i < max_var; i++)
+		var[i] = 0;
+	auto sfio = FILEIO::open_save_sidecar(index, ".xvars", FILEIO_READ_BINARY);
+	if (!sfio)
+		return;
+	uint8_t hdr[16];
+	if (!sfio->read(hdr, sizeof(hdr)))
+		return;
+	if (hdr[0] != 'S' || hdr[1] != '3' || hdr[2] != 'X' || hdr[3] != 'V')
+		return;
+	auto ru16 = [](const uint8_t* p) -> uint16_t {
+		return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
+	};
+	uint16_t ver = ru16(hdr + 4);
+	uint16_t count = ru16(hdr + 6);
+	uint64_t stored_hash = 0;
+	for (int b = 0; b < 8; b++)
+		stored_hash |= static_cast<uint64_t>(hdr[8 + b]) << (b * 8);
+	if (ver != 1 || stored_hash != save_hash)
+		return;
+	if (max_var <= 512 || count > static_cast<uint16_t>(max_var - 512))
+		return;
+	std::vector<uint8_t> payload(static_cast<size_t>(count) * 4);
+	if (count > 0 && !sfio->read(payload.data(), payload.size()))
+		return;
+	if (sfio->getc() != EOF)
+		return;
+	for (size_t i = 0; i < count; i++) {
+		uint16_t idx = ru16(payload.data() + i * 4);
+		uint16_t val = ru16(payload.data() + i * 4 + 2);
+		if (idx >= 512 && idx < max_var)
+			var[idx] = val;
+	}
+}
+
+bool nact_save_extended_vars(int index, uint64_t save_hash, const uint16* var, int max_var)
+{
+	std::vector<std::pair<uint16_t, uint16_t>> entries;
+	for (int i = 512; i < max_var; i++) {
+		if (var[i] != 0)
+			entries.push_back({static_cast<uint16_t>(i), static_cast<uint16_t>(var[i])});
+	}
+	if (entries.empty())
+		return FILEIO::remove_save_sidecar(index, ".xvars");
+	auto sfio = FILEIO::open_save_sidecar(index, ".xvars", FILEIO_WRITE_BINARY);
+	if (!sfio)
+		return false;
+	uint8_t hdr[16];
+	hdr[0] = 'S'; hdr[1] = '3'; hdr[2] = 'X'; hdr[3] = 'V';
+	hdr[4] = 1; hdr[5] = 0;
+	uint16_t count = static_cast<uint16_t>(entries.size());
+	hdr[6] = static_cast<uint8_t>(count & 0xff);
+	hdr[7] = static_cast<uint8_t>((count >> 8) & 0xff);
+	for (int b = 0; b < 8; b++)
+		hdr[8 + b] = static_cast<uint8_t>((save_hash >> (b * 8)) & 0xff);
+	if (!sfio->write(hdr, sizeof(hdr)))
+		return false;
+	std::vector<uint8_t> payload(entries.size() * 4);
+	for (size_t i = 0; i < entries.size(); i++) {
+		payload[i * 4 + 0] = static_cast<uint8_t>(entries[i].first & 0xff);
+		payload[i * 4 + 1] = static_cast<uint8_t>((entries[i].first >> 8) & 0xff);
+		payload[i * 4 + 2] = static_cast<uint8_t>(entries[i].second & 0xff);
+		payload[i * 4 + 3] = static_cast<uint8_t>((entries[i].second >> 8) & 0xff);
+	}
+	if (!sfio->write(payload.data(), payload.size()))
+		return false;
+	return sfio->close();
+}
+} // namespace
+
+bool NACT::load(int index)
 {
 	auto fio = FILEIO::open_save(index, FILEIO_READ_BINARY);
 	if (!fio)
@@ -4979,6 +5119,7 @@ bool NACT::save(int index, const char header[112])
 		}
 	}
 	fio.reset();
+	nact_load_extended_vars(index, nact_save_fnv1a(buf.data(), buf.size()), var, MAX_VAR);
 
 	sco.set_call_stack({});
 	sco.page_jump(next_page, next_addr);
@@ -5023,7 +5164,25 @@ bool NACT::save(int index, const char header[112])
 		}
 	}
 
-	return fio->tell() == 9510;
+	if (fio->tell() != 9510)
+		return false;
+	// Commit main save explicitly and abort before touching the sidecar if flush/fsync/rename fails.
+	if (!fio->close())
+		return false;
+	fio.reset();
+	// Persist extended variables (var[512..MAX_VAR-1], e.g. Rance 4.1/4.2 VAR999 manual battle)
+	// in a per-slot sparse .xvars sidecar bound to the exact 9510-byte save hash, keeping
+	// ASLEEP_*.DAT 100% byte-compatible with original PC System 3.
+	auto rfio = FILEIO::open_save(index, FILEIO_READ_BINARY);
+	if (!rfio)
+		return false;
+	std::vector<uint8_t> verify_buf(9510);
+	if (!rfio->read(verify_buf.data(), verify_buf.size()))
+		return false;
+	rfio.reset();
+	if (!nact_save_extended_vars(index, nact_save_fnv1a(verify_buf.data(), verify_buf.size()), var, MAX_VAR))
+		return false;
+	return true;
 }]=]
   "NACT::load validate 9510-byte save and clear call_stack; NACT::save check write errors")
 alicehub_patch_replace(patched_nact_cpp

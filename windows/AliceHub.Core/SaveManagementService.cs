@@ -685,7 +685,7 @@ public sealed partial class SaveManagementService : ISaveManagementService
         {
             if (game is null)
                 throw new IOException("The original game and engine cannot be verified. Use raw export.");
-            bool Excluded(string rel) => new[] { ".bak", ".log", ".comment", ".mod.absent" }
+            bool Excluded(string rel) => new[] { ".bak", ".log", ".comment", ".xvars", ".mod.absent" }
                 .Any(suffix => rel.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
             if (single && Excluded(files[0]))
                 throw new IOException("This support file is not an original PC save. Use raw export.");
