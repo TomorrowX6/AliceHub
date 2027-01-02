@@ -91,6 +91,7 @@ struct channel {
 	SNDFILE *file;
 	SF_INFO info;
 	sf_count_t offset;
+	struct audio_pcm_buf *pcm_buf;
 
 	// stream data
 	atomic_int voice;
@@ -924,10 +925,68 @@ static int audio_clock_main(void *unused)
  * Seek to the specified position in the stream.
  * Returns true if the seek succeeded, otherwise returns false.
  */
+struct audio_pcm_buf {
+	atomic_int ref;
+	float *samples;
+	uint_least32_t frames;
+	int samplerate;
+};
+
+struct audio_pcm_buf *audio_pcm_buf_create(float *samples, uint_least32_t frames, int samplerate)
+{
+	if (!samples || !frames || samplerate <= 0)
+		return NULL;
+	struct audio_pcm_buf *buf = xcalloc(1, sizeof(*buf));
+	atomic_init(&buf->ref, 1);
+	buf->samples = samples;
+	buf->frames = frames;
+	buf->samplerate = samplerate;
+	return buf;
+}
+
+struct audio_pcm_buf *audio_pcm_buf_ref(struct audio_pcm_buf *buf)
+{
+	if (buf)
+		atomic_fetch_add(&buf->ref, 1);
+	return buf;
+}
+
+void audio_pcm_buf_unref(struct audio_pcm_buf *buf)
+{
+	if (!buf)
+		return;
+	if (atomic_fetch_sub(&buf->ref, 1) == 1) {
+		free(buf->samples);
+		free(buf);
+	}
+}
+
+static sf_count_t cb_read_raw_frames(struct channel *ch, float *out, sf_count_t count)
+{
+	if (count <= 0)
+		return 0;
+	if (ch->pcm_buf) {
+		uint_least32_t cur = ch->frame;
+		if (cur >= ch->pcm_buf->frames)
+			return 0;
+		uint_least32_t avail = ch->pcm_buf->frames - cur;
+		sf_count_t n = (sf_count_t)avail < count ? (sf_count_t)avail : count;
+		memcpy(out, ch->pcm_buf->samples + (size_t)cur * 2u, (size_t)n * 2u * sizeof(float));
+		return n;
+	}
+	if (!ch->file)
+		return 0;
+	return sf_readf_float(ch->file, out, count);
+}
+
 static bool cb_seek(struct channel *ch, uint_least32_t pos)
 {
 	if (pos > ch->info.frames) {
 		pos = ch->info.frames;
+	}
+	if (ch->pcm_buf) {
+		ch->frame = pos;
+		return true;
 	}
 	sf_count_t r = sf_seek(ch->file, pos, SEEK_SET);
 	if (r < 0) {
@@ -974,7 +1033,7 @@ static int cb_read_frames(struct channel *ch, float *out, sf_count_t frame_count
 			}
 			if (looping && ch->frame + (uint64_t)frame_count >= ch->loop_end) {
 				sf_count_t to_read = (sf_count_t)(ch->loop_end - ch->frame);
-				sf_count_t n = to_read > 0 ? sf_readf_float(ch->file, out, to_read) : 0;
+				sf_count_t n = to_read > 0 ? cb_read_raw_frames(ch, out, to_read) : 0;
 				if (n < 0)
 					n = 0;
 				*num_read += (uint_least32_t)n;
@@ -992,7 +1051,7 @@ static int cb_read_frames(struct channel *ch, float *out, sf_count_t frame_count
 			}
 		}
 
-		sf_count_t n = sf_readf_float(ch->file, out, frame_count);
+		sf_count_t n = cb_read_raw_frames(ch, out, frame_count);
 		if (n < 0)
 			n = 0;
 		*num_read += (uint_least32_t)n;
@@ -1684,10 +1743,158 @@ struct channel *channel_open_file(const char *path)
 	return ch;
 }
 
+struct channel *channel_open_pcm_buf(struct audio_pcm_buf *pcm)
+{
+	if (!pcm || !pcm->samples || !pcm->frames || pcm->samplerate <= 0)
+		return NULL;
+	struct channel *ch = xcalloc(1, sizeof(struct channel));
+	ch->pcm_buf = audio_pcm_buf_ref(pcm);
+	ch->info.frames = (sf_count_t)pcm->frames;
+	ch->info.samplerate = pcm->samplerate;
+	ch->info.channels = 2;
+	ch->stream.userdata = ch;
+	ch->stream.callback = refill_stream;
+	ch->stream.sample.frequency = pcm->samplerate;
+	ch->stream.sample.audio_format = STS_MIXER_SAMPLE_FORMAT_FLOAT;
+	ch->stream.sample.length = CHUNK_SIZE * 2;
+	ch->stream.sample.data = ch->data;
+	ch->voice = -1;
+	ch->volume = 100;
+	ch->loop_start = 0;
+	ch->loop_end = pcm->frames;
+	ch->loop_count = 1;
+	ch->mixer_no = 0;
+	ch->no = -1;
+	return ch;
+}
+
+bool channel_decode_all_stereo(struct channel *ch, float **out_samples,
+			       uint_least32_t *out_frames, int *out_samplerate,
+			       uint_least32_t max_frames)
+{
+	if (!ch || !out_samples || !out_frames || !out_samplerate || max_frames == 0)
+		return false;
+	*out_samples = NULL;
+	*out_frames = 0;
+	*out_samplerate = ch->info.samplerate;
+	if (ch->info.samplerate <= 0 || ch->info.channels <= 0 || ch->info.channels > 2)
+		return false;
+	if (ch->pcm_buf) {
+		if (ch->pcm_buf->frames == 0 || ch->pcm_buf->frames > max_frames)
+			return false;
+		size_t bytes = (size_t)ch->pcm_buf->frames * 2u * sizeof(float);
+		float *copy = malloc(bytes);
+		if (!copy)
+			return false;
+		memcpy(copy, ch->pcm_buf->samples, bytes);
+		*out_samples = copy;
+		*out_frames = ch->pcm_buf->frames;
+		return true;
+	}
+	if (!ch->file)
+		return false;
+	if (ch->info.frames > 0 && (uint64_t)ch->info.frames > (uint64_t)max_frames)
+		return false;
+	if (sf_seek(ch->file, 0, SEEK_SET) < 0)
+		return false;
+	uint_least32_t cap = ch->info.frames > 0 ? (uint_least32_t)ch->info.frames : 16384u;
+	if (cap > max_frames)
+		cap = max_frames;
+	float *dst = malloc((size_t)cap * 2u * sizeof(float));
+	if (!dst)
+		return false;
+	uint_least32_t total = 0;
+	float tmp[4096 * 2];
+	for (;;) {
+		sf_count_t n = sf_readf_float(ch->file, tmp, 4096);
+		if (n <= 0)
+			break;
+		if (total + (uint_least32_t)n > max_frames) {
+			free(dst);
+			(void)sf_seek(ch->file, 0, SEEK_SET);
+			return false;
+		}
+		if (total + (uint_least32_t)n > cap) {
+			uint_least32_t ncap = cap * 2u;
+			while (ncap < total + (uint_least32_t)n)
+				ncap *= 2u;
+			if (ncap > max_frames)
+				ncap = max_frames;
+			float *grown = realloc(dst, (size_t)ncap * 2u * sizeof(float));
+			if (!grown) {
+				free(dst);
+				(void)sf_seek(ch->file, 0, SEEK_SET);
+				return false;
+			}
+			dst = grown;
+			cap = ncap;
+		}
+		if (ch->info.channels == 1) {
+			for (sf_count_t i = 0; i < n; i++) {
+				float s = tmp[i];
+				dst[(size_t)(total + i) * 2u + 0u] = s;
+				dst[(size_t)(total + i) * 2u + 1u] = s;
+			}
+		} else {
+			memcpy(dst + (size_t)total * 2u, tmp, (size_t)n * 2u * sizeof(float));
+		}
+		total += (uint_least32_t)n;
+	}
+	(void)sf_seek(ch->file, 0, SEEK_SET);
+	if (total == 0) {
+		free(dst);
+		return false;
+	}
+	*out_samples = dst;
+	*out_frames = total;
+	return true;
+}
+
+bool channel_attach_pcm_buf(struct channel *ch, struct audio_pcm_buf *pcm)
+{
+	if (!ch || !pcm || !pcm->samples || !pcm->frames || pcm->samplerate <= 0)
+		return false;
+	channel_stop_ex(ch, false);
+	sf_count_t old_frames = ch->info.frames;
+	if (ch->file) {
+		sf_close(ch->file);
+		ch->file = NULL;
+	}
+	if (ch->dfile) {
+		archive_free_data(ch->dfile);
+		ch->dfile = NULL;
+	}
+	free(ch->file_buf);
+	ch->file_buf = NULL;
+	ch->file_buf_size = 0;
+	audio_pcm_buf_unref(ch->pcm_buf);
+	ch->pcm_buf = audio_pcm_buf_ref(pcm);
+	ch->info.frames = (sf_count_t)pcm->frames;
+	ch->info.channels = 2;
+	ch->info.samplerate = pcm->samplerate;
+	ch->stream.sample.frequency = pcm->samplerate;
+	ch->frame = 0;
+	if (old_frames > 0 && old_frames != (sf_count_t)pcm->frames) {
+		uint64_t ls = ((uint64_t)ch->loop_start * pcm->frames) / (uint64_t)old_frames;
+		uint64_t le = (ch->loop_end == (uint_least32_t)old_frames)
+			? (uint64_t)pcm->frames
+			: ((uint64_t)ch->loop_end * pcm->frames) / (uint64_t)old_frames;
+		ch->loop_start = ls > pcm->frames ? pcm->frames : (uint_least32_t)ls;
+		ch->loop_end = le > pcm->frames ? pcm->frames : (uint_least32_t)le;
+	}
+	if (ch->loop_start > pcm->frames)
+		ch->loop_start = pcm->frames;
+	if (ch->loop_end > pcm->frames)
+		ch->loop_end = pcm->frames;
+	return true;
+}
+
 void channel_close(struct channel *ch)
 {
 	channel_stop_ex(ch, false);
-	sf_close(ch->file);
+	if (ch->file)
+		sf_close(ch->file);
+	audio_pcm_buf_unref(ch->pcm_buf);
 	if (ch->dfile)
 		archive_free_data(ch->dfile);
 	free(ch->file_buf);
