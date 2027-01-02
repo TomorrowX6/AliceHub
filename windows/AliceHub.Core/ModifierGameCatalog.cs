@@ -1613,6 +1613,27 @@ public static class ModifierGameCatalog
             ],
             SummaryFields: [F("hp", "HP", "HP", "HP"), F("sp", "气", "気", "SP"), F("gold", "金", "金", "Gold")]),
 
+        new(
+            "mamatoto",
+            "ママトト ～a record of war～ / Mamatoto",
+            GameEngine.System35,
+            [
+                L(0, "全军与心脏满 HP", "自軍・心臓HP最大", "Full Army & Heart HP"),
+                L(1, "敌方 1 HP 秒杀", "敵HP1", "Enemy 1 HP"),
+                L(2, "无限金钱", "所持金無限", "Infinite Gold"),
+            ],
+            [
+                Str("金钱 +10000", "所持金 +10000", "Gold +10,000", "mm_gold_add=10000"),
+                Str("金钱拉满", "所持金最大", "Max Gold", "mm_gold_max", highRisk: true),
+                Str("全军与心脏回满 HP", "自軍・心臓HP全回復", "Full Heal Army & Heart", "mm_heal"),
+                Str("敌方 HP 设为 1", "敵HPを1にする", "Enemy HP = 1", "mm_enemy_onehit"),
+                Str("经验值 +5000", "EXP +5000", "EXP +5,000", "mm_exp_add=5000", highRisk: true),
+                Str("道具补满", "アイテム補充", "Max Items", "mm_items_max", highRisk: true),
+                Str("全卡牌补满", "全カード補充", "Max Cards", "mm_cards_max", highRisk: true),
+                Str("全军属性强化", "全軍ステータス強化", "Boost Army Stats", "mm_stats_boost", highRisk: true),
+            ],
+            SummaryFields: [F("heartHp", "心", "心", "Heart"), F("gold", "金", "金", "Gold"), F("chapter", "章", "章", "Ch")]),
+
         // =====================================================================
         // System 1-3 Extended Games (GenericModifierRegistry — 3 games)
         // =====================================================================

@@ -62,6 +62,7 @@ enum s35_mod_game {
 	S35_GAME_RANCE1CLASSIC,
 	S35_GAME_RANCE2CLASSIC,
 	S35_GAME_RANCE3CLASSIC,
+	S35_GAME_MAMATOTO,
 };
 
 /* Variables of Rance 5D. The stats of a character exist three times: 0 is the
@@ -210,6 +211,8 @@ static enum s35_mod_game parse_catalog_game_id(const char *catalog_id) {
 		return S35_GAME_RANCE2CLASSIC;
 	if (strcmp(catalog_id, "rance3classic") == 0)
 		return S35_GAME_RANCE3CLASSIC;
+	if (strcmp(catalog_id, "mamatoto") == 0)
+		return S35_GAME_MAMATOTO;
 	return S35_GAME_NONE;
 }
 
@@ -255,6 +258,8 @@ static enum s35_mod_game detect_sco_game(const char *sco, const char *catalog_id
 			return S35_GAME_RANCE2CLASSIC;
 		if (strcmp(catalog_id, "rance3classic") == 0)
 			return S35_GAME_RANCE3CLASSIC;
+		if (strcmp(catalog_id, "mamatoto") == 0)
+			return S35_GAME_MAMATOTO;
 	}
 	if (str_contains_icase(sco, "kichiku") || strstr(sco, "鬼畜王") || strstr(sco, "\x8b\x53\x92\x7b\x89\xa4"))
 		return S35_GAME_KICHIKUOU;
@@ -331,6 +336,11 @@ static enum s35_mod_game detect_sco_game(const char *sco, const char *catalog_id
 		return S35_GAME_RANCE3CLASSIC;
 	if (str_contains_icase(sco, "rancesa") || str_contains_icase(sco, "rance1classic"))
 		return S35_GAME_RANCE1CLASSIC;
+	if (str_contains_icase(sco, "mamatoto") ||
+	    strstr(sco, "ママトト") ||
+	    strstr(sco, "\x83\x7d\x83\x7d\x83\x67\x83\x67") ||
+	    strstr(sco, "妈妈托托") || strstr(sco, "媽媽托托"))
+		return S35_GAME_MAMATOTO;
 	return S35_GAME_NONE;
 }
 
@@ -821,7 +831,7 @@ static void refresh_escalayer_cache_locked(void) {
 		    hinted == S35_GAME_ONLYYOURECROSS || hinted == S35_GAME_PASTELCHIME ||
 		    hinted == S35_GAME_DALK || hinted == S35_GAME_OUDOUYUUSHA ||
 		    hinted == S35_GAME_RANCE1CLASSIC || hinted == S35_GAME_RANCE2CLASSIC ||
-		    hinted == S35_GAME_RANCE3CLASSIC)
+		    hinted == S35_GAME_RANCE3CLASSIC || hinted == S35_GAME_MAMATOTO)
 			esc_cache.game = hinted;
 	}
 	if (esc_cache.game == S35_GAME_ESCALAYER)
@@ -856,6 +866,7 @@ static const char *game_id_str(enum s35_mod_game g) {
 	case S35_GAME_RANCE1CLASSIC:  return "rance1classic";
 	case S35_GAME_RANCE2CLASSIC:  return "rance2classic";
 	case S35_GAME_RANCE3CLASSIC:  return "rance3classic";
+	case S35_GAME_MAMATOTO:       return "mamatoto";
 	default:                      return "";
 	}
 }
@@ -1478,6 +1489,66 @@ static void dk_enemy_onehit(void) {
 	for (int i = 1; i <= 99; i++) {
 		if (s35_arr_get(195, i) > 1)
 			s35_arr_set(195, i, 1);
+	}
+}
+
+/* Mamatoto ~a record of war~ helpers.
+ * Verified against ママトトSA.ALD (001_ｽﾀｰﾄ.SCO, 004_SUBCALL.SCO, 013_UNIT.SCO,
+ * 014_FIGHT1.SCO, 015_FIGHT2.SCO, 016_FIGHT3.SCO, 022_PRODUCT.SCO, 024_STATUS.SCO):
+ *   V[34]=5, V[35]=30  -> Roster slots 5..34 (V[61]=ID, V[62]=LV, V[64]=EXP, V[71]=WeaponExp)
+ *   V[36]=30, V[37]=80, V[38]=30 -> Battlefield slots:
+ *     0..29 objects (V[98]=6,7), 30..109 enemies (V[98]=3,4,5), 110..139 allies (V[98]=1,2)
+ *     V[98]=Type, V[99]=UnitID, V[100]=LV, V[101]=HP, V[102]=MaxHP (65535=scripted invincible),
+ *     V[103]=BattleEXP, V[105..108]=ATK/DEF/MATK/MDEF, V[127]=SpecialATK
+ *   V[52]=Cards (page 8, 0..359, max 50), V[55]=Items (page 11, 0..39, max 99)
+ *   V[128]=Chapter, V[129]=GOLD, V[161]=HeartHP, V[162]=HeartMaxHP (>=100 once initialized). */
+static void mm_roster_range(int *start, int *end) {
+	int s = (sysVar[34] > 0 && sysVar[34] <= 35) ? (int)sysVar[34] : 5;
+	int n = (sysVar[35] > 0 && sysVar[35] <= 64) ? (int)sysVar[35] : 30;
+	*start = s;
+	*end = s + n;
+}
+
+static void mm_unit_ranges(int *enemy_start, int *ally_start, int *ally_end) {
+	int obj = (sysVar[36] > 0 && sysVar[36] <= 64) ? (int)sysVar[36] : 30;
+	int enm = (sysVar[37] > 0 && sysVar[37] <= 128) ? (int)sysVar[37] : 80;
+	int aly = (sysVar[38] > 0 && sysVar[38] <= 64) ? (int)sysVar[38] : 30;
+	*enemy_start = obj;
+	*ally_start = obj + enm;
+	*ally_end = obj + enm + aly;
+}
+
+static void mm_heal_party(void) {
+	if (sysVar[162] == 0)
+		return;
+	if (sysVar[161] < sysVar[162])
+		sysVar[161] = sysVar[162];
+	int enemy_start, ally_start, ally_end;
+	mm_unit_ranges(&enemy_start, &ally_start, &ally_end);
+	for (int i = ally_start; i < ally_end; i++) {
+		vmvar_t utype = s35_arr_get(98, i);
+		if ((utype == 1 || utype == 2) && s35_arr_get(99, i) != 0) {
+			vmvar_t mhp = s35_arr_get(102, i);
+			vmvar_t hp = s35_arr_get(101, i);
+			if (mhp > 0 && hp > 0 && hp < mhp)
+				s35_arr_set(101, i, mhp);
+		}
+	}
+}
+
+static void mm_enemy_onehit(void) {
+	if (sysVar[162] == 0)
+		return;
+	int enemy_start, ally_start, ally_end;
+	mm_unit_ranges(&enemy_start, &ally_start, &ally_end);
+	for (int i = enemy_start; i < ally_start; i++) {
+		vmvar_t utype = s35_arr_get(98, i);
+		if ((utype == 3 || utype == 4 || utype == 5) && s35_arr_get(99, i) != 0) {
+			vmvar_t mhp = s35_arr_get(102, i);
+			vmvar_t hp = s35_arr_get(101, i);
+			if (mhp > 0 && mhp < 65535 && hp > 1 && hp <= mhp)
+				s35_arr_set(101, i, 1);
+		}
 	}
 }
 
@@ -2154,6 +2225,87 @@ static void apply_single_action_locked(const char *spec) {
 		}
 		return;
 	}
+
+	if (esc_cache.game == S35_GAME_MAMATOTO) {
+		if (sysVar[162] == 0)
+			return;
+		if (strncmp(spec, "mm_gold_add=", 12) == 0) {
+			sysVar[129] = clamp_u16((int)sysVar[129] + atoi(spec + 12));
+		} else if (strcmp(spec, "mm_gold_max") == 0) {
+			sysVar[129] = 60000;
+		} else if (strcmp(spec, "mm_heal") == 0) {
+			mm_heal_party();
+		} else if (strcmp(spec, "mm_enemy_onehit") == 0) {
+			mm_enemy_onehit();
+		} else if (strncmp(spec, "mm_exp_add=", 11) == 0) {
+			int delta = atoi(spec + 11);
+			int r_start, r_end;
+			mm_roster_range(&r_start, &r_end);
+			for (int i = r_start; i < r_end; i++) {
+				vmvar_t cid = s35_arr_get(61, i);
+				if (cid != 0 && cid != 380) {
+					int next = (int)s35_arr_get(64, i) + delta;
+					if (next > 60000) next = 60000;
+					s35_arr_set(64, i, clamp_u16(next));
+				}
+			}
+			int enemy_start, ally_start, ally_end;
+			mm_unit_ranges(&enemy_start, &ally_start, &ally_end);
+			for (int i = ally_start; i < ally_end; i++) {
+				if (s35_arr_get(98, i) == 1 && s35_arr_get(99, i) != 0 && s35_arr_get(101, i) > 0) {
+					int next = (int)s35_arr_get(103, i) + delta;
+					if (next > 60000) next = 60000;
+					s35_arr_set(103, i, clamp_u16(next));
+				}
+			}
+		} else if (strcmp(spec, "mm_items_max") == 0) {
+			for (int i = 0; i < 40; i++)
+				s35_arr_set(55, i, 99);
+		} else if (strcmp(spec, "mm_cards_max") == 0) {
+			for (int i = 0; i < 360; i++)
+				s35_arr_set(52, i, 50);
+		} else if (strcmp(spec, "mm_stats_boost") == 0) {
+			sysVar[162] = boost_stat_val(sysVar[162], 500, 100, 9999);
+			if (sysVar[161] < sysVar[162])
+				sysVar[161] = sysVar[162];
+			int r_start, r_end;
+			mm_roster_range(&r_start, &r_end);
+			for (int i = r_start; i < r_end; i++) {
+				vmvar_t cid = s35_arr_get(61, i);
+				if (cid != 0 && cid != 380) {
+					s35_arr_set(62, i, boost_stat_val(s35_arr_get(62, i), 20, 5, 99));
+					if (s35_arr_get(71, i) < 1799)
+						s35_arr_set(71, i, 1799);
+				}
+			}
+			int enemy_start, ally_start, ally_end;
+			mm_unit_ranges(&enemy_start, &ally_start, &ally_end);
+			for (int i = ally_start; i < ally_end; i++) {
+				vmvar_t utype = s35_arr_get(98, i);
+				if ((utype == 1 || utype == 2) && s35_arr_get(99, i) != 0 &&
+				    s35_arr_get(101, i) > 0 && s35_arr_get(102, i) > 0) {
+					if (utype == 1)
+						s35_arr_set(100, i, boost_stat_val(s35_arr_get(100, i), 20, 5, 99));
+					vmvar_t mhp = boost_stat_val(s35_arr_get(102, i), 500, 100, 9999);
+					s35_arr_set(102, i, mhp);
+					if (s35_arr_get(101, i) < mhp)
+						s35_arr_set(101, i, mhp);
+					vmvar_t atk = s35_arr_get(105, i);
+					if (atk > 0)
+						s35_arr_set(105, i, boost_stat_val(atk, 300, 50, 999));
+					s35_arr_set(106, i, boost_stat_val(s35_arr_get(106, i), 300, 50, 999));
+					vmvar_t matk = s35_arr_get(107, i);
+					if (matk > 0)
+						s35_arr_set(107, i, boost_stat_val(matk, 300, 50, 999));
+					s35_arr_set(108, i, boost_stat_val(s35_arr_get(108, i), 300, 50, 999));
+					vmvar_t satk = s35_arr_get(127, i);
+					if (satk > 0)
+						s35_arr_set(127, i, boost_stat_val(satk, 400, 50, 999));
+				}
+			}
+		}
+		return;
+	}
 }
 
 static void apply_single_action_sdl_thread(const char *spec) {
@@ -2367,6 +2519,15 @@ static void apply_escalayer_locks_locked(int locks) {
 			if ((locks & (1 << 2)) && sysVar[93] < 50000)
 				sysVar[93] = 50000;
 		}
+	} else if (esc_cache.game == S35_GAME_MAMATOTO) {
+		if (sysVar[162] > 0) {
+			if (locks & (1 << 0))
+				mm_heal_party();
+			if (locks & (1 << 1))
+				mm_enemy_onehit();
+			if ((locks & (1 << 2)) && sysVar[129] < 50000)
+				sysVar[129] = 50000;
+		}
 	}
 }
 
@@ -2545,6 +2706,39 @@ static void update_live_state_sdl_thread(int locks, uint32_t req_seq, bool force
 		cJSON_AddNumberToObject(root, "gold", sysVar[93]);
 		cJSON_AddNumberToObject(root, "lv", sysVar[100]);
 		cJSON_AddNumberToObject(root, "enemyHp", (sysVar[271] > 0 && sysVar[270] <= sysVar[271]) ? sysVar[270] : 0);
+	} else if (esc_cache.game == S35_GAME_MAMATOTO) {
+		int enemy_start, ally_start, ally_end;
+		mm_unit_ranges(&enemy_start, &ally_start, &ally_end);
+		int lead_hp = (int)sysVar[161];
+		int lead_hp_max = (int)sysVar[162];
+		for (int i = ally_start; i < ally_end; i++) {
+			vmvar_t utype = s35_arr_get(98, i);
+			vmvar_t mhp = s35_arr_get(102, i);
+			vmvar_t hp = s35_arr_get(101, i);
+			if ((utype == 1 || utype == 2) && s35_arr_get(99, i) != 0 && mhp > 0 && hp > 0) {
+				lead_hp = (int)hp;
+				lead_hp_max = (int)mhp;
+				break;
+			}
+		}
+		int first_enemy_hp = 0;
+		for (int i = enemy_start; i < ally_start; i++) {
+			vmvar_t utype = s35_arr_get(98, i);
+			vmvar_t mhp = s35_arr_get(102, i);
+			vmvar_t hp = s35_arr_get(101, i);
+			if ((utype == 3 || utype == 4 || utype == 5) && s35_arr_get(99, i) != 0 &&
+			    mhp > 0 && mhp < 65535 && hp > 0 && hp <= mhp) {
+				first_enemy_hp = (int)hp;
+				break;
+			}
+		}
+		cJSON_AddNumberToObject(root, "heartHp", sysVar[161]);
+		cJSON_AddNumberToObject(root, "heartHpMax", sysVar[162]);
+		cJSON_AddNumberToObject(root, "hp", lead_hp);
+		cJSON_AddNumberToObject(root, "hpMax", lead_hp_max);
+		cJSON_AddNumberToObject(root, "gold", sysVar[129]);
+		cJSON_AddNumberToObject(root, "chapter", sysVar[128]);
+		cJSON_AddNumberToObject(root, "enemyHp", first_enemy_hp);
 	}
 	pthread_mutex_unlock(&esc_cache_lock);
 

@@ -2075,6 +2075,9 @@ const char *ah_match_xsystem35_modifier_game(const char *text)
         !strstr(text, "兰斯II") && !strstr(text, "兰斯III") &&
         !strstr(text, "兰斯IV") && !strstr(text, "兰斯IX"))
         return "rance1classic";
+    if (ah_contains_icase(text, "mamatoto") ||
+        strstr(text, "ママトト") || strstr(text, "妈妈托托") || strstr(text, "媽媽托托"))
+        return "mamatoto";
     return NULL;
 }
 

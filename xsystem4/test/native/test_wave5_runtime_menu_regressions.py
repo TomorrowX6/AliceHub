@@ -672,6 +672,7 @@ int main(void)
         "rance04", "tsumamigui2", "toushin1", "toushin2", "onlyyourecross",
         "pastelchime", "dalk", "oudouyuusha",
         "rance1classic", "rance2classic", "rance3classic",
+        "mamatoto",
     };
     for (size_t g = 0; g < SDL_arraysize(s35_games); ++g) {
         s35_game = s35_games[g];

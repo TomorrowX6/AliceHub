@@ -191,6 +191,14 @@ static const Sys35GameSpec sys35_specs[] = {
      (1u << 1) | (1u << 4) | (1u << 5),
      {"Lock party HP & SP", "One-hit defeats", "Infinite gold", NULL},
      (1u << 2)},
+    {"mamatoto",
+     {"Gold +10000", "Max gold", "Full heal army & heart", "Set enemy HP to 1",
+      "EXP +5000", "Max items", "Max cards", "Boost army stats"},
+     {"mm_gold_add=10000", "mm_gold_max", "mm_heal", "mm_enemy_onehit",
+      "mm_exp_add=5000", "mm_items_max", "mm_cards_max", "mm_stats_boost"},
+     (1u << 1) | (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7),
+     {"Lock army & heart HP", "One-hit defeats", "Infinite gold", NULL},
+     (1u << 2)},
 };
 
 typedef struct {
@@ -202,6 +210,7 @@ typedef struct {
 static const Sys35ModTr sys35_mod_tr_table[] = {
     {"Best security", "治安度最大", "治安最大"},
     {"Boost ally HP", "提升我方 HP", "味方 HP 強化"},
+    {"Boost army stats", "强化全军属性", "全軍ステータス強化"},
     {"Boost party stats", "强化队伍属性", "パーティ能力強化"},
     {"Boost stats", "强化属性", "能力強化"},
     {"Clear debt", "清除债务", "借金ゼロ"},
@@ -211,6 +220,7 @@ static const Sys35ModTr sys35_mod_tr_table[] = {
     {"EXP +500", "经验值 +500", "経験値 +500"},
     {"EXP +5000", "经验值 +5000", "経験値 +5000"},
     {"Freeze timer", "冻结计时器", "タイマー停止"},
+    {"Full heal army & heart", "全军与心脏回满 HP", "自軍・心臓 HP 全回復"},
     {"Full heal HP & MP", "全满恢复 HP 与 MP", "HP・MP 全回復"},
     {"Full heal HP & SP", "全满恢复 HP 与 SP", "HP・SP 全回復"},
     {"Full heal HP & VT", "全满恢复 HP 与 VT", "HP・VT 全回復"},
@@ -232,6 +242,7 @@ static const Sys35ModTr sys35_mod_tr_table[] = {
     {"Lock HP & VT", "锁定 HP 与 VT", "HP・VT 固定"},
     {"Lock affection", "锁定好感度", "好感度固定"},
     {"Lock ally HP", "锁定我方 HP", "味方 HP 固定"},
+    {"Lock army & heart HP", "锁定全军与心脏 HP", "自軍・心臓 HP 固定"},
     {"Lock equipment durability", "锁定武器防具耐久度", "武器・防具の耐久度固定"},
     {"Lock libido", "锁定性欲值", "リビドー固定"},
     {"Lock party HP", "锁定队伍 HP", "パーティ HP 固定"},
@@ -243,6 +254,7 @@ static const Sys35ModTr sys35_mod_tr_table[] = {
     {"Max affection", "好感度最大", "好感度最大"},
     {"Max affection & training", "好感与调教最大", "好感度・調教最大"},
     {"Max all stats", "全属性最大", "全能力最大"},
+    {"Max cards", "全卡牌最大", "全カード最大"},
     {"Max consumable items", "消耗品最大", "消費アイテム最大"},
     {"Max equipment durability", "武器防具耐久度最大", "武器・防具の耐久度最大"},
     {"Max gold", "金币最大", "ゴールド最大"},

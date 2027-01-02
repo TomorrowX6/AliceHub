@@ -1307,6 +1307,98 @@ export const SYS35_MODIFIER_SPECS = Object.freeze({
     ],
     "resources": [],
     "charGroups": []
+  },
+  "mamatoto": {
+    "id": "mamatoto",
+    "name": "ママトト ～a record of war～ / Mamatoto",
+    "engine": "xsystem35",
+    "cheatCodes": false,
+    "encounterControl": false,
+    "locksLocalized": [
+      {
+        "bit": 1,
+        "zh": "全军与心脏满 HP",
+        "en": "Full Army & Heart HP",
+        "ja": "自軍・心臓HP最大"
+      },
+      {
+        "bit": 2,
+        "zh": "敌方 1 HP 秒杀",
+        "en": "Enemy 1 HP",
+        "ja": "敵HP1"
+      },
+      {
+        "bit": 4,
+        "zh": "无限金钱",
+        "en": "Infinite Gold",
+        "ja": "所持金無限"
+      }
+    ],
+    "locks": [
+      "Full Army & Heart HP",
+      "Enemy 1 HP",
+      "Infinite Gold"
+    ],
+    "actions": [
+      {
+        "zh": "金钱 +10000",
+        "en": "Gold +10,000",
+        "ja": "所持金 +10000",
+        "payload": "mm_gold_add=10000",
+        "confirm": false
+      },
+      {
+        "zh": "金钱拉满",
+        "en": "Max Gold",
+        "ja": "所持金最大",
+        "payload": "mm_gold_max",
+        "confirm": true
+      },
+      {
+        "zh": "全军与心脏回满 HP",
+        "en": "Full Heal Army & Heart",
+        "ja": "自軍・心臓HP全回復",
+        "payload": "mm_heal",
+        "confirm": false
+      },
+      {
+        "zh": "敌方 HP 设为 1",
+        "en": "Enemy HP = 1",
+        "ja": "敵HPを1にする",
+        "payload": "mm_enemy_onehit",
+        "confirm": false
+      },
+      {
+        "zh": "经验值 +5000",
+        "en": "EXP +5,000",
+        "ja": "EXP +5000",
+        "payload": "mm_exp_add=5000",
+        "confirm": true
+      },
+      {
+        "zh": "道具补满",
+        "en": "Max Items",
+        "ja": "アイテム補充",
+        "payload": "mm_items_max",
+        "confirm": true
+      },
+      {
+        "zh": "全卡牌补满",
+        "en": "Max Cards",
+        "ja": "全カード補充",
+        "payload": "mm_cards_max",
+        "confirm": true
+      },
+      {
+        "zh": "全军属性强化",
+        "en": "Boost Army Stats",
+        "ja": "全軍ステータス強化",
+        "payload": "mm_stats_boost",
+        "confirm": true
+      }
+    ],
+    "resources": [],
+    "charGroups": []
   }
 });
 
