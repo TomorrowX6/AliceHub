@@ -50,7 +50,7 @@ object KeyPickerDialog {
         allowNone: Boolean = true,
         accentColor: Int = BG_CHIP_ACTIVE,
         onSelected: (GamepadActionSpec) -> Unit
-    ) {
+    ): Dialog {
         val rawCatalog = GamepadBridge.buildKeyActionCatalog()
         val categories = rawCatalog.map { (catName, entries) ->
             val filtered = if (allowNone) {
@@ -249,6 +249,7 @@ object KeyPickerDialog {
         dialog.window?.setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT)
         HighRefreshRate.apply(dialog)
         dialog.show()
+        return dialog
     }
 
     fun showStickModePicker(
@@ -258,7 +259,7 @@ object KeyPickerDialog {
         allowWheel: Boolean = true,
         accentColor: Int = BG_CHIP_ACTIVE,
         onSelected: (Int) -> Unit
-    ) {
+    ): Dialog {
         val modes = if (allowWheel) {
             listOf(
                 GamepadBridge.STICK_MOUSE,
@@ -358,6 +359,7 @@ object KeyPickerDialog {
         dialog.window?.setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT)
         HighRefreshRate.apply(dialog)
         dialog.show()
+        return dialog
     }
 
     private fun makePill(

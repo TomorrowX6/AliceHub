@@ -160,7 +160,7 @@ object PrivacySettingsDialog {
                     initialMode = PatternFlowMode.VERIFY_DISABLE,
                     onSuccess = {
                         PrivacyPreferences.disableAppLock(activity)
-                        PrivacySessionController.markUnlocked()
+                        PrivacySessionController.markUnlocked(activity)
                         Toast.makeText(activity, R.string.privacy_app_lock_disabled_toast, Toast.LENGTH_SHORT).show()
                         syncUi()
                     },
@@ -171,7 +171,7 @@ object PrivacySettingsDialog {
                     activity = activity,
                     initialMode = PatternFlowMode.SETUP_FIRST,
                     onSuccess = {
-                        PrivacySessionController.markUnlocked()
+                        PrivacySessionController.markUnlocked(activity)
                         Toast.makeText(activity, R.string.privacy_app_lock_enabled_toast, Toast.LENGTH_SHORT).show()
                         syncUi()
                     },
@@ -186,7 +186,7 @@ object PrivacySettingsDialog {
                 activity = activity,
                 initialMode = PatternFlowMode.VERIFY_BEFORE_CHANGE,
                 onSuccess = {
-                    PrivacySessionController.markUnlocked()
+                    PrivacySessionController.markUnlocked(activity)
                     Toast.makeText(activity, R.string.privacy_pattern_updated_toast, Toast.LENGTH_SHORT).show()
                     syncUi()
                 },

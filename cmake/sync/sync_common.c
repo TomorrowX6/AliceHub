@@ -1360,7 +1360,7 @@ AliceSyncResult alice_sync_upload(AliceSyncSession *sess,
                 return ALICE_SYNC_ERR_CONFLICT;
             }
             if (expected_meta_tag && *expected_meta_tag &&
-                existing.meta_tag[0] && strcmp(existing.meta_tag, expected_meta_tag) != 0) {
+                (!existing.meta_tag[0] || strcmp(existing.meta_tag, expected_meta_tag) != 0)) {
                 alice_sync_set_err(err, err_cap, "Remote file changed before upload");
                 return ALICE_SYNC_ERR_CONFLICT;
             }

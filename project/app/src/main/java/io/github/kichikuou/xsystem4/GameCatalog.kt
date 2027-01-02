@@ -12212,6 +12212,7 @@ object GameCatalog {
                     waitForGameProcessExit(
                         activity = activity,
                         onExited = {
+                            WebDavSaveSync.flushPendingExitUploadAsync(activity)
                             if (!activity.isFinishing && !activity.isDestroyed) {
                                 WebDavSettingsDialog.syncBeforeLaunch(activity, saveDir) {
                                     startGame(clearTask = true)
@@ -12237,6 +12238,7 @@ object GameCatalog {
             waitForGameProcessExit(
                 activity = activity,
                 onExited = {
+                    WebDavSaveSync.flushPendingExitUploadAsync(activity)
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         WebDavSettingsDialog.syncBeforeLaunch(activity, saveDir) {
                             startGame(clearTask = true)
@@ -12366,6 +12368,7 @@ object GameCatalog {
         clearTask: Boolean = false
     ) {
         WebDavSaveSync.markGameSessionStarted(context, File(saveDir))
+        PrivacySessionController.markProcessHandoff(context)
         val normalizedEncoding = GameTextEncoding.normalize(textEncoding)
         val i = Intent().apply {
             setClass(context.applicationContext, XSystem4Activity::class.java)

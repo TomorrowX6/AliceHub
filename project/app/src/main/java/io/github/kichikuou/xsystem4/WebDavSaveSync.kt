@@ -327,17 +327,77 @@ object WebDavSaveSync {
         return keys.sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
 
+    private val pendingUploadLock = Any()
+
+    internal data class PendingUploadEntry(
+        val token: String,
+        val savePath: String
+    )
+
+    private fun canonicalPathKey(path: String): String = try {
+        File(path).canonicalPath
+    } catch (_: Throwable) {
+        File(path).absolutePath
+    }
+
+    private fun parsePendingMarkers(file: File): MutableList<PendingUploadEntry> {
+        val out = ArrayList<PendingUploadEntry>()
+        if (!file.isFile) return out
+        val text = try {
+            file.readText(StandardCharsets.UTF_8).trim()
+        } catch (_: Throwable) {
+            return out
+        }
+        if (text.isEmpty()) return out
+        val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.any { it.contains('\t') }) {
+            for (line in lines) {
+                val tab = line.indexOf('\t')
+                if (tab > 0 && tab < line.length - 1) {
+                    val tok = line.substring(0, tab).trim()
+                    val path = line.substring(tab + 1).trim()
+                    if (path.isNotEmpty()) out.add(PendingUploadEntry(tok, path))
+                }
+            }
+            return out
+        }
+        // Backward compatibility with legacy single-entry format ("<token>\n<savePath>" or "<savePath>").
+        if (lines.size == 2 && !lines[0].contains('/') && !lines[0].contains('\\')) {
+            out.add(PendingUploadEntry(lines[0], lines[1]))
+        } else {
+            for (line in lines) {
+                out.add(PendingUploadEntry("", line))
+            }
+        }
+        return out
+    }
+
+    private fun writePendingMarkers(file: File, entries: List<PendingUploadEntry>) {
+        if (entries.isEmpty()) {
+            file.delete()
+            return
+        }
+        val payload = entries.joinToString("\n") { "${it.token}\t${it.savePath}" }
+        writeAtomicBytes(file, payload.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    internal fun pendingUploadPathsForTesting(context: Context): List<String> = synchronized(pendingUploadLock) {
+        parsePendingMarkers(pendingUploadFile(context.applicationContext ?: context)).map { it.savePath }
+    }
+
     fun markGameSessionStarted(context: Context, saveDir: File) {
         val config = loadConfigSummary(context)
         if (!config.isAutoSyncActive || !config.shouldSyncGame(saveDir.name)) return
-        try {
-            val token = UUID.randomUUID().toString()
-            val payload = "$token\n${saveDir.absolutePath}"
-            writeAtomicBytes(
-                pendingUploadFile(context),
-                payload.toByteArray(StandardCharsets.UTF_8)
-            )
-        } catch (_: Throwable) {
+        val marker = pendingUploadFile(context)
+        synchronized(pendingUploadLock) {
+            try {
+                val entries = parsePendingMarkers(marker)
+                val targetKey = canonicalPathKey(saveDir.absolutePath)
+                entries.removeAll { canonicalPathKey(it.savePath) == targetKey }
+                entries.add(PendingUploadEntry(UUID.randomUUID().toString(), saveDir.absolutePath))
+                writePendingMarkers(marker, entries)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -357,19 +417,19 @@ object WebDavSaveSync {
 
     private val flushQueued = AtomicBoolean(false)
 
-    private fun parsePendingMarker(file: File): Pair<String, String>? {
-        if (!file.isFile) return null
-        val text = try {
-            file.readText(StandardCharsets.UTF_8).trim()
-        } catch (_: Throwable) {
-            return null
-        }
-        if (text.isEmpty()) return null
-        val nl = text.indexOf('\n')
-        return if (nl > 0) {
-            Pair(text.substring(0, nl).trim(), text.substring(nl + 1).trim())
-        } else {
-            Pair("", text)
+    private fun removeCompletedPendingEntry(marker: File, completed: PendingUploadEntry) {
+        synchronized(pendingUploadLock) {
+            try {
+                val current = parsePendingMarkers(marker)
+                val targetKey = canonicalPathKey(completed.savePath)
+                val removed = current.removeAll {
+                    it.token == completed.token && canonicalPathKey(it.savePath) == targetKey
+                }
+                if (removed) {
+                    writePendingMarkers(marker, current)
+                }
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -380,39 +440,61 @@ object WebDavSaveSync {
         if (!flushQueued.compareAndSet(false, true)) return
         backgroundExecutor.execute {
             try {
-                // Wait boundedly if :game process is still tearing down SDL on return to hub.
+                val initialEntries = synchronized(pendingUploadLock) { parsePendingMarkers(marker) }
+                if (initialEntries.isEmpty()) {
+                    marker.delete()
+                    return@execute
+                }
+                // Wait boundedly if :game process is still tearing down SDL on return to hub,
+                // unless there are already older non-active games queued behind a switched game.
                 val deadline = System.currentTimeMillis() + 10_000L
-                while (GameCatalog.isGameProcessRunning(appCtx) && System.currentTimeMillis() < deadline) {
+                while (GameCatalog.isGameProcessRunning(appCtx) &&
+                    initialEntries.size <= 1 &&
+                    System.currentTimeMillis() < deadline
+                ) {
                     try {
                         Thread.sleep(200L)
                     } catch (_: InterruptedException) {
                         return@execute
                     }
                 }
-                if (GameCatalog.isGameProcessRunning(appCtx)) return@execute
+                val runningState = GameCatalog.getRunningGameState(appCtx)
+                val entries = synchronized(pendingUploadLock) { parsePendingMarkers(marker) }
+                if (entries.isEmpty()) {
+                    marker.delete()
+                    return@execute
+                }
+                // If :game is still running, never upload the active session (last entry) or any
+                // entry when the running root is unknown; only flush older displaced games.
+                val toFlush = if (runningState.running) {
+                    if (runningState.root == null || entries.size <= 1) {
+                        return@execute
+                    }
+                    val activeKey = canonicalPathKey(entries.last().savePath)
+                    entries.dropLast(1).filter { canonicalPathKey(it.savePath) != activeKey }
+                } else {
+                    entries
+                }
+                if (toFlush.isEmpty()) return@execute
 
-                val parsed = parsePendingMarker(marker) ?: return@execute
-                val (token, savePath) = parsed
-                if (savePath.isEmpty()) {
-                    marker.delete()
-                    return@execute
-                }
-                val saveDir = File(savePath)
-                if (!saveDir.isDirectory) {
-                    marker.delete()
-                    return@execute
-                }
                 val config = loadConfig(appCtx)
-                if (!config.isAutoSyncActive || !config.shouldSyncGame(saveDir.name)) {
-                    marker.delete()
-                    return@execute
-                }
-                val summary = syncGame(appCtx, saveDir, Mode.UPLOAD_ONLY, configOverride = config)
-                Log.i(TAG, "Exit WebDAV upload (${saveDir.name}): pushed=${summary.pushed}, skipped=${summary.skipped}")
-                // Delete marker only if no newer session overwrote it during upload.
-                val current = parsePendingMarker(marker)
-                if (current != null && current.first == token && current.second == savePath) {
-                    marker.delete()
+                for (entry in toFlush) {
+                    if (entry.savePath.isEmpty()) {
+                        removeCompletedPendingEntry(marker, entry)
+                        continue
+                    }
+                    val saveDir = File(entry.savePath)
+                    if (!saveDir.isDirectory || !config.isAutoSyncActive || !config.shouldSyncGame(saveDir.name)) {
+                        removeCompletedPendingEntry(marker, entry)
+                        continue
+                    }
+                    try {
+                        val summary = syncGame(appCtx, saveDir, Mode.UPLOAD_ONLY, configOverride = config)
+                        Log.i(TAG, "Exit WebDAV upload (${saveDir.name}): pushed=${summary.pushed}, skipped=${summary.skipped}")
+                        removeCompletedPendingEntry(marker, entry)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Exit WebDAV upload failed for ${saveDir.name}: ${t.message}")
+                    }
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Exit WebDAV upload failed: ${t.message}")

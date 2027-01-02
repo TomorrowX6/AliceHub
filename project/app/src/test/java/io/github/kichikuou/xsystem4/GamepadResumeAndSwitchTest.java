@@ -47,7 +47,7 @@ public class GamepadResumeAndSwitchTest {
         UiKit.INSTANCE.tintSwitch(sw, 0xFF336699);
         assertFalse(sw.getShowText());
 
-        KeyPickerDialog.INSTANCE.showActionPicker(
+        Dialog dialog = KeyPickerDialog.INSTANCE.showActionPicker(
                 host,
                 "Action",
                 new GamepadActionSpec(0, 0, 0, false),
@@ -55,14 +55,26 @@ public class GamepadResumeAndSwitchTest {
                 0xFF336699,
                 spec -> Unit.INSTANCE
         );
-        Dialog dialog = ShadowDialog.getLatestDialog();
         assertNotNull(dialog);
+        assertSame(dialog, ShadowDialog.getLatestDialog());
         List<Switch> pickerSwitches = collectSwitches(dialog.getWindow().getDecorView());
         assertFalse(pickerSwitches.isEmpty());
         for (Switch s : pickerSwitches) {
             assertFalse("KeyPickerDialog switch leaked showText=true", s.getShowText());
         }
         dialog.dismiss();
+
+        Dialog stickDialog = KeyPickerDialog.INSTANCE.showStickModePicker(
+                host,
+                "Stick",
+                GamepadBridge.STICK_MOUSE,
+                true,
+                0xFF336699,
+                mode -> Unit.INSTANCE
+        );
+        assertNotNull(stickDialog);
+        assertSame(stickDialog, ShadowDialog.getLatestDialog());
+        stickDialog.dismiss();
     }
 
     @Test public void scopeCardUsesFullRowTargetAndEditorSwitchesDisableShowText() {

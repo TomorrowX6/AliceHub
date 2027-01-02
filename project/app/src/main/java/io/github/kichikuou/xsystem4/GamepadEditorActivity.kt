@@ -667,7 +667,7 @@ class GamepadEditorActivity : Activity() {
                 ) { m ->
                     profile = profile.copy(physical = profile.physical.copy(leftStickMode = m))
                     refreshPhysicalUi()
-                }
+                }.also(::trackDialog)
             }
             rightStickChip = makePill("", active = false) {
                 KeyPickerDialog.showStickModePicker(
@@ -678,7 +678,7 @@ class GamepadEditorActivity : Activity() {
                 ) { m ->
                     profile = profile.copy(physical = profile.physical.copy(rightStickMode = m))
                     refreshPhysicalUi()
-                }
+                }.also(::trackDialog)
             }
             stickModeRow.addView(leftStickChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(6)
@@ -783,7 +783,7 @@ class GamepadEditorActivity : Activity() {
             ) { m ->
                 profile = profile.copy(physical = profile.physical.copy(dpadMode = m))
                 refreshPhysicalUi()
-            }
+            }.also(::trackDialog)
         }
         rightCol.addView(makeMappingGroupCard(
             title = tr("十字方向键", "十字キー", "D-Pad"),
@@ -1223,7 +1223,7 @@ class GamepadEditorActivity : Activity() {
                     accentColor = themePrimary
                 ) { chosen ->
                     mutateControl(sel.id) { it.copy(action = chosen) }
-                }
+                }.also(::trackDialog)
             }
             row1.addView(actChip, wrapParams(rightMargin = dp(6)))
 
@@ -1246,7 +1246,7 @@ class GamepadEditorActivity : Activity() {
                     accentColor = themePrimary
                 ) { m ->
                     mutateControl(sel.id) { it.copy(stickMode = m) }
-                }
+                }.also(::trackDialog)
             }
             row1.addView(modeChip, wrapParams(rightMargin = dp(6)))
         }
@@ -1659,7 +1659,7 @@ class GamepadEditorActivity : Activity() {
         ) { chosen ->
             val shortLabel = GamepadBridge.formatActionLabel(this, chosen).take(5).ifBlank { newBtn.label }
             mutateControl(newBtn.id) { it.copy(action = chosen, label = shortLabel) }
-        }
+        }.also(::trackDialog)
     }
 
     private fun openPhysicalSlotPicker(slot: Int) {
@@ -1677,7 +1677,7 @@ class GamepadEditorActivity : Activity() {
             profile = profile.copy(physical = profile.physical.copy(bindings = next))
             GamepadBridge.syncProfileToNative(profile)
             updateSlotTilesUi()
-        }
+        }.also(::trackDialog)
     }
 
     private fun confirmReset() {
