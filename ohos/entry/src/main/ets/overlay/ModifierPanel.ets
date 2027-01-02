@@ -683,6 +683,7 @@ function numericFormForGame(gameId: string): NumericFormSpec | null {
       new NumericFieldSpec('friendPoint', 'friendPoint', '友情点数', '0~3', 0, 3, 0),
       new NumericFieldSpec('totalExp', 'totalExp', '累计经验值', '0~99999999', 0, 99999999, 0),
       new NumericFieldSpec('partyRank', 'partyRank', '部队等级', '1~999', 1, 999, 1),
+      new NumericFieldSpec('partyBonusMaxPoint', 'partyBonusMaxPoint', '部队点数', '0~999', 0, 999, 0),
       new NumericFieldSpec('itemStar', 'itemStar', '装备星级加成', '0~99', 0, 99, 0),
       new NumericFieldSpec('hannyZippo', 'hannyZippo', '悔棋打火机次数', '0~99', 0, 99, 0),
       new NumericFieldSpec('partyHp', 'partyHp', '部队当前生命', '0~9999999', 0, 9999999, 1000),
@@ -785,6 +786,8 @@ function statLabelForKey(key: string): string {
       return '友情点';
     case 'partyRank':
       return '部队等级';
+    case 'partyBonusMaxPoint':
+      return '部队点数';
     case 'humanCount':
       return '人类存活';
     case 'resource':

@@ -677,6 +677,7 @@ static const LiveResSpec live_res_specs[] = {
     {"rance10", "friendPoint", "friendPoint", "好友点数", "フレンドP", "Friend Points", 1, 0, 3},
     {"rance10", "totalExp", "totalExp", "总经验", "累計EXP", "Total EXP", 10000, 0, 99999999},
     {"rance10", "partyRank", "partyRank", "部队等级", "部隊ランク", "Party Rank", 1, 1, 999},
+    {"rance10", "partyBonusMaxPoint", "partyBonusMaxPoint", "部队点数", "部隊ポイント", "Party Points", 1, 0, 999},
     {"rance10", "hannyZippo", "hannyZippo", "哈尼打火机", "ハニージッポ", "Hanny Zippo", 10, 0, 999},
     {"rance10", "rareLuck", "rareLuck", "稀有掉落运", "レア運", "Rare Luck", 10, 0, 999},
     {"rance10", "allStatusPer", "allStatusPer", "全属性倍率%", "全能力倍率%", "All Status %", 25, 100, 9999},

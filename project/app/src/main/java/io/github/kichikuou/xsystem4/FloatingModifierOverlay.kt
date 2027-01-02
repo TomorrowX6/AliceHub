@@ -2118,6 +2118,7 @@ class FloatingModifierOverlay(private val activity: Activity) {
             Triple("friendPoint", tr("友情点数", "友好ポイント", "Friend Points"), j.optInt("friendPoint", 0)),
             Triple("totalExp", tr("累计经验值", "累計経験値", "Total EXP"), j.optInt("totalExp", 0)),
             Triple("partyRank", tr("部队等级", "部隊ランク", "Party Rank"), j.optInt("partyRank", 1)),
+            Triple("partyBonusMaxPoint", tr("部队点数", "部隊ポイント", "Party Points"), j.optInt("partyBonusMaxPoint", 0)),
             Triple("itemStar", tr("装备星级加成", "装備★加算", "Item Star"), j.optInt("itemStar", 0)),
             Triple("hannyZippo", tr("悔棋打火机次数", "ジッポ回数", "Zippo Count"), j.optInt("hannyZippo", 0))
         )

@@ -2938,6 +2938,7 @@ const R10_SAVE_EDIT_FIELDS = [
   ['friendPoint', 'Friend Pts'],
   ['totalExp', 'Total EXP'],
   ['partyRank', 'Party Rank'],
+  ['partyBonusMaxPoint', 'Party Points'],
   ['partyHp', 'Party HP'],
   ['partyMaxHp', 'Party Max HP'],
   ['rareLuck', 'Rare Luck'],

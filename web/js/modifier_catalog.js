@@ -1476,6 +1476,14 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "ja": "部隊ランク"
       },
       {
+        "key": "partyBonusMaxPoint",
+        "actionKey": "partyBonusMaxPoint",
+        "stateKey": "partyBonusMaxPoint",
+        "zh": "部队点数",
+        "en": "Party Points",
+        "ja": "部隊ポイント"
+      },
+      {
         "key": "partyHp",
         "actionKey": "partyHp",
         "stateKey": "partyHp",

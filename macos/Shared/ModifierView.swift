@@ -863,7 +863,8 @@ struct ModifierView: View {
             editorLink("资源与回合", fields: [
                 .init("turn", "回合"), .init("difficulty", "难度"), .init("foodTicket", "食券"),
                 .init("honor", "勋章"), .init("friendPoint", "友情点"), .init("totalExp", "累计经验"),
-                .init("partyRank", "部队等级"), .init("itemStar", "装备星级"), .init("hannyZippo", "悔棋次数"),
+                .init("partyRank", "部队等级"), .init("partyBonusMaxPoint", "部队点数"),
+                .init("itemStar", "装备星级"), .init("hannyZippo", "悔棋次数"),
             ])
             editorLink("部队与属性", fields: [
                 .init("partyHp", "当前 HP"), .init("partyMaxHp", "最大 HP"), .init("partyAvailCount", "出击人数"),

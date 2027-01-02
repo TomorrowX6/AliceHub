@@ -55,9 +55,12 @@
  * PlayerCommonParam limits food tickets, friend points and honor to 3. Three
  * honors are exchanged for a party rank as soon as they are there.
  */
-#define R10_MAX_FOOD_TICKET  3
-#define R10_MAX_FRIEND_POINT 3
-#define R10_MAX_HONOR        2
+#define R10_MAX_FOOD_TICKET       3
+#define R10_MAX_FRIEND_POINT      3
+#define R10_MAX_HONOR             2
+#define R10_MAX_PARTY_RANK        999
+#define R10_MAX_PARTY_BONUS_POINT 999
+#define R10_VANILLA_BONUS_COUNT   20
 
 /* Limit a number in a request to the range that the game knows. */
 static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
@@ -65,6 +68,71 @@ static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
 	cJSON *it = cJSON_GetObjectItem(root, key);
 	if (it && cJSON_IsNumber(it))
 		cJSON_SetNumberValue(it, it->valuedouble < min_v ? min_v : it->valuedouble > max_v ? max_v : it->valueint);
+}
+
+static int32_t r10_clamp_num(double v, int32_t lo, int32_t hi)
+{
+	if (!(v > (double)lo)) return lo;
+	if (v >= (double)hi) return hi;
+	return (int32_t)v;
+}
+
+/*
+ * In Rance10.ain (PlayerCommonParamEvent::AddHonor), each +1 to PartyRank
+ * also grants +1 to g_partyBonus.m_maxPoint. Mirror that gain whenever a
+ * request raises partyRank without explicitly changing partyBonusMaxPoint
+ * (while preserving explicit partyBonusMaxPoint edits and presets).
+ */
+static void r10_resolve_rank_and_bonus_points(
+	cJSON *root, int32_t old_rank, int32_t old_pt,
+	bool *out_write_rank, int32_t *out_rank,
+	bool *out_write_pt, int32_t *out_pt)
+{
+	*out_write_rank = false;
+	*out_rank = old_rank;
+	*out_write_pt = false;
+	*out_pt = old_pt;
+	if (!root)
+		return;
+
+	int32_t rank_gain = 0;
+	cJSON *it_rank = cJSON_GetObjectItem(root, "partyRank");
+	if (it_rank && cJSON_IsNumber(it_rank)) {
+		int32_t nr = r10_clamp_num(it_rank->valuedouble, 0, R10_MAX_PARTY_RANK);
+		*out_write_rank = true;
+		*out_rank = nr;
+		if (nr > old_rank)
+			rank_gain = nr - old_rank;
+	}
+
+	cJSON *it_pt = cJSON_GetObjectItem(root, "partyBonusMaxPoint");
+	bool has_pt = (it_pt && cJSON_IsNumber(it_pt));
+	bool explicit_pt_change = false;
+	if (has_pt) {
+		int32_t np = r10_clamp_num(it_pt->valuedouble, 0, R10_MAX_PARTY_BONUS_POINT);
+		*out_write_pt = true;
+		*out_pt = np;
+		if (np != old_pt)
+			explicit_pt_change = true;
+	}
+
+	cJSON *it_add = cJSON_GetObjectItem(root, "addPartyBonusPoint");
+	if (it_add && cJSON_IsNumber(it_add)) {
+		int32_t base = *out_write_pt ? *out_pt : old_pt;
+		*out_write_pt = true;
+		*out_pt = r10_clamp_num((double)base + it_add->valuedouble, 0, R10_MAX_PARTY_BONUS_POINT);
+		explicit_pt_change = true;
+	}
+
+	if (rank_gain > 0 && !explicit_pt_change) {
+		if (!has_pt || old_pt < R10_VANILLA_BONUS_COUNT) {
+			int32_t synced = r10_clamp_num((double)old_pt + (double)rank_gain, 0, R10_MAX_PARTY_BONUS_POINT);
+			if (synced != old_pt) {
+				*out_write_pt = true;
+				*out_pt = synced;
+			}
+		}
+	}
 }
 
 #ifndef MODIFIER_OFFLINE_ONLY
@@ -1324,14 +1392,23 @@ static bool write_local_save_mod_str(const char *path, const char *mod_json_str)
 	json_clamp_int(mod, "friendPoint", 0, R10_MAX_FRIEND_POINT);
 	json_write_int_if_present(mod, "friendPoint", gs, pcp_rec, "m_friendPoint", NULL);
 	json_write_int_if_present(mod, "totalExp", gs, pcp_rec, "<TotalExp>", NULL);
-	json_write_int_if_present(mod, "partyRank", gs, pcp_rec, "<PartyRank>", NULL);
 	json_write_int_if_present(mod, "treasureNotGetCount", gs, pcp_rec, "<TreasureNotGetCount>", NULL);
 	json_write_int_if_present(mod, "itemStar", gs, pcp_rec, "<ItemStar>", NULL);
 	json_write_int_if_present(mod, "isUsedHannyZippo", gs, pcp_rec, "<IsUsedHannyZippo>", NULL);
 
 	struct gsave_global *g_pb = gs_find_global(gs, "g_partyBonus", NULL);
 	int32_t pb_rec = g_pb ? g_pb->value : -1;
-	json_write_int_if_present(mod, "partyBonusMaxPoint", gs, pb_rec, "m_maxPoint", NULL);
+	{
+		int32_t old_rank = gs_get_field_int(gs, pcp_rec, "<PartyRank>", NULL, 0);
+		int32_t old_pt = gs_get_field_int(gs, pb_rec, "m_maxPoint", NULL, 0);
+		bool write_rank = false, write_pt = false;
+		int32_t new_rank = old_rank, new_pt = old_pt;
+		r10_resolve_rank_and_bonus_points(mod, old_rank, old_pt, &write_rank, &new_rank, &write_pt, &new_pt);
+		if (write_rank && pcp_rec >= 0)
+			gs_set_field_int(gs, pcp_rec, "<PartyRank>", NULL, new_rank);
+		if (write_pt && pb_rec >= 0)
+			gs_set_field_int(gs, pb_rec, "m_maxPoint", NULL, new_pt);
+	}
 
 	struct gsave_global *g_party = gs_find_global(gs, "g_party", NULL);
 	int32_t party_rec = g_party ? g_party->value : -1;
@@ -4323,6 +4400,8 @@ static int s_r10_fno_bp_total_status[4] = { -1, -1, -1, -1 };
 static int s_r10_nr_bp_total_status = 0;
 static int s_r10_fno_scene_party_run = -1;
 static int s_r10_fno_party_param_view_update = -1;
+static int s_r10_fno_party_bonus_group_update_param = -1;
+static int s_r10_fno_party_bonus_btn_update_state = -1;
 
 static void vm_r10_free_ex_catalog(void)
 {
@@ -4369,6 +4448,8 @@ static void vm_r10_free_card_meta(void)
 	s_r10_nr_bp_total_status = 0;
 	s_r10_fno_scene_party_run = -1;
 	s_r10_fno_party_param_view_update = -1;
+	s_r10_fno_party_bonus_group_update_param = -1;
+	s_r10_fno_party_bonus_btn_update_state = -1;
 }
 
 static void vm_r10_ensure_card_fns(void)
@@ -4399,6 +4480,10 @@ static void vm_r10_ensure_card_fns(void)
 				s_r10_fno_scene_party_run = i;
 			else if (!strcmp(fn, "PartyCommonParamView@Update") && s_r10_fno_party_param_view_update < 0)
 				s_r10_fno_party_param_view_update = i;
+			else if (!strcmp(fn, "PartyBonusButtonGroup@UpdateParam") && s_r10_fno_party_bonus_group_update_param < 0)
+				s_r10_fno_party_bonus_group_update_param = i;
+			else if (!strcmp(fn, "PartyBonusButton@UpdateState") && s_r10_fno_party_bonus_btn_update_state < 0)
+				s_r10_fno_party_bonus_btn_update_state = i;
 		} else if (f->nr_args == 1 && f->vars) {
 			enum ain_data_type a0 = f->vars[0].type.data;
 			if (!strcmp(fn, "PlayerCard@0") && a0 == AIN_STRING && s_r10_fno_card_ctor < 0)
@@ -5235,6 +5320,45 @@ static void vm_r10_refresh_party_param_view(void)
 	}
 }
 
+static void vm_r10_refresh_party_bonus_view(void)
+{
+	if (!game_rance10 || !ain || call_stack_ptr <= 0 || s_r10_in_party_hook)
+		return;
+	vm_r10_ensure_card_fns();
+	if (s_r10_fno_scene_party_run < 0 || s_r10_fno_party_bonus_group_update_param < 0)
+		return;
+	for (int i = call_stack_ptr - 1; i >= 0; i--) {
+		if (call_stack[i].fno != s_r10_fno_scene_party_run)
+			continue;
+		struct page *scene = vm_safe_get_page(call_stack[i].struct_page);
+		if (!scene || scene->type != STRUCT_PAGE)
+			return;
+		int bg_slot = vm_dd_get_field_slot(scene, "m_bonusGroup", NULL);
+		struct page *bg = vm_safe_get_page(bg_slot);
+		if (!bg || bg->type != STRUCT_PAGE || !page_index_valid(bg_slot))
+			return;
+		/* Only refresh after PartyBonusButtonGroup@InitParts has loaded m_act. */
+		if (!vm_get_field_page(bg, "m_act", NULL))
+			return;
+		s_r10_in_party_hook = true;
+		if (s_r10_fno_party_bonus_btn_update_state >= 0) {
+			struct page *btns = vm_get_field_page(bg, "m_btn", NULL);
+			int n = vm_dd_array_len(btns);
+			for (int j = 0; j < n; j++) {
+				int bslot = vm_dd_array_elem_slot(btns, j);
+				struct page *btn = vm_safe_get_page(bslot);
+				if (page_index_valid(bslot) && btn && btn->type == STRUCT_PAGE &&
+				    vm_get_field_page(btn, "m_bonus", NULL) &&
+				    vm_get_field_page(btn, "m_act", NULL))
+					vm_dd_call_void_0(s_r10_fno_party_bonus_btn_update_state, bslot);
+			}
+		}
+		vm_dd_call_void_0(s_r10_fno_party_bonus_group_update_param, bg_slot);
+		s_r10_in_party_hook = false;
+		return;
+	}
+}
+
 static void vm_r10_on_bp_total_status_return(int struct_slot)
 {
 	if (stack_ptr <= 0 || !page_index_valid(struct_slot))
@@ -5504,11 +5628,22 @@ static void vm_execute_pending_action(const char *json_str)
 	json_clamp_int(act, "friendPoint", 0, R10_MAX_FRIEND_POINT);
 	vm_json_write_if_present(act, "friendPoint", pcp, "m_friendPoint", NULL);
 	vm_json_write_if_present(act, "totalExp", pcp, "<TotalExp>", NULL);
-	vm_json_write_if_present(act, "partyRank", pcp, "<PartyRank>", NULL);
 	vm_json_write_if_present(act, "treasureNotGetCount", pcp, "<TreasureNotGetCount>", NULL);
 	vm_json_write_if_present(act, "itemStar", pcp, "<ItemStar>", NULL);
 	vm_json_write_if_present(act, "isUsedHannyZippo", pcp, "<IsUsedHannyZippo>", NULL);
-	vm_json_write_if_present(act, "partyBonusMaxPoint", pb, "m_maxPoint", NULL);
+	{
+		int32_t old_rank = pcp ? vm_get_field_int(pcp, "<PartyRank>", NULL, 0) : 0;
+		int32_t old_pt = pb ? vm_get_field_int(pb, "m_maxPoint", NULL, 0) : 0;
+		bool write_rank = false, write_pt = false;
+		int32_t new_rank = old_rank, new_pt = old_pt;
+		r10_resolve_rank_and_bonus_points(act, old_rank, old_pt, &write_rank, &new_rank, &write_pt, &new_pt);
+		if (write_rank && pcp)
+			vm_set_field_int(pcp, "<PartyRank>", NULL, new_rank);
+		if (write_pt && pb)
+			vm_set_field_int(pb, "m_maxPoint", NULL, new_pt);
+		if ((write_rank && new_rank != old_rank) || (write_pt && new_pt != old_pt))
+			vm_r10_refresh_party_bonus_view();
+	}
 
 	/* Party & CommonStatus */
 	bool party_edited = false;
@@ -5743,6 +5878,8 @@ static void vm_execute_pending_action(const char *json_str)
 	           it->valuestring && it->valuestring[0]) {
 		if (!vm_r10_native_cheat(it->valuestring))
 			vm_queue_cheat_code_utf8(it->valuestring);
+		else if (!strcmp(it->valuestring, "部队点数up10"))
+			vm_r10_refresh_party_bonus_view();
 	} else if ((it = cJSON_GetObjectItem(act, "fillStreamerPassphrase")) &&
 	           (cJSON_IsTrue(it) || (cJSON_IsNumber(it) && it->valueint != 0))) {
 		s_game_config_ready = true;

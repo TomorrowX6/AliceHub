@@ -429,6 +429,7 @@ public static class ModifierGameCatalog
                 F("friendPoint", "好友点数", "フレンドP", "Friend Points"),
                 F("totalExp", "总经验", "累計EXP", "Total EXP"),
                 F("partyRank", "部队等级", "部隊ランク", "Party Rank"),
+                F("partyBonusMaxPoint", "部队点数", "部隊ポイント", "Party Points"),
                 F("partyHp", "部队当前 HP", "部隊現在HP", "Party HP"),
                 F("partyMaxHp", "部队最大 HP", "部隊最大HP", "Party Max HP"),
                 F("rareLuck", "稀有掉落运", "レア運", "Rare Luck"),

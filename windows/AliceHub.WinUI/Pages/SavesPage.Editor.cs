@@ -333,6 +333,7 @@ public sealed partial class SavesPage
         Field("difficulty", "难度", "Difficulty", "難易度"), Field("foodTicket", "食券", "Food Tickets", "食券"),
         Field("honor", "勋章", "Medals", "勲章"), Field("friendPoint", "友情点数", "Friend Points", "友好ポイント"),
         Field("totalExp", "累计经验", "Total EXP", "累計経験値"), Field("partyRank", "部队等级", "Party Rank", "部隊ランク"),
+        Field("partyBonusMaxPoint", "部队点数", "Party Points", "部隊ポイント"),
         Field("itemStar", "装备星级加成", "Item Star Bonus", "装備★加算"), Field("treasureNotGetCount", "稀有保底", "Rare Treasure Pity", "レア宝箱カウント"),
         Field("hannyZippo", "悔棋打火机", "Zippo Count", "ジッポ回数"),
         Field("partyHp", "部队生命", "Party HP", "部隊HP"), Field("partyMaxHp", "部队最大生命", "Max Party HP", "部隊最大HP"),

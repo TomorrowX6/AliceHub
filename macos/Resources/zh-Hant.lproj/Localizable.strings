@@ -2178,6 +2178,8 @@
 	<string>部隊與屬性</string>
 	<key>部队攻击力</key>
 	<string>部隊攻擊力</string>
+	<key>部队点数</key>
+	<string>部隊點數</string>
 	<key>部队等级</key>
 	<string>部隊等級</string>
 	<key>重命名</key>

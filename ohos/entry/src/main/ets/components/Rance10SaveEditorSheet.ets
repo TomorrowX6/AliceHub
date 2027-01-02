@@ -24,6 +24,7 @@ interface LocalSaveSummary {
   friendPoint?: number;
   totalExp?: number;
   partyRank?: number;
+  partyBonusMaxPoint?: number;
   partyHp?: number;
   partyMaxHp?: number;
   partyAvailCount?: number;
@@ -69,6 +70,7 @@ const LOCAL_FIELD_SPECS: SaveFieldSpec[] = [
   new SaveFieldSpec('friendPoint', '友好点数'),
   new SaveFieldSpec('totalExp', '总经验值'),
   new SaveFieldSpec('partyRank', '队伍 Rank'),
+  new SaveFieldSpec('partyBonusMaxPoint', '部队点数'),
   new SaveFieldSpec('partyHp', '队伍当前 HP'),
   new SaveFieldSpec('partyMaxHp', '队伍最大 HP'),
   new SaveFieldSpec('partyAvailCount', '出战人数上限'),
@@ -188,6 +190,7 @@ export struct Rance10SaveEditorSheet {
       next['friendPoint'] = parsed.friendPoint !== undefined ? parsed.friendPoint.toString() : '0';
       next['totalExp'] = parsed.totalExp !== undefined ? parsed.totalExp.toString() : '0';
       next['partyRank'] = parsed.partyRank !== undefined ? parsed.partyRank.toString() : '0';
+      next['partyBonusMaxPoint'] = parsed.partyBonusMaxPoint !== undefined ? parsed.partyBonusMaxPoint.toString() : '0';
       next['partyHp'] = parsed.partyHp !== undefined ? parsed.partyHp.toString() : '0';
       next['partyMaxHp'] = parsed.partyMaxHp !== undefined ? parsed.partyMaxHp.toString() : '0';
       next['partyAvailCount'] = parsed.partyAvailCount !== undefined ? parsed.partyAvailCount.toString() : '4';

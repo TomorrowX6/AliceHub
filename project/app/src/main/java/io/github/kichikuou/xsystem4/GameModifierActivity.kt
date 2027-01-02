@@ -1880,6 +1880,7 @@ class GameModifierActivity : ThemedActivity(), GameAccentHost {
             Triple("friendPoint", tr("友情点数", "友好ポイント", "Friend Points"), info.optInt("friendPoint", 0)),
             Triple("totalExp", tr("累计经验值", "累計経験値", "Total EXP"), info.optInt("totalExp", 0)),
             Triple("partyRank", tr("部队等级", "部隊ランク", "Party Rank"), info.optInt("partyRank", 1)),
+            Triple("partyBonusMaxPoint", tr("部队点数", "部隊ポイント", "Party Points"), info.optInt("partyBonusMaxPoint", 0)),
             Triple("itemStar", tr("装备星级加成", "装備★加算", "Item Star Bonus"), info.optInt("itemStar", 0)),
             Triple("treasureNotGetCount", tr("稀有保底计数", "レア宝箱カウント", "Rare Pity Count"), info.optInt("treasureNotGetCount", 0)),
             Triple("hannyZippo", tr("悔棋打火机次数", "ジッポ回数", "Zippo Count"), info.optInt("hannyZippo", 0))
