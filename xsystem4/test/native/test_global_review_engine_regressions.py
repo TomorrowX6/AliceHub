@@ -3189,6 +3189,7 @@ int main(void) {{
 #include <string.h>
 
 #define GL_TRUE 1
+#define GL_FALSE 0
 #define VGL_MODE_POSTPONED 1
 
 static int g_mkdir_cache = 0;
@@ -3204,6 +3205,8 @@ static void sceIoMkdir(const char *path, int mode) {{
     else g_mkdir_other++;
 }}
 static void vglUseCachedMem(int enable) {{ (void)enable; g_use_cached_mem++; }}
+static void vglSetCircularPoolSize(unsigned size) {{ (void)size; }}
+static void vglSetupScratchMemory(int dyn, int strm) {{ (void)dyn; (void)strm; }}
 static void vglSetSemanticBindingMode(int mode) {{ (void)mode; g_set_semantic++; }}
 static void vglSetShaderCachePath(const char *path) {{
     if (!strcmp(path, "-")) {{ // tells vitaGL not to cache at all

@@ -91,7 +91,9 @@ uniform bool use_vertex_color;
 uniform bool use_blend_texture;
 
 uniform vec3 camera_pos;
+#ifndef ALICEHUB_VITA
 uniform mat4 shadow_transform;
+#endif
 
 in vec3 vertex_pos;
 in vec3 vertex_normal;
@@ -108,7 +110,9 @@ out vec2 tex_coord;
 out vec2 light_tex_coord;
 out vec4 color_mod;
 out vec3 frag_pos;
+#ifndef ALICEHUB_VITA
 out vec4 shadow_frag_pos;
+#endif
 out float dist;
 out vec3 eye;
 out vec3 normal;
@@ -160,7 +164,9 @@ void main() {
 	blend_weight = use_blend_texture ? vertex_blend_weight : 0.0;
 	blend_tex_coord = use_blend_texture ? (vertex_blend_uv + uv_scroll) * uv_tiling.zw : vec2(0.0);
 	dist = -view_pos.z;
+#ifndef ALICEHUB_VITA
 	shadow_frag_pos = shadow_transform * world_pos;
+#endif
 
 	// These are in tangent-space if use_normal_map is true, in world-space
 	// otherwise.

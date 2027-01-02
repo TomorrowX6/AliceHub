@@ -851,7 +851,7 @@ static int dummy_win = 1, dummy_ctx = 1;
 static struct {
 	void *window;
 	int w, h;
-	struct { SDL_GLContext context; GLuint vao, vbo, quad_vbo, rect_ibo, line_ibo; } gl;
+	struct { SDL_GLContext context; GLuint vao, rect_vao, vbo, quad_vbo, rect_ibo, line_ibo; } gl;
 } sdl = { .window = &dummy_win, .w = 640, .h = 480, .gl = { .context = &dummy_ctx } };
 static struct { int view_width, view_height; } config = { 640, 480 };
 static struct { GLuint program; } default_shader = {0};

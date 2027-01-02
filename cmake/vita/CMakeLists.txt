@@ -33,7 +33,12 @@ get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 # wrap pthread_rwlock_* with a zero-kernel-object C11 atomic RWLock so OpenSSL CA bundle
 # parsing never exhausts PS Vita's per-process SceKernelSema cap (7 semaphores per rwlock in libpthread.a),
 # and wrap newlib's printf cores to support C99 %z/%t/%j/%hh length modifiers.
-add_compile_options(-ffunction-sections -fdata-sections)
+add_compile_options(
+  -ffunction-sections
+  -fdata-sections
+  $<$<CONFIG:Release>:-O3>
+  -mtune=cortex-a9
+  -mfpu=neon)
 add_compile_definitions(PATH_MAX=4096)
 add_link_options(
   -Wl,--gc-sections

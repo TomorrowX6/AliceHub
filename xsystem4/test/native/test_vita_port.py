@@ -2757,6 +2757,9 @@ int main(void)
             "SINGLE_THREADED_GC=1",
             "DEPTH_STENCIL_HACK=1",
             "HAVE_SHADER_CACHE=1",
+            "HAVE_VERTEX_LAYOUT_CACHE=1",
+            "USE_SCRATCH_MEMORY=1",
+            "NO_TEX_COMBINER=1",
             "NO_SPLASHSCREEN=1",
         ):
             self.assertIn(flag, vitagl_make_block)
@@ -2766,28 +2769,38 @@ int main(void)
         self.assertIn("vgl_mark_as_dirty_safe", build_vitagl)
         self.assertIn("drain_garbage_collector", build_vitagl)
         self.assertIn("GL_LUMINANCE", build_vitagl)
+        self.assertIn("uint32_t aligned = (size + 15u) & ~15u;", build_vitagl)
+        self.assertIn("Defer runtime shader compiler initialization", build_vitagl)
         self.assertIn("build-vitagl.sh", build_vpk)
         self.assertIn("VITA_VITAGL_PREFIX", build_vpk)
         self.assertIn("vgl_mark_as_dirty_safe", build_vpk)
         self.assertIn("vglSetShaderCachePath", build_vpk)
+        self.assertIn("vglSetCircularPoolSize", build_vpk)
+        self.assertIn("vglSetupScratchMemory", build_vpk)
         self.assertIn("-Wl,--wrap=vglInitExtended", vita_cmake)
+        self.assertIn("-mtune=cortex-a9", vita_cmake)
+        self.assertIn("-mfpu=neon", vita_cmake)
         self.assertIn("VITA_VITAGL_PREFIX", vita_cmake)
         self.assertIn("pkgcfg_lib_SDL_vitaGL", vita_cmake)
         self.assertIn("psvita-vitagl-", build_yml)
 
-        # 2. 48 MiB GPU ram_threshold wrap + accurate ur0 libshacccg.suprx detection + shader cache toggle
+        # 2. 48 MiB GPU ram_threshold wrap + accurate ur0 libshacccg.suprx detection + shader cache toggle + scratch pool
         self.assertIn("__wrap_vglInitExtended", vita_glsl)
         self.assertIn("48 * 1024 * 1024", vita_glsl)
+        self.assertIn("vglSetCircularPoolSize(12 * 1024 * 1024)", vita_glsl)
+        self.assertIn("vglSetupScratchMemory(GL_FALSE, GL_TRUE)", vita_glsl)
         self.assertIn("ur0:/data/external/libshacccg.suprx", vita_glsl)
         self.assertIn('vglSetShaderCachePath(shader_cache_disabled ? "-" : cache_dir)', vita_glsl)
         self.assertIn("ur0:/data/external/libshacccg.suprx", platform_vita)
         self.assertNotIn("ux0:data/libshacccg.suprx", platform_vita)
 
-        # 3. Video: 16-slot FBO pool, 16-slot quad VBO ring, glFinish readbacks, upscaler disable, MSAA=0, clean teardown
+        # 3. Video: 16-slot FBO pool, scratch GL_STREAM_DRAW quad upload, 16-bit IBOs, glFinish readbacks, upscaler disable, MSAA=0
         self.assertIn("VITA_OFFSCREEN_FBO_POOL_SIZE 16", video_c)
         self.assertIn("vita_acquire_offscreen_draw_fbo", video_c)
         self.assertIn("vita_detach_fbo_pool_tex", video_c)
-        self.assertIn("VITA_QUAD_VBO_RING_SIZE 16", video_c)
+        self.assertIn("VITA_QUAD_VBO_RING_SIZE 1", video_c)
+        self.assertIn("glBufferData(GL_ARRAY_BUFFER, sizeof(buf), buf, GL_STREAM_DRAW)", video_c)
+        self.assertIn("const GLushort rect_index_data[] = { 0, 1, 3, 2 };", video_c)
         self.assertIn("SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);", video_c)
         self.assertIn("defined(ALICEHUB_OHOS) || defined(__vita__)", video_c)
         self.assertIn("defined(__SWITCH__) || defined(__vita__)", mixer_h)
@@ -2812,13 +2825,84 @@ int main(void)
         self.assertIn("#if defined(__SWITCH__) || defined(__vita__)", vmdialog_c)
         self.assertIn("switch_menu4_info_dialog", vmdialog_c)
 
-        # 7. Fixed compile-time loop bounds & fwidth guard in shaders for sceShaccCg
+        # 7. Fixed compile-time loop bounds, early-break shader hotpaths, shadow strip & fwidth guard for sceShaccCg
+        reign_vs = (SHADERS_DIR / "reign.v.glsl").read_text(encoding="utf-8")
+        reign_fs = (SHADERS_DIR / "reign.f.glsl").read_text(encoding="utf-8")
+        parts_render_c = (REPO_ROOT / "xsystem4/src/parts/render.c").read_text(encoding="utf-8")
         self.assertIn("for (int x = -4; x <= 4; x++)", dilate_fs)
+        self.assertIn("float d2 = float(x * x + y * y);", dilate_fs)
+        self.assertIn("if (x > cutoff)\n\t\t\tbreak;", dilate_fs)
         self.assertIn("for (int x = -4; x <= 4; x++)", draw_c)
-        self.assertIn("for (int i = -32; i <= 32; i++)", draw_c)
+        self.assertIn("float d2 = float(x * x + y * y);", draw_c)
+        self.assertIn("for (int d = 1; d <= 32; d++)", draw_c)
         self.assertIn("for (int step = 0; step < 25; step++)", blur_cf)
         self.assertIn("for (int step = 0; step < 50; step++)", blur_fo)
         self.assertIn("vec2 fw = vec2(1.0);", upscale_fs)
+        self.assertIn("#ifndef ALICEHUB_VITA", reign_vs)
+        self.assertIn("#ifndef ALICEHUB_VITA", reign_fs)
+        self.assertIn("bind_parts_rect_vao", parts_render_c)
+        self.assertIn("#define PARTS_QUAD_VBO_RING_SIZE 1", parts_render_c)
+        self.assertIn("#define GLYPH_BATCH_VBO_RING_SIZE 1", draw_c)
+        self.assertIn("#define FILL_BATCH_VBO_RING_SIZE 1", draw_c)
+
+    def test_vita_optimized_shader_math_equivalence(self) -> None:
+        """Verify squared-distance dilate and symmetric early-break box_blur match the reference loops."""
+        # 1. Dilate squared-distance + early-break equivalence across thresholds
+        for threshold in (0.0, 0.25, 0.5, 1.0, 1.35, 2.0, 2.75, 3.0, 3.5):
+            size = int(math.floor(threshold))
+            cutoff = size + 1
+            edge_weight = (threshold - math.floor(threshold)) / 4.0
+            max_dist = math.ceil(threshold)
+            max_dist_sq = max_dist * max_dist
+            size_sq = float(size * size)
+            ref_taps = {}
+            for x in range(-cutoff, cutoff + 1):
+                for y in range(-cutoff, cutoff + 1):
+                    d = math.hypot(x, y)
+                    if d > max_dist:
+                        continue
+                    ref_taps[(x, y)] = edge_weight if d > float(size) else 1.0
+            vita_taps = {}
+            for x in range(-4, 5):
+                if x < -cutoff:
+                    continue
+                if x > cutoff:
+                    break
+                for y in range(-4, 5):
+                    if y < -cutoff:
+                        continue
+                    if y > cutoff:
+                        break
+                    d2 = float(x * x + y * y)
+                    if d2 > max_dist_sq:
+                        continue
+                    vita_taps[(x, y)] = edge_weight if d2 > size_sq else 1.0
+            self.assertEqual(vita_taps, ref_taps, f"dilate tap mismatch for threshold={threshold}")
+
+        # 2. Symmetric early-break box_blur equivalence across interior, edge, and out-of-range offsets
+        for radius in (0, 1, 2, 5, 16, 32, 48):
+            eff_radius = min(radius, 32)
+            for valid_min, valid_max in ((0, 10), (4, 12), (0, 100)):
+                for base in (-3, 0, 2, 4, 8, 11, 14):
+                    lo = max(-eff_radius, valid_min - base)
+                    hi = min(eff_radius, valid_max - 1 - base)
+                    ref_offsets = [i for i in range(-32, 33) if lo <= i <= hi]
+                    vita_offsets = []
+                    if lo <= 0 <= hi:
+                        vita_offsets.append(0)
+                    for d in range(1, 33):
+                        if d > eff_radius:
+                            break
+                        if lo <= -d <= hi:
+                            vita_offsets.append(-d)
+                        if lo <= d <= hi:
+                            vita_offsets.append(d)
+                    self.assertEqual(
+                        sorted(vita_offsets),
+                        ref_offsets,
+                        f"box_blur mismatch radius={radius} valid=[{valid_min},{valid_max}) base={base}",
+                    )
+                    self.assertEqual(len(vita_offsets), len(set(vita_offsets)))
 
 
 if __name__ == "__main__":
