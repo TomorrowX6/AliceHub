@@ -215,6 +215,7 @@ struct reign_program {
 	GLint specular_light_dir;
 	GLint specular_color;
 	GLint specular_shininess;
+	GLint fresnel_reflect_rate;
 	GLint use_specular_map;
 	GLint specular_texture;
 	GLint rim_exponent;
@@ -307,6 +308,7 @@ struct re_program_uniform_cache {
 	float grayscale_rate;
 	float specular_color[3];
 	float specular_shininess;
+	float fresnel_reflect_rate;
 	int use_specular_map;
 	float rim_exponent;
 	float rim_color[3];
@@ -872,6 +874,9 @@ enum pol_texture_type {
 	ALPHA_MAP = 6,
 	LIGHT_MAP = 7,
 	NORMAL_MAP = 8,
+	REFLECTION_MAP = 9,
+	REFRACTION_MAP = 10,
+	DISPLACEMENT_MAP = 11,
 	MAX_TEXTURE_TYPE
 };
 

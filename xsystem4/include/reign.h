@@ -213,6 +213,8 @@ struct RE_instance {
 	vec3 scale;
 	float alpha;
 	float grayscale_rate;
+	float specular_reflect_rate;
+	float fresnel_reflect_rate;
 	bool draw;
 	bool draw_edge;
 	bool draw_shadow;
@@ -405,7 +407,7 @@ int ReignEngine_create_plugin_at(int handle, enum RE_plugin_version version);
 bool ReignEngine_ReleasePlugin(int handle);
 bool ReignEngine_BindPlugin(int handle, int sprite);
 void RE_plugin_save(struct RE_plugin *plugin, struct iarray_writer *w);
-bool RE_plugin_load(struct RE_plugin *plugin, struct iarray_reader *r);
+bool RE_plugin_load(struct RE_plugin *plugin, struct iarray_reader *r, int version);
 
 // Exposed for MarmotModelEngine
 void ReignEngine_update_models(void);

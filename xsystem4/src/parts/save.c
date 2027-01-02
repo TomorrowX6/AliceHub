@@ -31,7 +31,7 @@
 #include "sprite.h"
 #include "../hll/iarray.h"
 
-#define CURRENT_SAVE_VERSION 43
+#define CURRENT_SAVE_VERSION 44
 #define MIN_SINGLE_PART_SAVE_VERSION 32
 
 static struct parts_context *back_scene;
@@ -1202,14 +1202,14 @@ static void load_parts_3dlayer(struct iarray_reader *r, struct parts_3dlayer *l,
 			sact_SP_Delete(sp_no);
 		if (handle >= 0)
 			ReignEngine_ReleasePlugin(handle);
-		RE_plugin_load(NULL, r);
+		RE_plugin_load(NULL, r, version);
 		return;
 	}
 	RE_set_viewport(p, vx, vy, w, h);
 	// Bound 3D layer sprite is composited via parts_render_3dlayer(), never via SACT scene.
 	(void)sp_show;
 	sprite_set_show(sp, false);
-	RE_plugin_load(p, r);
+	RE_plugin_load(p, r, version);
 	l->plugin = handle;
 	l->sprite_no = sp_no;
 }

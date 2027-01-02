@@ -130,6 +130,8 @@ static struct RE_instance *create_instance(struct RE_plugin *plugin)
 		instance->target[i] = -1;
 	glm_vec3_one(instance->scale);
 	instance->alpha = 1.0f;
+	instance->specular_reflect_rate = 1.0f;
+	instance->fresnel_reflect_rate = 0.0f;
 	glm_vec3_one(instance->diffuse);
 	instance->shadow_volume_bone_radius = 0.1f;
 	instance->draw_bump = true;
@@ -2618,9 +2620,11 @@ static void save_re_instance(struct iarray_writer *w, struct RE_instance *inst)
 
 	save_re_motion(w, inst->motion);
 	save_re_motion(w, inst->next_motion);
+	iarray_write_float(w, inst->specular_reflect_rate);
+	iarray_write_float(w, inst->fresnel_reflect_rate);
 }
 
-static void load_re_instance(struct RE_plugin *plugin, int slot, struct iarray_reader *r)
+static void load_re_instance(struct RE_plugin *plugin, int slot, struct iarray_reader *r, int version)
 {
 	enum RE_instance_type type = iarray_read(r);
 	char *load_name = load_cstr(r);
@@ -2722,8 +2726,12 @@ static void load_re_instance(struct RE_plugin *plugin, int slot, struct iarray_r
 
 	load_re_motion(r, inst, false);
 	load_re_motion(r, inst, true);
+	float spec_reflect = version >= 44 ? iarray_read_float(r) : 1.0f;
+	float fresnel_reflect = version >= 44 ? iarray_read_float(r) : 0.0f;
 
 	if (inst) {
+		inst->specular_reflect_rate = spec_reflect;
+		inst->fresnel_reflect_rate = fresnel_reflect;
 		inst->shadow_volume_bone_radius = sh_rad;
 		inst->texture_animation_index = tex_anim_idx;
 		if (debug_shvol)
@@ -2812,7 +2820,7 @@ void RE_plugin_save(struct RE_plugin *p, struct iarray_writer *w)
 	}
 }
 
-bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r)
+bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r, int version)
 {
 	bool suspended = !!iarray_read(r);
 	vec3 dummy3;
@@ -2968,7 +2976,7 @@ bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r)
 	}
 	for (int i = 0; i < saved_nr; i++) {
 		if (iarray_read(r))
-			load_re_instance(p, i, r);
+			load_re_instance(p, i, r, version);
 	}
 	return true;
 }

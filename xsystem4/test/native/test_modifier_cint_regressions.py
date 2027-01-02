@@ -1113,6 +1113,7 @@ static int32_t ex_get_global_int(const char *n1, const char *n2, int32_t def) { 
 static bool ex_set_global_int(const char *n1, const char *n2, int32_t v) { (void)n1; (void)n2; (void)v; return true; }
 static int32_t ex_db_get_gold(struct page *gv) { (void)gv; return 0; }
 static void ex_db_set_gold(struct page *gv, int32_t v) { (void)gv; (void)v; }
+static void ex_dt_refresh_status_bar(void) {}
 static void ex_dt_locks(int m) { (void)m; }
 static void ex_wd_locks(int m) { (void)m; }
 static void ex_sb_locks(int m) { (void)m; }

@@ -99,6 +99,7 @@ in vec3 ls_in;
 uniform sampler2D specular_texture;
 uniform vec3 specular_color;
 uniform float specular_shininess;
+uniform float fresnel_reflect_rate;
 uniform bool use_specular_map;
 in vec3 specular_dir;
 #endif
@@ -236,6 +237,12 @@ void main() {
 		float spec_dot = max(dot(view_dir, reflect_dir), 0.0);
 		float specular = (specular_shininess > 0.0 && spec_dot > 0.0)
 			? pow(spec_dot, specular_shininess) : 0.0;
+		if (fresnel_reflect_rate > 0.0) {
+			float fresnel_one_minus = 1.0 - clamp(dot(norm, view_dir), 0.0, 1.0);
+			float fresnel_sq = fresnel_one_minus * fresnel_one_minus;
+			float fresnel_term = fresnel_sq * fresnel_sq * fresnel_one_minus;
+			specular = mix(specular, 1.0, clamp(fresnel_term * fresnel_reflect_rate, 0.0, 1.0));
+		}
 		if (use_specular_map) {
 			specular *= texture(specular_texture, tex_coord).r;
 		}

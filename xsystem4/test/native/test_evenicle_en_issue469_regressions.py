@@ -890,7 +890,7 @@ int main(void)
         """
         save_src = (XSYS4_ROOT / "src/parts/save.c").read_text(encoding="utf-8")
         native_src = (XSYS4_ROOT / "src/parts/save_native.inc").read_text(encoding="utf-8")
-        self.assertIn("#define CURRENT_SAVE_VERSION 43", save_src)
+        self.assertIn("#define CURRENT_SAVE_VERSION 44", save_src)
 
         def extract_fn(src: str, sig: str) -> str:
             idx = src.index(sig)

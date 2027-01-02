@@ -1181,7 +1181,7 @@ struct parts_state *parts_display_state(struct parts *p) { return &p->states[p->
 struct sact_sprite *sact_try_get_sprite(int sp) { (void)sp; return NULL; }
 struct RE_plugin *RE_get_plugin(int p) { (void)p; return NULL; }
 void RE_plugin_save(struct RE_plugin *p, struct iarray_writer *w) { (void)p;(void)w; }
-bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r) { (void)p;(void)r; return false; }
+bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r, int version) { (void)p;(void)r;(void)version; return false; }
 struct RE_plugin *RE_plugin_new(enum RE_plugin_version v) { (void)v; return NULL; }
 bool RE_plugin_bind(struct RE_plugin *p, int sp) { (void)p;(void)sp; return false; }
 void scene_register_sprite(struct sprite *sp) { (void)sp; }

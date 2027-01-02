@@ -371,7 +371,7 @@ bool ReignEngine_ReleasePlugin(int h) { (void)h; return false; }
 struct RE_plugin *RE_get_plugin(int h) { (void)h; return NULL; }
 bool RE_set_viewport(struct RE_plugin *p, int x, int y, int w, int h) { return false; }
 void RE_plugin_save(struct RE_plugin *p, struct iarray_writer *w) { (void)p;(void)w; }
-bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r) { (void)p;(void)r; return false; }
+bool RE_plugin_load(struct RE_plugin *p, struct iarray_reader *r, int version) { (void)p;(void)r;(void)version; return false; }
 struct page *array_pushback(struct page *p, union vm_value v, enum ain_data_type t, int s) {
     (void)v;(void)t;(void)s; return p;
 }
