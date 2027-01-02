@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -157,15 +158,16 @@ def main() -> int:
     local = suffixes((ROOT / "docs/site.js").read_text("utf-8"), "docs/site.js")
     guide_js_ver, guide_css_ver = verify_guides(ROOT / "docs", local)
     if args.live_url:
+        cb = f"{args.tag}-{int(time.time())}"
         live = suffixes(
-            fetch(args.live_url + ("&" if "?" in args.live_url else "?") + "cb=" + args.tag).decode("utf-8"),
+            fetch(args.live_url + ("&" if "?" in args.live_url else "?") + "cb=" + cb).decode("utf-8"),
             args.live_url,
         )
         if live != local:
             raise SystemExit(f"deployed site.js differs from docs/site.js: {live} vs {local}")
         guide_url = live_guide_js_url(args.live_url)
         live_guide = suffixes(
-            fetch(guide_url + ("&" if "?" in guide_url else "?") + "cb=" + args.tag).decode("utf-8"),
+            fetch(guide_url + ("&" if "?" in guide_url else "?") + "cb=" + cb).decode("utf-8"),
             guide_url,
         )
         if live_guide != local:
@@ -174,7 +176,7 @@ def main() -> int:
             )
         live_rel_url = urllib.parse.urljoin(args.live_url, "latest-release.json")
         live_rel = json.loads(
-            fetch(live_rel_url + ("&" if "?" in live_rel_url else "?") + "cb=" + args.tag).decode("utf-8")
+            fetch(live_rel_url + ("&" if "?" in live_rel_url else "?") + "cb=" + cb).decode("utf-8")
         )
         if live_rel.get("tag_name") != args.tag:
             raise SystemExit(

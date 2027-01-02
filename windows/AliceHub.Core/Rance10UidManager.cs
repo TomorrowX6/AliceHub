@@ -62,13 +62,21 @@ public static class Rance10UidManager
             d11);
     }
 
+    private static string ResolveEffectiveDir(string gameDir)
+    {
+        if (string.IsNullOrWhiteSpace(gameDir) || !Directory.Exists(gameDir))
+            return gameDir;
+        return GameLibrary.ResolveEffectiveGameDirectory(gameDir);
+    }
+
     public static Rance10UidState ReadState(string gameDir)
     {
         if (string.IsNullOrWhiteSpace(gameDir) || !Directory.Exists(gameDir))
             return new Rance10UidState();
 
-        string uidPath = ResolveFilePath(gameDir, UidFileName);
-        string boundPath = ResolveFilePath(gameDir, BoundFileName);
+        string effectiveDir = ResolveEffectiveDir(gameDir);
+        string uidPath = ResolveFilePath(effectiveDir, UidFileName);
+        string boundPath = ResolveFilePath(effectiveDir, BoundFileName);
         bool hasUidFile = File.Exists(uidPath);
         bool hasBoundFile = File.Exists(boundPath);
 
@@ -144,18 +152,19 @@ public static class Rance10UidManager
         if (uid is null)
             throw new ArgumentException("Invalid Rance 10 MOD UID.", nameof(rawInput));
 
-        Rance10UidState current = ReadState(gameDir);
+        string effectiveDir = ResolveEffectiveDir(gameDir);
+        Rance10UidState current = ReadState(effectiveDir);
         if (current.IsLaunchConfigConflict)
             throw new Rance10UidConflictException("AsraTest.ini contains a System 4 launch config.");
 
-        string uidPath = ResolveFilePath(gameDir, UidFileName);
+        string uidPath = ResolveFilePath(effectiveDir, UidFileName);
         WriteTextAtomically(uidPath, UidPrefix + uid);
 
-        string boundPath = ResolveFilePath(gameDir, BoundFileName);
+        string boundPath = ResolveFilePath(effectiveDir, BoundFileName);
         if (File.Exists(boundPath) && current.BoundUid != uid)
             File.Delete(boundPath);
 
-        return ReadState(gameDir);
+        return ReadState(effectiveDir);
     }
 
     public static Rance10UidState GenerateAndWriteUid(GameEntry game, DateTime? now = null, int[]? randomDigits = null)
@@ -180,10 +189,11 @@ public static class Rance10UidManager
 
     public static Rance10UidState ClearBoundCache(string gameDir)
     {
-        string boundPath = ResolveFilePath(gameDir, BoundFileName);
+        string effectiveDir = ResolveEffectiveDir(gameDir);
+        string boundPath = ResolveFilePath(effectiveDir, BoundFileName);
         if (File.Exists(boundPath))
             File.Delete(boundPath);
-        return ReadState(gameDir);
+        return ReadState(effectiveDir);
     }
 
     public static Rance10UidState ClearUid(GameEntry game)
@@ -195,19 +205,20 @@ public static class Rance10UidManager
 
     public static Rance10UidState ClearUid(string gameDir)
     {
-        Rance10UidState current = ReadState(gameDir);
+        string effectiveDir = ResolveEffectiveDir(gameDir);
+        Rance10UidState current = ReadState(effectiveDir);
         if (current.IsLaunchConfigConflict)
             throw new Rance10UidConflictException("AsraTest.ini contains a System 4 launch config.");
 
-        string uidPath = ResolveFilePath(gameDir, UidFileName);
+        string uidPath = ResolveFilePath(effectiveDir, UidFileName);
         if (File.Exists(uidPath))
             File.Delete(uidPath);
 
-        string boundPath = ResolveFilePath(gameDir, BoundFileName);
+        string boundPath = ResolveFilePath(effectiveDir, BoundFileName);
         if (File.Exists(boundPath))
             File.Delete(boundPath);
 
-        return ReadState(gameDir);
+        return ReadState(effectiveDir);
     }
 
     private static string ResolveFilePath(string gameDir, string canonicalName)

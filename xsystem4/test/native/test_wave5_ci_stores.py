@@ -234,7 +234,7 @@ class WorkflowValidationTests(unittest.TestCase):
         self.assertEqual(set(jobs.keys()), expected_jobs)
         self.assertEqual(
             jobs["release"]["needs"],
-            ["android", "switch", "psvita", "ios", "harmonyos", "steamdeck", "macos", "macos-intel", "windows", "linux-test", "linux-flatpak", "wasm"],
+            ["android", "android-tests", "native-tests", "switch", "psvita", "ios", "harmonyos", "steamdeck", "macos", "macos-intel", "windows", "linux-test", "linux-flatpak", "wasm"],
         )
         self.assertEqual(jobs["android"]["name"], "Build Android APK")
         self.assertEqual(jobs["stores"]["needs"], "release")
@@ -514,6 +514,33 @@ class BuildStoresTests(unittest.TestCase):
         self.mod.check_version_code_monotonic(
             apk_upgrade, "def5678", "https://store.000.moe/fdroid/repo/index-v1.json", fetcher=fake_fetcher
         )
+
+        # Re-publishing the same tag with the same versionCode is allowed, but a lower versionCode is rejected
+        apk_same_ok = {"packageName": "io.github.alicehub", "versionCode": 500, "versionName": "abc1234"}
+        self.mod.check_version_code_monotonic(
+            apk_same_ok, "abc1234", "https://store.000.moe/fdroid/repo/index-v1.json", fetcher=fake_fetcher
+        )
+        apk_same_downgrade = {"packageName": "io.github.alicehub", "versionCode": 499, "versionName": "abc1234"}
+        with self.assertRaises(SystemExit):
+            self.mod.check_version_code_monotonic(
+                apk_same_downgrade, "abc1234", "https://store.000.moe/fdroid/repo/index-v1.json", fetcher=fake_fetcher
+            )
+
+        # HTTP 404 skips monotonic check (first release), while HTTP 500 / network errors must fail closed
+        def fake_404(url: str, *, timeout: float = 30.0) -> bytes:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        self.mod.check_version_code_monotonic(
+            apk_upgrade, "def5678", "https://store.000.moe/fdroid/repo/index-v1.json", fetcher=fake_404
+        )
+
+        def fake_500(url: str, *, timeout: float = 30.0) -> bytes:
+            raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+
+        with self.assertRaises(SystemExit):
+            self.mod.check_version_code_monotonic(
+                apk_upgrade, "def5678", "https://store.000.moe/fdroid/repo/index-v1.json", fetcher=fake_500
+            )
 
 
 class UploadStoresR2Tests(unittest.TestCase):

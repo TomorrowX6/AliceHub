@@ -272,6 +272,29 @@ int main(int argc, char **argv) {
     assert(!import_archive(tar_path, dest_dir, NULL));
     assert(g_update_calls == 3);
 
+    // Special files (FIFO/device) and UTF-8 hardlink/symlink targets must be rejected cleanly.
+    char rel[HUB_PATH_SIZE];
+    bool is_dir = false, skip = false;
+    struct archive_entry *fifo = archive_entry_new();
+    archive_entry_set_pathname_utf8(fifo, "pipe.fifo");
+    archive_entry_set_filetype(fifo, AE_IFIFO);
+    assert(!sanitize_rel_entry(fifo, rel, &is_dir, &skip));
+    archive_entry_free(fifo);
+
+    struct archive_entry *hl = archive_entry_new();
+    archive_entry_set_pathname_utf8(hl, "link.afa");
+    archive_entry_set_filetype(hl, AE_IFREG);
+    archive_entry_set_hardlink_utf8(hl, "兰斯10.afa");
+    assert(!sanitize_rel_entry(hl, rel, &is_dir, &skip));
+    archive_entry_free(hl);
+
+    struct archive_entry *sl = archive_entry_new();
+    archive_entry_set_pathname_utf8(sl, "sym.afa");
+    archive_entry_set_filetype(sl, 0);
+    archive_entry_set_symlink_utf8(sl, "兰斯10.afa");
+    assert(!sanitize_rel_entry(sl, rel, &is_dir, &skip));
+    archive_entry_free(sl);
+
     puts("IMPORT_ARCHIVE_SPARSE_OK");
     return 0;
 }

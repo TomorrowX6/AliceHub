@@ -595,6 +595,68 @@ internal static class OverlayChecks
         catch (Rance10UidConflictException) { clearBlocked = true; }
         check(writeBlocked && clearBlocked && File.ReadAllText(Path.Combine(conflictDir, "AsraTest.ini")) == iniContent,
             "Rance10UidManager refuses to overwrite or delete System 4 launch config AsraTest.ini");
+
+        // Wrapped Rance 10 directory resolves effective inner game root
+        string wrappedOuter = Directory.CreateDirectory(Path.Combine(parent, "r10-uid-wrapped")).FullName;
+        string wrappedInner = Directory.CreateDirectory(Path.Combine(wrappedOuter, "Rance10")).FullName;
+        File.WriteAllText(Path.Combine(wrappedInner, "AliceStart.ini"), "CodeName = \"Rance10.ain\"\r\nGameName = \"Rance10\"\r\n");
+        File.WriteAllBytes(Path.Combine(wrappedInner, "Rance10.ain"), [0x41, 0x49, 0x4E, 0x49]);
+        Rance10UidState wrappedSaved = Rance10UidManager.WriteUid(wrappedOuter, "604922342518");
+        check(wrappedSaved.Uid == "604922342518" &&
+            File.Exists(Path.Combine(wrappedInner, "AsraTest.ini")) &&
+            !File.Exists(Path.Combine(wrappedOuter, "AsraTest.ini")),
+            "Rance10UidManager writes AsraTest.ini inside resolved effective game directory for wrapped installs");
+
+        // System4BootEntryManager decodes GBK-encoded Chinese INI files
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        string gbkBootDir = Directory.CreateDirectory(Path.Combine(parent, "gbk-boot-entry")).FullName;
+        string gbkCodeFile = "兰斯10.ain";
+        File.WriteAllBytes(Path.Combine(gbkBootDir, gbkCodeFile), [0x41, 0x49, 0x4E, 0x49]);
+        File.WriteAllBytes(
+            Path.Combine(gbkBootDir, "AliceStart.ini"),
+            Encoding.GetEncoding(936).GetBytes($"CodeName = \"{gbkCodeFile}\"\r\nGameName = \"兰斯10中文版\"\r\n"));
+        var gbkOptions = System4BootEntryManager.ListEntries(gbkBootDir);
+        check(gbkOptions.Any(o => o.FileName.Equals("AliceStart.ini", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(o.TargetAinName, gbkCodeFile, StringComparison.Ordinal)),
+            "System4BootEntryManager decodes GBK CodeName in Chinese System 4 INI");
+
+        // OverlayManager.ValidateTarListing blocks links, special files, and traversal
+        OverlayManager.ValidateTarListing(
+            "drwxr-xr-x 0 user group 0 Jan 1 00:00 Data/\n-rw-r--r-- 0 user group 12 Jan 1 00:00 Data/patch.afa\n",
+            "Data/\nData/patch.afa\n");
+        bool tarBlockedLink = false;
+        try
+        {
+            OverlayManager.ValidateTarListing(
+                "lrwxrwxrwx 0 user group 0 Jan 1 00:00 evil -> /etc/passwd\n",
+                "evil\n");
+        }
+        catch (InvalidDataException) { tarBlockedLink = true; }
+        bool tarBlockedTraversal = false;
+        try
+        {
+            OverlayManager.ValidateTarListing(
+                "-rw-r--r-- 0 user group 4 Jan 1 00:00 ../escape.txt\n",
+                "../escape.txt\n");
+        }
+        catch (InvalidDataException) { tarBlockedTraversal = true; }
+        check(tarBlockedLink && tarBlockedTraversal,
+            "OverlayManager.ValidateTarListing rejects symlink and path traversal entries before tar.exe extraction");
+
+        // RuntimeSessionManager cleans up session if shared Process was already disposed
+        var sessionMgr = new RuntimeSessionManager();
+        bool startedFired = false;
+        sessionMgr.SessionStarted += (_, _) => startedFired = true;
+        var disposedProc = new System.Diagnostics.Process();
+        disposedProc.Dispose();
+        string deadIpc = Directory.CreateDirectory(Path.Combine(parent, "dead-proc-ipc")).FullName;
+        var deadGame = new GameEntry { Id = "dead-inst", Title = "Dead", FolderPath = wrappedOuter, Engine = GameEngine.System4 };
+        var deadSession = new RuntimeGameSession(
+            "launch-dead-1", "dead-inst", deadGame, parent, deadIpc,
+            Path.Combine(deadIpc, "mod.json"), new RuntimeControlPreferences(), disposedProc);
+        sessionMgr.RegisterSession(deadSession);
+        check(!startedFired && sessionMgr.GetSessionForInstance("dead-inst") is null && sessionMgr.GetActiveSessions().Count == 0,
+            "RuntimeSessionManager cleans up session and skips SessionStarted when Process is already disposed");
     }
 
     private static byte[] MakeSystem3DiskBytes(string tag)

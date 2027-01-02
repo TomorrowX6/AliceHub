@@ -818,7 +818,7 @@ public static class GameLibrary
         return null;
     }
 
-    private static string DecodeIniBytes(byte[] bytes)
+    internal static string DecodeIniBytes(byte[] bytes)
     {
         // Try strict UTF-8 first; fall back to Shift-JIS (CP932), preferring GBK (CP936)
         // when CP932 produces halfwidth-katakana mojibake that decodes cleanly as GBK CJK.
