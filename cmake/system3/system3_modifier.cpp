@@ -329,15 +329,18 @@ void gk_stats_boost(NACT *nact)
 		safe_set_var(nact, 63, 99);
 	if (safe_get_var(nact, 64) < 99)
 		safe_set_var(nact, 64, 99);
+	/* Subject skills V[67..70] (国語/数学/英語/体育) cap at 10 (P2@0xa20..0xb40). */
 	for (int idx = 67; idx <= 70; ++idx) {
-		if (safe_get_var(nact, idx) < 99)
-			safe_set_var(nact, idx, 99);
+		if (safe_get_var(nact, idx) < 10)
+			safe_set_var(nact, idx, 10);
 	}
-	if (safe_get_var(nact, 58) < 999)
-		safe_set_var(nact, 58, 999);
+	/* Follower loyalty V[58] caps at 100 (Hidehiko starts at 1000 and is preserved). */
+	if (safe_get_var(nact, 58) < 100)
+		safe_set_var(nact, 58, 100);
+	/* Special battle uses V[65]/V[66] cap at 9 (P42@0xe8a). */
 	uint16_t max_sp = safe_get_var(nact, 66);
-	if (max_sp < 100) {
-		max_sp = 100;
+	if (max_sp < 9) {
+		max_sp = 9;
 		safe_set_var(nact, 66, max_sp);
 	}
 	if (safe_get_var(nact, 65) < max_sp)

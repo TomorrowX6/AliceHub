@@ -1080,6 +1080,7 @@ int main(void)
             "ex_sb_action",
             "ex_ok_locks",
             "ex_ok_action",
+            "ex_p3_cap_total",
             "ex_p3_locks",
         ))
         compile_and_run(r"""
@@ -1100,7 +1101,7 @@ struct page {
     union vm_value values[12];
     const char *name;
     int32_t hp, hpMax, vit, vitMax, mp, mpMax, gold;
-    struct page *c_hp, *c_sp, *c_ten;
+    struct page *c_hp, *c_sp, *c_ten, *c_cap, *c_cap_arr, *c_tot;
 };
 
 struct ain { int dummy; };
@@ -1128,6 +1129,7 @@ static struct page ok_cm = { .type = STRUCT_PAGE };
 static struct page ok_slist = { .type = STRUCT_PAGE }, ok_uarr = { .type = ARRAY_PAGE, .nr_vars = 1 }, ok_unit;
 static struct page p3_gp = { .type = STRUCT_PAGE }, p3_units = { .type = ARRAY_PAGE, .nr_vars = 2 };
 static struct page p3_u[2], p3_hp[2], p3_sp[2], p3_ten[2];
+static struct page p3_cap[2], p3_cap_arr[2], p3_cap_el[2][2], p3_cap_tot[2][2];
 
 static struct page *ex_db_player_servants(void) { return &db_arr; }
 static struct page *ex_db_battle(void) { return NULL; }
@@ -1160,7 +1162,10 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
         if (!strcmp(n1, "m_nHp")) return p->c_hp;
         if (!strcmp(n1, "m_nSp")) return p->c_sp;
         if (!strcmp(n1, "m_nTension")) return p->c_ten;
+        if (!strcmp(n1, "m_cCapacity")) return p->c_cap;
     }
+    if ((p == &p3_cap[0] || p == &p3_cap[1]) && !strcmp(n1, "m_acBase")) return p->c_cap_arr;
+    if (p && p->c_tot && !strcmp(n1, "m_nTotalValue")) return p->c_tot;
     return NULL;
 }
 
@@ -1173,6 +1178,8 @@ static int vm_dd_array_elem_slot(struct page *p, int i)
     if (p == &sb_arr) return 5;
     if (p == &ok_uarr) return 15;
     if (p == &p3_units) return 20 + i;
+    if (p == &p3_cap_arr[0]) return 30 + i;
+    if (p == &p3_cap_arr[1]) return 32 + i;
     return -1;
 }
 
@@ -1186,6 +1193,10 @@ static struct page *vm_safe_get_page(int slot)
     case 15: return &ok_unit;
     case 20: return &p3_u[0];
     case 21: return &p3_u[1];
+    case 30: return &p3_cap_el[0][0];
+    case 31: return &p3_cap_el[0][1];
+    case 32: return &p3_cap_el[1][0];
+    case 33: return &p3_cap_el[1][1];
     default: return NULL;
     }
 }
@@ -1273,17 +1284,31 @@ int main(void)
         assert(ok_unit.hp == (bit < 2 ? 15 : 1) && ok_unit.mp == (bit < 2 ? 5 : 0));
     }
 
-    /* 7. Pascha 3 lock bit 2 skips unused unit with empty m_szName, refills named unit. */
+    /* 7. Pascha 3 lock bit 2 skips unused unit with empty m_szName, refills named unit to capacity limits. */
     for (int i = 0; i < 2; i++) {
         p3_hp[i] = (struct page){ .type = STRUCT_PAGE, .nr_vars = 4, .values = {{ .i = 10 }} };
         p3_sp[i] = (struct page){ .type = STRUCT_PAGE, .nr_vars = 4, .values = {{ .i = 5 }} };
         p3_ten[i] = (struct page){ .type = STRUCT_PAGE, .nr_vars = 4, .values = {{ .i = 1 }} };
+        p3_cap_tot[i][0] = (struct page){ .type = STRUCT_PAGE, .nr_vars = 4, .values = {{ .i = 350 }} };
+        p3_cap_tot[i][1] = (struct page){ .type = STRUCT_PAGE, .nr_vars = 4, .values = {{ .i = 80 }} };
+        p3_cap_el[i][0] = (struct page){ .type = STRUCT_PAGE, .c_tot = &p3_cap_tot[i][0] };
+        p3_cap_el[i][1] = (struct page){ .type = STRUCT_PAGE, .c_tot = &p3_cap_tot[i][1] };
+        p3_cap_arr[i] = (struct page){ .type = ARRAY_PAGE, .nr_vars = 2 };
+        p3_cap[i] = (struct page){ .type = STRUCT_PAGE, .c_cap_arr = &p3_cap_arr[i] };
         p3_u[i] = (struct page){ .type = STRUCT_PAGE, .name = (i == 0 ? "" : "Yuki"),
-                                 .c_hp = &p3_hp[i], .c_sp = &p3_sp[i], .c_ten = &p3_ten[i] };
+                                 .c_hp = &p3_hp[i], .c_sp = &p3_sp[i], .c_ten = &p3_ten[i],
+                                 .c_cap = &p3_cap[i] };
     }
     ex_p3_locks(1 << 2);
     assert(p3_hp[0].values[0].i == 10 && p3_sp[0].values[0].i == 5 && p3_ten[0].values[0].i == 1);
-    assert(p3_hp[1].values[0].i == 9999 && p3_sp[1].values[0].i == 999 && p3_ten[1].values[0].i == 100);
+    assert(p3_hp[1].values[0].i == 350 && p3_sp[1].values[0].i == 80 && p3_ten[1].values[0].i == 100);
+    /* Missing/zero capacity limits do not overwrite HP/SP. */
+    p3_hp[1].values[0].i = 42;
+    p3_sp[1].values[0].i = 17;
+    p3_cap_tot[1][0].values[0].i = 0;
+    p3_cap_tot[1][1].values[0].i = 0;
+    ex_p3_locks(1 << 2);
+    assert(p3_hp[1].values[0].i == 42 && p3_sp[1].values[0].i == 17);
     return 0;
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])

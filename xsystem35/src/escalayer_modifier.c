@@ -144,7 +144,9 @@ static struct {
 	/* Rance 5D (indices of names in r5d_var_names) */
 	int r5d_v[R5D_VAR_COUNT];
 	/* Tsumamigui */
-	int tm1_stamina, tm1_kanae, tm1_chiho, tm1_aibu, tm1_paizuri, tm1_fera, tm1_honban, tm1_lv, tm1_exp;
+	int tm1_stamina, tm1_kanae, tm1_chiho, tm1_kanae_like, tm1_chiho_like;
+	int tm1_aibu, tm1_paizuri, tm1_fera, tm1_honban, tm1_lv, tm1_exp;
+	int tm1_aibu_exp, tm1_paizuri_exp, tm1_fera_exp, tm1_honban_exp;
 	/* Kichikuou Rance */
 	bool kr_probed;
 	int kr_gold, kr_month, kr_week, kr_cmd_base, kr_sub_base;
@@ -493,8 +495,11 @@ static void reset_cache_indices_locked(void) {
 	esc_cache.da_prologue = -1;
 	for (int i = 0; i < R5D_VAR_COUNT; i++) esc_cache.r5d_v[i] = -1;
 	esc_cache.tm1_stamina = esc_cache.tm1_kanae = esc_cache.tm1_chiho = -1;
+	esc_cache.tm1_kanae_like = esc_cache.tm1_chiho_like = -1;
 	esc_cache.tm1_aibu = esc_cache.tm1_paizuri = esc_cache.tm1_fera = esc_cache.tm1_honban = -1;
 	esc_cache.tm1_lv = esc_cache.tm1_exp = -1;
+	esc_cache.tm1_aibu_exp = esc_cache.tm1_paizuri_exp = -1;
+	esc_cache.tm1_fera_exp = esc_cache.tm1_honban_exp = -1;
 	esc_cache.kr_probed = false;
 	esc_cache.kr_gold = esc_cache.kr_month = esc_cache.kr_week = -1;
 	esc_cache.kr_cmd_base = esc_cache.kr_sub_base = -1;
@@ -759,12 +764,18 @@ static void refresh_escalayer_cache_locked(void) {
 		esc_cache.tm1_kanae = esc_cache.tm1_stamina >= 0 ? find_var_names_cached(&tc, "\x8d\x81\x95\x63\x83\x8c\x83\x78\x83\x8b", "香苗レベル") : -1;
 		esc_cache.tm1_chiho = esc_cache.tm1_kanae >= 0 ? find_var_multi_cached(&tc, "\x90\xe7\x95\xe4\x83\x8c\x83\x78\x83\x8b", "千穂レベル", "千穗レベル") : -1;
 		if (esc_cache.tm1_stamina >= 0 && esc_cache.tm1_kanae >= 0 && esc_cache.tm1_chiho >= 0) {
+			esc_cache.tm1_kanae_like = find_var_names_cached(&tc, "\x8d\x81\x95\x63\x8d\x44\x88\xd3\x93\x78", "香苗好意度");
+			esc_cache.tm1_chiho_like = find_var_multi_cached(&tc, "\x90\xe7\x95\xe4\x8d\x44\x88\xd3\x93\x78", "千穂好意度", "千穗好意度");
 			esc_cache.tm1_aibu = find_var_multi_cached(&tc, "\x88\xa4\x95\x8f\x83\x8c\x83\x78\x83\x8b", "愛撫レベル", "爱抚レベル");
 			esc_cache.tm1_paizuri = find_var_names_cached(&tc, "\x83\x70\x83\x43\x83\x59\x83\x8a\x83\x8c\x83\x78\x83\x8b", "パイズリレベル");
 			esc_cache.tm1_fera = find_var_names_cached(&tc, "\x83\x74\x83\x46\x83\x89\x83\x8c\x83\x78\x83\x8b", "フェラレベル");
 			esc_cache.tm1_honban = find_var_names_cached(&tc, "\x96\x7b\x94\xd4\x83\x8c\x83\x78\x83\x8b", "本番レベル");
 			esc_cache.tm1_lv = find_var_names_cached(&tc, "\x83\x8c\x83\x78\x83\x8b", "レベル");
 			esc_cache.tm1_exp = find_var_names_cached(&tc, "EXP", "EXP");
+			esc_cache.tm1_aibu_exp = find_var_multi_cached(&tc, "\x88\xa4\x95\x8f", "愛撫", "爱抚");
+			esc_cache.tm1_paizuri_exp = find_var_names_cached(&tc, "\x83\x70\x83\x43\x83\x59\x83\x8a", "パイズリ");
+			esc_cache.tm1_fera_exp = find_var_names_cached(&tc, "\x83\x74\x83\x46\x83\x89", "フェラ");
+			esc_cache.tm1_honban_exp = find_var_names_cached(&tc, "\x96\x7b\x94\xd4", "本番");
 			esc_cache.game = S35_GAME_TSUMAMIGUI;
 			var_table_cache_free(&tc);
 			goto done;
@@ -1552,6 +1563,45 @@ static void mm_enemy_onehit(void) {
 	}
 }
 
+/* Tsumamigui 1 real caps verified in INITVAR/SFUNC/MFUNC/TEACHME.SCO:
+ * 耐久力 max 50 (gauge width = 耐久力*6 = 300px), tech levels max 4/3/4/7,
+ * 香苗/千穂レベル max 3 (好意度 >= 30), tech EXP counters <= 98 (99 is TEACHME sentinel). */
+#define TM1_STAMINA_MAX      50
+#define TM1_AIBU_MAX         4
+#define TM1_PAIZURI_MAX      3
+#define TM1_FERA_MAX         4
+#define TM1_HONBAN_MAX       7
+#define TM1_HEROINE_LV_MAX   3
+#define TM1_HEROINE_LIKE_MAX 30
+#define TM1_EXP_SAFE_MAX     98
+
+static void tm1_apply_stamina_max_locked(void) {
+	if (esc_valid_var(esc_cache.tm1_stamina) && sysVar[esc_cache.tm1_stamina] != TM1_STAMINA_MAX)
+		sysVar[esc_cache.tm1_stamina] = TM1_STAMINA_MAX;
+}
+
+static void tm1_apply_tech_max_locked(void) {
+	if (esc_valid_var(esc_cache.tm1_aibu) && sysVar[esc_cache.tm1_aibu] != TM1_AIBU_MAX)
+		sysVar[esc_cache.tm1_aibu] = TM1_AIBU_MAX;
+	if (esc_valid_var(esc_cache.tm1_paizuri) && sysVar[esc_cache.tm1_paizuri] != TM1_PAIZURI_MAX)
+		sysVar[esc_cache.tm1_paizuri] = TM1_PAIZURI_MAX;
+	if (esc_valid_var(esc_cache.tm1_fera) && sysVar[esc_cache.tm1_fera] != TM1_FERA_MAX)
+		sysVar[esc_cache.tm1_fera] = TM1_FERA_MAX;
+	if (esc_valid_var(esc_cache.tm1_honban) && sysVar[esc_cache.tm1_honban] != TM1_HONBAN_MAX)
+		sysVar[esc_cache.tm1_honban] = TM1_HONBAN_MAX;
+	const int exp_vars[4] = {
+		esc_cache.tm1_aibu_exp, esc_cache.tm1_paizuri_exp,
+		esc_cache.tm1_fera_exp, esc_cache.tm1_honban_exp,
+	};
+	static const vmvar_t min_exp[4] = { 6, 4, 6, 4 };
+	for (int i = 0; i < 4; i++) {
+		int vi = exp_vars[i];
+		if (!esc_valid_var(vi)) continue;
+		if (sysVar[vi] < min_exp[i]) sysVar[vi] = min_exp[i];
+		else if (sysVar[vi] > TM1_EXP_SAFE_MAX) sysVar[vi] = TM1_EXP_SAFE_MAX;
+	}
+}
+
 static void apply_single_action_locked(const char *spec) {
 	refresh_escalayer_cache_locked();
 	if (esc_cache.game == S35_GAME_NONE || !spec || !spec[0])
@@ -1663,19 +1713,45 @@ static void apply_single_action_locked(const char *spec) {
 	}
 
 	if (esc_cache.game == S35_GAME_TSUMAMIGUI) {
-		if (strcmp(spec, "tm1_stamina_max") == 0 && esc_valid_var(esc_cache.tm1_stamina)) {
-			sysVar[esc_cache.tm1_stamina] = 999;
+		if (strcmp(spec, "tm1_stamina_max") == 0) {
+			tm1_apply_stamina_max_locked();
 		} else if (strcmp(spec, "tm1_tech_max") == 0) {
-			if (esc_valid_var(esc_cache.tm1_aibu)) sysVar[esc_cache.tm1_aibu] = 10;
-			if (esc_valid_var(esc_cache.tm1_paizuri)) sysVar[esc_cache.tm1_paizuri] = 10;
-			if (esc_valid_var(esc_cache.tm1_fera)) sysVar[esc_cache.tm1_fera] = 10;
-			if (esc_valid_var(esc_cache.tm1_honban)) sysVar[esc_cache.tm1_honban] = 10;
-			if (esc_valid_var(esc_cache.tm1_lv)) sysVar[esc_cache.tm1_lv] = 10;
+			tm1_apply_tech_max_locked();
 		} else if (strcmp(spec, "tm1_heroine_max") == 0) {
-			if (esc_valid_var(esc_cache.tm1_kanae)) sysVar[esc_cache.tm1_kanae] = 10;
-			if (esc_valid_var(esc_cache.tm1_chiho)) sysVar[esc_cache.tm1_chiho] = 10;
-		} else if (strncmp(spec, "tm1_exp_add=", 12) == 0 && esc_valid_var(esc_cache.tm1_exp)) {
-			sysVar[esc_cache.tm1_exp] = clamp_u16(sysVar[esc_cache.tm1_exp] + atoi(spec + 12));
+			if (esc_valid_var(esc_cache.tm1_kanae)) sysVar[esc_cache.tm1_kanae] = TM1_HEROINE_LV_MAX;
+			if (esc_valid_var(esc_cache.tm1_chiho)) sysVar[esc_cache.tm1_chiho] = TM1_HEROINE_LV_MAX;
+			if (esc_valid_var(esc_cache.tm1_kanae_like) && sysVar[esc_cache.tm1_kanae_like] < TM1_HEROINE_LIKE_MAX)
+				sysVar[esc_cache.tm1_kanae_like] = TM1_HEROINE_LIKE_MAX;
+			if (esc_valid_var(esc_cache.tm1_chiho_like) && sysVar[esc_cache.tm1_chiho_like] < TM1_HEROINE_LIKE_MAX)
+				sysVar[esc_cache.tm1_chiho_like] = TM1_HEROINE_LIKE_MAX;
+		} else if (strncmp(spec, "tm1_exp_add=", 12) == 0) {
+			int delta = atoi(spec + 12);
+			const int exp_vars[4] = {
+				esc_cache.tm1_aibu_exp, esc_cache.tm1_paizuri_exp,
+				esc_cache.tm1_fera_exp, esc_cache.tm1_honban_exp,
+			};
+			vmvar_t best = 0;
+			bool any = false;
+			for (int i = 0; i < 4; i++) {
+				int vi = exp_vars[i];
+				if (!esc_valid_var(vi)) continue;
+				int next = (int)sysVar[vi] + delta;
+				if (next < 0) next = 0;
+				if (next > TM1_EXP_SAFE_MAX) next = TM1_EXP_SAFE_MAX;
+				sysVar[vi] = (vmvar_t)next;
+				if ((vmvar_t)next > best) best = (vmvar_t)next;
+				any = true;
+			}
+			if (esc_valid_var(esc_cache.tm1_exp)) {
+				if (any) {
+					sysVar[esc_cache.tm1_exp] = best;
+				} else {
+					int next = (int)sysVar[esc_cache.tm1_exp] + delta;
+					if (next < 0) next = 0;
+					if (next > TM1_EXP_SAFE_MAX) next = TM1_EXP_SAFE_MAX;
+					sysVar[esc_cache.tm1_exp] = (vmvar_t)next;
+				}
+			}
 		}
 		return;
 	}
@@ -2358,14 +2434,10 @@ static void apply_escalayer_locks_locked(int locks) {
 		if (locks & (1 << 3))
 			r5d_gold_and_exp();
 	} else if (esc_cache.game == S35_GAME_TSUMAMIGUI) {
-		if ((locks & (1 << 0)) && esc_valid_var(esc_cache.tm1_stamina) && sysVar[esc_cache.tm1_stamina] < 999)
-			sysVar[esc_cache.tm1_stamina] = 999;
-		if (locks & (1 << 1)) {
-			if (esc_valid_var(esc_cache.tm1_aibu) && sysVar[esc_cache.tm1_aibu] < 10) sysVar[esc_cache.tm1_aibu] = 10;
-			if (esc_valid_var(esc_cache.tm1_paizuri) && sysVar[esc_cache.tm1_paizuri] < 10) sysVar[esc_cache.tm1_paizuri] = 10;
-			if (esc_valid_var(esc_cache.tm1_fera) && sysVar[esc_cache.tm1_fera] < 10) sysVar[esc_cache.tm1_fera] = 10;
-			if (esc_valid_var(esc_cache.tm1_honban) && sysVar[esc_cache.tm1_honban] < 10) sysVar[esc_cache.tm1_honban] = 10;
-		}
+		if (locks & (1 << 0))
+			tm1_apply_stamina_max_locked();
+		if (locks & (1 << 1))
+			tm1_apply_tech_max_locked();
 	} else if (esc_cache.game == S35_GAME_KICHIKUOU) {
 		kr_ensure_vars_sdl_thread_locked();
 		if ((locks & (1 << 0)) && esc_valid_var(esc_cache.kr_gold) && sysVar[esc_cache.kr_gold] < 5000)
