@@ -67,6 +67,7 @@ def build_z_sort_harness() -> str:
             "static void parts_list_insert(",
             "static void parts_list_remove(",
             "void parts_list_resort(",
+            "static void parts_raise_above_parent(",
         )
     )
     return (
@@ -367,10 +368,52 @@ static void test_parts_deferred_z_sort(void)
 	printf("PASS: parts_deferred_z_sort\n");
 }
 
+static void attach(struct parts *parts, struct parts *parent)
+{
+	parts->parent = parent;
+	TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
+	parts_raise_above_parent(parts);
+}
+
+/*
+ * Yoru ga Kuru creates the text of a message box first, then the background, and
+ * makes that the parent of the text. Both have the same Z and position.
+ */
+static void test_child_is_drawn_above_its_parent(void)
+{
+	enum { TEXT, MARK, BACKGROUND, NEXT, NR_PARTS };
+	struct parts *ps = calloc(NR_PARTS, sizeof(*ps));
+	for (int i = 0; i < NR_PARTS; i++) {
+		TAILQ_INIT(&ps[i].children);
+		ps[i].no = ps[i].sp.id = 1 + i;
+		ps[i].sp.render = rec_render;
+		parts_list_insert(&ps[i]);
+	}
+	const struct ref_node created[] = { {1 + TEXT, 0, 0}, {1 + MARK, 0, 0}, {1 + BACKGROUND, 0, 0}, {1 + NEXT, 0, 0} };
+	assert_scene_matches_ref(created, NR_PARTS);
+
+	/* A child that is already above its parent keeps its place. */
+	attach(&ps[MARK], &ps[TEXT]);
+	assert_scene_matches_ref(created, NR_PARTS);
+
+	/* The text rises above the background, and its own child with it. */
+	attach(&ps[TEXT], &ps[BACKGROUND]);
+	const struct ref_node raised[] = { {1 + BACKGROUND, 0, 0}, {1 + NEXT, 0, 0}, {1 + TEXT, 0, 0}, {1 + MARK, 0, 0} };
+	assert_scene_matches_ref(raised, NR_PARTS);
+	assert_parts_sorted_matches_ref(raised, NR_PARTS);
+
+	for (int i = 0; i < NR_PARTS; i++)
+		parts_list_remove(&ps[i]);
+	free(ps);
+	printf("PASS: child_is_drawn_above_its_parent\n");
+}
+
 int main(void)
 {
 	test_scene_deferred_z_sort();
 	test_parts_deferred_z_sort();
+	parts_multi_controller = false;
+	test_child_is_drawn_above_its_parent();
 	printf("Z_SORT_OK\n");
 	return 0;
 }
@@ -398,6 +441,7 @@ def build_parts_graph_harness() -> str:
             "static void parts_list_insert(",
             "static void parts_list_remove(",
             "void parts_list_resort(",
+            "static void parts_raise_above_parent(",
             "struct parts *parts_try_get(",
             "static int parts_v2_controller_root_id(",
             "static struct parts *parts_v2_controller_root(",
@@ -899,6 +943,48 @@ static void test_activity_backpointer_and_reuse(void)
 	printf("PASS: activity_backpointer_and_reuse\n");
 }
 
+static void test_child_above_parent_after_parent_z_change_and_load(void)
+{
+	// 1. Simulate save/load where child (801) was instantiated before parent (802)
+	//    and linked directly before PE_UpdateComponent(0) runs with full_tree_dirty.
+	struct parts *loaded_text = parts_get(801);
+	struct parts *loaded_mark = parts_get(802);
+	struct parts *loaded_bg = parts_get(803);
+	assert(loaded_text->z_seq < loaded_bg->z_seq);
+	assert(loaded_mark->z_seq < loaded_bg->z_seq);
+	loaded_text->parent = loaded_bg;
+	TAILQ_INSERT_TAIL(&loaded_bg->children, loaded_text, child_list_entry);
+	loaded_mark->parent = loaded_text;
+	TAILQ_INSERT_TAIL(&loaded_text->children, loaded_mark, child_list_entry);
+	parts_current->full_tree_dirty = true;
+	PE_UpdateComponent(0);
+	assert(loaded_text->z_seq > loaded_bg->z_seq);
+	assert(loaded_mark->z_seq > loaded_text->z_seq);
+
+	// 2. Parent's Z changes from 0 -> 10 (bumping parent->z_seq) while child's
+	//    local.z changes from 10 -> 0 so child's global.z remains 10 (no resort on child).
+	loaded_text->local.z = 10;
+	parts_component_dirty(loaded_text);
+	PE_UpdateComponent(0);
+	assert(loaded_text->global.z == 10 && loaded_bg->global.z == 0);
+
+	loaded_bg->local.z = 10;
+	loaded_bg->global.z = 10;
+	loaded_text->local.z = 0;
+	parts_component_dirty(loaded_bg);
+	parts_component_dirty(loaded_text);
+	PE_UpdateComponent(0);
+	assert(loaded_bg->global.z == 10 && loaded_text->global.z == 10 && loaded_mark->global.z == 10);
+	assert(loaded_text->z_seq > loaded_bg->z_seq);
+	assert(loaded_mark->z_seq > loaded_text->z_seq);
+
+	parts_release(802);
+	parts_release(801);
+	parts_release(803);
+	PE_UpdateComponent(0);
+	printf("PASS: child_above_parent_after_parent_z_change_and_load\n");
+}
+
 int main(void)
 {
 	parts_table = ht_create(4096);
@@ -906,6 +992,7 @@ int main(void)
 	test_intrusive_scrollbar_list();
 	test_activity_backpointer_and_reuse();
 	test_evenicle2_wrapped_menus();
+	test_child_above_parent_after_parent_z_change_and_load();
 	printf("PARTS_GRAPH_OK\n");
 	return 0;
 }

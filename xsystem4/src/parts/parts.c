@@ -242,6 +242,25 @@ void parts_list_resort(struct parts *parts)
 	parts_engine_dirty();
 }
 
+/*
+ * Parts with the same Z and position are drawn in the order of their creation,
+ * but a child is drawn above its parent, even if it was created before it.
+ */
+static void parts_raise_above_parent(struct parts *parts)
+{
+	if (!parts->parent || parts->z_seq > parts->parent->z_seq)
+		return;
+	parts->z_seq = ++parts_current->next_z_seq;
+	parts->sp.z_seq = parts->z_seq;
+	parts_current->z_dirty = true;
+	if (!parts_current->background)
+		scene_set_sprite_z2(&parts->sp, parts->sp.z, parts->sp.z2);
+	struct parts *child;
+	PARTS_FOREACH_CHILD(child, parts) {
+		parts_raise_above_parent(child);
+	}
+}
+
 struct parts *parts_try_get(int parts_no)
 {
 	return ht_get_int(parts_table, parts_no, NULL);
@@ -3411,6 +3430,8 @@ static void parts_update_component_mat(struct parts *parts, mat4 parent_matrix, 
 				|| parts->sp.z_sort_x != sort_x) {
 			parts_list_resort(parts);
 		}
+		if (parts_v2 && parts->parent && parts->z_seq <= parts->parent->z_seq)
+			parts_raise_above_parent(parts);
 		if (parts->dirty) {
 			TAILQ_REMOVE(&dirty_list, parts, dirty_list_entry);
 			parts->dirty = false;
@@ -5017,6 +5038,7 @@ void PE_SetParentPartsNumber(int parts_no, int parent_parts_no)
 		if (parent) {
 			TAILQ_INSERT_TAIL(&parent->children, parts, child_list_entry);
 			parts_change_controller(parts, parent->controller_no);
+			parts_raise_above_parent(parts);
 			parts_component_dirty(parent);
 		} else parts->global = parts->local;
 		parts->pending_parent = -1;

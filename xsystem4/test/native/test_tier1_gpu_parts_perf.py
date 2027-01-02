@@ -384,6 +384,7 @@ static void parts_cg_async_drain_ready(int ms) {{ (void)ms; }}
 void parts_dirty(struct parts *p) {{ (void)p; pe_dirty_calls++; parts_render_gen++; }}
 void parts_engine_dirty(void) {{ pe_dirty_calls++; parts_render_gen++; }}
 void parts_list_resort(struct parts *p) {{ (void)p; }}
+static void parts_raise_above_parent(struct parts *p) {{ (void)p; }}
 static int parts_get_sprite_z(struct parts *p) {{ return p->global.z; }}
 static int parts_get_sprite_z2(struct parts *p) {{ (void)p; return 0; }}
 void parts_do_layout(struct parts *p) {{ (void)p; }}

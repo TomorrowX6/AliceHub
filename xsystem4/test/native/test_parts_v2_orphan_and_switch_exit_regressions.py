@@ -137,6 +137,7 @@ void parts_scrollbar_free(struct parts *p) { (void)p; }
 void parts_message_window_free(struct parts *p) { (void)p; }
 void parts_clear_motion(struct parts *p) { (void)p; }
 void parts_list_resort(struct parts *parts) { (void)parts; }
+void scene_set_sprite_z2(struct sprite *sp, int z, int z2) { (void)sp; (void)z; (void)z2; }
 
 static struct parts_layout_box dummy_layout_box;
 struct parts_layout_box *parts_get_layout_box(struct parts *parts)
@@ -455,6 +456,7 @@ class TestPartsV2OrphanAndSwitchExitRegressions(unittest.TestCase):
             "parts_get",
             "parts_release_internal",
             "parts_release",
+            "parts_raise_above_parent",
             "PE_SetParentPartsNumber",
             "PE_GetFreeNumber",
             "PE_IsExist",

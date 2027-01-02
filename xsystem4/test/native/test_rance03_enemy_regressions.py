@@ -270,6 +270,7 @@ struct parts {
     bool transform_dirty, subtree_dirty;
     struct parts *world_matrix_self;
     uint64_t world_matrix_gen;
+    uint64_t z_seq;
     mat4 world_matrix;
     mat4 committed_matrix;
 };
@@ -313,6 +314,7 @@ static SDL_FPoint parts_local_position(struct parts *p) {
 static int parts_get_sprite_z(struct parts *p) { return p->sp.z; }
 static int parts_get_sprite_z2(struct parts *p) { return p->sp.z2; }
 static void parts_list_resort(struct parts *p) { (void)p; }
+static void parts_raise_above_parent(struct parts *p) { (void)p; }
 static void parts_do_layout(struct parts *p) { (void)p; }
 
 static float glm_rad(float deg) { return deg * 0.017453292519943295f; }
