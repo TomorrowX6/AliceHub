@@ -294,6 +294,7 @@ const Field kSlot[] = {
     {"turn", "回合", "Turn", "ターン"}, {"chapter", "章节", "Chapter", "章"}, {"difficulty", "难度", "Difficulty", "難易度"},
     {"foodTicket", "食券", "Food Tickets", "食券"}, {"honor", "勋章", "Medals", "勲章"}, {"friendPoint", "友情点数", "Friend Points", "友好ポイント"},
     {"totalExp", "累计经验", "Total EXP", "累計経験値"}, {"partyRank", "部队等级", "Party Rank", "部隊ランク"},
+    {"partyBonusMaxPoint", "部队点数", "Party Points", "部隊ポイント"},
     {"itemStar", "装备星级加成", "Item Star Bonus", "装備★加算"}, {"treasureNotGetCount", "稀有保底", "Rare Treasure Pity", "レア宝箱カウント"},
     {"hannyZippo", "悔棋打火机", "Zippo Count", "ジッポ回数"}, {"partyHp", "部队生命", "Party HP", "部隊HP"},
     {"partyMaxHp", "部队最大生命", "Max Party HP", "部隊最大HP"}, {"partyAvailCount", "出击人数", "Deployment Slots", "出撃枠数"},

@@ -483,6 +483,208 @@ int main(void)
         self.assertIn('showNumberEditDialog("${entry.file.name} - ${tr("部队与属性", "部隊・ステータス", "Party & Stats")}", fields, onlyChanged = true)', mod_act)
         self.assertIn("if (v != null && (!onlyChanged || v != defVal)) mod.put(key, v)", mod_act)
 
+    def test_party_rank_syncs_bonus_points_and_refreshes_scene_party_view(self):
+        """Raising partyRank grants matching party bonus points, direct partyBonusMaxPoint works up/down,
+        and active SceneParty.m_bonusGroup refreshes buttons and labels immediately."""
+        defines = extract_defines(MODIFIER_C, r"R10_MAX_")
+        funcs = "\n\n".join(extract_function(MODIFIER_C, name) for name in (
+            "r10_clamp_num",
+            "r10_resolve_rank_and_bonus_points",
+            "vm_r10_refresh_party_bonus_view",
+        ))
+        code = r"""
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cJSON.h"
+
+""" + defines + r"""
+
+enum { STRUCT_PAGE = 1, ARRAY_PAGE = 2 };
+struct subpage { const char *name; struct page *page; };
+struct page {
+    int type;
+    int len;
+    int elem_slots[4];
+    int bonus_group_slot;
+    struct subpage sub[4];
+};
+
+static bool game_rance10 = true;
+static bool s_r10_in_party_hook = false;
+static struct ain { int dummy; } g_ain, *ain = &g_ain;
+static int s_r10_fno_scene_party_run = 200;
+static int s_r10_fno_party_bonus_group_update_param = 201;
+static int s_r10_fno_party_bonus_btn_update_state = 202;
+static void vm_r10_ensure_card_fns(void) {}
+
+enum {
+    S_SCENE = 10,
+    S_BG = 11,
+    S_BTN0 = 12,
+    S_BTN1 = 13,
+    S_BTN_UNINIT = 14,
+};
+
+static struct page g_act_pg = { .type = STRUCT_PAGE };
+static struct page g_bonus_pg = { .type = STRUCT_PAGE };
+static struct page g_btn0 = { .type = STRUCT_PAGE, .sub = { { "m_bonus", &g_bonus_pg }, { "m_act", &g_act_pg } } };
+static struct page g_btn1 = { .type = STRUCT_PAGE, .sub = { { "m_bonus", &g_bonus_pg }, { "m_act", &g_act_pg } } };
+static struct page g_btn_uninit = { .type = STRUCT_PAGE, .sub = { { "m_bonus", &g_bonus_pg }, { "m_act", NULL } } };
+static struct page g_btn_arr = { .type = ARRAY_PAGE, .len = 3, .elem_slots = { S_BTN0, S_BTN1, S_BTN_UNINIT } };
+static struct page g_bg = { .type = STRUCT_PAGE, .sub = { { "m_act", &g_act_pg }, { "m_btn", &g_btn_arr } } };
+static struct page g_scene = { .type = STRUCT_PAGE, .bonus_group_slot = S_BG };
+
+static struct { int fno, struct_page; } call_stack[4];
+static int call_stack_ptr = 0;
+
+static bool page_index_valid(int slot) { return slot > 0; }
+static struct page *vm_safe_get_page(int slot)
+{
+    switch (slot) {
+    case S_SCENE: return &g_scene;
+    case S_BG: return &g_bg;
+    case S_BTN0: return &g_btn0;
+    case S_BTN1: return &g_btn1;
+    case S_BTN_UNINIT: return &g_btn_uninit;
+    default: return NULL;
+    }
+}
+static int vm_dd_get_field_slot(struct page *p, const char *n1, const char *n2)
+{
+    (void)n2;
+    assert(p == &g_scene && !strcmp(n1, "m_bonusGroup"));
+    return p->bonus_group_slot;
+}
+static struct page *vm_get_field_page(struct page *p, const char *n1, const char *n2)
+{
+    (void)n2;
+    if (!p || !n1) return NULL;
+    for (int i = 0; i < 4 && p->sub[i].name; i++)
+        if (!strcmp(p->sub[i].name, n1)) return p->sub[i].page;
+    return NULL;
+}
+static int vm_dd_array_len(struct page *p) { return (p && p->type == ARRAY_PAGE) ? p->len : 0; }
+static int vm_dd_array_elem_slot(struct page *p, int i)
+{ return (p && p->type == ARRAY_PAGE && i >= 0 && i < p->len) ? p->elem_slots[i] : -1; }
+
+static int btn_updates = 0, param_updates = 0;
+static void vm_dd_call_void_0(int fno, int slot)
+{
+    assert(s_r10_in_party_hook);
+    if (fno == s_r10_fno_party_bonus_btn_update_state) {
+        assert(slot == S_BTN0 || slot == S_BTN1);
+        btn_updates++;
+    } else {
+        assert(fno == s_r10_fno_party_bonus_group_update_param && slot == S_BG);
+        param_updates++;
+    }
+}
+
+""" + funcs + r"""
+
+static void check_resolve(
+    const char *json, int32_t old_rank, int32_t old_pt,
+    bool exp_wr, int32_t exp_r, bool exp_wp, int32_t exp_p)
+{
+    cJSON *root = cJSON_Parse(json);
+    assert(root != NULL);
+    bool wr = false, wp = false;
+    int32_t nr = -1, np = -1;
+    r10_resolve_rank_and_bonus_points(root, old_rank, old_pt, &wr, &nr, &wp, &np);
+    assert(wr == exp_wr && nr == exp_r);
+    assert(wp == exp_wp && np == exp_p);
+    cJSON_Delete(root);
+}
+
+int main(void)
+{
+    /* 1. Raising partyRank alone grants +delta party bonus points (mirrors AddHonor). */
+    check_resolve("{\"partyRank\":20}", 1, 0, true, 20, true, 19);
+    check_resolve("{\"partyRank\":20}", 1, 5, true, 20, true, 24);
+    check_resolve("{\"partyRank\":30}", 20, 20, true, 30, true, 30);
+
+    /* 2. Lowering partyRank never subtracts bonus points. */
+    check_resolve("{\"partyRank\":5}", 20, 15, true, 5, false, 15);
+
+    /* 3. Direct partyBonusMaxPoint edit works both up and down and clamps 0..999. */
+    check_resolve("{\"partyBonusMaxPoint\":20}", 20, 0, false, 20, true, 20);
+    check_resolve("{\"partyBonusMaxPoint\":5}", 20, 20, false, 20, true, 5);
+    check_resolve("{\"partyBonusMaxPoint\":5000}", 20, 0, false, 20, true, 999);
+    check_resolve("{\"partyBonusMaxPoint\":-10}", 20, 5, false, 20, true, 0);
+
+    /* 4. Simultaneous partyRank + explicit partyBonusMaxPoint does NOT double-add. */
+    check_resolve("{\"partyRank\":20,\"partyBonusMaxPoint\":50}", 1, 0, true, 20, true, 50);
+
+    /* 5. Explicit partyBonusMaxPoint (including presets or explicit 0) is always honored verbatim. */
+    check_resolve("{\"partyRank\":20,\"partyBonusMaxPoint\":0}", 1, 0, true, 20, true, 0);
+    check_resolve("{\"partyRank\":999,\"partyBonusMaxPoint\":99}", 10, 99, true, 999, true, 99);
+    /* Raising partyRank alone above 20 points still grants full +delta points. */
+    check_resolve("{\"partyRank\":50}", 20, 25, true, 50, true, 55);
+
+    /* 6. Relative addPartyBonusPoint delta works and clamps 0..999. */
+    check_resolve("{\"addPartyBonusPoint\":10}", 20, 0, false, 20, true, 10);
+    check_resolve("{\"addPartyBonusPoint\":1000}", 20, 50, false, 20, true, 999);
+    check_resolve("{\"addPartyBonusPoint\":-100}", 20, 5, false, 20, true, 0);
+
+    /* 7. Extreme / NaN doubles clamp safely without UB. */
+    assert(r10_clamp_num(1e30, 0, 999) == 999);
+    assert(r10_clamp_num(-1e30, 0, 999) == 0);
+    assert(r10_clamp_num(NAN, 0, 999) == 0);
+
+    /* 8. SceneParty bonus UI refresh only runs when SceneParty@Run is active and m_act is loaded. */
+    call_stack_ptr = 0;
+    vm_r10_refresh_party_bonus_view();
+    assert(btn_updates == 0 && param_updates == 0);
+
+    call_stack[0].fno = s_r10_fno_scene_party_run;
+    call_stack[0].struct_page = S_SCENE;
+    call_stack_ptr = 1;
+    vm_r10_refresh_party_bonus_view();
+    assert(btn_updates == 2 && param_updates == 1 && !s_r10_in_party_hook);
+
+    /* Unloaded m_act skips refresh safely. */
+    g_bg.sub[0].page = NULL;
+    vm_r10_refresh_party_bonus_view();
+    assert(btn_updates == 2 && param_updates == 1);
+    return 0;
+}
+"""
+        compile_and_run(code, [ROOT / "src/cJSON.c"], ["-lm"])
+
+    def test_cross_platform_party_bonus_points_ui_coverage(self):
+        """All platforms expose partyBonusMaxPoint alongside partyRank and include Apple translations."""
+        repo = ROOT.parent
+        checks = [
+            ("project/app/src/main/java/io/github/kichikuou/xsystem4/FloatingModifierOverlay.kt", 'Triple("partyBonusMaxPoint"'),
+            ("project/app/src/main/java/io/github/kichikuou/xsystem4/GameModifierActivity.kt", 'Triple("partyBonusMaxPoint"'),
+            ("ios/App/ModifierView.swift", '.init("partyBonusMaxPoint", "部队点数")'),
+            ("macos/Shared/ModifierView.swift", '.init("partyBonusMaxPoint", "部队点数")'),
+            ("ios/App/en.lproj/Localizable.strings", '"部队点数" = "Army Points";'),
+            ("ios/App/ja.lproj/Localizable.strings", '"部队点数" = "部隊ポイント";'),
+            ("ios/App/zh-Hans.lproj/Localizable.strings", '"部队点数" = "部队点数";'),
+            ("macos/Resources/zh-Hant.lproj/Localizable.strings", "<key>部队点数</key>"),
+            ("cmake/switch/hub/runtime_menu_system4.c", '{"rance10", "partyBonusMaxPoint", "partyBonusMaxPoint"'),
+            ("cmake/switch/hub/save_editor.c", 'NUMBER(partyBonusMaxPoint, "Party points", LOCAL)'),
+            ("windows/AliceHub.Core/ModifierGameCatalog.cs", 'F("partyBonusMaxPoint"'),
+            ("windows/AliceHub.WinUI/Pages/SavesPage.Editor.cs", 'Field("partyBonusMaxPoint"'),
+            ("linux-desktop/data/modifier-catalog.json", '"key": "partyBonusMaxPoint"'),
+            ("linux-desktop/src/gamefeatures.cpp", '{"partyBonusMaxPoint"'),
+            ("web/js/modifier_catalog.js", '"key": "partyBonusMaxPoint"'),
+            ("web/js/app.js", "['partyBonusMaxPoint', 'Party Points']"),
+            ("ohos/entry/src/main/ets/overlay/ModifierPanel.ets", "new NumericFieldSpec('partyBonusMaxPoint'"),
+            ("ohos/entry/src/main/ets/components/Rance10SaveEditorSheet.ets", "new SaveFieldSpec('partyBonusMaxPoint'"),
+            ("ohos/entry/src/main/ets/components/Rance10SaveEditorSheet.ets", "if (orig.length > 0 && raw === orig)"),
+            ("web/js/app.js", "parsed === Math.trunc(Number(beforeVal))"),
+        ]
+        for rel, needle in checks:
+            text = (repo / rel).read_text(encoding="utf-8")
+            self.assertIn(needle, text, f"Missing {needle!r} in {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

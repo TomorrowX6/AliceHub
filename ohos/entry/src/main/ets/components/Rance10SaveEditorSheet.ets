@@ -24,6 +24,7 @@ interface LocalSaveSummary {
   friendPoint?: number;
   totalExp?: number;
   partyRank?: number;
+  partyBonusMaxPoint?: number;
   partyHp?: number;
   partyMaxHp?: number;
   partyAvailCount?: number;
@@ -69,6 +70,7 @@ const LOCAL_FIELD_SPECS: SaveFieldSpec[] = [
   new SaveFieldSpec('friendPoint', '友好点数'),
   new SaveFieldSpec('totalExp', '总经验值'),
   new SaveFieldSpec('partyRank', '队伍 Rank'),
+  new SaveFieldSpec('partyBonusMaxPoint', '部队点数'),
   new SaveFieldSpec('partyHp', '队伍当前 HP'),
   new SaveFieldSpec('partyMaxHp', '队伍最大 HP'),
   new SaveFieldSpec('partyAvailCount', '出战人数上限'),
@@ -106,6 +108,7 @@ export struct Rance10SaveEditorSheet {
   @State private localSummaryText: string = '请选择一个本地存档 (.asd)';
   @State private localValid: boolean = false;
   @State private localDraft: Record<string, string> = {};
+  private localInitial: Record<string, string> = {};
 
   @State private globalSummaryText: string = '';
   @State private globalHasFiles: boolean = false;
@@ -188,6 +191,7 @@ export struct Rance10SaveEditorSheet {
       next['friendPoint'] = parsed.friendPoint !== undefined ? parsed.friendPoint.toString() : '0';
       next['totalExp'] = parsed.totalExp !== undefined ? parsed.totalExp.toString() : '0';
       next['partyRank'] = parsed.partyRank !== undefined ? parsed.partyRank.toString() : '0';
+      next['partyBonusMaxPoint'] = parsed.partyBonusMaxPoint !== undefined ? parsed.partyBonusMaxPoint.toString() : '0';
       next['partyHp'] = parsed.partyHp !== undefined ? parsed.partyHp.toString() : '0';
       next['partyMaxHp'] = parsed.partyMaxHp !== undefined ? parsed.partyMaxHp.toString() : '0';
       next['partyAvailCount'] = parsed.partyAvailCount !== undefined ? parsed.partyAvailCount.toString() : '4';
@@ -198,6 +202,12 @@ export struct Rance10SaveEditorSheet {
       next['hannyZippo'] = parsed.hannyZippo !== undefined ? parsed.hannyZippo.toString() : '0';
       next['allStatusPer'] = '';
       this.localDraft = next;
+      const initial: Record<string, string> = {};
+      for (let i = 0; i < LOCAL_FIELD_SPECS.length; i++) {
+        const k: string = LOCAL_FIELD_SPECS[i].key;
+        initial[k] = next[k] !== undefined ? next[k] : '';
+      }
+      this.localInitial = initial;
     } catch (err) {
       const msg: string = err instanceof Error ? err.message : String(err);
       this.localValid = false;
@@ -217,6 +227,10 @@ export struct Rance10SaveEditorSheet {
       if (raw.length === 0) {
         continue;
       }
+      const orig: string = this.localInitial[k] !== undefined ? this.localInitial[k].trim() : '';
+      if (orig.length > 0 && raw === orig) {
+        continue;
+      }
       const num: number = Number(raw);
       if (!Number.isNaN(num) && Number.isFinite(num)) {
         payload[k] = Math.trunc(num);
@@ -230,6 +244,13 @@ export struct Rance10SaveEditorSheet {
     try {
       const ok: boolean = alicehub.writeLocalSaveMod(this.selectedSavePath, JSON.stringify(payload));
       if (ok) {
+        const candidates: SaveFileEntry[] = this.localSaveCandidates();
+        for (let i = 0; i < candidates.length; i++) {
+          if (candidates[i].fullPath === this.selectedSavePath) {
+            this.loadLocalSave(candidates[i]);
+            break;
+          }
+        }
         promptAction.showToast({ message: '已写入本地存档修改' });
         this.onSaved();
       } else {

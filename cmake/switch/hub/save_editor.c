@@ -41,6 +41,7 @@ static const Field fields[] = {
     NUMBER(friendPoint, "Friend points", LOCAL),
     NUMBER(totalExp, "Total EXP", LOCAL),
     NUMBER(partyRank, "Party rank", LOCAL),
+    NUMBER(partyBonusMaxPoint, "Party points", LOCAL),
     NUMBER(itemStar, "Item star bonus", LOCAL),
     NUMBER(treasureNotGetCount, "Rare pity count", LOCAL),
     NUMBER(hannyZippo, "Zippo count", LOCAL),

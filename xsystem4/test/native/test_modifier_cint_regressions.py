@@ -623,7 +623,13 @@ static void json_write_int_if_present(cJSON *mod, const char *key, struct gsave 
         gs_set_field_int(gs, rec, f1, f2, it->valueint);
 }
 
-""" + extract_defines(MODIFIER_C, r"R10_MAX_") + "\n" + extract_function(MODIFIER_C, "json_clamp_int") + "\n" + fn + r"""
+""" + extract_defines(MODIFIER_C, r"R10_MAX_") + "\n" + "\n\n".join(
+            extract_function(MODIFIER_C, helper) for helper in (
+                "json_clamp_int",
+                "r10_clamp_num",
+                "r10_resolve_rank_and_bonus_points",
+            )
+        ) + "\n" + fn + r"""
 
 int main(void)
 {

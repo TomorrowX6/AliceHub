@@ -152,6 +152,13 @@
           "ja": "部隊ランク"
         },
         {
+          "key": "partyBonusMaxPoint",
+          "stateKey": "partyBonusMaxPoint",
+          "zh": "部队点数",
+          "en": "Party Points",
+          "ja": "部隊ポイント"
+        },
+        {
           "key": "partyHp",
           "stateKey": "partyHp",
           "zh": "部队当前 HP",
