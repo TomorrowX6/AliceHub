@@ -1694,6 +1694,153 @@ static bool cjk_string_is_pure_sjis(const uint8_t *s)
 	return has_sjis_only || max_run_kana >= 2 || sjis_punct >= 1;
 }
 
+/*
+ * Names that a GBK translation left in Shift-JIS in its data file. Most kanji
+ * names ("鏡花") are valid GBK as well, and only their origin tells what they are.
+ */
+#define SJIS_PHRASE_MAX_CHARS 32
+static char **sjis_phrases;
+static size_t sjis_phrase_count, sjis_phrase_slots;
+
+static uint32_t sjis_phrase_hash(uint32_t h, const uint8_t *s)
+{
+	return ((h ^ s[0]) * 16777619u ^ s[1]) * 16777619u;
+}
+
+static bool sjis_phrase_known(uint32_t h, const uint8_t *s, size_t len)
+{
+	for (size_t i = h & (sjis_phrase_slots - 1); sjis_phrases[i]; i = (i + 1) & (sjis_phrase_slots - 1)) {
+		if (strlen(sjis_phrases[i]) == len && !memcmp(sjis_phrases[i], s, len))
+			return true;
+	}
+	return false;
+}
+
+/* Length in bytes of the longest known phrase at S. */
+static size_t sjis_phrase_match(const uint8_t *s, const uint8_t *end)
+{
+	size_t match = 0, max = end - s;
+	uint32_t h = 2166136261u;
+	if (max > SJIS_PHRASE_MAX_CHARS * 2)
+		max = SJIS_PHRASE_MAX_CHARS * 2;
+	for (size_t len = 2; sjis_phrase_count && len <= max; len += 2) {
+		h = sjis_phrase_hash(h, s + len - 2);
+		if (len >= 4 && sjis_phrase_known(h, s, len))
+			match = len;
+	}
+	return match;
+}
+
+void cjk_sjis_phrases_reset(void)
+{
+	for (size_t i = 0; i < sjis_phrase_slots; i++)
+		free(sjis_phrases[i]);
+	free(sjis_phrases);
+	sjis_phrases = NULL;
+	sjis_phrase_count = sjis_phrase_slots = 0;
+}
+
+static void sjis_phrase_insert(char *phrase)
+{
+	uint32_t h = 2166136261u;
+	for (const uint8_t *p = (const uint8_t *)phrase; *p; p += 2)
+		h = sjis_phrase_hash(h, p);
+	size_t i = h & (sjis_phrase_slots - 1);
+	while (sjis_phrases[i])
+		i = (i + 1) & (sjis_phrase_slots - 1);
+	sjis_phrases[i] = phrase;
+}
+
+static void sjis_phrase_add(const uint8_t *s, size_t len)
+{
+	if (sjis_phrase_match(s, s + len) == len)
+		return;
+	if ((sjis_phrase_count + 1) * 2 > sjis_phrase_slots) {
+		char **old = sjis_phrases;
+		size_t nr_old = sjis_phrase_slots;
+		sjis_phrase_slots = nr_old ? nr_old * 2 : 256;
+		sjis_phrases = xcalloc(sjis_phrase_slots, sizeof(*sjis_phrases));
+		for (size_t i = 0; i < nr_old; i++) {
+			if (old[i])
+				sjis_phrase_insert(old[i]);
+		}
+		free(old);
+	}
+	char *phrase = xmalloc(len + 1);
+	memcpy(phrase, s, len);
+	phrase[len] = '\0';
+	sjis_phrase_insert(phrase);
+	sjis_phrase_count++;
+}
+
+void cjk_sjis_phrases_add(const char *text)
+{
+	if (!text)
+		return;
+	const uint8_t *s = (const uint8_t *)text;
+	while (*s) {
+		const uint8_t *run = s;
+		size_t extended = 0;
+		int u;
+		while (gbk_display_pair(s) && (u = sjis_display_pair(s))
+				&& (sjis_kana_codepoint(u) || u == 0x30fc || u == 0x3005 || (u >= 0x4e00 && u <= 0x9fff))) {
+			/* Neither half of the pair is in the GB2312 area of common characters. */
+			extended += s[0] < 0xa1 || s[1] < 0xa1;
+			s += 2;
+		}
+		if (extended >= 2 && s - run <= SJIS_PHRASE_MAX_CHARS * 2)
+			sjis_phrase_add(run, s - run);
+		if (s == run)
+			s += gbk_display_pair(s) ? 2 : 1;
+	}
+}
+
+int cjk_text_evidence(const char *text)
+{
+	if (!text)
+		return 0;
+	const uint8_t *s = (const uint8_t *)text;
+	if (cjk_string_is_pure_sjis(s))
+		return 1;
+	while (*s) {
+		if (!gbk_display_pair(s)) {
+			s++;
+			continue;
+		}
+		if (!sjis_display_pair(s) && gbk_lookup(s[0], s[1]))
+			return -1;
+		s += 2;
+	}
+	return 0;
+}
+
+static void sjis_run_to_gbk(char **out, const char *text, const uint8_t *run, const uint8_t *end, bool allow_ambiguous)
+{
+	const uint8_t *start = (const uint8_t *)text;
+	for (const uint8_t *p = run; p < end; p += 2) {
+		int code = sjis_display_pair(p);
+		if (!allow_ambiguous && code != 0xff0f && code != 0xff1a)
+			continue;
+		int gbk = gbk_display_code(code);
+		if (!gbk || ((p[0] << 8) | p[1]) == gbk)
+			continue;
+		if (!*out)
+			*out = xstrdup(text);
+		(*out)[p - start] = gbk >> 8;
+		(*out)[p - start + 1] = gbk & 0xff;
+	}
+}
+
+static void sjis_phrases_to_gbk(char **out, const char *text, const uint8_t *run, const uint8_t *end)
+{
+	while (run < end) {
+		size_t len = sjis_phrase_match(run, end);
+		if (len)
+			sjis_run_to_gbk(out, text, run, run + len, true);
+		run += len ? len : 2;
+	}
+}
+
 char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 {
 	char *out = sjis_display_question_to_gbk(text);
@@ -1800,38 +1947,33 @@ char *cjk_mixed_display_to_gbk(const char *text, bool allow_ambiguous)
 			// three or more katakana in a row (0x83, ー or ・) read as GBK are rare characters
 			// that never follow each other.
 			bool is_katakana_word = katakana_count >= 3 && katakana_count == extended && !common;
+			bool is_sjis = true;
 			if (!token_is_numeric && !has_sjis_only && !is_katakana_word) {
 				if ((common && (!has_kana || extended / 3 < common))
 						|| token_has_gbk_text
-						|| (token_has_gbk && (extended < 2 || (!has_kana && !has_kanji))))
-					continue;
-				if (!str_pure_sjis) {
+						|| (token_has_gbk && (extended < 2 || (!has_kana && !has_kanji)))) {
+					is_sjis = false;
+				} else if (!str_pure_sjis) {
 					if (extended == 1 && !common) {
 						if (!has_sjis_punct)
-							continue;
+							is_sjis = false;
 					} else if (!(kana_count >= 2 || has_sjis_punct || sjis_digit_count >= 2
 							|| has_counter_digit
 							|| (kana_count == 1 && (extended >= 3 || has_jis_l1_kanji)))) {
-						continue;
+						is_sjis = false;
 					}
 				}
+			}
+			if (!is_sjis) {
+				if (allow_ambiguous)
+					sjis_phrases_to_gbk(&out, text, run, s);
+				continue;
 			}
 			if (pending_corner_close)
 				matched_corner_close = pending_corner_close;
 			if (pending_lenticular_close)
 				matched_lenticular_close = pending_lenticular_close;
-			for (const uint8_t *p = run; p < s; p += 2) {
-				int code = sjis_display_pair(p);
-				if (!allow_ambiguous && code != 0xff0f && code != 0xff1a)
-					continue;
-				int gbk = gbk_display_code(code);
-				if (!gbk || ((p[0] << 8) | p[1]) == gbk)
-					continue;
-				if (!out)
-					out = xstrdup(text);
-				out[p - start] = gbk >> 8;
-				out[p - start + 1] = gbk & 0xff;
-			}
+			sjis_run_to_gbk(&out, text, run, s, allow_ambiguous);
 		}
 	}
 	return out;

@@ -494,17 +494,17 @@ object GenericModifierRegistry {
             name = t("母女乱馆", "母娘乱館", "Oyakorankan"),
             locks = listOf(
                 lock(0, "满爱情防卫值", "ラブガード最大", "Max Love Guard"),
-                lock(1, "满爱情等级", "愛情レベル最大", "Max Love Level"),
+                lock(1, "满贞操观念", "貞操観念最大", "Max Fidelity"),
                 lock(2, "清空敌方受孕槽", "敵の受精ゲージ0", "Zero Rivals' Gauges"),
                 lock(3, "敌方攻击次数最少", "敵の攻撃回数最少", "Fewest Enemy Attacks")
             ),
             cheats = listOf(
-                cheat("全员满防卫与爱情等级并清空敌方受孕槽", "ガード・愛情レベル最大、敵の受精ゲージ0", "Full Guard & Love, Zero Rivals' Gauges", "cheat" to "fullHeal"),
+                cheat("全员满防卫与贞操观念并清空敌方受孕槽", "ガード・貞操観念最大、敵の受精ゲージ0", "Full Guard & Fidelity, Zero Rivals' Gauges", "cheat" to "fullHeal"),
                 cheat("敌方攻击次数降为 1", "敵の攻撃回数を1にする", "Reduce Enemies to 1 Attack", "cheat" to "weakenEnemy")
             ),
             charFields = listOf(
                 field("hp", "防卫值", "ラブガード", "Love Guard"),
-                field("love", "爱情等级", "愛情レベル", "Love Level"),
+                field("love", "贞操观念", "貞操観念", "Fidelity"),
                 field("fert", "主角受孕槽", "主人公の受精ゲージ", "Hero's Fert Gauge")
             ),
             charBoost = mapOf("hp" to 999, "love" to 9),
@@ -551,7 +551,7 @@ object GenericModifierRegistry {
             ),
             cheats = listOf(
                 cheat("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", "peace" to 100),
-                cheat("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", "cheat" to "fullHeal"),
+                cheat("回满能量与性欲", "エネルギー・リビドー全快", "Full Energy & Libido", "cheat" to "fullHeal"),
                 cheat("全属性一键强化", "全ステータス強化", "Boost All Stats", "cheat" to "boostAll", highRisk = true)
             ),
             summaryFields = listOf("peace" to t("和平", "P", "Peace"), "energy" to t("能量", "EN", "EN"))

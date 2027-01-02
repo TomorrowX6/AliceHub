@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from native_harness import GAME_FLAGS_C
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -38,6 +40,7 @@ def compile_and_run(harness: str, extra_flags: list[str] | None = None) -> str:
         cmd = [
             *cflags,
             str(src),
+            str(GAME_FLAGS_C),
             str(ROOT / "subprojects/libsys4/src/system.c"),
             str(ROOT / "subprojects/libsys4/src/string.c"),
             str(ROOT / "subprojects/libsys4/src/file.c"),

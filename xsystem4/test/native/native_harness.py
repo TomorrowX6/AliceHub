@@ -9,6 +9,7 @@ even when the tested code never reaches it. LINK_STUBS keeps those harnesses bui
 
 * every `extern bool game_...` flag declared in xsystem4.h gets a weak `false` definition, which a
   harness overrides by defining the flag itself;
+* there is no .ex file (main_ex_get_file), unless a harness defines one;
 * other missing symbols are resolved lazily: only calling one fails, and the loader then names it
   ("symbol lookup error: ... undefined symbol: foo"), so a stub is needed only for what really runs.
 """
@@ -34,8 +35,11 @@ def _write_game_flags() -> Path:
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     path = directory / "game_flags.c"
     path.write_text(
-        "#include <stdbool.h>\n"
-        + "".join(f"extern bool {flag};\n__attribute__((weak)) bool {flag};\n" for flag in flags),
+        "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n"
+        + "".join(f"extern bool {flag};\n__attribute__((weak)) bool {flag};\n" for flag in flags)
+        + "struct ex;\nconst struct ex *main_ex_get_file(void);\nuint64_t main_ex_get_generation(void);\n"
+        "__attribute__((weak)) const struct ex *main_ex_get_file(void) { return NULL; }\n"
+        "__attribute__((weak)) uint64_t main_ex_get_generation(void) { return 0; }\n",
         encoding="utf-8",
     )
     return path

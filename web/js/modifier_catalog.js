@@ -5860,9 +5860,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
       },
       {
         "bit": 2,
-        "zh": "满爱情等级",
-        "en": "Max Love Level",
-        "ja": "愛情レベル最大"
+        "zh": "满贞操观念",
+        "en": "Max Fidelity",
+        "ja": "貞操観念最大"
       },
       {
         "bit": 4,
@@ -5879,15 +5879,15 @@ export const SYS4_FULL_CATALOG = Object.freeze({
     ],
     "locks": [
       "Max Love Guard",
-      "Max Love Level",
+      "Max Fidelity",
       "Zero Rivals' Gauges",
       "Fewest Enemy Attacks"
     ],
     "actions": [
       {
-        "zh": "全员满防卫与爱情等级并清空敌方受孕槽",
-        "en": "Full Guard & Love, Zero Rivals' Gauges",
-        "ja": "ガード・愛情レベル最大、敵の受精ゲージ0",
+        "zh": "全员满防卫与贞操观念并清空敌方受孕槽",
+        "en": "Full Guard & Fidelity, Zero Rivals' Gauges",
+        "ja": "ガード・貞操観念最大、敵の受精ゲージ0",
         "payload": {
           "cheat": "fullHeal"
         },
@@ -5922,9 +5922,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
           },
           {
             "key": "love",
-            "zh": "爱情等级",
-            "en": "Love Level",
-            "ja": "愛情レベル"
+            "zh": "贞操观念",
+            "en": "Fidelity",
+            "ja": "貞操観念"
           },
           {
             "key": "fert",
@@ -6331,9 +6331,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "回满能量并开启 Boost",
-        "en": "Full Energy & Boost",
-        "ja": "エネルギー全快・ブースト",
+        "zh": "回满能量与性欲",
+        "en": "Full Energy & Libido",
+        "ja": "エネルギー・リビドー全快",
         "payload": {
           "cheat": "fullHeal"
         },
@@ -8481,9 +8481,9 @@ export const SYS4_FULL_CATALOG = Object.freeze({
         "confirm": false
       },
       {
-        "zh": "回满能量并开启 Boost",
-        "en": "Full Energy & Boost",
-        "ja": "エネルギー全快・ブースト",
+        "zh": "回满能量与性欲",
+        "en": "Full Energy & Libido",
+        "ja": "エネルギー・リビドー全快",
         "payload": {
           "cheat": "fullHeal"
         },

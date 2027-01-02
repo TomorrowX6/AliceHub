@@ -257,7 +257,7 @@ int main(void)
 """, [])
 
     def test_ixseal_and_escalayer_clamps_and_boost_guard(self):
-        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_MAX_)")
+        defines = extract_defines(EXTRA_INC, r"(?:EX_KEY_|ER_|IX_)")
         funcs = "\n\n".join(extract_function(EXTRA_INC, fn) for fn in (
             "ex_cint_read",
             "ex_cint_write_xor",
@@ -265,10 +265,14 @@ int main(void)
             "ex_field_cint_write",
             "ex_json_int",
             "ex_json_cheat_is",
+            "ex_er_full_energy",
             "ex_er_set_love",
+            "ex_er_update_boost",
             "ex_er_locks",
             "ex_er_action",
             "ex_ix_write_fac",
+            "ex_ix_energy_limit",
+            "ex_ix_revive",
             "ex_ix_locks",
             "ex_ix_action",
         ))
@@ -281,7 +285,7 @@ int main(void)
 #include "cJSON.h"
 
 enum page_type { STRUCT_PAGE = 1, ARRAY_PAGE = 2 };
-union vm_value { int32_t i; float f; };
+union vm_value { int32_t i; float f; void *ref; };
 struct page {
     enum page_type type;
     int nr_vars;
@@ -293,11 +297,28 @@ static struct ain *ain = NULL;
 static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
 
+static struct page g_menu;
+/* The call stack: a menu, the ending with the super form, or something else */
+static const char *running = "";
+static struct page *ex_running_object(char *method) { return !strcmp(method, running) ? &g_menu : NULL; }
+static int ain_get_function(struct ain *a, char *name) { (void)a; (void)name; return 7; }
+static bool vm_callstack_has_fno(int fno) { return fno == 7 && !strcmp(running, "ending"); }
+
+/* ■シールド取得(INT_MIN): the shield of the current level, 40 times as much when boosted */
+static int32_t shield_limit;
+static int32_t ex_call_free_int_1i(char *name, int32_t arg, int32_t def)
+{
+    (void)def;
+    assert(!strcmp(name, "\x81\xa1\x83\x56\x81\x5b\x83\x8b\x83\x68\x8e\xe6\x93\xbe") && arg == INT32_MIN);
+    return shield_limit;
+}
+
 static struct page g_gp, g_cp, g_hp, g_arr, g_h0, g_fac;
 static struct page c_peace, c_love, c_love_level, c_libido, c_libido_lim, c_energy, c_energy_lim;
 static struct page c_shield, c_atk, c_def, c_spd, c_boost;
 static struct page c_plate, c_ix_hp, c_ix_hpmax, c_ix_atk, c_ix_def, c_ix_spd;
 static struct page c_h_energy, c_h_love, c_h_pollute;
+static struct page g_battle, g_battle_arr, g_b0, c_inactive;
 
 static int cbool_write_calls = 0;
 static void ex_cbool_write(struct page *cbool, bool b, uint32_t key_seed)
@@ -313,6 +334,7 @@ static struct page *vm_get_global_page(const char *n1, const char *n2)
     if (!strcmp(n1, "g_cGameParam")) return &g_gp;
     if (!strcmp(n1, "g_cCustomizeParam")) return &g_cp;
     if (!strcmp(n1, "g_cHeroineParam")) return &g_hp;
+    if (!strcmp(n1, "g_cBattleHeroineParam")) return &g_battle;
     return NULL;
 }
 
@@ -336,6 +358,10 @@ static struct page *vm_get_field_page(struct page *p, const char *n1, const char
         if (!strcmp(n1, "m_nSpeed")) return &c_spd;
     } else if (p == &g_hp) {
         if (!strcmp(n1, "m_acBase")) return &g_arr;
+    } else if (p == &g_battle) {
+        if (!strcmp(n1, "m_acBase")) return &g_battle_arr;
+    } else if (p == &g_b0) {
+        if (!strcmp(n1, "m_bInactive")) return &c_inactive;
     } else if (p == &g_h0) {
         if (!strcmp(n1, "m_cFaculty")) return &g_fac;
         if (!strcmp(n1, "m_nEnergy")) return &c_h_energy;
@@ -358,9 +384,9 @@ static int32_t vm_get_field_int(struct page *p, const char *n1, const char *n2, 
     return def;
 }
 
-static int vm_dd_array_len(struct page *p) { return p == &g_arr ? 1 : 0; }
-static int vm_dd_array_elem_slot(struct page *p, int i) { (void)p; return i; }
-static struct page *vm_safe_get_page(int slot) { return slot == 0 ? &g_h0 : NULL; }
+static int vm_dd_array_len(struct page *p) { return p == &g_arr || p == &g_battle_arr ? 1 : 0; }
+static int vm_dd_array_elem_slot(struct page *p, int i) { return p == &g_battle_arr ? 5 + i : i; }
+static struct page *vm_safe_get_page(int slot) { return slot == 0 ? &g_h0 : slot == 5 ? &g_b0 : NULL; }
 
 """ + defines + "\n" + funcs + r"""
 
@@ -391,11 +417,31 @@ int main(void)
     init_cint(&c_ix_atk, 10); init_cint(&c_ix_def, 10); init_cint(&c_ix_spd, 10);
     init_cint(&c_h_energy, 10); init_cint(&c_h_love, 10); init_cint(&c_h_pollute, 10);
 
-    /* Escalayer Reboot: m_bBoost lock guard prevents redundant writes once true. */
-    ex_er_locks(1 << 2);
+    /* Escalayer Reboot: the boost is on in battles, but not in the screens that lead to the page
+     * for strengthening, which it disables. Without the lock it is taken back, except in its ending. */
+    ex_er_update_boost(&g_gp, true);
     assert(cbool_write_calls == 1 && c_boost.values[0].i == 1);
-    ex_er_locks(1 << 2);
+    ex_er_update_boost(&g_gp, true);
     assert(cbool_write_calls == 1);
+    static const char *const menus[] = { "C_MAIN_MENU@Run", "C_SELECT_ENEMY@Run", "C_CUSTOMIZE@Run" };
+    for (int i = 0; i < 3; i++) {
+        running = menus[i];
+        ex_er_update_boost(&g_gp, true);
+        assert(c_boost.values[0].i == 0);
+        running = "";
+        ex_er_update_boost(&g_gp, true);
+        assert(c_boost.values[0].i == 1);
+    }
+    running = "ending";
+    ex_er_update_boost(&g_gp, false);
+    assert(c_boost.values[0].i == 1);
+    running = "";
+    ex_er_update_boost(&g_gp, false);
+    assert(c_boost.values[0].i == 0);
+    cbool_write_calls = 0;
+    ex_er_locks(1 << 2);
+    send(ex_er_action, "{\"cheat\":\"fullHeal\"}");
+    assert(cbool_write_calls == 0);
 
     /* Escalayer Reboot: customize lock sets to 10 (not 9999/999) and pattern == 0. */
     ex_er_locks(1 << 3);
@@ -419,6 +465,17 @@ int main(void)
     ex_er_locks((1 << 0) | (1 << 1));
     assert(c_peace.values[0].i == 100 && c_libido.values[0].i == 4 && c_love.values[0].i == 999);
     assert(c_love_level.values[0].i == 5); /* the level is what the scripts ask for */
+    /* Energy becomes the HP of the next battle: 100 is not enough for a higher shield. */
+    assert(c_energy.values[0].i == 100);
+    shield_limit = 420; c_shield.values[0].i = 8;
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 420);
+    shield_limit = 420 * 40; c_boost.values[0].i = !c_boost.values[0].i;
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 420 * 40);
+    c_energy.values[0].i = 99999; /* never take energy away */
+    ex_er_locks(1 << 0);
+    assert(c_energy.values[0].i == 99999);
     init_cint(&c_peace, 99999); /* from an older version */
     ex_er_locks(1 << 1);
     assert(c_peace.values[0].i == 100);
@@ -446,6 +503,27 @@ int main(void)
     assert(c_ix_atk.values[0].i == 999 && c_ix_atk.values[3].i == 0x00070007);
     assert(c_ix_def.values[0].i == 1 && c_ix_def.values[3].i == 0x00070007);
     assert(c_ix_spd.values[0].i == 999 && c_ix_spd.values[3].i == 0x00070007);
+    send(ex_ix_action, "{\"exCharEdit\":{\"target\":0,\"hpMax\":20,\"hp\":50}}");
+    assert(c_ix_hp.values[0].i == 20);
+
+    /* Ixseal: a heroine who was shot down is not lost, and only the HP lock saves her. */
+    init_cint(&c_ix_hp, 0); init_cint(&c_inactive, 1);
+    cbool_write_calls = 0;
+    ex_ix_locks((1 << 1) | (1 << 2) | (1 << 3));
+    assert(c_ix_hp.values[0].i == 0 && c_inactive.values[0].i == 1);
+    ex_ix_locks(1 << 0);
+    ex_ix_locks(1 << 0);
+    assert(c_ix_hp.values[0].i == 20 && c_inactive.values[0].i == 0 && cbool_write_calls == 1);
+
+    /* Ixseal: favorability ends at 10, the energy at its limit. */
+    init_cint(&c_h_love, 999);
+    ex_ix_locks(1 << 2);
+    assert(c_h_love.values[0].i == 10);
+    send(ex_ix_action, "{\"energy\":5000,\"exCharEdit\":{\"target\":-1,\"love\":999}}");
+    assert(c_energy.values[0].i == 100 && c_h_love.values[0].i == 10);
+    init_cint(&c_energy, 7);
+    send(ex_ix_action, "{\"cheat\":\"maxItems\"}");
+    assert(c_energy.values[0].i == 100);
     return 0;
 }
 """, [ROOT / "src/cJSON.c"], ["-lm"])
@@ -584,6 +662,7 @@ int main(void)
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
@@ -597,6 +676,8 @@ struct page {
     int nr_vars;
     union vm_value values[8];
 };
+
+static char *ex_ev2_item_name_utf8(struct page *it) { (void)it; return strdup(""); }
 
 static struct page g_sarr = { .type = ARRAY_PAGE, .nr_vars = 2 };
 static struct page g_ref1 = { .type = STRUCT_PAGE, .nr_vars = 1 };
@@ -988,7 +1069,6 @@ int main(void)
             "ex_dt_max_atk",
             "ex_dt_set_level",
             "ex_dt_action",
-            "ex_yk_action",
             "ex_wd_action",
             "ex_sb_is_own",
             "ex_sb_action",
@@ -1020,20 +1100,20 @@ struct page {
 struct ain { int dummy; };
 static struct ain *ain = NULL;
 static int ain_get_library(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
+static int ain_get_function(struct ain *a, const char *name) { (void)a; (void)name; return -1; }
+static void vm_dd_call_void_1i(int fno, int slot, int32_t v) { (void)fno; (void)slot; (void)v; }
 static int32_t vm_dd_clamp(int32_t n, int32_t lo, int32_t hi) { return n < lo ? lo : n > hi ? hi : n; }
 static int32_t ex_get_global_int(const char *n1, const char *n2, int32_t def) { (void)n1; (void)n2; return def; }
 static bool ex_set_global_int(const char *n1, const char *n2, int32_t v) { (void)n1; (void)n2; (void)v; return true; }
 static int32_t ex_db_get_gold(struct page *gv) { (void)gv; return 0; }
 static void ex_db_set_gold(struct page *gv, int32_t v) { (void)gv; (void)v; }
 static void ex_dt_locks(int m) { (void)m; }
-static void ex_yk_locks(int m, bool one_shot) { (void)m; (void)one_shot; }
 static void ex_wd_locks(int m) { (void)m; }
 static void ex_sb_locks(int m) { (void)m; }
 
 static struct page g_gv = { .type = STRUCT_PAGE };
 static struct page db_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, db_unit;
 static struct page dt_ctx = { .type = STRUCT_PAGE }, dt_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, dt_unit;
-static struct page yk_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, yk_unit;
 static struct page wd_cm = { .type = STRUCT_PAGE }, wd_arr = { .type = ARRAY_PAGE, .nr_vars = 1 };
 static struct page wd_unit = { .type = STRUCT_PAGE }, wd_pa = { .type = ARRAY_PAGE, .nr_vars = 12 };
 static struct page sb_arr = { .type = ARRAY_PAGE, .nr_vars = 1 }, sb_unit;
@@ -1054,7 +1134,6 @@ static struct page *vm_get_global_page(const char *n1, const char *n2)
     (void)n2;
     if (!strcmp(n1, "GlobalVar")) return &g_gv;
     if (!strcmp(n1, "context")) return &dt_ctx;
-    if (!strcmp(n1, "LAbility::m_pAbilities")) return &yk_arr;
     if (!strcmp(n1, "g_sCharaData")) return &wd_cm;
     if (!strcmp(n1, SB_G_CHR_CN)) return &sb_arr;
     if (!strcmp(n1, "g_cGameParam")) return &p3_gp;
@@ -1083,7 +1162,6 @@ static int vm_dd_array_elem_slot(struct page *p, int i)
 {
     if (p == &db_arr) return 1;
     if (p == &dt_arr) return 2;
-    if (p == &yk_arr) return 3;
     if (p == &wd_arr) return 4;
     if (p == &sb_arr) return 5;
     if (p == &ok_uarr) return 15;
@@ -1096,7 +1174,6 @@ static struct page *vm_safe_get_page(int slot)
     switch (slot) {
     case 1: return &db_unit;
     case 2: return &dt_unit;
-    case 3: return &yk_unit;
     case 4: return &wd_unit;
     case 5: return &sb_unit;
     case 15: return &ok_unit;
@@ -1161,11 +1238,6 @@ int main(void)
     dt_unit = (struct page){ .hp = 42, .hpMax = 0 };
     send(ex_dt_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
     assert(dt_unit.hp == 42);
-
-    /* 3. Yoru ga Kuru fullHeal must NOT zero hp when hp_max == 0. */
-    yk_unit = (struct page){ .hp = 42, .hpMax = 0 };
-    send(ex_yk_action, "{\"exCharEdit\":{\"target\":0,\"fullHeal\":true}}");
-    assert(yk_unit.hp == 42);
 
     /* 4. Waidonyo fullHeal must NOT zero pa[1] when pa[2] == 0. */
     wd_pa.values[1].i = 42;

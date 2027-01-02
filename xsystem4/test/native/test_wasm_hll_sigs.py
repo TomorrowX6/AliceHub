@@ -807,7 +807,7 @@ int main(void) {
         method_call_src = vm_c[scan:start] + method_call_src
 
         flags = GAME_FLAGS_C.read_text(encoding="utf-8").replace("extern ", "").replace("__attribute__((weak)) ", "static ")
-        flags = "".join(line + "\n" for line in flags.splitlines() if line.startswith("static "))
+        flags = "".join(line + "\n" for line in flags.splitlines() if line.startswith("static bool game_"))
         harness = r"""
 #include <assert.h>
 #include <stdbool.h>

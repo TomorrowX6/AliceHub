@@ -1428,8 +1428,8 @@
 	<string>日本語</string>
 	<key>时间：%@</key>
 	<string>時間：%@</string>
-	<key>爱情等级</key>
-	<string>愛情等級</string>
+	<key>贞操观念</key>
+	<string>貞操觀念</string>
 	<key>春销营业配对倒计时锁定不减</key>
 	<string>春銷營業配對倒計時鎖定不減</string>
 	<key>春风物语</key>
@@ -1734,8 +1734,8 @@
 	<string>滾輪</string>
 	<key>满和平点与爱情</key>
 	<string>滿和平點與愛情</string>
-	<key>满爱情等级</key>
-	<string>滿愛情等級</string>
+	<key>满贞操观念</key>
+	<string>滿貞操觀念</string>
 	<key>满爱情防卫值</key>
 	<string>滿愛情防衛值</string>
 	<key>满精神与恢复点</key>
@@ -2928,8 +2928,8 @@
 	<string>無限迷宮時間</string>
 	<key>剩余时间</key>
 	<string>剩餘時間</string>
-	<key>全员满防卫与爱情等级并清空敌方受孕槽</key>
-	<string>全員滿防衛與愛情等級並清空敵方受孕槽</string>
+	<key>全员满防卫与贞操观念并清空敌方受孕槽</key>
+	<string>全員滿防衛與貞操觀念並清空敵方受孕槽</string>
 	<key>敌方攻击次数降为 1</key>
 	<string>敵方攻擊次數降為 1</string>
 </dict>

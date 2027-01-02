@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import unittest
 
+from native_harness import GAME_FLAGS_C
+
 ROOT = Path(__file__).resolve().parents[2]
 
 LIBSYS4_CORE = [
@@ -69,6 +71,7 @@ def compile_and_run(
             f"-I{ROOT / 'subprojects' / 'libsys4' / 'include'}",
             *sdl_cflags(),
             str(src_path),
+            str(GAME_FLAGS_C),
             *[str(p) for p in extra_sources],
             *(extra_flags or []),
             "-o",

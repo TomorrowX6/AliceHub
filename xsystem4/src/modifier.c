@@ -212,6 +212,8 @@ static int s_last_observed_summary_mode = -1;
 
 extern const struct ex *main_ex_get_file(void);
 extern uint64_t main_ex_get_generation(void);
+extern bool parts_uses_mixed_display_text(void);
+extern char *parts_prepare_display_text(const char *text);
 
 /* Shift-JIS global/member names for Evenicle (Evenicle.ain v6) */
 /* NOTE: split hex escapes before [0-9a-fA-F] so C doesn't fold them into >0xFF. */
@@ -6195,7 +6197,11 @@ static char *vm_dd_read_utf8(int str_slot)
 	struct string *s = heap_get_string(str_slot);
 	if (!s || s->size <= 0)
 		return strdup("");
-	return mod_sjis2utf_safe(s->text, (size_t)s->size);
+	/* A translation can leave names in Shift-JIS: read them like the game shows them. */
+	char *display = parts_uses_mixed_display_text() ? parts_prepare_display_text(s->text) : NULL;
+	char *utf = mod_sjis2utf_safe(display ? display : s->text, display ? strlen(display) : (size_t)s->size);
+	free(display);
+	return utf;
 }
 
 static char *vm_dd_get_field_utf8(struct page *page, const char *name1, const char *name2)

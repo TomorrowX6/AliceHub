@@ -994,15 +994,15 @@ public static class ModifierGameCatalog
             GameEngine.System4,
             [
                 L(0, "满爱情防卫值", "ラブガード最大", "Max Love Guard"),
-                L(1, "满爱情等级", "愛情レベル最大", "Max Love Level"),
+                L(1, "满贞操观念", "貞操観念最大", "Max Fidelity"),
                 L(2, "清空敌方受孕槽", "敵の受精ゲージ0", "Zero Rivals' Gauges"),
                 L(3, "敌方攻击次数最少", "敵の攻撃回数最少", "Fewest Enemy Attacks"),
             ],
             [
-                S4("全员满防卫与爱情等级并清空敌方受孕槽", "ガード・愛情レベル最大、敵の受精ゲージ0", "Full Guard & Love, Zero Rivals' Gauges", new() { ["cheat"] = "fullHeal" }),
+                S4("全员满防卫与贞操观念并清空敌方受孕槽", "ガード・貞操観念最大、敵の受精ゲージ0", "Full Guard & Fidelity, Zero Rivals' Gauges", new() { ["cheat"] = "fullHeal" }),
                 S4("敌方攻击次数降为 1", "敵の攻撃回数を1にする", "Reduce Enemies to 1 Attack", new() { ["cheat"] = "weakenEnemy" }),
             ],
-            CharFields: [F("hp", "防卫值", "ラブガード", "Love Guard"), F("love", "爱情等级", "愛情レベル", "Love Level"), F("fert", "主角受孕槽", "主人公の受精ゲージ", "Hero's Fert Gauge")],
+            CharFields: [F("hp", "防卫值", "ラブガード", "Love Guard"), F("love", "贞操观念", "貞操観念", "Fidelity"), F("fert", "主角受孕槽", "主人公の受精ゲージ", "Hero's Fert Gauge")],
             CharBoost: OyakorankanBoost,
             SummaryFields: [F("day", "第", "日", "Day")]),
 
@@ -1042,7 +1042,7 @@ public static class ModifierGameCatalog
             ],
             [
                 S4("和平点全满 (100)", "ピース最大 (100)", "Full Peace (100)", new() { ["peace"] = 100 }),
-                S4("回满能量并开启 Boost", "エネルギー全快・ブースト", "Full Energy & Boost", new() { ["cheat"] = "fullHeal" }),
+                S4("回满能量与性欲", "エネルギー・リビドー全快", "Full Energy & Libido", new() { ["cheat"] = "fullHeal" }),
                 S4("全属性一键强化", "全ステータス強化", "Boost All Stats", new() { ["cheat"] = "boostAll" }, highRisk: true),
             ],
             Resources:

@@ -255,6 +255,13 @@ static void parts_update_with_motion(struct parts *parts, struct parts_motion *m
 	}
 	case PARTS_MOTION_CG_NAME: {
 		if (motion->cg_name) {
+			// An empty name removes the picture, as in PE_SetPartsCG. Scripts add
+			// such a motion after the last frame of an effect.
+			if (!motion->cg_name->size) {
+				parts_state_reset(&parts->states[parts->state], PARTS_CG);
+				parts_dirty(parts);
+				break;
+			}
 			int idx = motion_calculate_i(motion, motion_t);
 			struct string *name = string_format(motion->cg_name, (union vm_value){.i = idx}, STRFMT_INT);
 			parts_cg_set(parts, parts_get_cg(parts, parts->state), name);
