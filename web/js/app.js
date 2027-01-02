@@ -5070,11 +5070,19 @@ function bindEvents() {
     if (!rt || !state.modSaveSelectedFile || !els.modSaveFields) return;
     const modObj = {};
     for (const inp of els.modSaveFields.querySelectorAll('input[data-save-field-key]')) {
+      const key = inp.dataset.saveFieldKey;
       const val = inp.value.trim();
       if (val !== '' && Number.isFinite(Number(val))) {
-        modObj[inp.dataset.saveFieldKey] = Math.trunc(Number(val));
+        const parsed = Math.trunc(Number(val));
+        const beforeVal = state.modSaveSummary?.[key];
+        if (beforeVal !== undefined && Number.isFinite(Number(beforeVal)) &&
+            parsed === Math.trunc(Number(beforeVal))) {
+          continue;
+        }
+        modObj[key] = parsed;
       }
     }
+    if (Object.keys(modObj).length === 0) return;
     const ok = await rt.writeLocalSaveMod?.(state.modSaveSelectedFile, modObj);
     if (ok) {
       showToast(t('mod.saveWritten'));

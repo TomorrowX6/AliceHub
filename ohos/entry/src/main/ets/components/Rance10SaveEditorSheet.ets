@@ -108,6 +108,7 @@ export struct Rance10SaveEditorSheet {
   @State private localSummaryText: string = '请选择一个本地存档 (.asd)';
   @State private localValid: boolean = false;
   @State private localDraft: Record<string, string> = {};
+  private localInitial: Record<string, string> = {};
 
   @State private globalSummaryText: string = '';
   @State private globalHasFiles: boolean = false;
@@ -201,6 +202,12 @@ export struct Rance10SaveEditorSheet {
       next['hannyZippo'] = parsed.hannyZippo !== undefined ? parsed.hannyZippo.toString() : '0';
       next['allStatusPer'] = '';
       this.localDraft = next;
+      const initial: Record<string, string> = {};
+      for (let i = 0; i < LOCAL_FIELD_SPECS.length; i++) {
+        const k: string = LOCAL_FIELD_SPECS[i].key;
+        initial[k] = next[k] !== undefined ? next[k] : '';
+      }
+      this.localInitial = initial;
     } catch (err) {
       const msg: string = err instanceof Error ? err.message : String(err);
       this.localValid = false;
@@ -220,6 +227,10 @@ export struct Rance10SaveEditorSheet {
       if (raw.length === 0) {
         continue;
       }
+      const orig: string = this.localInitial[k] !== undefined ? this.localInitial[k].trim() : '';
+      if (orig.length > 0 && raw === orig) {
+        continue;
+      }
       const num: number = Number(raw);
       if (!Number.isNaN(num) && Number.isFinite(num)) {
         payload[k] = Math.trunc(num);
@@ -233,6 +244,13 @@ export struct Rance10SaveEditorSheet {
     try {
       const ok: boolean = alicehub.writeLocalSaveMod(this.selectedSavePath, JSON.stringify(payload));
       if (ok) {
+        const candidates: SaveFileEntry[] = this.localSaveCandidates();
+        for (let i = 0; i < candidates.length; i++) {
+          if (candidates[i].fullPath === this.selectedSavePath) {
+            this.loadLocalSave(candidates[i]);
+            break;
+          }
+        }
         promptAction.showToast({ message: '已写入本地存档修改' });
         this.onSaved();
       } else {

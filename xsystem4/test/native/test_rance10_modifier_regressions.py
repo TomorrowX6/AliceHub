@@ -486,7 +486,7 @@ int main(void)
     def test_party_rank_syncs_bonus_points_and_refreshes_scene_party_view(self):
         """Raising partyRank grants matching party bonus points, direct partyBonusMaxPoint works up/down,
         and active SceneParty.m_bonusGroup refreshes buttons and labels immediately."""
-        defines = extract_defines(MODIFIER_C, r"R10_MAX_|R10_VANILLA_")
+        defines = extract_defines(MODIFIER_C, r"R10_MAX_")
         funcs = "\n\n".join(extract_function(MODIFIER_C, name) for name in (
             "r10_clamp_num",
             "r10_resolve_rank_and_bonus_points",
@@ -620,9 +620,11 @@ int main(void)
     /* 4. Simultaneous partyRank + explicit partyBonusMaxPoint does NOT double-add. */
     check_resolve("{\"partyRank\":20,\"partyBonusMaxPoint\":50}", 1, 0, true, 20, true, 50);
 
-    /* 5. Full-form submit echoing unchanged old_pt (< 20) still grants +delta; preset at 99 stays 99. */
-    check_resolve("{\"partyRank\":20,\"partyBonusMaxPoint\":0}", 1, 0, true, 20, true, 19);
+    /* 5. Explicit partyBonusMaxPoint (including presets or explicit 0) is always honored verbatim. */
+    check_resolve("{\"partyRank\":20,\"partyBonusMaxPoint\":0}", 1, 0, true, 20, true, 0);
     check_resolve("{\"partyRank\":999,\"partyBonusMaxPoint\":99}", 10, 99, true, 999, true, 99);
+    /* Raising partyRank alone above 20 points still grants full +delta points. */
+    check_resolve("{\"partyRank\":50}", 20, 25, true, 50, true, 55);
 
     /* 6. Relative addPartyBonusPoint delta works and clamps 0..999. */
     check_resolve("{\"addPartyBonusPoint\":10}", 20, 0, false, 20, true, 10);
@@ -676,6 +678,8 @@ int main(void)
             ("web/js/app.js", "['partyBonusMaxPoint', 'Party Points']"),
             ("ohos/entry/src/main/ets/overlay/ModifierPanel.ets", "new NumericFieldSpec('partyBonusMaxPoint'"),
             ("ohos/entry/src/main/ets/components/Rance10SaveEditorSheet.ets", "new SaveFieldSpec('partyBonusMaxPoint'"),
+            ("ohos/entry/src/main/ets/components/Rance10SaveEditorSheet.ets", "if (orig.length > 0 && raw === orig)"),
+            ("web/js/app.js", "parsed === Math.trunc(Number(beforeVal))"),
         ]
         for rel, needle in checks:
             text = (repo / rel).read_text(encoding="utf-8")

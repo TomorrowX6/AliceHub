@@ -60,7 +60,6 @@
 #define R10_MAX_HONOR             2
 #define R10_MAX_PARTY_RANK        999
 #define R10_MAX_PARTY_BONUS_POINT 999
-#define R10_VANILLA_BONUS_COUNT   20
 
 /* Limit a number in a request to the range that the game knows. */
 static void json_clamp_int(cJSON *root, const char *key, int min_v, int max_v)
@@ -80,8 +79,8 @@ static int32_t r10_clamp_num(double v, int32_t lo, int32_t hi)
 /*
  * In Rance10.ain (PlayerCommonParamEvent::AddHonor), each +1 to PartyRank
  * also grants +1 to g_partyBonus.m_maxPoint. Mirror that gain whenever a
- * request raises partyRank without explicitly changing partyBonusMaxPoint
- * (while preserving explicit partyBonusMaxPoint edits and presets).
+ * request raises partyRank without explicitly supplying partyBonusMaxPoint
+ * or addPartyBonusPoint.
  */
 static void r10_resolve_rank_and_bonus_points(
 	cJSON *root, int32_t old_rank, int32_t old_pt,
@@ -107,30 +106,25 @@ static void r10_resolve_rank_and_bonus_points(
 
 	cJSON *it_pt = cJSON_GetObjectItem(root, "partyBonusMaxPoint");
 	bool has_pt = (it_pt && cJSON_IsNumber(it_pt));
-	bool explicit_pt_change = false;
 	if (has_pt) {
 		int32_t np = r10_clamp_num(it_pt->valuedouble, 0, R10_MAX_PARTY_BONUS_POINT);
 		*out_write_pt = true;
 		*out_pt = np;
-		if (np != old_pt)
-			explicit_pt_change = true;
 	}
 
 	cJSON *it_add = cJSON_GetObjectItem(root, "addPartyBonusPoint");
-	if (it_add && cJSON_IsNumber(it_add)) {
+	bool has_add = (it_add && cJSON_IsNumber(it_add));
+	if (has_add) {
 		int32_t base = *out_write_pt ? *out_pt : old_pt;
 		*out_write_pt = true;
 		*out_pt = r10_clamp_num((double)base + it_add->valuedouble, 0, R10_MAX_PARTY_BONUS_POINT);
-		explicit_pt_change = true;
 	}
 
-	if (rank_gain > 0 && !explicit_pt_change) {
-		if (!has_pt || old_pt < R10_VANILLA_BONUS_COUNT) {
-			int32_t synced = r10_clamp_num((double)old_pt + (double)rank_gain, 0, R10_MAX_PARTY_BONUS_POINT);
-			if (synced != old_pt) {
-				*out_write_pt = true;
-				*out_pt = synced;
-			}
+	if (rank_gain > 0 && !has_pt && !has_add) {
+		int32_t synced = r10_clamp_num((double)old_pt + (double)rank_gain, 0, R10_MAX_PARTY_BONUS_POINT);
+		if (synced != old_pt) {
+			*out_write_pt = true;
+			*out_pt = synced;
 		}
 	}
 }
