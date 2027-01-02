@@ -1541,7 +1541,14 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
     stop(fadeMs = 0) {
       if (!cdPlaying) return;
       if (fadeMs > 0 && cdGain && audioCtx) {
-        this.fade(fadeMs, 0);
+        const now = audioCtx.currentTime;
+        try {
+          cdGain.gain.cancelScheduledValues(now);
+          cdGain.gain.setValueAtTime(cdGain.gain.value, now);
+          cdGain.gain.linearRampToValueAtTime(0, now + fadeMs / 1000);
+        } catch {
+          cdGain.gain.value = 0;
+        }
         if (cdStopTimer !== null) clearTrackedTimer(cdStopTimer);
         cdStopTimer = trackTimeout(() => {
           cdStopTimer = null;
@@ -1586,7 +1593,7 @@ export function createXSystem35Bridge(moduleRef, options = {}) {
 
     setValance(vol) {
       cdValance = clamp(vol | 0, 0, 300);
-      if (cdGain) {
+      if (cdGain && cdStopTimer === null) {
         setGainSmooth(cdGain.gain, effectiveCdGain(), audioCtx);
       }
     },

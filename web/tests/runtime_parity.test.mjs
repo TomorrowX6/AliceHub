@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { ENGINES } from '../js/detect.js';
+import { SYS4_FULL_CATALOG } from '../js/modifier_catalog.js';
+import { computeStickAxes, transformDpadDelta } from '../js/touch.js';
 
 // Run the production handlers without starting a game or mounting IndexedDB.
 const runtime = readFileSync(new URL('../js/runtime.js', import.meta.url), 'utf8');
@@ -108,3 +110,122 @@ for (const [engine, prefix] of [
     assert.equal(freed.length, 3 + 2 * injected.length);
   });
 }
+
+test('applyModifierAction serializes catalog object payloads to JSON instead of [object Object]', () => {
+  const received = [];
+  const freed = [];
+  const rt = controls('xsystem4', {
+    _alicehub_xsystem4_modifier_apply_action(ptr) {
+      received.push(ptr);
+    },
+    stringToNewUTF8: (text) => text,
+    _free: (ptr) => freed.push(ptr),
+  });
+
+  // Verify real object payloads from SYS4_FULL_CATALOG (e.g. Rance 10 & Dohna Dohna)
+  const r10Action = SYS4_FULL_CATALOG.rance10.actions[0];
+  assert.equal(typeof r10Action.payload, 'object');
+  assert.equal(rt.applyModifierAction(r10Action.payload), true);
+  assert.equal(received[0], JSON.stringify(r10Action.payload));
+  assert.notEqual(received[0], '[object Object]');
+
+  // String payloads pass through unchanged
+  assert.equal(rt.applyModifierAction('{"srUnlockGallery":true}'), true);
+  assert.equal(received[1], '{"srUnlockGallery":true}');
+  assert.equal(freed.length, 2);
+});
+
+test('writeLocalSaveMod and exportPcSaveFile free first pointer when second WASM allocation fails', async () => {
+  for (const kind of ['writeLocalSaveMod', 'exportPcSaveFile']) {
+    let allocCount = 0;
+    const freed = [];
+    const rt = {
+      ENGINES,
+      game: { engine: 'xsystem4', saveKey: 'game' },
+      wasmModule: {
+        _alicehub_xsystem4_write_local_save_mod: () => 1,
+        _alicehub_xsystem4_export_pc_save_file: () => 1,
+        stringToNewUTF8() {
+          allocCount += 1;
+          return allocCount === 1 ? 0x1234 : 0; // second allocation fails
+        },
+        _free: (ptr) => freed.push(ptr),
+      },
+      stopped: false,
+      FS: { unlink() {}, readFile: () => new Uint8Array([1]) },
+      syncSaves: async () => {},
+    };
+    runInNewContext([
+      between(runtime, 'function writeStringToWasm(', 'function readBorrowedWasmString('),
+      between(runtime, 'async function writeLocalSaveMod(', 'function isMoviePlaying('),
+    ].join('\n'), rt);
+
+    if (kind === 'writeLocalSaveMod') {
+      assert.equal(await rt.writeLocalSaveMod('/save/a.asd', { gold: 99 }), false);
+    } else {
+      assert.equal(rt.exportPcSaveFile('/save/a.asd'), null);
+    }
+    assert.deepEqual(freed, [0x1234], `${kind} must free first pointer on second allocation failure`);
+  }
+});
+
+test('handleWebDavSyncSlot rejects upfront with SAVE_BUSY when syncing the running game slot', async () => {
+  const errors = [];
+  let syncCalls = 0;
+  const scope = {
+    state: {
+      activeGame: { saveKey: 'xsystem4/rance10' },
+      activeRuntime: { syncSaves: async () => {} },
+      webDavSettings: null,
+    },
+    els: {},
+    readWebDavFormSettings: () => ({ enabled: true, url: 'https://dav.example.com/dav', remotePath: '/Saves', username: '', password: '' }),
+    saveWebDavSettings: (s) => s,
+    showSaveError: (err) => errors.push(err),
+    showToast: () => {},
+    t: (k) => k,
+    readSaveSlotFiles: async () => { syncCalls += 1; return []; },
+    syncSaveFilesWithWebDav: async () => { syncCalls += 1; return { pushed: 0, pulled: 0, skipped: 0, conflicts: 0 }; },
+    writeSaveSlotFile: async () => {},
+    refreshSaves: async () => {},
+  };
+  runInNewContext(between(app, 'async function handleWebDavSyncSlot(', '/* ====='), scope);
+  await scope.handleWebDavSyncSlot({ saveKey: 'xsystem4/rance10', gameId: 'rance10' });
+  assert.equal(syncCalls, 0, 'must not start WebDAV sync while running game holds save lock');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, 'SAVE_BUSY');
+});
+
+test('bindStickControl applies transformDpadDelta in 90-degree rotated virtual landscape', () => {
+  const sent = [];
+  const listeners = new Map();
+  const knob = { style: { transform: '' } };
+  const el = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    setPointerCapture: () => {},
+  };
+  const scope = {
+    state: {
+      rotatedLandscape: true,
+      activeRuntime: {
+        unlockAudio() {},
+        sendKey(code, _key, _keyCode, active) { sent.push([code, active]); },
+      },
+    },
+    KEY_SPEC_MAP: {
+      ArrowUp: { code: 'ArrowUp', key: 'ArrowUp', keyCode: 38 },
+      ArrowDown: { code: 'ArrowDown', key: 'ArrowDown', keyCode: 40 },
+      ArrowLeft: { code: 'ArrowLeft', key: 'ArrowLeft', keyCode: 37 },
+      ArrowRight: { code: 'ArrowRight', key: 'ArrowRight', keyCode: 39 },
+    },
+    computeStickAxes,
+    transformDpadDelta,
+  };
+  runInNewContext(between(app, 'function bindStickControl(', 'function renderVpadLayout('), scope);
+  const ctrl = scope.bindStickControl(el, knob, ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  // In 90° CW virtual landscape, dragging physically right (+X: clientX=90, clientY=50) maps to visual Up (dy=-40)
+  listeners.get('pointerdown')({ pointerId: 1, clientX: 90, clientY: 50, preventDefault() {} });
+  assert.deepEqual(sent, [['ArrowUp', true]]);
+  ctrl.release();
+});

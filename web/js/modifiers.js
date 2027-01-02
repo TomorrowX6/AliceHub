@@ -556,10 +556,11 @@ export function getModifierSpec(engine, gameId) {
     const full = SYS4_FULL_CATALOG[key] || null;
     const base = SYS4_MODIFIER_SPECS[key] || (key === 'escalayer_reboot' ? SYS4_MODIFIER_SPECS.escalayerreboot : null);
     if (full && base) {
+      const useFullLocks = Array.isArray(full.locksLocalized) && full.locksLocalized.length > 0;
       return {
         ...full,
-        locks: base.locks,
-        inverted: base.inverted ?? full.inverted ?? 0,
+        locks: useFullLocks && Array.isArray(full.locks) && full.locks.length > 0 ? full.locks : base.locks,
+        inverted: useFullLocks ? (full.inverted ?? 0) : (base.inverted ?? full.inverted ?? 0),
         actions: full.actions && full.actions.length > 0 ? full.actions : (base.actions || []),
       };
     }

@@ -61,6 +61,7 @@ function createMockAudioContextClass() {
       this.destination = {};
       this.closed = false;
       this.sources = [];
+      this.gains = [];
       this.scriptProcessors = [];
       instances.push(this);
     }
@@ -73,7 +74,9 @@ function createMockAudioContextClass() {
       return Promise.resolve();
     }
     createGain() {
-      return new MockGainNode();
+      const g = new MockGainNode();
+      this.gains.push(g);
+      return g;
     }
     createBuffer(ch, len, sr) {
       return new MockAudioBuffer(ch, len, sr);
@@ -911,5 +914,36 @@ describe('audio_bridge.js — PCM, FM audio hook, CD/BGM, and MIDI', () => {
     } finally {
       globalThis.__alicehubTimers = prevTimers;
     }
+  });
+
+  it('cdPlayer.stop(fadeMs) fades out without zeroing persistent cdVolume for subsequent 2-arg plays', async () => {
+    const mod = createMockWasmModule();
+    const { MockAudioContext, instances } = createMockAudioContextClass();
+    const bridge = createXSystem35Bridge(mod, { AudioContextClass: MockAudioContext });
+
+    bridge.cdPlayer.setBGMLoader(6, 0);
+    // Set persistent CD volume to 0.75 (matching xsystem35 cdrom.emscripten.c cdPlayer.fade(0, level/100))
+    bridge.cdPlayer.fade(0, 0.75);
+    bridge.cdPlayer.play(3, true);
+    await new Promise((r) => setTimeout(r, 15));
+
+    const ctx = instances[0];
+    const firstGain = ctx.gains.at(-1);
+    assert.ok(Math.abs(firstGain.gain.value - 0.75) < 1e-6);
+
+    // Fade-stop over 20ms must ramp the stopping node to 0 without overwriting cdVolume
+    bridge.cdPlayer.stop(20);
+    assert.equal(firstGain.gain.value, 0);
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(bridge.cdPlayer.getPosition(), 0);
+
+    // Subsequent 2-arg play (no targetVol) must still use preserved cdVolume = 0.75
+    bridge.cdPlayer.play(4, true);
+    await new Promise((r) => setTimeout(r, 15));
+    const nextGain = ctx.gains.at(-1);
+    assert.notEqual(nextGain, firstGain);
+    assert.ok(Math.abs(nextGain.gain.value - 0.75) < 1e-6, `expected preserved gain 0.75, got ${nextGain.gain.value}`);
+
+    bridge.dispose();
   });
 });

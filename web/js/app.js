@@ -70,6 +70,7 @@ import {
   removeVpadControl,
   resolveOrientationLayout,
   saveVpadLayout,
+  transformDpadDelta,
   updateVpadControl,
   VPAD_PRESET_CONTROLS,
 } from './touch.js';
@@ -3105,11 +3106,12 @@ async function handleWebDavSyncSlot(slot) {
     showToast(t('webdav.testFailed', { reason: 'URL required' }));
     return;
   }
+  if (state.activeGame?.saveKey === slot.saveKey && state.activeRuntime) {
+    showSaveError(Object.assign(new Error('This save is in use by another session'), { code: 'SAVE_BUSY' }));
+    return;
+  }
   showToast(t('webdav.syncing'), { persist: true });
   try {
-    if (state.activeGame?.saveKey === slot.saveKey && state.activeRuntime) {
-      await state.activeRuntime.syncSaves().catch(() => {});
-    }
     const localFiles = await readSaveSlotFiles(slot.saveKey);
     const res = await syncSaveFilesWithWebDav({
       settings,
@@ -3125,6 +3127,7 @@ async function handleWebDavSyncSlot(slot) {
     if (res.conflicts > 0) showToast(`${done} ${t('webdav.syncConflicts', res)}`, { duration: 9000 });
     else showToast(done, { duration: 4200 });
   } catch (err) {
+    if (err?.code === 'SAVE_BUSY') return showSaveError(err);
     showToast(t('webdav.syncFailed', { reason: err?.message || String(err) }), { duration: 4800 });
   }
 }
@@ -3177,9 +3180,10 @@ function bindStickControl(el, knob, keys) {
 
   const update = (e) => {
     const rect = el.getBoundingClientRect();
-    const radius = Math.max(16, rect.width * 0.42);
-    const dx = e.clientX - (rect.left + rect.width * 0.5);
-    const dy = e.clientY - (rect.top + rect.height * 0.5);
+    const radius = Math.max(16, Math.min(rect.width, rect.height) * 0.42);
+    const rawDx = e.clientX - (rect.left + rect.width * 0.5);
+    const rawDy = e.clientY - (rect.top + rect.height * 0.5);
+    const { dx, dy } = transformDpadDelta(rawDx, rawDy, state.rotatedLandscape);
     const axes = computeStickAxes(dx, dy, radius, 0.22);
     if (knob) {
       knob.style.transform = `translate(${Math.round(axes.x * radius * 0.65)}px, ${Math.round(axes.y * radius * 0.65)}px)`;

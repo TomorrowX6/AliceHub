@@ -193,4 +193,73 @@ describe('zip.js — Stored ZIP writer & streaming reader round-trip', () => {
     await assert.rejects(() => openZip(new Uint8Array([1, 2, 3, 4])), /too small/i);
     await assert.rejects(() => openZip(new Uint8Array(64)), /End-of-Central-Directory/i);
   });
+
+  it('accepts a valid ZIP64 archive with exactly 65535 entries and rejects unresolved 0xffff sentinels', async () => {
+    // Build a synthetic ZIP64 archive with 65535 minimal 0-byte stored entries in Central Directory
+    const entryCount = 0xffff;
+    const nameBytes = new TextEncoder().encode('a');
+    const lfh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lfh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lfh.set(nameBytes, 30);
+
+    const cdRecSize = 46 + nameBytes.length;
+    const cdSize = entryCount * cdRecSize;
+    const cdBuf = new Uint8Array(cdSize);
+    const cdRec = new Uint8Array(cdRecSize);
+    const cv = new DataView(cdRec.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, 0, true);
+    cdRec.set(nameBytes, 46);
+    for (let i = 0; i < entryCount; i++) cdBuf.set(cdRec, i * cdRecSize);
+
+    const cdOffset = lfh.length;
+    const z64EocdOffset = cdOffset + cdSize;
+    const z64Eocd = new Uint8Array(56);
+    const zv = new DataView(z64Eocd.buffer);
+    zv.setUint32(0, 0x06064b50, true);
+    zv.setBigUint64(4, 44n, true);
+    zv.setUint16(12, 45, true);
+    zv.setUint16(14, 45, true);
+    zv.setBigUint64(24, BigInt(entryCount), true);
+    zv.setBigUint64(32, BigInt(entryCount), true);
+    zv.setBigUint64(40, BigInt(cdSize), true);
+    zv.setBigUint64(48, BigInt(cdOffset), true);
+
+    const z64Loc = new Uint8Array(20);
+    const locv = new DataView(z64Loc.buffer);
+    locv.setUint32(0, 0x07064b50, true);
+    locv.setBigUint64(8, BigInt(z64EocdOffset), true);
+    locv.setUint32(16, 1, true);
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, 0xffff, true);
+    ev.setUint16(10, 0xffff, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, cdOffset, true);
+
+    const full = new Uint8Array(lfh.length + cdSize + 56 + 20 + 22);
+    let pos = 0;
+    for (const part of [lfh, cdBuf, z64Eocd, z64Loc, eocd]) {
+      full.set(part, pos);
+      pos += part.length;
+    }
+
+    const parsed = await openZip(full);
+    assert.equal(parsed.entries.length, 65535);
+
+    // Corrupting the ZIP64 locator must still reject the unresolved 0xffff sentinel
+    const broken = full.slice();
+    broken[z64EocdOffset + 56] = 0;
+    await assert.rejects(() => openZip(broken), /unresolved ZIP64/i);
+  });
 });

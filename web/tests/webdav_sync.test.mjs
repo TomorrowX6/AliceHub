@@ -142,3 +142,41 @@ test('XML entities in hrefs are decoded exactly once', () => {
   const xml = '<d:response><d:href>/dav/R&amp;amp;D &#x26; &#20848;.asd</d:href></d:response>';
   assert.equal(parsePropfindXml(xml, '/dav')[0].relativePath, 'R&amp;D & 兰.asd');
 });
+
+test('first sync with missing timestamps does not treat different same-size files as untouched', async () => {
+  const local = new Map([['slot1.asd', { text: 'AAAA', modified: 0 }]]);
+  const remote = new Map([['slot1.asd', { text: 'BBBB' }]]);
+  const stored = new Map();
+  const puts = [];
+  const fetchFn = async (url, { method, body }) => {
+    const name = decodeURIComponent(url.split('/rance10/')[1] || '');
+    if (method === 'MKCOL') return { ok: true, status: 201 };
+    if (method === 'PROPFIND') {
+      // Server intentionally omits <d:getlastmodified>
+      const rows = [...remote].map(([file, { text }]) =>
+        `<d:response><d:href>/dav/Saves/rance10/${encodeURIComponent(file)}</d:href><d:propstat><d:prop>` +
+        `<d:getcontentlength>${enc(text).length}</d:getcontentlength></d:prop></d:propstat></d:response>`);
+      return { ok: true, status: 207, text: async () => `<d:multistatus xmlns:d="DAV:">${rows.join('')}</d:multistatus>` };
+    }
+    if (method === 'GET') return { ok: true, status: 200, arrayBuffer: async () => enc(remote.get(name).text).buffer };
+    if (method === 'PUT') {
+      puts.push(name);
+      remote.set(name, { text: dec(body) });
+      return { ok: true, status: 201 };
+    }
+    return { ok: false, status: 405 };
+  };
+  const summary = await syncSaveFilesWithWebDav({
+    settings: { url: 'https://dav.example.com/dav', remotePath: '/Saves' },
+    gameName: 'rance10',
+    saveKey: 'xsystem4/rance10',
+    localFiles: [...local].map(([relPath, { text, modified }]) => ({ relPath, bytes: enc(text), timestampMs: modified })),
+    onWriteLocal: async (rel, bytes, ts) => local.set(rel, { text: dec(bytes), modified: ts }),
+    fetchFn,
+    storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
+  });
+  assert.equal(summary.skipped, 0);
+  assert.equal(summary.conflicts, 1);
+  assert.deepEqual(puts, ['slot1.asd']);
+  assert.ok([...local.values()].some((v) => v.text === 'BBBB'), 'remote version must be preserved as conflict copy');
+});
